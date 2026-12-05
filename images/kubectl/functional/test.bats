@@ -2,8 +2,8 @@
 # Functional test for kubectl (ADR-010), in bats (story T.2, SA-9844). Same
 # scenarios as the bash version.
 # Run by scripts/smoke-test.sh, through functional/test.sh and scripts/bats.sh,
-# once smoke/deploy.sh has made the service account "kubectl" (may get, list
-# and patch ConfigMaps in the namespace).
+# once smoke/deploy.sh has made the service account "kubectl" (namespace-scoped
+# rights only: its Role lists them).
 #
 # Proves the image does what SCO's jobs use it for. Those jobs are bash loops
 # around get and patch (the install-plan approver), with grep and awk (OpenBao's
@@ -20,6 +20,15 @@
 # exec into a pod. On OpenShift only (else a printed skip, never a pass): the
 # job lists OLM's InstallPlans and ClusterServiceVersions, and reads the
 # ClusterVersion where its service account may.
+# And the rest of what SCO's oc jobs and charts run (Jira SA-9806), the way
+# they run it: label and annotate objects found by a selector, then overwrite
+# (the machine-config-pool job); delete completed pods by label and field
+# selector (clean-completed-pods); create from flags and from stdin (the
+# sonarqube job); create --dry-run=client -o yaml | apply; scale. JSON patch
+# is the approver's (above). Controls: the unlabelled ConfigMap gets no label
+# or annotation, a running pod with the same label is not deleted, a second
+# create fails: already exists, the dry run alone creates nothing, and
+# scale with a wrong --current-replicas is refused.
 # Every object it makes carries a suffix unique to this run, so it can run
 # again in the same namespace (scripts/smoke-test.sh does, T.2, SA-9845) and
 # each control checks this run's objects, not the last run's.
@@ -54,11 +63,29 @@ setup_file() {
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ]
       } } } }' | kubectl -n "$NS" apply -f - >/dev/null
   kubectl -n "$NS" rollout status "deployment/target-$RUN" --timeout="${TIMEOUT}s" >/dev/null 2>&1 || true
+  # Two pods carrying the label: a completed one, which the cleaner deletes,
+  # and a running one, which it must not.
+  test_pod "completed-$RUN" 'exit 0'
+  test_pod "running-$RUN" 'trap "exit 0" TERM; while :; do sleep 1; done'
+  kubectl -n "$NS" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/completed-$RUN" --timeout="${TIMEOUT}s" >/dev/null 2>&1 || true
+  kubectl -n "$NS" wait --for=condition=Ready "pod/running-$RUN" --timeout="${TIMEOUT}s" >/dev/null 2>&1 || true
+}
+
+test_pod() { # <name> <bash script>: a bare pod of the image under test, carrying this run's label
+  jq -n --arg name "$1" --arg image "$IMAGE" --arg script "$2" --arg label "$LABEL" --arg uid "${TEST_RUN_AS_USER:-}" '{
+    apiVersion: "v1", kind: "Pod", metadata: { name: $name, labels: { "stakater.com/functional": $label } },
+    spec: { restartPolicy: "Never", terminationGracePeriodSeconds: 2, automountServiceAccountToken: false,
+      securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)),
+      containers: [ { name: "pod", image: $image, imagePullPolicy: "IfNotPresent", command: [ "/bin/bash", "-c", $script ],
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } }' |
+    kubectl -n "$NS" apply -f - >/dev/null
 }
 
 teardown_file() {
-  kubectl -n "$NS" delete job "no-permission-$RUN" "approver-$RUN" "ops-$RUN" "olm-$RUN" --ignore-not-found >/dev/null 2>&1 || true
-  kubectl -n "$NS" delete configmap "pending-$RUN" "done-$RUN" "unlabelled-$RUN" "plan-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete job "no-permission-$RUN" "approver-$RUN" "ops-$RUN" "olm-$RUN" "charts-$RUN" "cache-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete configmap "pending-$RUN" "done-$RUN" "unlabelled-$RUN" "plan-$RUN" "flags-$RUN" "stdin-$RUN" "applied-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete pod "completed-$RUN" "running-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete deployment "target-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete serviceaccount "nobody-$RUN" --ignore-not-found >/dev/null 2>&1 || true
 }
@@ -109,16 +136,51 @@ else
   echo "may not read the ClusterVersion"
 fi'
 
-run_job() { # <name> <service account> [script]: run it; print "succeeded" or "failed"
-  jq -n --arg name "$1" --arg sa "$2" --arg image "$IMAGE" --arg script "${3:-$SCRIPT}" --arg label "$LABEL" --arg run "$RUN" '{
+# The rest of what SCO's jobs and charts run, each with its control inside:
+# label and annotate by selector, then overwrite (refused without
+# --overwrite); delete completed pods by label and field selector; create from
+# flags and from stdin, then again (already exists); render with
+# create --dry-run=client (which creates nothing) and apply, twice; scale a
+# Deployment (refused when --current-replicas does not match).
+# shellcheck disable=SC2016 # expanded inside the job, not here
+CHARTS='set -euo pipefail
+sel="stakater.com/functional=$LABEL"
+kubectl label configmaps -l "$sel" "pool-$RUN=worker" >/dev/null
+if kubectl label configmaps -l "$sel" "pool-$RUN=infra" >/dev/null 2>&1; then echo "relabelled without --overwrite"; exit 1; fi
+kubectl label configmaps -l "$sel" --overwrite "pool-$RUN=infra" >/dev/null
+echo "labelled"
+kubectl annotate configmaps -l "$sel" "note-$RUN=first" >/dev/null
+if kubectl annotate configmaps -l "$sel" "note-$RUN=second" >/dev/null 2>&1; then echo "annotated again without --overwrite"; exit 1; fi
+kubectl annotate configmaps -l "$sel" --overwrite "note-$RUN=second" >/dev/null
+echo "annotated"
+kubectl delete pods -l "$sel" --field-selector=status.phase==Succeeded
+kubectl create configmap "flags-$RUN" --from-literal=by=flags >/dev/null
+printf "{\"apiVersion\":\"v1\",\"kind\":\"ConfigMap\",\"metadata\":{\"name\":\"stdin-$RUN\"},\"data\":{\"by\":\"stdin\"}}" | kubectl create -f - >/dev/null
+echo "created"
+if out=$(kubectl create configmap "flags-$RUN" --from-literal=by=again 2>&1); then echo "created twice"; exit 1; fi
+case $out in *"\"flags-$RUN\" already exists"*) ;; *) echo "second create: $out"; exit 1 ;; esac
+echo "second create refused: already exists"
+kubectl create configmap "applied-$RUN" --from-literal=v=1 --dry-run=client -o yaml | grep "name: applied-$RUN" >/dev/null
+if kubectl get configmap "applied-$RUN" >/dev/null 2>&1; then echo "dry run created it"; exit 1; fi
+kubectl create configmap "applied-$RUN" --from-literal=v=1 --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl create configmap "applied-$RUN" --from-literal=v=2 --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+echo "applied twice"
+if kubectl scale "deployment/target-$RUN" --current-replicas=5 --replicas=0 >/dev/null 2>&1; then echo "scaled despite the precondition"; exit 1; fi
+kubectl scale "deployment/target-$RUN" --current-replicas=1 --replicas=0 >/dev/null
+echo "scaled"'
+
+run_job() { # <name> <service account> [script] [tmp]: run it; print "succeeded" or "failed"
+  # With "tmp", an emptyDir on /tmp, as a chart gives a job on a read-only root.
+  jq -n --arg name "$1" --arg sa "$2" --arg image "$IMAGE" --arg script "${3:-$SCRIPT}" --arg label "$LABEL" --arg run "$RUN" --arg tmp "${4:-}" '{
     apiVersion: "batch/v1", kind: "Job", metadata: { name: $name },
-    spec: { backoffLimit: 0, template: { spec: {
+    spec: { backoffLimit: 0, template: { spec: ({
       restartPolicy: "Never", serviceAccountName: $sa,
       securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
-      containers: [ { name: "job", image: $image, imagePullPolicy: "IfNotPresent",
+      containers: [ ({ name: "job", image: $image, imagePullPolicy: "IfNotPresent",
         command: [ "/bin/bash", "-c", $script ], env: [ { name: "LABEL", value: $label }, { name: "RUN", value: $run } ],
-        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ]
-    } } } }' | kubectl -n "$NS" apply -f - >/dev/null
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } }
+        + (if $tmp == "" then {} else { volumeMounts: [ { name: "tmp", mountPath: "/tmp" } ] } end)) ]
+    } + (if $tmp == "" then {} else { volumes: [ { name: "tmp", emptyDir: {} } ] } end)) } } }' | kubectl -n "$NS" apply -f - >/dev/null
   local deadline=$(($(date +%s) + TIMEOUT)) s f
   while :; do
     s=$(kubectl -n "$NS" get job "$1" -o jsonpath='{.status.succeeded}' 2>/dev/null || true)
@@ -150,6 +212,20 @@ run_job() { # <name> <service account> [script]: run it; print "succeeded" or "f
   assert_output true
 }
 
+# SA-9927: HOME is /tmp, so on a read-only root with an emptyDir on /tmp (what
+# a chart mounts) kubectl keeps its discovery cache there, with no warning.
+@test "with an emptyDir on /tmp and a read-only root, kubectl writes its discovery cache under HOME" {
+  run run_job "cache-$RUN" kubectl 'kubectl get configmaps -o name >/dev/null 2>"$HOME/err" || exit 1
+[ ! -s "$HOME/err" ] || { cat "$HOME/err"; echo "kubectl wrote to stderr"; }
+echo "home $HOME"
+[ -d "$HOME/.kube/cache/discovery" ] && echo "discovery cache written"' tmp
+  assert_output succeeded
+  run kubectl -n "$NS" logs "job/cache-$RUN"
+  assert_line "home /tmp"
+  assert_line "discovery cache written"
+  refute_line "kubectl wrote to stderr"
+}
+
 @test "control: the ConfigMap without the label is left alone" {
   run approved "unlabelled-$RUN"
   assert_output false
@@ -178,4 +254,39 @@ run_job() { # <name> <service account> [script]: run it; print "succeeded" or "f
   run kubectl -n "$NS" logs "job/olm-$RUN"
   assert_line "listed OLM types"
   assert_output --regexp 'clusterversion\.config\.openshift\.io/version|may not read the ClusterVersion'
+}
+
+labels_and_notes() { # <configmap>: "<pool label>/<note annotation>" of this run
+  kubectl -n "$NS" get configmap "$1" -o jsonpath="{.metadata.labels.pool-$RUN}/{.metadata.annotations.note-$RUN}"
+}
+
+@test "as SCO's jobs and charts use them: label, annotate, delete by selector, create, dry-run and apply, scale" {
+  result=$(run_job "charts-$RUN" kubectl "$CHARTS")
+  run kubectl -n "$NS" logs "job/charts-$RUN"
+  printf '%s\n' "$output" # the job's log, shown if a case fails
+  assert_equal "$result" succeeded
+  assert_line labelled
+  assert_line annotated
+  assert_line --partial "pod \"completed-$RUN\" deleted"
+  assert_line created
+  assert_line "second create refused: already exists"
+  assert_line "applied twice"
+  assert_line scaled
+  run labels_and_notes "pending-$RUN"
+  assert_output infra/second
+  run labels_and_notes "done-$RUN"
+  assert_output infra/second
+  run kubectl -n "$NS" get pod "completed-$RUN" --ignore-not-found -o name
+  assert_output ""
+  run kubectl -n "$NS" get configmap "flags-$RUN" "stdin-$RUN" "applied-$RUN" -o jsonpath='{.items[*].data.by} {.items[*].data.v}'
+  assert_output "flags stdin 2"
+  run kubectl -n "$NS" get deployment "target-$RUN" -o jsonpath='{.spec.replicas}'
+  assert_output 0
+}
+
+@test "control: the unlabelled ConfigMap gets no label or annotation, and the running pod with the label is not deleted" {
+  run labels_and_notes "unlabelled-$RUN"
+  assert_output /
+  run kubectl -n "$NS" get pod "running-$RUN" -o jsonpath='{.status.phase}'
+  assert_output Running
 }

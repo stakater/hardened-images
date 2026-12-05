@@ -63,12 +63,12 @@ LABEL name="stakater/kubectl" \
       version="${UPSTREAM_VERSION}" \
       release="${RELEASE}" \
       summary="kubectl with a shell, rebuilt from source on Red Hat UBI" \
-      description="kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      description="kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. HOME is /tmp: on a read-only root filesystem, mount an emptyDir on /tmp so kubectl can keep its cache." \
       io.k8s.display-name="Stakater build of kubectl" \
-      io.k8s.description="kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.description="kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. HOME is /tmp: on a read-only root filesystem, mount an emptyDir on /tmp so kubectl can keep its cache." \
       io.openshift.tags="kubectl,kubernetes,cli,jobs" \
       org.opencontainers.image.title="Stakater build of kubectl" \
-      org.opencontainers.image.description="kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.description="kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. HOME is /tmp: on a read-only root filesystem, mount an emptyDir on /tmp so kubectl can keep its cache." \
       org.opencontainers.image.vendor="Stakater AB" \
       org.opencontainers.image.version="${UPSTREAM_VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0" \
@@ -99,6 +99,12 @@ COPY --from=build --chown=1001:0 --chmod=0555 /out/kubectl /usr/bin/kubectl
 
 # Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
 USER 1001
+
+# kubectl keeps its discovery cache in $HOME/.kube/cache. UID 1001 has no
+# passwd entry, so HOME would be /, which it cannot write (SA-9927). /tmp is
+# writable without a volume, and on a read-only root filesystem a chart mounts
+# an emptyDir on /tmp.
+ENV HOME=/tmp
 
 # As upstream's image: kubectl is the entrypoint. Jobs that run a script set
 # command: ["/bin/bash", "-c"].

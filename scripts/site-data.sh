@@ -244,8 +244,10 @@ details() {
       summary=$(printf '%s' "$scan" | jq -c 'del(.findings)')
     fi
   fi
-  jq -n --argjson container "$container" --arg signature "$signature" --argjson sbom "$sbom" --argjson scan "$scan" \
-    '{container: $container, signature: $signature, sbom: $sbom, scan: $scan}' >"$OUT/details/$name.json"
+  # Large values go through files, not the command line (ARG_MAX: a big scan failed with "Argument list too long").
+  printf '%s' "$container" >"$work/d-container.json"; printf '%s' "$sbom" >"$work/d-sbom.json"; printf '%s' "$scan" >"$work/d-scan.json"
+  jq -n --slurpfile container "$work/d-container.json" --arg signature "$signature" --slurpfile sbom "$work/d-sbom.json" --slurpfile scan "$work/d-scan.json" \
+    '{container: $container[0], signature: $signature, sbom: $sbom[0], scan: $scan[0]}' >"$OUT/details/$name.json"
   printf '%s\n' "$summary"
 }
 
@@ -328,7 +330,8 @@ for dir in "$IMAGES"/*/; do
   container=$(jq -c '.container | if . == null then null else {architecture, size, created} end' "$OUT/details/$name.json")
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   hist=$(history_of "$name")
-  jq --argjson runs "$(printf '%s' "$hist" | jq -c .runs)" '. + {history: $runs}' "$OUT/details/$name.json" >"$work/details.json" &&
+  printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json" &&
+  jq --slurpfile runs "$work/d-runs.json" '. + {history: $runs[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
     mv "$work/details.json" "$OUT/details/$name.json"
   printf '%s' "$json" | jq -c \
     --arg repo "$repo" \
@@ -401,7 +404,8 @@ i=0
 while [ "$i" -lt "$count" ]; do
   entry=$(jq -c ".[$i]" "$EXTERNAL")
   scan=$(external_scan "$(printf '%s' "$entry" | jq -r '.address // ""')" "$(printf '%s' "$entry" | jq -r '.tag // "latest"')")
-  printf '%s' "$entry" | jq -c --argjson scan "$scan" '. + {scan: $scan}' >>"$work/external.jsonl"
+  printf '%s' "$scan" >"$work/d-ext-scan.json"
+  printf '%s' "$entry" | jq -c --slurpfile scan "$work/d-ext-scan.json" '. + {scan: $scan[0]}' >>"$work/external.jsonl"
   i=$((i + 1))
 done
 

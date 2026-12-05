@@ -1,0 +1,110 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-05 (Jira SA-9920, epic SA-9801):
+#   (a) no Red Hat image: the Red Hat Ecosystem Catalog lists no OpenBao KMS
+#       plugin. The only OpenBao image there is a partner's server image
+#       (secretz/openbao-ubi), not this plugin;
+#   (b) MPL-2.0: LICENSE at the tag is the repository's only licence file, and
+#       kms/aws/cmd/main.go carries SPDX-License-Identifier: MPL-2.0. Same
+#       licence and same project as OpenBao itself, approved by the owner on
+#       2026-11-28 (docs/licences-tldr.md); this plugin was decided by the
+#       owner on 2026-12-05;
+#   (c) maintained: kms-aws-v0.1.1 released 2026-10-26; the repository's last
+#       commit is from 2026-12-01;
+#   (d) SCO deploys it: OpenBao 2.7 removed the built-in awskms seal, so SCO's
+#       hubs that seal with AWS KMS load this plugin. Today an init container
+#       downloads upstream's build from github.com at every start
+#       (stakater-cloud-gitops-prod eu-1, -nonprod eu-2, chart 0.0.76).
+# Lockfile: go.sum of the repository's one Go module (the root; every plugin
+# is a package in it). No vendor/ directory.
+kind: container
+name: openbao-plugin-kms-aws
+displayName: Stakater build of the OpenBao AWS KMS plugin
+summary: "OpenBao's AWS KMS plugin (awskms seal), rebuilt from source on Red Hat UBI, for an init container to copy"
+description: >-
+  The AWS KMS plugin for OpenBao 2.7 and later, which seal with AWS KMS through it (the awskms seal). The image holds the plugin binary at /openbao-plugin-kms-aws; run as an init container, it copies the binary into /openbao/plugins, a volume OpenBao reads as its plugin_directory. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [openbao, kms, aws, seal, plugin]
+
+upstream:
+  repo: https://github.com/openbao/openbao-plugins
+  # renovate: datasource=github-tags depName=openbao/openbao-plugins
+  version: kms-aws-v0.1.1
+  commit: 229bc6b32bc58a1fe971a50edbfef534ad59efe8   # tag must dereference to this (ADR-003)
+  # MPL-2.0 is not on the list ADR-002 rule 1(b) admits without sign-off. Same
+  # licence and project as OpenBao (approved by the owner, 2026-11-28); what
+  # it asks of us is in docs/licences-tldr.md. We change no upstream file.
+  license: MPL-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root holds every plugin of the repository; only kms/aws/cmd is built.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.60.0 in kms-aws-v0.1.1 has one fixable HIGH
+      vulnerability (trivy, first CI run of this image, 2026-12-05; grype did
+      not report it). Bumped to v0.62.0; the other golang.org/x modules move
+      with it because x/net v0.62.0 requires them. Upstream's main already
+      requires x/net v0.62.0 (2026-12-05), not yet in a kms-aws release: drop
+      this at the next one.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.62.0
+      - golang.org/x/crypto v0.57.0 -> v0.58.0
+      - golang.org/x/sync v0.23.0 -> v0.24.0
+      - golang.org/x/sys v0.48.0 -> v0.49.0
+      - golang.org/x/term v0.46.0 -> v0.47.0
+      - golang.org/x/text v0.42.0 -> v0.43.0
+      - golang.org/x/tools v0.49.0 -> v0.51.0
+    upstreamPR: none needed   # upstream's main already carries the bump; it ships with the next kms-aws release
+
+# Differences from upstream's image (ghcr.io/openbao/openbao-plugin-kms-aws,
+# FROM scratch, the plugin as its entrypoint), on purpose:
+#   - UBI minimal in place of scratch, for cp: the image is run as an init
+#     container that copies the plugin into OpenBao's plugin directory, which
+#     a scratch image cannot do. The binary keeps upstream's path and name.
+#   - The entrypoint is that copy: cp -f /openbao-plugin-kms-aws, by default
+#     into /openbao/plugins/. -f replaces the read-only copy an earlier run of
+#     the init container left in the same pod (SA-10000); a caller that also
+#     passes -f in its arguments (GNU cp takes it there too) still works. The
+#     plugin itself cannot run alone.
+#   - The sha256 of the binary is our build's, not upstream's: a plugin stanza
+#     that pins sha256sum must use ours.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments. They
+  # are the copy's destination: the binary is copied to /tmp.
+  command: ["/tmp/"]
+  version:
+    none: >-
+      The plugin has no version flag: run by hand with --version, version,
+      -version or --help, it prints go-plugin's "This binary is a plugin.
+      These are not meant to be executed directly." and exits 1 (upstream's
+      darwin_arm64 build of kms-aws-v0.1.1, tried 2026-12-05). KMS plugins
+      have no version variable either: upstream's Makefile sets
+      kms/aws.pluginVersion, a package that does not exist (main is
+      kms/aws/cmd), so nothing is compiled in.
+
+# Smoke test: smoke/deploy.sh runs our OpenBao (OPENBAO_IMAGE in tools.env) as
+# a pod under restricted pod security, with this image as its init container,
+# as SCO's chart does. functional/test.bats then proves OpenBao starts the
+# plugin from that copy.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-05: a rebuild of open-source software (MPL-2.0) on UBI, which SCO's
+# OpenBao hubs pull without credentials.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO's OpenBao hubs that seal with AWS KMS (SA-9920)

@@ -26,6 +26,9 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      statuses: write # a dispatched run reports on its commit, below
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -35,3 +38,15 @@ jobs:
           persist-credentials: false
       - name: make verify
         run: make verify
+      # A run started by workflow_dispatch (the publish run's approve job, the
+      # re-scan) is shown on no pull request: GitHub links only pull_request
+      # runs to one, and those are held for approval when a workflow opened
+      # the pull request (SA-9930). A commit status on the same commit shows.
+      - name: Report on the commit
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$STATE" -f context="verify (dispatched)" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null

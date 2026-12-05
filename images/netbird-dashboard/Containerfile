@@ -1,0 +1,171 @@
+# Stakater build of the NetBird dashboard: rebuilt from upstream source on Red Hat UBI.
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
+# Hermeto-prefetches the npm packages of package-lock.json into ./hermeto-output,
+# then builds with the network off.
+# Base images are parameterised and digest-pinned (ADR-004). The runtime base is
+# Red Hat's nginx, not ubi-minimal: the site needs a web server and the factory
+# cannot build nginx (ADR-004 rev 3, story J.1).
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/nginx-126
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/nginx-126
+ARG BASE_TAG=latest@sha256:64d15703c6b7929fc2c46f25cb98b27f47b17daccd769ef784a729e142567952
+
+########## build stage (not shipped) ##########
+# Node 24, as upstream's package.json (engines) and release workflow ask; the
+# same pinned image as images/prometheus. Debian (glibc): Hermeto prefetches
+# every platform's native packages (Next.js' compiler, Tailwind's), and the
+# glibc ones are used here.
+FROM docker.io/library/node:24.21.0-bookworm@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0 AS build
+# renovate: datasource=github-tags depName=netbirdio/dashboard
+ARG UPSTREAM_VERSION=v2.100.0
+ARG UPSTREAM_COMMIT=d189556664bb0445495b49f0e656d330d81013da
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+WORKDIR /src
+ENV NEXT_TELEMETRY_DISABLED=1
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# No network here: the packages come from the Hermeto output (inject-files
+# pointed package-lock.json at the local tarballs). Install scripts are off;
+# upstream turns off the few its packages have (package.json allowScripts).
+# Then upstream's release build (its build_and_push workflow): an empty local
+# configuration file, which the code names but production does not use, and
+# next build + postbuild into out/, with the tag as the version. The IronRDP
+# download of that workflow is left out (image.yaml). Last, upstream's own
+# list of the licence texts of every package bundled into the site.
+RUN . /tmp/hermeto.env && \
+    npm ci --offline --ignore-scripts --no-audit --no-fund && \
+    echo '{}' > .local-config.json && \
+    NEXT_PUBLIC_DASHBOARD_VERSION="${UPSTREAM_VERSION}" npm run build && \
+    test -f out/index.html && \
+    mkdir -p /out/licenses && \
+    node docker/third-party-licenses.mjs >/out/licenses/THIRD-PARTY-LICENSES.txt
+# Upstream's nginx files and start-up script, with their paths moved to /tmp,
+# the one writable place (the image runs with a read-only root filesystem).
+# The edits are those of upstream's own Dockerfile.ubi (port 8080, no "user"
+# line) plus the paths; the build fails if any old path is left, so a change
+# upstream is noticed and not silently half-applied.
+# At each start, /usr/local/bin/netbird-dashboard-prepare copies the site and
+# the per-site configuration from /opt/netbird-dashboard to /tmp, fresh, and
+# runs its arguments: by default upstream's start-up script, which writes the
+# configuration into them and then runs nginx.
+RUN mkdir -p /out/rootfs/opt/netbird-dashboard/http.d /out/rootfs/etc/nginx /out/rootfs/usr/local/bin && \
+    cp -R out /out/rootfs/opt/netbird-dashboard/html && \
+    cp docker/default.conf docker/rootless.conf /out/rootfs/opt/netbird-dashboard/http.d/ && \
+    cp docker/nginx.conf /out/rootfs/etc/nginx/netbird.conf && \
+    cp docker/init_react_envs.sh /out/rootfs/usr/local/init_react_envs.sh && \
+    sed -i -e 's/listen 80 default_server;/listen 8080 default_server;/' \
+      -e 's/listen \[::\]:80 default_server;/listen [::]:8080 default_server;/' \
+      -e 's|/usr/share/nginx/html|/tmp/netbird-dashboard/html|g' \
+      /out/rootfs/opt/netbird-dashboard/http.d/default.conf && \
+    sed -i -e '/^user nginx;$/d' \
+      -e 's|include /etc/nginx/http.d/\*.conf;|include /tmp/netbird-dashboard/http.d/*.conf;|' \
+      /out/rootfs/etc/nginx/netbird.conf && \
+    sed -i -e 's|/usr/share/nginx/html|/tmp/netbird-dashboard/html|g' \
+      -e 's|/etc/nginx/http.d/|/tmp/netbird-dashboard/http.d/|g' \
+      /out/rootfs/usr/local/init_react_envs.sh && \
+    if grep -rnE '/usr/share/nginx/html|/etc/nginx/http\.d|^user |listen (\[::\]:)?80 ' \
+      /out/rootfs/opt/netbird-dashboard/http.d /out/rootfs/etc/nginx/netbird.conf /out/rootfs/usr/local/init_react_envs.sh; then \
+      echo "upstream's nginx files or start-up script changed: the edits above no longer cover them" >&2; exit 1; \
+    fi && \
+    grep -q 'listen 8080 default_server;' /out/rootfs/opt/netbird-dashboard/http.d/default.conf && \
+    grep -q 'include /tmp/netbird-dashboard/http.d/\*.conf;' /out/rootfs/etc/nginx/netbird.conf && \
+    grep -q '/tmp/netbird-dashboard/http.d/default.conf' /out/rootfs/usr/local/init_react_envs.sh && \
+    printf '%s\n' \
+      '#!/bin/bash' \
+      '# Stakater build of the NetBird dashboard: the root filesystem is read-only, so' \
+      '# the site and nginx'"'"'s per-site files are copied to /tmp, fresh on every start,' \
+      '# where upstream'"'"'s start-up script writes the configuration into them.' \
+      'set -euo pipefail' \
+      'rm -rf /tmp/netbird-dashboard /tmp/nginx' \
+      'mkdir -p /tmp/nginx' \
+      'cp -R /opt/netbird-dashboard /tmp/netbird-dashboard' \
+      'chmod -R u+w /tmp/netbird-dashboard' \
+      'exec "$@"' \
+      >/out/rootfs/usr/local/bin/netbird-dashboard-prepare && \
+    chmod 0555 /out/rootfs/usr/local/bin/netbird-dashboard-prepare /out/rootfs/usr/local/init_react_envs.sh && \
+    chmod -R a+rX,go-w /out/rootfs/opt/netbird-dashboard /out/rootfs/etc/nginx/netbird.conf && \
+    printf '%s\n' \
+      "This image is the NetBird dashboard, licensed under the GNU Affero General Public License v3.0." \
+      "It was built by Stakater from the upstream source, unmodified; only its nginx files and start-up script were moved to other paths." \
+      "" \
+      "Source: https://github.com/netbirdio/dashboard at commit ${UPSTREAM_COMMIT} (tag ${UPSTREAM_VERSION})" \
+      "How it was built: https://github.com/stakater/hardened-images/tree/main/images/netbird-dashboard" \
+      >/out/licenses/SOURCE
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=netbirdio/dashboard
+ARG UPSTREAM_VERSION=v2.100.0
+ARG UPSTREAM_COMMIT=d189556664bb0445495b49f0e656d330d81013da
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. The base is an s2i image: its usage, exposed services and s2i
+# script labels would describe it, not this image, so they are overridden.
+LABEL name="stakater/netbird-dashboard" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="NetBird dashboard rebuilt from source on Red Hat UBI" \
+      description="The NetBird dashboard is the web interface of a NetBird private network: it shows and manages its peers, users, groups, access policies, routes and DNS through the NetBird management server's API. This image serves it with Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of the NetBird dashboard" \
+      io.k8s.description="The NetBird dashboard is the web interface of a NetBird private network: it shows and manages its peers, users, groups, access policies, routes and DNS through the NetBird management server's API. This image serves it with Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="netbird,vpn,wireguard,networking,dashboard,web-ui" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.s2i.scripts-url="" \
+      io.s2i.scripts-url="" \
+      usage="Set the dashboard's configuration in the environment (AUTH_AUTHORITY, AUTH_CLIENT_ID, AUTH_AUDIENCE, AUTH_SUPPORTED_SCOPES, USE_AUTH0, NETBIRD_MGMT_API_ENDPOINT), mount a writable volume at /tmp, and do not override the command" \
+      org.opencontainers.image.title="Stakater build of the NetBird dashboard" \
+      org.opencontainers.image.description="The NetBird dashboard is the web interface of a NetBird private network: it shows and manages its peers, users, groups, access policies, routes and DNS through the NetBird management server's API. This image serves it with Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/netbird-dashboard" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/netbird-dashboard" \
+      com.stakater.upstream.repo="https://github.com/netbirdio/dashboard" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Red Hat certification: /licenses (HasLicense). The dashboard's licence
+# (AGPL-3.0), the licence texts of the packages bundled into the site, and
+# where the source of this build is.
+COPY --from=build /src/LICENSE /licenses/LICENSE
+COPY --from=build /out/licenses/ /licenses/
+
+# The site, nginx's configuration (a new file: no file of the base's RPMs is
+# changed), upstream's start-up script and the prepare step above. Read-only;
+# owned by root.
+COPY --from=build /out/rootfs/ /
+
+WORKDIR /opt/netbird-dashboard
+EXPOSE 8080
+# As upstream: nginx stops at once on SIGINT.
+STOPSIGNAL SIGINT
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+USER 1001
+
+ENTRYPOINT ["/usr/local/bin/netbird-dashboard-prepare"]
+CMD ["/usr/local/init_react_envs.sh", "/usr/sbin/nginx", "-c", "/etc/nginx/netbird.conf", "-e", "/dev/stderr", "-g", "pid /tmp/nginx.pid;"]

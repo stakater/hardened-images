@@ -12,7 +12,9 @@
 # modules of three published images, and in one more, that trivy did not; and
 # trivy reported one in another image that grype did not (ADR-008 rev 3).
 # Both always run, so one run shows everything there is to fix.
-# The VEX file itself is checked first (scripts/check-vex.sh).
+# A scanner that could not run (say, its database download failed) is retried
+# three times with backoff, then fails the gate as "could not run", apart from
+# findings (SA-9931). The VEX file itself is checked first (scripts/check-vex.sh).
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -56,23 +58,53 @@ else
   vex_flag=()
 fi
 
-set +e
-"$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.trivy-cache:/root/.cache/trivy" ${vex[@]+"${vex[@]}"} "$TRIVY_IMAGE" \
-  image --input /ev/image.tar --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH \
-  --exit-code 1 --no-progress ${vex_flag[@]+"${vex_flag[@]}"} | tee "$EV/trivy.txt"
-trivy_rc=${PIPESTATUS[0]}
-# grype: fixable findings only, failing from high upwards (high and critical).
-"$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
-  docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} | tee "$EV/grype.txt"
-grype_rc=${PIPESTATUS[0]}
-set -e
+# scan <report> <command...>: runs one scanner into <report>. Both scanners
+# exit 2 for findings (grype always, trivy by --exit-code 2) and 1 or more
+# for anything else: the scan could not run, most often because the
+# vulnerability database download failed. That is retried with backoff
+# (SA-9931); findings are not.
+ATTEMPTS=3
+scan() {
+  local report=$1 attempt=1 rc
+  shift
+  while :; do
+    "$@" | tee "$report"
+    rc=${PIPESTATUS[0]}
+    case $rc in 0 | 2) return "$rc" ;; esac
+    [ "$attempt" -lt "$ATTEMPTS" ] || return "$rc"
+    echo "scan-image: ${report##*/} attempt $attempt of $ATTEMPTS could not run (exit $rc); retrying in $((attempt * ${SCAN_RETRY_SECONDS:-30}))s" >&2
+    sleep $((attempt * ${SCAN_RETRY_SECONDS:-30}))
+    attempt=$((attempt + 1))
+  done
+}
 
-failed=""
-[ "$trivy_rc" -eq 0 ] || failed="trivy (see $EV/trivy.txt)"
-[ "$grype_rc" -eq 0 ] || failed="${failed:+$failed and }grype (see $EV/grype.txt)"
-if [ -n "$failed" ]; then
-  echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found, or the scan failed, according to $failed." >&2
+trivy_rc=0
+scan "$EV/trivy.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.trivy-cache:/root/.cache/trivy" ${vex[@]+"${vex[@]}"} "$TRIVY_IMAGE" \
+  image --input /ev/image.tar --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH \
+  --exit-code 2 --no-progress ${vex_flag[@]+"${vex_flag[@]}"} || trivy_rc=$?
+# grype: fixable findings only, failing from high upwards (high and critical).
+grype_rc=0
+scan "$EV/grype.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
+  docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} || grype_rc=$?
+
+# A scan that could not run and a scan that found something both fail the
+# gate, but they are said apart: the first is re-run, the second is fixed.
+found=""
+failed=0
+for s in trivy:$trivy_rc grype:$grype_rc; do
+  case ${s#*:} in
+    0) ;;
+    2) found="${found:+$found and }${s%%:*} (see $EV/${s%%:*}.txt)" ;;
+    *)
+      echo "scan-image: ${s%%:*} could not run after $ATTEMPTS attempts (exit ${s#*:}; e.g. its vulnerability database download failed). This is not a finding: re-run the job." >&2
+      failed=1
+      ;;
+  esac
+done
+if [ -n "$found" ]; then
+  echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found by $found." >&2
   echo "scan-image: fix by bumping the base digest or a dependency (ADR-002 rule 2), or record an OpenVEX exception (ADR-008 §6)." >&2
-  exit 1
+  failed=1
 fi
+[ "$failed" -eq 0 ] || exit 1
 echo "scan-image: no fixable CRITICAL or HIGH vulnerabilities, by trivy and by grype. Evidence in $EV" >&2

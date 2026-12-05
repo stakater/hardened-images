@@ -84,7 +84,7 @@ through a normal PR. A change to the pipeline, the rules or an ADR needs a story
 | `/add-image` | Adding a new upstream project to the factory | `.claude/skills/add-image/SKILL.md` |
 | `/fix-cve` | The CVE gate or the re-scan reports a vulnerability in an image | `.claude/skills/fix-cve/SKILL.md` |
 | Daily re-scan | Scans the newest published release of every image, keeps one issue per image, and opens a fix pull request on branch `auto/fix-<image>`. It never merges | `.github/workflows/rescan.yaml`, `scripts/auto-fix.sh` |
-| Approved list after a publish | Opens one pull request adding the digests a publish run released to `approved/images.yaml`, on branch `auto/approved-<run id>`. It never merges; a person reviews (ADR-011) | `.github/workflows/publish.yaml` (job `approve`), `scripts/approved-add.sh` |
+| Approved list after a publish | Adds the digests a publish run released to `approved/images.yaml` on branch `auto/approved`: one rolling pull request that later runs add to, never one per run. It never merges; a person reviews (ADR-011) | `.github/workflows/publish.yaml` (job `approve`), `scripts/approved-pr.sh`, `scripts/approved-add.sh` |
 | Daily re-test | Runs the smoke test and the functional test on the newest **published** release of every image, without rebuilding, and keeps one issue per image that fails (ADR-010) | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/report-test.sh` |
 | Verify hook | Runs `make verify` after every edit to a checked file, so an unverified change cannot be called done | `.claude/settings.json`, `scripts/verify-hook.sh` |
 
@@ -232,7 +232,8 @@ stacks/<name>/images, test.sh  images that only work together, and the test that
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), report <in-use file>
-scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry); publish.yaml's approve job runs it and opens the pull request on auto/approved-<run id>
+scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry)
+scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources, dependency-only patches, drops upstream's vendor/ when image.yaml says so

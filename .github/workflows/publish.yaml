@@ -118,16 +118,17 @@ jobs:
           HISTORY_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             scripts/history-push.sh "$RUNNER_TEMP/records"
 
-  # Story A.2: opens one pull request that adds this run's published digests
-  # to approved/images.yaml (ADR-011). A person reviews and merges it; this job
-  # never merges. It runs no image: it edits one file and opens the request.
+  # Story A.2: adds this run's published digests to approved/images.yaml
+  # (ADR-011) through one rolling pull request (SA-9930). A person reviews
+  # and merges it; this job never merges. It runs no image: it edits one file
+  # and opens or adds to the request.
   approve:
     needs: [changed, publish]
     if: ${{ always() && needs.changed.outputs.dirs != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write # push the auto/approved-<run id> branch
+      contents: write # push the auto/approved branch
       pull-requests: write # open its pull request
       actions: write # start verify on that branch: a PR opened by a workflow does not start it (owner, 2026-12-04)
     steps:
@@ -145,59 +146,14 @@ jobs:
           pattern: published-*
           merge-multiple: true
           path: ${{ runner.temp }}/published
-      - name: Add the published digests
-        id: add
-        env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          [ -d "$RUNNER_TEMP/published" ] || { echo "Nothing was published."; exit 0; }
-          names=""
-          {
-            echo "The publish run $RUN_URL released these images to GHCR:"
-            echo
-            echo "| Image | Tag | Digest |"
-            echo "|---|---|---|"
-          } > "$RUNNER_TEMP/pr.md"
-          for f in "$RUNNER_TEMP"/published/*; do
-            read -r name digest tag < "$f"
-            scripts/approved-add.sh "$name" "$digest" "$tag"
-            names="${names:+$names, }$name"
-            echo "| \`$name\` | \`$tag\` | \`$digest\` |" >> "$RUNNER_TEMP/pr.md"
-          done
-          {
-            echo
-            echo "\`scripts/approved-add.sh\` added each digest to its factory entry in \`approved/images.yaml\`. Older digests stay approved until someone removes them (ADR-011, story A.2)."
-            echo
-            echo "**Review before merging: a merge approves these digests for Stakater products.** \`verify\` is started on this branch by the run that opened it."
-          } >> "$RUNNER_TEMP/pr.md"
-          if git diff --quiet -- approved/images.yaml; then
-            echo "The list already has every digest; no pull request."
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "names=$names" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Push the branch and open the pull request
-        if: ${{ steps.add.outputs.changed == 'true' }}
+      # One rolling pull request on auto/approved, never one per run
+      # (SA-9930): approved-pr.sh adds this run's digests on top of the open
+      # one, retries when a parallel run pushed first, and starts verify.
+      - name: Add the published digests to the approved-list pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          NAMES: ${{ steps.add.outputs.names }}
-          BRANCH: auto/approved-${{ github.run_id }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q -b "$BRANCH"
-          git add -- approved/images.yaml
-          git commit -q -m "Approved list: add $NAMES releases
-
-          Added by publish run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-          with scripts/approved-add.sh (story A.2). Not reviewed by a person yet."
-          # The branch belongs to this run; a re-run of it replaces the branch.
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
-          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')" ]; then
-            gh pr create --head "$BRANCH" --base main \
-              --title "Approved list: add $NAMES releases" \
-              --body-file "$RUNNER_TEMP/pr.md" ||
-              echo "::warning title=Pull request not opened::Branch $BRANCH is pushed, but the pull request could not be opened. Is 'Allow GitHub Actions to create and approve pull requests' enabled (docs/setup.md 2a)?"
-          fi
-          # A pull request opened with this run's token starts no workflow; start verify on it, as the re-scan does.
-          gh workflow run verify --ref "$BRANCH" || echo "::warning title=verify not started::run it on $BRANCH by hand"
+          REMOTE_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            scripts/approved-pr.sh "$RUNNER_TEMP/published"

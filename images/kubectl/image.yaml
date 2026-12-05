@@ -16,7 +16,7 @@ name: kubectl
 displayName: Stakater build of kubectl
 summary: "kubectl with a shell, rebuilt from source on Red Hat UBI"
 description: >-
-  kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+  kubectl, the Kubernetes command line, with bash and the usual text tools, for jobs and hooks that script against the Kubernetes API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. HOME is /tmp: on a read-only root filesystem, mount an emptyDir on /tmp so kubectl can keep its cache.
 
 # io.openshift.tags (ADR-009): what people search the catalog for.
 tags: [kubectl, kubernetes, cli, jobs]

@@ -55,16 +55,18 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
 
-**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 33 of 35 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
+**Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 35 of 37 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
 Images:
 
 | Image | Upstream | Builds and passes checks | Staging (GHCR) | Red Hat (certified) |
 |---|---|---|---|---|
 | `openbao` | openbao/openbao (server and command line; **no web UI**) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/openbao`, public by declaration; nothing published yet | No component yet |
+| `openbao-plugin-kms-aws` | openbao/openbao-plugins, `kms/aws` (MPL-2.0): OpenBao 2.7's AWS KMS seal plugin, for an init container to copy into OpenBao's plugin directory (SA-9920). From `-2` its copy overwrites (`cp -f`), so a restarted init container no longer fails on the read-only copy it left (SA-10000) | Yes | `ghcr.io/stakater/ubi/openbao-plugin-kms-aws`, public by declaration; `kms-aws-v0.1.1-1` published 2026-12-05 | No component yet |
 | `netbird-signal` | netbirdio/netbird, signal server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-signal`, public by declaration; nothing published yet | No component yet |
 | `netbird-relay` | netbirdio/netbird, relay server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-relay`, public by declaration; nothing published yet | No component yet |
 | `netbird-management` | netbirdio/netbird, management server (AGPL-3.0; built with cgo) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-management`, public by declaration; nothing published yet | No component yet |
+| `netbird-dashboard` | netbirdio/dashboard, the web UI (AGPL-3.0; JavaScript only, built with npm, served by Red Hat's `ubi9/nginx-126`; story J.1). Without the prebuilt IronRDP bundle, so no RDP in the browser | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-dashboard`, public by declaration (owner, 2026-12-05); nothing published yet | No component yet |
 | `provider-kubernetes` | crossplane-contrib/provider-kubernetes, a **Crossplane package** (`kind: xpkg`) | Yes, on its pull request (2026-11-29): installed by Crossplane 2.5.0, both scanners clean, preflight dry run passed | `ghcr.io/stakater/ubi/provider-kubernetes`, public by declaration; nothing published yet | No component yet. ⚠️ Not known whether Red Hat accepts a Crossplane package as an operand |
 | `function-auto-ready` | crossplane-contrib/function-auto-ready, a Crossplane function (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-auto-ready`, public by declaration; nothing published yet | No component yet |
 | `function-environment-configs` | crossplane-contrib/function-environment-configs, a Crossplane function (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-environment-configs`, public by declaration; nothing published yet | No component yet |
@@ -387,7 +389,7 @@ On a merge to `main` that touches an image (`publish.yaml`), the same job contin
 
 If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the run says what is missing and stops after stage 1.
 
-**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh` and opens one pull request, on `auto/approved-<run id>`. A person reviews and merges it (ADR-011, story A.2).
+**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh`, through `scripts/approved-pr.sh`: one rolling pull request on `auto/approved`, which later runs add to (each as a comment) until it is merged, never one per run. It starts `verify` on the branch, which reports as the status `verify (dispatched)`. A person reviews and merges it (ADR-011, story A.2, SA-9930).
 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 

@@ -211,6 +211,24 @@ images:
     repository: ghcr.io/stakater/ubi/traefik
     dmap:
       "sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4": ["v3.8.0-1"]
+  - name: cert-manager-cainjector
+    purpose: "cert-manager CA injector rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/cert-manager-cainjector
+    dmap:
+      "sha256:988582a6a21e8d7ff8abee866acf5e64b40d00192e711a4576367ddd37b9067e": ["v1.21.3-1"]
+  - name: cert-manager-controller
+    purpose: "cert-manager controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/cert-manager-controller
+    dmap:
+      "sha256:f3c745da53a9fb0dc78e41fdba6664b79e681a8ba3001cd6527490d6bec13dd1": ["v1.21.3-1"]
+  - name: cert-manager-webhook
+    purpose: "cert-manager webhook rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/cert-manager-webhook
+    dmap:
+      "sha256:93807e437a232d5771167cd9e2a31dcb6d662f41bc94042e9993f58219e2b4d1": ["v1.21.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

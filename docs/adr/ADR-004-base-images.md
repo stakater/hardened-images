@@ -1,7 +1,7 @@
 # ADR-004: Parameterised, digest-pinned base images
 
-- **Status:** Accepted. Revision 2, 2026-11-25. v1 is in `archive/`.
-- **References:** Iron Bank `BASE_REGISTRY/BASE_IMAGE/BASE_TAG` rule; Renovate `pinDigests` (see `docs/references.md` §1)
+- **Status:** Accepted. Revision 3, 2026-12-04 (a UBI application image as the runtime base, for a server the factory cannot build; story J.1). Revision 2, 2026-11-25. Earlier revisions are in `archive/`.
+- **References:** Iron Bank `BASE_REGISTRY/BASE_IMAGE/BASE_TAG` rule; Renovate `pinDigests` (see `docs/references.md` §1); Red Hat's UBI nginx images and NetBird's own `Dockerfile.ubi` (§18)
 
 ## Decision
 
@@ -20,6 +20,7 @@ FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 - Renovate keeps the digest current and **automerges UBI digest bumps after green CI**. This is the one exception to factory-team review (ADR-002 rule 6) and the only route for runtime-OS CVE fixes (ADR-003 §5). Each automerged bump is a new release of the image (ADR-002 rule 3).
 - **Which UBI:** `ubi9/ubi-minimal` by default. `ubi9/ubi-micro` when the binary is static and needs no shell or package manager, proven with preflight and a start-up test. Every RPM in the base is something we patch under the SLA, so a static Go binary should be considered for `ubi-micro` when it is admitted. **`ubi-micro` ships no CA bundle** (checked 2026-11-25 against the image contents; `ubi-minimal` ships one), so it only suits binaries that make no outbound TLS connections. OpenCost calls cloud pricing APIs and stays on `ubi-minimal`.
 - A UBI base is mandatory for certification.
+- **A UBI application image, when the image must run a server the factory cannot build.** NetBird's dashboard (story J.1) is static files that need a web server; the factory builds Go and JavaScript, not nginx (C), and installing the nginx RPM in the build would need the network (ADR-003 §5). Such an image takes Red Hat's UBI image of that server as its base, from `registry.access.redhat.com` (no login), pinned and refreshed like `ubi-minimal`: first `ubi9/nginx-126`. Its digest bumps should be automerged the same way; ⚠️ not yet: that is one line in `renovate.json`, left to a pull request of its own because a change there rebuilds every image (story DX.3). Until then a person merges them. The base's own files are not changed (preflight `HasModifiedFiles`); the image adds its configuration as new files, and its labels override the base's that would mislead (`usage`, `io.openshift.expose-services`, the s2i script URLs). Cost: these images are larger (`ubi9/nginx-126`: 311 RPMs, with Python, Perl and dnf, against 111 in `ubi-minimal`, counted from Red Hat's catalog on 2026-12-04), and every RPM is ours to patch through base bumps. Red Hat's hardened `hi/nginx` is far smaller (nginx 1.30, 46 RPMs) but has no `envsubst`, which NetBird's start-up script needs, and is a Hummingbird image, not UBI (⚠️ not tried with preflight); re-check when either changes.
 
 ### Build-stage base (not shipped)
 - Language toolchain images (e.g. `docker.io/library/golang`) are allowed because they are not shipped.

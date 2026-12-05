@@ -138,12 +138,13 @@ workflow changes it. Without it:
 
 - the daily re-scan still opens its issue and pushes the fix branch
   `auto/fix-<image>`, but cannot open the pull request, and says so in the run;
-- the publish run still pushes `auto/approved-<run id>` with the new digests
+- the publish run still pushes `auto/approved` with the new digests
   for `approved/images.yaml` (story A.2), but cannot open its pull request,
   and says so in the run.
 
 Neither workflow merges. A pull request opened by a workflow does not start
-`verify`; run it on the branch by hand, or close and reopen the pull request.
+`verify` by itself (its run waits for approval); both workflows start it on the
+branch, and it reports on the pull request as the status `verify (dispatched)`.
 
 ## 3. Protect `main`
 

@@ -106,6 +106,12 @@
       "description": "Upstream bumps need a human: check go.mod Go version, licence, NOTICE changes",
       "matchDatasources": ["github-tags", "github-releases"],
       "automerge": false
+    },
+    {
+      "description": "openbao/openbao-plugins tags every plugin in one repository (kms-aws-v0.1.1, kms-pkcs11-v0.4.0, ...). images/openbao-plugin-kms-aws follows only the kms-aws tags",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["openbao/openbao-plugins"],
+      "versioning": "regex:^kms-aws-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     }
   ]
 }
