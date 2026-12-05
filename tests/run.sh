@@ -2693,6 +2693,14 @@ expect_pass "site-data: an image with no recorded run says none, not passed" \
   sdh '.images[] | select(.name=="listed") | .tests.status == "none" and (.tests | has("last") | not)'
 expect_pass "site-data: without a history (offline), the tests are unknown" \
   sdq '[.images[].tests.status] == ["unknown","unknown"]'
+# Large values (a full scan, the whole test history, an external image's scan)
+# must reach jq through files: on the command line they hit ARG_MAX ("Argument
+# list too long"), which broke the site on 2026-12-05 once Vector's scan grew.
+site_large_values_by_file() {
+  # The details' sbom and full scan, the history runs, and an external image's scan.
+  ! grep -nE -- '--argjson sbom |--argjson runs |jq -n --argjson container .*--argjson scan|--argjson scan "\$scan" .\. \+ \{scan' "${1:-scripts/site-data.sh}"
+}
+expect_pass "site-data: large values reach jq through files, not the command line" site_large_values_by_file
 
 # ------------------------------------------------- platform-info.sh
 # What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
