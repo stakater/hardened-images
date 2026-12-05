@@ -58,10 +58,8 @@ deviations:
       Hermeto's npm fetcher prefetches it. When upstream moves to another pnpm,
       the build fails until this patch is regenerated; when upstream pins the
       checksum, the build fails until this becomes a decision 11 deviation.
-    # The pull request at openbao/openbao that adds "+sha512.<hex>" to
-    # packageManager. A person opens it (upstream forbids AI-written PRs); rule
-    # 24 fails until this is its link.
-    upstreamPR: TODO-link-to-openbao-pull-request
+    # Optional under ADR-003 rev 10 (owner's decision 2026-12-05, SA-9948).
+    upstreamPR: none; our lockfile pins 10.34.4 with the npm registry's integrity, and upstream's CI installs pnpm by version alone
 
 # Differences from upstream's image, on purpose:
 #   - The web UI is built here from source, with the network off, and compiled

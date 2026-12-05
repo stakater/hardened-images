@@ -360,11 +360,13 @@ while IFS= read -r dev; do
     err 24 "tool $tool: set checksum to where upstream pins the tool's checksum (for example webui/package.json packageManager)"
   if [ "$(d .checksum)" = npm-registry-integrity ]; then
     # Temporary exception (ADR-003 rev 10): upstream names the tool by exact
-    # version only. Our lockfile pins it with the registry's integrity, the
-    # build checks the version against packageManager, and the upstream pull
-    # request that adds the checksum is linked; it ends when upstream merges it.
-    [[ "$(d .upstreamPR)" =~ ^${repo%/}/pull/[0-9]+$ ]] ||
-      err 24 "tool $tool: checksum npm-registry-integrity needs upstreamPR, a link to the pull request at $repo that pins the tool's checksum (ADR-003 rev 10)"
+    # version only. Our lockfile pins it with the registry's integrity and the
+    # build checks the version against packageManager; it ends when upstream
+    # pins the checksum. An upstream pull request is optional: upstreamPR may
+    # be absent, "none" with a reason, or its link, but not a placeholder.
+    pr=$(d .upstreamPR)
+    [ -z "$pr" ] || [[ "$pr" =~ ^none ]] || [[ "$pr" =~ ^${repo%/}/pull/[0-9]+$ ]] ||
+      err 24 "tool $tool: upstreamPR must be absent, 'none' with a reason, or a link to the pull request at $repo that pins the tool's checksum (ADR-003 rev 10)"
     if ! grep -qsF "\"resolved\": \"https://registry.npmjs.org/$pkg/-/${pkg##*/}-$ver.tgz\"" "$DIR/$(d .patch)" ||
       ! grep -qsE '"integrity": "sha512-[A-Za-z0-9+/]+={0,2}"' "$DIR/$(d .patch)"; then
       err 24 "tool $tool: our lockfile ($(d .patch)) must pin $pkg $ver from registry.npmjs.org with its sha512 integrity"
