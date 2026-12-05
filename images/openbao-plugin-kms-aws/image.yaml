@@ -69,8 +69,11 @@ deviations:
 #   - UBI minimal in place of scratch, for cp: the image is run as an init
 #     container that copies the plugin into OpenBao's plugin directory, which
 #     a scratch image cannot do. The binary keeps upstream's path and name.
-#   - The entrypoint is that copy: cp /openbao-plugin-kms-aws, by default into
-#     /openbao/plugins/. The plugin itself cannot run alone.
+#   - The entrypoint is that copy: cp -f /openbao-plugin-kms-aws, by default
+#     into /openbao/plugins/. -f replaces the read-only copy an earlier run of
+#     the init container left in the same pod (SA-10000); a caller that also
+#     passes -f in its arguments (GNU cp takes it there too) still works. The
+#     plugin itself cannot run alone.
 #   - The sha256 of the binary is our build's, not upstream's: a plugin stanza
 #     that pins sha256sum must use ours.
 test:

@@ -221,6 +221,15 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** `protoc` and `cmake` built from pinned sources inside the offline build (ADR-003 decision 13 b; ⚠️ no reference does exactly this).
 
+## 18. A static web UI on Red Hat's nginx (added 2026-12-04, story J.1)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| NetBird's `docker/Dockerfile.ubi` and `docker/Dockerfile.rootless` (netbirdio/dashboard v2.100.0, read 2026-12-04) | The dashboard's static export, served by nginx on UBI 9 as UID 10001 in group 0, port 8080, temp paths in `/tmp/nginx`; the start-up script as entrypoint, nginx as command; nginx's configuration in new files, not RPM-owned ones | The layout, the port, the temp paths, new files for the configuration. Not the in-build `microdnf install` (no network in our build) |
+| Red Hat's `ubi9/nginx-126` (sclorg `nginx-container`), Red Hat Ecosystem Catalog, read 2026-12-04 | A UBI 9 image of nginx 1.26, runs as UID 1001, listens on 8080, documented as a base for serving static content | The runtime base (ADR-004 rev 3) |
+
+**What we add:** the site and nginx's per-site files are read-only in the image and copied to `/tmp` at each start, so the root filesystem stays read-only while upstream's script still edits them; the start-up script, the licence texts of every bundled package, and the source pointer AGPL needs.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
