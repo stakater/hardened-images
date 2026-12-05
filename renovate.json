@@ -96,6 +96,13 @@
       "automerge": false
     },
     {
+      "description": "stakater/actions (SA-9969): one PR per release, moving every action's SHA and version comment together; a human merges after the PR's CI, and watches the push-only workflows (docs/hardened-actions.md)",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["stakater/actions"],
+      "groupName": "stakater/actions",
+      "automerge": false
+    },
+    {
       "description": "Upstream bumps need a human: check go.mod Go version, licence, NOTICE changes",
       "matchDatasources": ["github-tags", "github-releases"],
       "automerge": false
