@@ -108,7 +108,7 @@ Signed off so far: **Hermeto** (GPL-3.0), the factory's own patched build at
 Its complete source is public: upstream's, at the version in the `FROM` line
 of `tools/hermeto/Containerfile`, plus the patches next to it.
 
-### AGPL-3.0 — for example NetBird's management, signal and relay servers
+### AGPL-3.0 — for example NetBird's management, signal and relay servers, and its dashboard
 
 The GPL, plus one clause about networks.
 
@@ -194,6 +194,7 @@ amount of care makes them safe.
 | function-kcl and the KCL engine (kcl-lang/kcl) | Apache-2.0, both | Admitted. ⚠️ The engine's 500-odd Rust crates have their own licences, not checked |
 | NetBird client | BSD-3-Clause | Requested 2026-11-28. Passes; NetBird already publishes a certified client |
 | NetBird management, signal, relay | AGPL-3.0 | Approved by the owner on 2026-11-28. To be optional where a product installs it at a customer's |
+| NetBird dashboard | AGPL-3.0 (⚠️ the repository does not say "only" or "or later"; recorded as `AGPL-3.0-only`, the narrower reading). Bundles npm packages under their own, mostly permissive, licences; the image carries their texts | Approved by the owner on 2026-12-04, when he asked for the build. To be optional where a product installs it at a customer's |
 
 Sources: the licence texts themselves (spdx.org/licenses), the Mozilla MPL 2.0
 FAQ, and the GNU licence FAQ. ⚠️ No lawyer has reviewed this page.

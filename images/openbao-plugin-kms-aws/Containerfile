@@ -95,6 +95,7 @@ USER 1001
 # The plugin cannot run alone; OpenBao starts it. The image's job is to put it
 # where OpenBao looks: as an init container with OpenBao's plugin volume at
 # /openbao/plugins, it copies the binary there and exits. Another destination
-# is the one argument.
-ENTRYPOINT ["/usr/bin/cp", "/openbao-plugin-kms-aws"]
+# is the one argument. -f: when the init container runs again in the same pod,
+# the earlier copy is read-only (0555), so cp must replace it (SA-10000).
+ENTRYPOINT ["/usr/bin/cp", "-f", "/openbao-plugin-kms-aws"]
 CMD ["/openbao/plugins/"]

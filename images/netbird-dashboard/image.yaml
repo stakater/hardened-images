@@ -1,0 +1,107 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# NetBird's web dashboard, for SCO (story J.1). The first image here with no Go:
+# a Next.js app built to static files with npm, served by Red Hat's nginx
+# (ADR-004 rev 3). The servers it talks to are netbird-management (API) and an
+# OpenID Connect provider.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-04: (a) Red Hat's catalog has no
+# image of the dashboard (NetBird lists only its client and reverse proxy
+# there); (b) AGPL-3.0, approved by the owner on 2026-12-04; (c) v2.100.0 was
+# released on 2026-11-27; (d) SCO deploys it (approved/in-use/sco.yaml).
+kind: container
+name: netbird-dashboard
+displayName: Stakater build of the NetBird dashboard
+summary: "NetBird dashboard rebuilt from source on Red Hat UBI"
+description: >-
+  The NetBird dashboard is the web interface of a NetBird private network: it shows and manages its peers, users, groups, access policies, routes and DNS through the NetBird management server's API. This image serves it with Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [netbird, vpn, wireguard, networking, dashboard, web-ui]
+
+upstream:
+  repo: https://github.com/netbirdio/dashboard
+  # renovate: datasource=github-tags depName=netbirdio/dashboard
+  version: v2.100.0
+  commit: d189556664bb0445495b49f0e656d330d81013da   # tag must dereference to this (ADR-003)
+  # The repository's LICENSE is the AGPL-3.0 text. ⚠️ It does not say "only"
+  # or "or later"; recorded as AGPL-3.0-only, the narrower reading, as for
+  # netbird-management. AGPL is not admitted without sign-off (ADR-002 rule
+  # 1(b)): approved by the owner (Rasheed Amir) on 2026-12-04. As for the
+  # management server, /licenses/SOURCE says where the source of this build
+  # is, and a product that runs it must let its users find that source
+  # (docs/licences-tldr.md).
+  license: AGPL-3.0-only
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the npm packages of
+  # package-lock.json.
+  prefetch: '{"type": "npm", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): none.
+#
+# Differences from upstream's image, on purpose:
+#   - Served by Red Hat's nginx 1.26 (ubi9/nginx-126), not Alpine's nginx with
+#     supervisord and certbot. TLS ends in front of it (SCO's Gateway), so
+#     there is no certificate handling.
+#   - Upstream's release also downloads a prebuilt IronRDP bundle (JavaScript
+#     and WebAssembly from netbirdio/IronRDP) into the site. It is not here:
+#     it would be a binary we did not build (ADR-003 decision 4). The
+#     in-browser RDP client does not load; everything else does.
+#   - Same environment variables and the same start-up script
+#     (docker/init_react_envs.sh) as upstream; port 8080, as upstream's
+#     rootless and UBI images.
+#   - The root filesystem may be read-only: the site and nginx's per-site
+#     files are kept in /opt/netbird-dashboard and copied to /tmp at each
+#     start, where the start-up script writes the configuration into them.
+#     ⚠️ /tmp must be writable (an emptyDir).
+#   - The start-up script is the first word of the command, not the
+#     entrypoint, so that the start-up test can run nginx alone. ⚠️ A
+#     deployment that sets args replaces it, and the dashboard is then served
+#     unconfigured: set env only.
+#   - ⚠️ By default the dashboard loads NetBird's WebAssembly client (for SSH
+#     in the browser) from pkgs.netbird.io; air-gapped, set NETBIRD_WASM_PATH
+#     to a copy inside the network, or that feature does not work. Not tested.
+test:
+  # Start-up test: nginx accepts the configuration the image ships.
+  command: ["/usr/sbin/nginx", "-t", "-c", "/etc/nginx/netbird.conf", "-e", "/dev/stderr", "-g", "pid /tmp/nginx.pid;"]
+  version:
+    none: >-
+      A static web site; there is no program of its own to ask. The version is
+      compiled into its JavaScript (NEXT_PUBLIC_DASHBOARD_VERSION, set to the
+      tag by the build) and shown in the dashboard. nginx reports nginx's.
+  # With no configuration, upstream's start-up script must refuse and say
+  # what is missing (ADR-010, rule 23).
+  badConfig:
+    command: ["/usr/local/init_react_envs.sh", "/usr/sbin/nginx"]
+    message: "AUTH_AUTHORITY or AUTH0_DOMAIN environment variable must be set"
+
+# Smoke test: one pod with the variables the start-up script requires and an
+# empty volume at /tmp. The endpoints are never contacted: the browser would
+# call them, and there is no browser here. functional/test.bats then checks
+# the values reach what the browser is served.
+smoke:
+  port: 8080
+  path: /
+  env:
+    AUTH_AUTHORITY: https://idp.smoke.invalid/oauth2
+    AUTH_CLIENT_ID: netbird-dashboard
+    AUTH_AUDIENCE: netbird-dashboard
+    AUTH_SUPPORTED_SCOPES: openid profile email
+    USE_AUTH0: "false"
+    NETBIRD_MGMT_API_ENDPOINT: https://management.smoke.invalid
+  writable: [/tmp]
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-05: a rebuild of open-source (AGPL-3.0) software on UBI, like the
+# NetBird servers.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO: NetBird's web UI (owner, 2026-12-04; issue #123)

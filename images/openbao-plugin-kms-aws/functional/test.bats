@@ -14,6 +14,9 @@
 #     settings: OpenBao reports the plugin's "error fetching AWS KMS wrapping
 #     key information" from the endpoint it was given. That error exists only
 #     in the plugin: OpenBao 2.7 has no awskms of its own.
+#   - Run twice into the same volume, as when the init container restarts in
+#     its pod, the copy succeeds again over the earlier read-only copy, and
+#     OpenBao starts it, still pinned by its sha256sum (SA-10000).
 # Controls:
 #   - without the init container, the same configuration finds no plugin;
 #   - pinned to another sha256sum, OpenBao refuses to start the plugin.
@@ -62,9 +65,9 @@ printf "%s\n" "storage \"inmem\" {}" \
   "  kms_key_id = \"functional-test\"" "  endpoint = \"http://127.0.0.1:1\"" "}" >/tmp/config.hcl
 exec /usr/bin/bao server -config=/tmp/config.hcl'
 
-# server <case> <copy: yes|no> <sum: copied|other|none>: run OpenBao with the
-# plugin stanza, the plugin copied in by this image or not, until it exits;
-# print its output.
+# server <case> <copy: yes|twice|no> <sum: copied|other|none>: run OpenBao
+# with the plugin stanza, the plugin copied in by this image (once, twice into
+# the same volume, or not), until it exits; print its output.
 server() {
   local pod=kms-$1-$RUN copy=$2 sum=$3 deadline phase
   jq -n --arg pod "$pod" --arg run "$RUN" --arg image "$IMAGE" --arg openbao "$OPENBAO" --arg copy "$copy" \
@@ -78,11 +81,11 @@ server() {
       securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)),
       volumes: [ { name: "plugins", emptyDir: {} }, { name: "tmp", emptyDir: {} } ],
-      initContainers: (if $copy == "yes" then [ {
-        name: "plugin", image: $image, imagePullPolicy: "IfNotPresent",
+      initContainers: ([ "plugin", "plugin-again" ][: ({ no: 0, yes: 1, twice: 2 }[$copy]) ] | map({
+        name: ., image: $image, imagePullPolicy: "IfNotPresent",
         volumeMounts: [ { name: "plugins", mountPath: "/openbao/plugins" } ],
         securityContext: $restricted
-      } ] else [] end),
+      })),
       containers: [ {
         name: "openbao", image: $openbao, imagePullPolicy: "IfNotPresent",
         command: [ "/bin/sh", "-ec", $script ],
@@ -115,6 +118,12 @@ server() {
 @test "OpenBao starts the plugin this image copied, pinned by its sha256sum, and the plugin's AWS KMS code runs with the seal's settings" {
   run server copied yes copied
   assert_output --partial 'Error configuring seal "awskms"'
+  assert_output --partial 'error fetching AWS KMS wrapping key information'
+  assert_output --partial '127.0.0.1:1'
+}
+
+@test "run again into the same volume (an init container restart), the copy replaces the read-only one and OpenBao starts it, pinned by its sha256sum" {
+  run server twice twice copied
   assert_output --partial 'error fetching AWS KMS wrapping key information'
   assert_output --partial '127.0.0.1:1'
 }

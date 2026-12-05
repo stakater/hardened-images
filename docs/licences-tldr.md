@@ -56,4 +56,5 @@ Not legal advice. When in doubt, ask before you build.
 | OpenBao | MPL-2.0 | ⚠️ Approved by the owner, 2026-11-28 |
 | OpenBao's AWS KMS plugin (openbao-plugins) | MPL-2.0 | ⚠️ Same project and licence as OpenBao; added on the owner's decision, 2026-12-05 |
 | NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
+| NetBird dashboard | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-04 |
 | NetBird client | BSD-3-Clause | ✅ Fine |
