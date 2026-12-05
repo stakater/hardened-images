@@ -675,9 +675,10 @@ dir=$(tool_yaml tool-no-version '    tool: "@yarnpkg/cli-dist"
 ' "$CHECK_LINE")
 expect_fail "check-image: a tool without an exact version fails rule 24" "rule 24:.*version" scripts/check-image.sh "$dir"
 # The temporary exception (ADR-003 rev 10): upstream names the tool by exact
-# version only. Our lockfile must pin it with the npm registry's integrity, the
-# build must compare the installed version with packageManager, and the
-# deviation must link the upstream pull request that adds the checksum.
+# version only. Our lockfile must pin it with the npm registry's integrity and
+# the build must compare the installed version with packageManager. A link to
+# an upstream pull request that adds the checksum is optional (owner's
+# decision, 2026-12-05): upstreamPR may be absent, a link, or "none" with a reason.
 VCHECK_LINE='RUN node check-version.js node_modules/pnpm/package.json /src/ui/package.json packageManager'
 LOCK_LINE='+      "resolved": "https://registry.npmjs.org/pnpm/-/pnpm-10.34.4.tgz",
 +      "integrity": "sha512-h2i+VSAK4/Iia2Un/Momh+FLxOXxLXchoPJdo99HkVF3BYZI20F3uvNIEg+guidS2NjZP2vq8f5krhjajelhrw==",'
@@ -689,18 +690,27 @@ printf '%s\n' "$LOCK_LINE" >"$dir/patches/0001-tool.patch"
 expect_pass "check-image: a version-only tool, registry integrity in our lockfile, version checked, upstream PR linked, passes rule 24" scripts/check-image.sh "$dir"
 dir=$(tool_yaml tool-registry-no-pr '    tool: "pnpm@10.34.4"
     checksum: npm-registry-integrity
-    upstreamPR: none yet
 ' "$VCHECK_LINE")
 printf '%s\n' "$LOCK_LINE" >"$dir/patches/0001-tool.patch"
-expect_fail "check-image: a version-only tool without a link to the upstream pull request fails rule 24" "rule 24:.*upstreamPR" scripts/check-image.sh "$dir"
+expect_pass "check-image: a version-only tool with registry integrity and a version check passes rule 24 without an upstream pull request" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-registry-pr-none '    tool: "pnpm@10.34.4"
+    checksum: npm-registry-integrity
+    upstreamPR: none; the registry integrity in our lockfile is the pin
+' "$VCHECK_LINE")
+printf '%s\n' "$LOCK_LINE" >"$dir/patches/0001-tool.patch"
+expect_pass "check-image: a version-only tool with upstreamPR none and a reason passes rule 24" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-registry-pr-junk '    tool: "pnpm@10.34.4"
+    checksum: npm-registry-integrity
+    upstreamPR: TODO-link-to-pull-request
+' "$VCHECK_LINE")
+printf '%s\n' "$LOCK_LINE" >"$dir/patches/0001-tool.patch"
+expect_fail "check-image: a version-only tool whose upstreamPR is neither a link nor none fails rule 24" "rule 24:.*upstreamPR" scripts/check-image.sh "$dir"
 dir=$(tool_yaml tool-registry-no-integrity '    tool: "pnpm@10.34.4"
     checksum: npm-registry-integrity
-    upstreamPR: https://github.com/example/example/pull/1
 ' "$VCHECK_LINE")
-expect_fail "check-image: a version-only tool whose lockfile has no registry integrity fails rule 24" "rule 24:.*integrity" scripts/check-image.sh "$dir"
+expect_fail "check-image: a version-only tool without an upstream PR whose lockfile has no registry integrity fails rule 24" "rule 24:.*integrity" scripts/check-image.sh "$dir"
 dir=$(tool_yaml tool-registry-no-vcheck '    tool: "pnpm@10.34.4"
     checksum: npm-registry-integrity
-    upstreamPR: https://github.com/example/example/pull/1
 ' '# node_modules/pnpm/package.json packageManager, only a comment')
 printf '%s\n' "$LOCK_LINE" >"$dir/patches/0001-tool.patch"
 expect_fail "check-image: a version-only tool whose version the Containerfile never checks fails rule 24" "rule 24:.*packageManager" scripts/check-image.sh "$dir"
