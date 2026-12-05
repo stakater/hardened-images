@@ -63,11 +63,10 @@ jobs:
       issues: read # the daily re-scan's open findings
       attestations: read # whether each release's provenance verifies
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
       - name: Generate the site
@@ -85,17 +84,28 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the built site (pull requests)
         if: ${{ github.event_name == 'pull_request' }}
-        uses: stakater/actions/upload-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: site
           path: _site/
           if-no-files-found: error
+      # What actions/upload-pages-artifact v5 did, as stakater/actions
+      # docs/migrating.md writes it: a tar of the site, uploaded as github-pages.
       - name: Package for Pages
         if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-        # TODO(SA-9969): no stakater/actions replacement yet (SA-9976)
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        env:
+          SITE: _site/
+        run: |
+          tar --dereference --hard-dereference --directory "$SITE" -cvf "$RUNNER_TEMP/artifact.tar" \
+            --exclude=.git --exclude=.github --exclude='.[^/]*' .
+      - name: Upload for Pages
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
-          path: _site/
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
 
   deploy:
     name: deploy to GitHub Pages
@@ -110,10 +120,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
       - id: deploy
-        # TODO(SA-9969): no stakater/actions replacement yet (SA-9976)
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        uses: stakater/actions/deploy-pages@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0

@@ -45,11 +45,10 @@ jobs:
     outputs:
       dirs: ${{ steps.list.outputs.dirs }}
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
       - name: List images
@@ -87,16 +86,15 @@ jobs:
       IMAGE_DIR: ${{ matrix.dir }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
 
       - name: Log in to GHCR
-        uses: stakater/actions/docker-login@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -131,7 +129,7 @@ jobs:
 
       - name: Keep the record for the record job
         if: ${{ steps.test.outputs.published == 'true' }}
-        uses: stakater/actions/upload-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: record-${{ strategy.job-index }}
           path: ${{ runner.temp }}/records
@@ -173,7 +171,7 @@ jobs:
       DIRS: ${{ needs.list.outputs.dirs }}
       SMOKE_NAMESPACE: ${{ inputs.openshift-namespace }}
     steps:
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
 
@@ -212,7 +210,7 @@ jobs:
 
       - name: Keep the records for the record job
         if: ${{ !cancelled() }}
-        uses: stakater/actions/upload-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: record-openshift
           path: ${{ runner.temp }}/records
@@ -221,7 +219,7 @@ jobs:
 
       - name: Keep the results for the report job
         if: ${{ !cancelled() }}
-        uses: stakater/actions/upload-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: retest-openshift
           # The logs and results; not the upstream source each re-test fetched.
@@ -244,14 +242,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
-      - uses: stakater/actions/download-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: retest-openshift
           path: ${{ runner.temp }}/openshift
@@ -280,14 +277,13 @@ jobs:
     permissions:
       contents: write # push to the test-history branch
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
-      - uses: stakater/actions/download-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           pattern: record-*
           merge-multiple: true

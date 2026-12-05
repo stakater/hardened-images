@@ -5,7 +5,8 @@
 #
 # Keep it close to the example: with publish_results the action verifies this
 # workflow and rejects top-level env or defaults, write permissions at the top
-# level, and steps other than the ones it allows (harden-runner is one).
+# level, and, in the job that runs Scorecard, steps other than the ones it
+# allows. The upload to code scanning is a second job for that reason.
 name: scorecard
 
 on:
@@ -22,35 +23,43 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      security-events: write # upload the results to code scanning
       id-token: write # publish_results: sign the results with GitHub's OIDC token
-    # Every step stays as it is (SA-9969, SA-9977): with publish_results the
-    # Scorecard API accepts only actions/checkout, actions/upload-artifact,
-    # github/codeql-action/upload-sarif, ossf/scorecard-action and
-    # step-security/harden-runner in this job, so stakater/actions copies would
-    # get the results rejected (ossf/scorecard-action README, "Workflow Restrictions").
+    # The minimal exception (owner, 2026-12-05, SA-9969/SA-9977): with
+    # publish_results the Scorecard API accepts results only from a job whose
+    # steps are on its allow-list (ossf/scorecard-action README, "Workflow
+    # Restrictions"), so this job holds just the two it needs. No checkout:
+    # on push and schedule scorecard-action reads the repository through the
+    # API (options/options.go, --repo). No harden-runner: a stakater/actions
+    # copy is not on the allow-list; exempt by name in tests/run.sh.
     steps:
-      # TODO(SA-9969): kept for the Scorecard API's approved list (SA-9977)
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-      # TODO(SA-9969): kept for the Scorecard API's approved list (SA-9977)
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      # TODO(SA-9969): no stakater/actions replacement yet (SA-9977)
+      # third-party by exception: on the Scorecard API's allow-list (SA-9977)
       - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
-      # TODO(SA-9969): kept for the Scorecard API's approved list (SA-9977)
+      # third-party by exception: on the Scorecard API's allow-list (SA-9977)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scorecard-sarif
           path: results.sarif
           retention-days: 5
-      # TODO(SA-9969): no stakater/actions replacement yet (SA-9977)
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+  # Outside the Scorecard job, so the allow-list does not apply here.
+  upload:
+    name: Upload to code scanning
+    needs: analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      security-events: write # upload the results to code scanning
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: scorecard-sarif
+      - uses: stakater/actions/upload-sarif@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           sarif_file: results.sarif

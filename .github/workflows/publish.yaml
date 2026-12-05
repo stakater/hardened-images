@@ -40,11 +40,10 @@ jobs:
     outputs:
       dirs: ${{ steps.list.outputs.dirs }}
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -100,14 +99,13 @@ jobs:
     permissions:
       contents: write # push to the test-history branch
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
-      - uses: stakater/actions/download-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           pattern: record-*
           merge-multiple: true
@@ -133,17 +131,16 @@ jobs:
       pull-requests: write # open its pull request
       actions: write # start verify on that branch: a PR opened by a workflow does not start it (owner, 2026-12-04)
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
       # main, not the run's commit: the pull request is against main, and a
       # run started by hand may be on another branch.
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           ref: main
           persist-credentials: false
-      - uses: stakater/actions/download-artifact@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           pattern: published-*
           merge-multiple: true

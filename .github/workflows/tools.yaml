@@ -43,11 +43,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
       - name: Build (patches applied, self-test offline)
@@ -74,11 +73,10 @@ jobs:
       # source is upstream's, and our patches are in tools/hermeto/patches/.
       VISIBILITY: public
     steps:
-      # TODO(SA-9969): switch to stakater/actions/harden-runner once released
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: stakater/actions/checkout@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
       - name: Build (patches applied, self-test offline)
@@ -87,7 +85,7 @@ jobs:
           version=$(scripts/build-tool.sh "$TOOL_DIR" "$LOCAL_REF")
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Log in to GHCR
-        uses: stakater/actions/docker-login@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -111,7 +109,7 @@ jobs:
       - name: Package is not more open than declared
         run: scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
       - name: Install cosign
-        uses: stakater/actions/setup-cosign@09de04add73747101087ba9f7e566860d064b91a # v0.1.0
+        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
       - name: Sign
         env:
           REF: ${{ steps.push.outputs.ref }}
