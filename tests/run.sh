@@ -2698,6 +2698,7 @@ expect_pass "site-data: without a history (offline), the tests are unknown" \
 # list too long"), which broke the site on 2026-12-05 once Vector's scan grew.
 site_large_values_by_file() {
   # The details' sbom and full scan, the history runs, and an external image's scan.
+  # shellcheck disable=SC2016 # the pattern matches the literal text $scan in the script
   ! grep -nE -- '--argjson sbom |--argjson runs |jq -n --argjson container .*--argjson scan|--argjson scan "\$scan" .\. \+ \{scan' "${1:-scripts/site-data.sh}"
 }
 expect_pass "site-data: large values reach jq through files, not the command line" site_large_values_by_file
