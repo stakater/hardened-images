@@ -101,6 +101,7 @@ images:
     repository: ghcr.io/stakater/ubi/openbao
     dmap:
       "sha256:e03c3837072b42dcbb8d095936b13c67754f29d68c2f6a0b7b960d0229c8faba": ["v2.7.3-5"]
+      "sha256:396841da9cfa0d00fd612f311ca0fcce7cbe441f0017a49fb412461cbe55346d": ["v2.7.3-6"]
   - name: netbird-management
     purpose: NetBird control plane for SCO's private networks.
     source: factory
