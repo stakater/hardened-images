@@ -1,6 +1,8 @@
-# Stakater build of OpenBao (server and command line, without the web UI): rebuilt from upstream source on Red Hat UBI.
+# Stakater build of OpenBao (server, command line and web UI): rebuilt from upstream source on Red Hat UBI.
 # Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
-# Hermeto-prefetches Go modules into ./hermeto-output, then builds with the network off.
+# applies the patch that adds our pnpm lockfile (_tools/pnpm, ADR-003 decision 11,
+# revision 10 exception), Hermeto-prefetches the Go modules, the web UI's pnpm
+# packages and pnpm itself into ./hermeto-output, then builds with the network off.
 # Base images are parameterised and digest-pinned (ADR-004).
 
 # Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
@@ -12,6 +14,38 @@ ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
 ARG BASE_TAG=latest@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c426e0417d1fe3
 
+########## web UI stage (not shipped) ##########
+# The web UI is an Ember app built with pnpm 10 (ADR-003 decisions 8 and 11).
+# Node 20, as upstream's ui/package.json engines asks and its release workflow
+# installs (setup-node with node-version-file). ⚠️ Node 20 is end of life
+# (2026-04-30); this stage is not shipped (image.yaml, SA-9948).
+FROM docker.io/library/node:20.20.2-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS ui
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# pnpm, offline, from our lockfile (Hermeto's npm fetcher wrote the local
+# tarball's path into it); npm ci checks the tarball against the registry's
+# sha512 integrity in that lockfile. Upstream names pnpm by version only, so
+# the build checks the version (ADR-003 rev 10 exception), and stops once
+# upstream pins a checksum: then decision 11's sha512sum check replaces this.
+WORKDIR /src/_tools/pnpm
+RUN npm ci --offline --ignore-scripts --no-audit --no-fund && \
+    pm=$(node -p "require('/src/ui/package.json').packageManager") && \
+    case "$pm" in *+*) echo "upstream now pins pnpm's checksum ($pm): the ADR-003 rev 10 exception ends; check it with sha512sum (decision 11) and set the deviation's checksum to ui/package.json packageManager" >&2; exit 1 ;; esac && \
+    if [ "$pm" != "pnpm@$(node -p "require('./node_modules/pnpm/package.json').version")" ]; then echo "ui/package.json packageManager ($pm) is not the pnpm our lockfile gives: regenerate patches/0002-add-pnpm-tool-lockfile.patch" >&2; exit 1; fi
+ENV PATH=/src/_tools/pnpm/node_modules/.bin:$PATH
+WORKDIR /src/ui
+# No network here: packages come from the Hermeto output, through the registry
+# setting Hermeto wrote for pnpm. Then upstream's own steps (Makefile
+# static-dist): install, and ember build --environment=production, which
+# writes to internal/http/web_ui (ui/.ember-cli output-path).
+RUN . /tmp/hermeto.env && \
+    test "$(pnpm --version)" = 10.34.4 && \
+    pnpm install --frozen-lockfile && \
+    pnpm build && \
+    test -f /src/internal/http/web_ui/index.html
+
 ########## build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
 # renovate: datasource=github-tags depName=openbao/openbao
@@ -20,14 +54,16 @@ ARG UPSTREAM_COMMIT=0439ef5812538733afb277b4445a54706edc1db7
 COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
+# The web UI built above; internal/http/assets.go embeds it under the tag "ui".
+COPY --from=ui /src/internal/http/web_ui/ /src/internal/http/web_ui/
 WORKDIR /src
 # No network here: modules come from the Hermeto cache (GOPROXY/GOMODCACHE set by hermeto.env).
-# Build tag "openbao", as upstream's scripts/build.sh sets. Without the tag
-# "ui": the web UI is not compiled in (image.yaml says why). The version is the
-# tag without its "v"; the commit is the pinned one.
+# Build tags "openbao ui", as upstream's Makefile (bin target) sets for its
+# release: "ui" compiles the web UI in. The version is the tag without its
+# "v"; the commit is the pinned one.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN . /tmp/hermeto.env && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags openbao \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags openbao,ui \
       -ldflags "-s -w \
         -X github.com/openbao/openbao/v2/internal/version.fullVersion=${UPSTREAM_VERSION#v} \
         -X github.com/openbao/openbao/v2/internal/version.GitCommit=${UPSTREAM_COMMIT}" \
@@ -57,13 +93,13 @@ LABEL name="stakater/openbao" \
       maintainer="Stakater AB <support@stakater.com>" \
       version="${UPSTREAM_VERSION}" \
       release="${RELEASE}" \
-      summary="OpenBao secrets manager rebuilt from source on Red Hat UBI, without the web UI" \
-      description="OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool; it is built without the web UI. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      summary="OpenBao secrets manager, with its web UI, rebuilt from source on Red Hat UBI" \
+      description="OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool, with the web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
       io.k8s.display-name="Stakater build of openbao" \
-      io.k8s.description="OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool; it is built without the web UI. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.description="OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool, with the web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
       io.openshift.tags="openbao,secrets,vault,encryption,pki" \
       org.opencontainers.image.title="Stakater build of openbao" \
-      org.opencontainers.image.description="OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool; it is built without the web UI. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.description="OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool, with the web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
       org.opencontainers.image.vendor="Stakater AB" \
       org.opencontainers.image.version="${UPSTREAM_VERSION}" \
       org.opencontainers.image.licenses="MPL-2.0" \
@@ -93,7 +129,7 @@ COPY --from=build /src/LICENSE /licenses/mozilla.txt
 # Same path as upstream's images.
 COPY --from=build --chown=1001:0 --chmod=0555 /out/bao /usr/bin/bao
 
-# The API on 8200.
+# The API, and the web UI at /ui/, on 8200.
 EXPOSE 8200
 
 # Non-root, and usable under an arbitrary UID in group 0 (OpenShift).

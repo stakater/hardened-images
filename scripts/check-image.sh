@@ -358,6 +358,23 @@ while IFS= read -r dev; do
   fi
   [ -n "$(d .checksum)" ] ||
     err 24 "tool $tool: set checksum to where upstream pins the tool's checksum (for example webui/package.json packageManager)"
+  if [ "$(d .checksum)" = npm-registry-integrity ]; then
+    # Temporary exception (ADR-003 rev 10): upstream names the tool by exact
+    # version only. Our lockfile pins it with the registry's integrity and the
+    # build checks the version against packageManager; it ends when upstream
+    # pins the checksum. An upstream pull request is optional: upstreamPR may
+    # be absent, "none" with a reason, or its link, but not a placeholder.
+    pr=$(d .upstreamPR)
+    [ -z "$pr" ] || [[ "$pr" =~ ^none ]] || [[ "$pr" =~ ^${repo%/}/pull/[0-9]+$ ]] ||
+      err 24 "tool $tool: upstreamPR must be absent, 'none' with a reason, or a link to the pull request at $repo that pins the tool's checksum (ADR-003 rev 10)"
+    if ! grep -qsF "\"resolved\": \"https://registry.npmjs.org/$pkg/-/${pkg##*/}-$ver.tgz\"" "$DIR/$(d .patch)" ||
+      ! grep -qsE '"integrity": "sha512-[A-Za-z0-9+/]+={0,2}"' "$DIR/$(d .patch)"; then
+      err 24 "tool $tool: our lockfile ($(d .patch)) must pin $pkg $ver from registry.npmjs.org with its sha512 integrity"
+    fi
+    grep -v '^[[:space:]]*#' "$CF" | grep -F "node_modules/$pkg/package.json" | grep -qF packageManager ||
+      err 24 "tool $tool: the Containerfile must check the installed version against upstream's packageManager (a line with node_modules/$pkg/package.json and packageManager)"
+    continue
+  fi
   grep -v '^[[:space:]]*#' "$CF" | grep -F "node_modules/$pkg/" | grep -qF sha512sum ||
     err 24 "tool $tool: the Containerfile must check it with sha512sum against upstream's checksum (a line with sha512sum and node_modules/$pkg/)"
 done <<EOF2

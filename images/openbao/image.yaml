@@ -2,9 +2,9 @@
 kind: container
 name: openbao
 displayName: Stakater build of OpenBao
-summary: "OpenBao secrets manager rebuilt from source on Red Hat UBI, without the web UI"
+summary: "OpenBao secrets manager, with its web UI, rebuilt from source on Red Hat UBI"
 description: >-
-  OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool; it is built without the web UI. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+  OpenBao stores, generates and controls access to secrets such as tokens, passwords, certificates and encryption keys. It is the open-source fork of HashiCorp Vault. This image holds the bao server and command-line tool, with the web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
 
 # io.openshift.tags (ADR-009): what people search the catalog for.
 tags: [openbao, secrets, vault, encryption, pki]
@@ -21,9 +21,11 @@ upstream:
   license: MPL-2.0
 
 build:
-  # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module
-  # replaces its api and sdk modules with ./api and ./sdk.
-  prefetch: '{"type": "gomod", "path": "."}'
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the Go modules (the
+  # root module replaces its api and sdk modules with ./api and ./sdk), the web
+  # UI's pnpm packages (ui/pnpm-lock.yaml), and pnpm itself from our own
+  # lockfile (_tools/pnpm, added by patch 0002; ADR-003 decision 11, rev 10).
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "pnpm", "path": "ui"}, {"type": "npm", "path": "_tools/pnpm"}]'
 
 # Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
 # vulnerability in the patch SLA. Remove each one when upstream ships the fix.
@@ -37,14 +39,34 @@ deviations:
     bumps:
       - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+  - patch: patches/0002-add-pnpm-tool-lockfile.patch
+    kind: lockfile
+    # The build tool this lockfile names. Upstream names it by version only
+    # (ui/package.json packageManager "pnpm@10.34.4", no hash), so this is the
+    # temporary exception of ADR-003 rev 10 (owner, 2026-12-05, Jira SA-9948):
+    # the checksum is the npm registry's integrity in our lockfile, not
+    # upstream's, and the build checks the version equals packageManager's.
+    tool: "pnpm@10.34.4"
+    checksum: npm-registry-integrity
+    reason: >-
+      Upstream builds its web UI with pnpm 10.34.4, which its release workflow
+      installs at build time (pnpm/action-setup, from ui/package.json
+      packageManager); Hermeto prefetches the UI's packages but not pnpm. This
+      adds _tools/pnpm/package.json and package-lock.json naming only pnpm
+      10.34.4 from the npm registry, with its registry integrity
+      (sha512-h2i+VSAK...hrw==, checked 2026-12-05 against the tarball), so
+      Hermeto's npm fetcher prefetches it. When upstream moves to another pnpm,
+      the build fails until this patch is regenerated; when upstream pins the
+      checksum, the build fails until this becomes a decision 11 deviation.
+    # Optional under ADR-003 rev 10 (owner's decision 2026-12-05, SA-9948).
+    upstreamPR: none; our lockfile pins 10.34.4 with the npm registry's integrity, and upstream's CI installs pnpm by version alone
 
 # Differences from upstream's image, on purpose:
-#   - ⚠️ NO WEB UI. Upstream's release has it compiled in; this build does not,
-#     so /ui answers 404. The API and the bao command line are complete. Why:
-#     the UI is built with pnpm 10, and there is no pnpm 10 we can pin by
-#     digest and run with the network off (pnpm's own images start at 11, and
-#     pnpm 11 refuses this project's settings offline; tried 2026-11-28). To
-#     add once a pinned pnpm 10 exists (roadmap).
+#   - The web UI is built here from source, with the network off, and compiled
+#     in (build tags "openbao ui"), as upstream's release does (SA-9947). It
+#     is built with Node 20, as upstream asks; ⚠️ Node 20 is end of life
+#     (2026-04-30). The Node image is a build stage only, nothing of it is
+#     shipped, but it gets no fixes (SA-9948).
 #   - Modelled on upstream's "distroless" variant: the binary at /usr/bin/bao
 #     as the entrypoint, no entrypoint script, no extra packages. Upstream's
 #     UBI variant installs packages and wraps bao in a script; ours cannot
