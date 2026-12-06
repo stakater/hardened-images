@@ -209,8 +209,9 @@ images:
     tracking: SA-9827
   - reference: docker.io/netbirdio/dashboard:v2.96.0
     usedBy: netbird chart (web UI)
-    group: rebuild
-    decision: built by the factory (images/netbird-dashboard, v2.100.0-1, published 2026-12-05; AGPL-3.0 signed off by the owner 2026-12-04). Moves to group factory, target netbird-dashboard, once its digest is on the approved list (pull request #262, not yet merged). SCO moves from v2.96.0 to v2.100.0
+    group: factory
+    target: netbird-dashboard
+    decision: the factory's build (v2.100.0-1), on the approved list (AGPL-3.0 signed off by the owner 2026-12-04). SCO moves from v2.96.0 to v2.100.0
     tracking: "hardened-images#123, SA-9827"
   - reference: docker.io/l7mp/stunner-gateway-operator:1.2.1
     usedBy: stunner chart (TURN for NetBird peers behind NAT)
