@@ -557,7 +557,13 @@ function renderImage(data, details, name, root, foot, crumb) {
       ? el("div", { class: "pull" },
         el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
         el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"))
-      : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."));
+      : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."),
+    // Red Hat serves the same digest the pipeline published (copied or listed unchanged, ADR-002).
+    ref && image.redhat.address
+      ? el("div", { class: "pull" },
+        el("div", { class: "hint" }, "Or from Red Hat, where it is certified: the same digest. Log in first with a Red Hat account (podman login registry.connect.redhat.com)."),
+        el("code", {}, image.redhat.address + "@" + rel.digest), copyButton(image.redhat.address + "@" + rel.digest, "Copy Red Hat image reference to clipboard"))
+      : null);
 
   root.replaceChildren(head, tablist, panel);
   foot.replaceChildren(...footer(data));
