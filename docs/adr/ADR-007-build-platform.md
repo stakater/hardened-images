@@ -1,6 +1,6 @@
 # ADR-007: Build platform: GitHub Actions, with Konflux re-evaluated on triggers
 
-- **Status:** Proposed revision 5, 2026-12-04 (the OpenShift test cluster is shared, not dedicated: the runner's rights re-read against what is not ours). Proposed revision 4 (2026-12-04, whose premise was wrong), revision 3 (accepted 2026-11-30), v2 and v1 are in `archive/`.
+- **Status:** Proposed revision 6, 2026-12-06 (the owner states the OpenShift test cluster is dedicated to these tests, with no other workload, and grants the runner cluster-admin there, so images that install cluster-level objects are tested on it; three rules keep a test to its own objects). Revision 5 (2026-12-04, read as a shared cluster, scoped role), revision 4, revision 3 (accepted 2026-11-30), v2 and v1 are in `archive/`.
 - **References:** Konflux (Tekton, Tekton Chains, Hermeto, Conforma, Quay); Red Hat Trusted Software Factory; GitHub, "Using artifact attestations and reusable workflows to achieve SLSA v1 Build Level 3" (see `docs/references.md` §3); Kubernetes RBAC, "Privilege escalation prevention and bootstrapping" (create and update of a role or binding are checked against the caller's own rights; delete is not)
 
 ## Context
@@ -13,6 +13,8 @@ Revision 2 ruled out self-hosted runners entirely. Story P.2b level 2 needs one:
 Revision 4 (2026-12-04) gave the runner a fresh project per run and a ClusterRole scoped to what the tests make, on the premise that the cluster was dedicated to the factory's tests.
 
 Revision 5 (2026-12-04): **that premise was false.** The cluster's operator confirmed the same day that the cluster is **shared**: it runs other workloads and holds their secrets (a GitOps key, registry and GitHub tokens). A proposal to make the runner cluster-admin (#223) was closed for that reason. Also that day, the leftover check labelled the runner's own ClusterRole, applied by hand during a run, as the run's leftover, and the next run's sweep deleted it: on a shared cluster, "new since the run started" is not "made by the run", and the runner could delete a ClusterRole that was not its test's. The fix to the leftover check (identity-based protection of the runner's own RBAC) is its own change, on branch `fix/openshift-sweep-protects-runner`. This revision re-reads each right of the scoped role against what is not ours.
+
+Revision 6 (2026-12-06): **the owner states the cluster is dedicated to these tests: it has no other purpose and no other workload**, and grants the runner cluster-admin on it (from 2026-12-07), so it can deploy cluster-level objects (CRDs, webhook configurations, ClusterRoles and their bindings) and the eighteen images waived under revision 5 get OpenShift evidence. That corrects revision 5's premise, which rested on a report of 2026-12-04 that the cluster held other workloads' secrets (a GitOps key, registry and GitHub tokens). ⚠️ Not checked: whether those secrets are the runner controller's own (its GitHub registration, its registry login), which would square the two accounts; read the cluster's secrets by namespace, names only, before the first run. The first daily re-test with one job per image (run 47660786544, 2026-12-06) showed why the scoped role was not enough: cert-manager's three images failed every day, and cluster-level objects reappearing on the cluster failed three images that had not made them. Something on the cluster recreates cert-manager's objects (⚠️ unidentified), so even a dedicated cluster is not empty.
 
 ## Decision
 - **Build on GitHub Actions** (`.github/workflows/build-certify.yaml`, a reusable workflow per ADR-006). Keep the steps Konflux-shaped so a later move is a re-host, not a redesign:
@@ -50,6 +52,11 @@ Revision 5 (2026-12-04): **that premise was false.** The cluster's operator conf
   - the first SCO xpkg family is admitted.
 - **Portability test**, to be kept true now: `image.yaml` and Containerfiles contain nothing GitHub-specific. Only CI definitions would move.
 
+- **Revision 6: the runner is cluster-admin on the dedicated test cluster** (owner, 2026-12-06). The ClusterRole in `deploy/openshift-runner/rbac.yaml` is replaced by a binding to `cluster-admin`, applied by the cluster's owners when the runner is idle. `tests/run.sh`'s "openshift-runner RBAC" rule changes with it. With the scoped role gone, three rules keep a test to its own objects, so that one image's test cannot spoil the cluster for the next, and each becomes a check before any waiver is removed:
+  1. **Never touch an object the run did not create.** A test may create a cluster-scoped object only if it did not exist before the run, and deletes only what it created, by name. The before/after listing already sees what a run leaves; it now also fails a run that **changed or deleted** a cluster-scoped object that existed before it.
+  2. **Never install a CRD the cluster already has.** Deleting a CRD deletes every object of its kind in every namespace. If a test's chart brings a CRD that already exists on the cluster (cert-manager's, for one, if the cluster runs Red Hat's cert-manager Operator), that test stays waived on this cluster, whatever its rights. ⚠️ Not checked yet: which CRDs the cluster has; read before the first run.
+  3. **Never read a secret outside the test's own project.** cluster-admin can read every secret on the cluster, the runner's own included; a test may use only `kubectl` and its own namespace (ADR-010), and `scripts/smoke-test.sh` keeps working in a fresh project per run.
+
 ## Consequences
 - \+ No platform work blocks the OpenCost pilot.
 - \+ The strongest reason to run Konflux is now sovereignty and policy gating, not a SLSA level. That is a business decision, which is why it gets its own ADR when a trigger fires.
@@ -60,8 +67,12 @@ Revision 5 (2026-12-04): **that premise was false.** The cluster's operator conf
 - − Fourteen images get no OpenShift evidence until a dedicated cluster exists (P.2e), and cannot be promoted to Red Hat through level 2 until then.
 - − A hosted GitHub runner is not a build platform we control. Customers who need that are not served until Konflux or an equivalent.
 
+- − **Risk accepted (revision 6): any job on the runner controls the whole test cluster**, including the runner's own credentials there. Who can run a job is unchanged: code merged to `main`, or a branch a maintainer dispatches by hand, never a pull request's. With nothing else on the cluster, the damage is limited to the tests and the runner.
+- − **Risk accepted (revision 6): a faulty test can break the cluster for the tests after it** (as cert-manager's objects did on 2026-12-06). The three rules, the janitor and the before/after check reduce it; they do not remove it.
+- \+ (revision 6) The eighteen waived images can be tested on OpenShift and promoted to Red Hat through level 2, each once its waiver is removed and it passes.
+
 ## Not doing
 - Building our own Tekton pipelines from scratch: Konflux already packages them.
 - Self-hosted GitHub runners for building, pushing, signing or attesting. They weaken the isolation the provenance claim rests on.
-- cluster-admin, or `escalate`/`bind`, for the test runner on the shared cluster (#223, closed). Either makes every test identity an admin of a cluster that holds others' secrets.
-- Writing CRDs on the shared cluster, or deleting RBAC objects by anything but name.
+- (revision 5, reversed by revision 6) cluster-admin for the test runner. Revision 6 grants it on the dedicated test cluster, with the rules above.
+- Installing a CRD the cluster already has, or deleting any cluster-scoped object the run did not create (revision 6, rules 1 and 2).
