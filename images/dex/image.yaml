@@ -97,9 +97,13 @@ smoke:
           userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
 
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002 rev 9)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component for Dex, created by the owner
+  # 2026-12-06. Red Hat hosts it (setup A in docs/red-hat-distribution.md): the
+  # pipeline copies the image to quay.io/redhat-isv-containers/6b0759a053cbea53b569bc1b
+  # with this component's key from the RH_REGISTRY_KEYS secret.
+  # Customers pull: registry.connect.redhat.com/stakater/dex (⚠️ the
+  # repository name is set in Partner Connect; not seen until it is published)
+  componentId: "6b0759a053cbea53b569bc1b"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-27: a rebuild of Apache-2.0 software on UBI.
