@@ -1,0 +1,154 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--version)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports the pinned version (3.16.0) for '--version'"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: given a configuration that cannot work, it exits non-zero and says why ('--config.file=/no/such/prometheus.yml')"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 188 cluster-scoped objects of 29 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-prometheus-1796555813 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Prometheus answers /-/ready (UID 1000680000, read-only root filesystem, no capabilities)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a query for a job that does not exist returns nothing"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: it scraped its target, stored the sample and answers the query: up{job=\"prometheus\"} is 1"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the web UI built into the binary is served, page and script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: what it stored before a clean stop is still there after it starts again"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: what it stored survives being killed: it replays its write-ahead log"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the previous release runs Prometheus with its data on a persistent volume"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the series does not exist before the previous release writes it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the previous release stores samples of the marker, with this run's value"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: started again from this build on the same volume, Prometheus is up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: this build answers a query at a moment before it started with the value the previous release stored"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: this build scrapes new samples"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: upgrade: the previous release hands over to this build, with its data"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: upgrading to an image that does nothing fails the upgrade test"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone: the cluster is as the run found it"
+  }
+]
