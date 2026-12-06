@@ -216,19 +216,22 @@ function overviewTab(image, rel) {
     ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
     os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned. See the Tests tab."] : null,
   ].filter(Boolean);
+  const gaps = [
+    !os ? "It has not passed on OpenShift yet. The tests run under restricted pod security on a test cluster, which approximates it." : null,
+    !image.checks.functional ? "It has no test of what it does, only that it starts and answers." : null,
+    image.redhat.status !== "listed" ? "It is not certified by Red Hat." : null,
+    rel && rel.provenance !== "verified" ? "The newest release's build provenance did not verify when this page was generated." : null,
+  ].filter(Boolean);
   return [
     el("section", { class: "card" },
       el("h2", {}, "What every release of this image is put through"),
       el("ul", { class: "plain" }, checks.map(([title, detail]) => el("li", {}, tick(20),
         el("div", { class: "grow" }, el("div", { class: "strong" }, title), el("div", { class: "pre-line soft", style: "font-size:14px" }, detail)))))),
-    el("section", { class: "card warn" },
+    // Only when there is a gap: an empty warning box reads as a broken page.
+    gaps.length ? el("section", { class: "card warn" },
       el("h2", {}, "What was not checked"),
-      el("ul", { class: "dots" },
-        !os ? el("li", {}, "It has not passed on OpenShift yet. The tests run under restricted pod security on a test cluster, which approximates it.") : null,
-        !image.checks.functional ? el("li", {}, "It has no test of what it does, only that it starts and answers.") : null,
-        image.redhat.status !== "listed" ? el("li", {}, "It is not certified by Red Hat.") : null,
-        rel && rel.provenance !== "verified" ? el("li", {}, "The newest release's build provenance did not verify when this page was generated.") : null)),
-  ];
+      el("ul", { class: "dots" }, gaps.map((g) => el("li", {}, g)))) : null,
+  ].filter(Boolean);
 }
 
 function containerTab(image, details, data) {
@@ -490,12 +493,13 @@ function testsTab(image, details) {
       el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "hnum" }, "#"), el("th", { scope: "col" }, "Check"), recent.map(head))),
       el("tbody", {}, checks.map((row, j) => el("tr", {},
         el("td", { class: "hnum" }, String(j + 1)), el("th", { scope: "row" }, row.name), row.cells.map(cell)))))),
-    el("p", { class: "soft legend" },
-      el("span", { class: "hcell pass" }, "✓"), " passed  ",
-      el("span", { class: "hcell fail" }, "✗"), " failed  ",
-      el("span", { class: "hcell skip" }, "–"), " not reached: the run stopped at an earlier failed check  ",
-      el("span", { class: "hcell none" }, "·"), " not run: the check does not run on that platform or in that kind of run, was added after that run, or was not recorded. " +
-      "Hover a cell for its reason."));
+    el("h4", {}, "Legend"),
+    table(["Symbol", "Meaning"], [
+      ["pass", "✓", "Passed"],
+      ["fail", "✗", "Failed"],
+      ["skip", "–", "Not reached: the run stopped at an earlier failed check"],
+      ["none", "·", "Not run: the check does not run on that platform or in that kind of run, was added after that run, or was not recorded. Hover the cell for which"],
+    ].map(([cls, sym, text]) => el("tr", {}, el("td", { class: "legend" }, el("span", { class: "hcell " + cls }, sym)), el("td", {}, text)))));
   return [summary, runsCard, grid];
 }
 
