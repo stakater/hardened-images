@@ -2798,7 +2798,15 @@ printf '[{"name":"smoke: serves","result":"passed"},{"name":"functional: stores"
 mkdir -p "$HIST/c"
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 3600)) >"$HIST/c/started.json"
 printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"openshift","openshift-version":"4.20.2","kubernetes-version":"v1.33.4"}}' $((now - 3500)) >"$HIST/c/finished.json"
-printf '[{"name":"smoke: serves","result":"passed"}]' >"$HIST/c/cases.json"
+printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: ran on OpenShift 4.20.2","result":"passed"},{"name":"smoke: serves twice","result":"passed"}]' >"$HIST/c/cases.json"
+# a (publish) and d (re-test): kind runs with kind-only checks (the UID it
+# runs as, a stop time that differs between runs); a has a check only a
+# publish runs (test-image) and one d did not record (serves twice).
+printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: pod is Ready (UID 1000)","result":"passed"},{"name":"smoke: stops within 15s (3s)","result":"passed"},{"name":"smoke: serves twice","result":"passed"},{"name":"test-image: labels","result":"passed"}]' >"$HIST/a/cases.json"
+mkdir -p "$HIST/d"
+printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"ghcr.io/stakater/ubi/pub@sha256:aa","tag":"v1.2.3-1"}' $((now - 5000)) >"$HIST/d/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind","kubernetes-version":"v1.36.4"}}' $((now - 4900)) >"$HIST/d/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: pod is Ready (UID 1000)","result":"passed"},{"name":"smoke: stops within 15s (1s)","result":"passed"}]' >"$HIST/d/cases.json"
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"x@sha256:aa"}' $((now - 200 * 86400)) >"$HIST/old/started.json"
 printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 200 * 86400)) >"$HIST/old/finished.json"
 mkdir -p "$SD/out-h"
@@ -2808,9 +2816,33 @@ sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
 expect_pass "site-data: runs and failures of the last 30 days are counted; older runs are not" \
-  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 3 and .tests.failures30 == 1'
+  sdh '.images[] | select(.name=="pub") | .tests.runs30 == 4 and .tests.failures30 == 1'
 expect_pass "site-data: the details hold the runs of the kept period, newest first, with their cases" \
-  jq -e '(.history | length) == 3 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+  jq -e '(.history | length) == 4 and .history[0].trigger == "retest" and (.history[1].cases[0].name == "smoke: serves")' "$SD/out-h/details/pub.json"
+# The grid of checks by run (newest run first: b, c, d, a): checks in the
+# order they first appear, matched across runs with every number replaced;
+# every check a run did not record says why, from the recorded data alone.
+sdg() { jq -e "$1" "$SD/out-h/details/pub.json" >/dev/null; }
+expect_pass "site-data: the grid lists each check once, in the order it first appears, newest run first" \
+  sdg '[.historyGrid[].name] == ["smoke: serves","functional: stores","smoke: ran on OpenShift 4.20.2","smoke: serves twice","smoke: pod is Ready (UID 1000)","smoke: stops within 15s (1s)","test-image: labels"]'
+expect_pass "site-data: the grid has a cell per check per run, passed or failed as recorded" \
+  sdg '(.historyGrid | map(.cells | length) | unique) == [4] and .historyGrid[0].cells[0] == {result: "passed"} and .historyGrid[1].cells[0] == {result: "failed"}'
+expect_pass "site-data: a check a failed run did not record is not reached, and says where it stopped" \
+  sdg '.historyGrid[2].cells[0] == {result: "not reached", why: "not reached: the run stopped at check 2 (functional: stores)"} and .historyGrid[3].cells[0].result == "not reached"'
+expect_pass "site-data: a check recorded only on OpenShift does not run on kind" \
+  sdg '.historyGrid[2].cells[2] == {result: "not run", why: "does not run on kind"} and .historyGrid[1].cells[3].why == "does not run on kind"'
+expect_pass "site-data: a check recorded only on kind does not run on OpenShift, even in a failed run" \
+  sdg '.historyGrid[4].cells[1] == {result: "not run", why: "does not run on OpenShift"} and .historyGrid[4].cells[0].why == "does not run on OpenShift"'
+expect_pass "site-data: a check recorded only when a release was published does not run in a daily re-test" \
+  sdg '.historyGrid[6].cells[2] == {result: "not run", why: "does not run in a daily re-test"}'
+expect_pass "site-data: a check first recorded in a newer run was added later" \
+  sdg '.historyGrid[1].cells[1] == {result: "not run", why: "not in this run: the check was added later"}'
+expect_pass "site-data: any other missing check is not recorded in this run" \
+  sdg '.historyGrid[3].cells[2] == {result: "not run", why: "not recorded in this run"}'
+expect_pass "site-data: checks whose names differ only in numbers are one check, shown in the newest wording" \
+  sdg '.historyGrid[5].cells | map(.result) == ["not run","not run","passed","passed"]'
+expect_pass "site-data: without a history, the grid is empty" \
+  jq -e '.historyGrid == []' "$SD/out-h/details/listed.json"
 expect_pass "site-data: the newest passing OpenShift run is kept, with its version, date and tag; a newer failing one is not it" \
   sdh '.images[] | select(.name=="pub") | .tests.openshift.version == "4.20.2" and .tests.openshift.tag == "v1.2.3-1" and (.tests.openshift.timestamp | type) == "number"'
 expect_pass "site-data: an image never passed on OpenShift has no OpenShift claim" \

@@ -106,6 +106,15 @@ On OpenShift (step 7), `metadata` holds `"platform": "openshift"` and
   release, trigger, platform with versions, result, cases passed of total,
   link to the run), and a TestGrid-style grid of cases by the last 30 runs.
   Unknown fields show "unknown".
+  *Added 2026-12-06 (S.1, SA-9850):* runs are numbered (#1 newest) in both
+  the table and the grid; each grid column shows the run's day, time (UTC),
+  platform (OpenShift, kind or unknown, as text) and why it ran; each check
+  is numbered. `site-data.sh` builds the grid (`historyGrid` in
+  `details/<name>.json`), and every cell without a result says why, from the
+  record alone, first that applies: never recorded on that platform; never
+  recorded in that kind of run (publish or daily re-test); first recorded
+  after that run; not reached (the run failed, at check N); otherwise not
+  recorded.
 - **The signed test result** (`test-result.sh`) also gets the platform, as
   `x-stakater-platform` beside the standard fields, and its `configuration`
   now hashes every file under `functional/` (it missed `test.bats`).
