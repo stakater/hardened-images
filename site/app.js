@@ -493,12 +493,13 @@ function testsTab(image, details) {
       el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "hnum" }, "#"), el("th", { scope: "col" }, "Check"), recent.map(head))),
       el("tbody", {}, checks.map((row, j) => el("tr", {},
         el("td", { class: "hnum" }, String(j + 1)), el("th", { scope: "row" }, row.name), row.cells.map(cell)))))),
-    el("p", { class: "soft legend" },
-      el("span", { class: "hcell pass" }, "✓"), " passed  ",
-      el("span", { class: "hcell fail" }, "✗"), " failed  ",
-      el("span", { class: "hcell skip" }, "–"), " not reached: the run stopped at an earlier failed check  ",
-      el("span", { class: "hcell none" }, "·"), " not run: the check does not run on that platform or in that kind of run, was added after that run, or was not recorded. " +
-      "Hover a cell for its reason."));
+    el("h4", {}, "Legend"),
+    table(["Symbol", "Meaning"], [
+      ["pass", "✓", "Passed"],
+      ["fail", "✗", "Failed"],
+      ["skip", "–", "Not reached: the run stopped at an earlier failed check"],
+      ["none", "·", "Not run: the check does not run on that platform or in that kind of run, was added after that run, or was not recorded. Hover the cell for which"],
+    ].map(([cls, sym, text]) => el("tr", {}, el("td", { class: "legend" }, el("span", { class: "hcell " + cls }, sym)), el("td", {}, text)))));
   return [summary, runsCard, grid];
 }
 
