@@ -21,8 +21,11 @@ Reloader's component is **B**. OpenCost's and the MTO components are **A**.
 **A is the default for new components** (ADR-002 rev 9). The pipeline's setup A
 path ran for the first time on 2026-11-27, with OpenCost: it logged in, copied
 the GHCR digest to Red Hat's registry unchanged, signed it there and submitted
-it. ⚠️ OpenCost is not published yet (export approval pending), so a pull of a
-pipeline-published setup A image from Red Hat's address has not been seen.
+it. Red Hat published `registry.connect.redhat.com/stakater/opencost` on
+2026-12-06 at 08:31 UTC, once the export approval was through, and the owner
+pulled `v1.121.5-11` from that address with a Red Hat login the same day: a
+pipeline-published setup A image reaches a customer. (Setup B's pull is still
+refused, story P.2d.) The image is amd64 only.
 
 ## The short answers
 
