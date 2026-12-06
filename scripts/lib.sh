@@ -31,6 +31,43 @@ crane() {
     "$CRANE_IMAGE" ${REGISTRY_INSECURE:+--insecure} "$@"
 }
 
+# run_with_limit <seconds> <cmd...>: run <cmd> and return its exit status; if
+# it has not finished after <seconds>, say so on stderr, send TERM to its whole
+# process group (so its own traps print what they know and clean up), KILL
+# what is left RUN_LIMIT_GRACE seconds later (default 120), and return 124, as
+# timeout(1) does. macOS has no timeout(1). Prow's entrypoint has the same
+# timeout and grace_period (docs/references.md section 19).
+run_with_limit() {
+  local limit=$1 pid timer rc=0 waited=0
+  shift
+  # Job control gives the command its own process group, to stop it whole.
+  set -m
+  "$@" &
+  pid=$!
+  set +m
+  # The clock is one plain process, so there is nothing of it to leave behind.
+  sleep "$limit" &
+  timer=$!
+  while kill -0 "$pid" 2>/dev/null && kill -0 "$timer" 2>/dev/null; do sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "FAIL - the test did not finish within $limit s (stopped)" >&2
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    # Let its traps print what they know and clean up, then stop what is left.
+    while kill -0 -- "-$pid" 2>/dev/null && [ "$waited" -lt "${RUN_LIMIT_GRACE:-120}" ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    rc=124
+  else
+    wait "$pid" || rc=$?
+  fi
+  kill "$timer" 2>/dev/null || true
+  wait "$timer" 2>/dev/null || true
+  return "$rc"
+}
+
 # pinned_kubectl <dir>: put kubectl from KUBECTL_IMAGE (tools.env) into <dir>,
 # for a machine that has none (the OpenShift runner) or whose own is not the
 # pinned one.

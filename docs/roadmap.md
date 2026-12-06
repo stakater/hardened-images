@@ -181,7 +181,7 @@ OpenShift" is true for the version a customer actually runs.*
   upgraded and retired, and the cost.
 - **Depends on:** P.2b level 2 (#186) working on one cluster first.
 
-**Story P.2f — the daily OpenShift re-test runs one job per image** 👍 *(approved by the owner 2026-12-06; planning: [p2f-openshift-per-image](planning/p2f-openshift-per-image.md); raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
+**Story P.2f — the daily OpenShift re-test runs one job per image** 🔨 *(approved by the owner 2026-12-06; Jira SA-10038; planning: [p2f-openshift-per-image](planning/p2f-openshift-per-image.md); raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
 *As the factory team reading a daily re-test, I want each image's OpenShift
 run to be its own job, with its own status, log and time limit, so that one
 image that hangs or fails does not hide or block the others, and the failing
@@ -212,6 +212,16 @@ image and stage are visible without reading one long log.*
   `strategy.max-parallel: 1` within the run, with the run-level group only
   keeping runs apart. ⚠️ Not checked: whether PR builds, which use the same
   group per image, already lose pending OpenShift jobs this way.
+  **Checked 2026-12-06:** GitHub's docs ("Control the concurrency of workflows
+  and jobs") confirm it, and add `queue: max` (up to 100 waiting, first in,
+  first out). An experiment (run 47650168127, four matrix jobs per group):
+  with the default queue two of four were cancelled, with `queue: max` none.
+  No publish run has lost an OpenShift job yet only because just one publish
+  run has reached that job so far (47642263172, one image); a publish of
+  three or more images could have (when three wait at once). Decision: every self-hosted job keeps the
+  one group `openshift-smoke` and gains `queue: max`, which keeps one job at
+  a time on the cluster across workflows without dropping any (see the
+  planning doc).
 - **Cost:** a runner pod starts per image, about a minute each: roughly 35
   more minutes a night, still well inside the window before the site build.
 - **Done:** a hanging image fails its own job at its time limit with its log
@@ -219,9 +229,8 @@ image and stage are visible without reading one long log.*
   job per image with its result; the test history and issues are unchanged
   for images that pass; shown by a run with a deliberately hanging fixture.
 - **Prior art:** this repository's own PR builds (one OpenShift job per
-  image). ⚠️ Not yet read: how Prow and TestGrid split periodic jobs per
-  component (`docs/references.md` cites them only for run records and the
-  grid); read before planning, per ADR-002 rule 7.
+  image). Prow's periodic jobs and its entrypoint's `timeout` and
+  `grace_period`, read 2026-12-06 (`docs/references.md` §19).
 
 **Story P.2g — the Red Hat state of an image is shown in four steps, the last one proven by a pull** 📝 *(raised by the owner 2026-12-06: "it is certified and pushed already on RH registry and it's published; maybe we should have two states for RH registry? 1. pushed? 2. published? published can be validated by the pipeline if I add credentials to log in to the registry")*
 *As a product team or customer choosing an image, I want the site to say how

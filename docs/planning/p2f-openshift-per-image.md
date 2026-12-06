@@ -40,8 +40,10 @@ already test OpenShift one image per job (`build-certify.yaml`, job
 
 - This repository: `build-certify.yaml` job `openshift` already runs one job
   per image on the same runner label and concurrency group.
-- ⚠️ Not yet read: how Prow periodic jobs and TestGrid split runs per
-  component. `docs/references.md` cites them only for run records (§ Prow
+- Read 2026-12-06 (`docs/references.md` §19): Prow periodics are one named
+  job each, and Prow's entrypoint has a `timeout` and a `grace_period`.
+  ⚠️ Not read: how TestGrid groups them. Was: how Prow periodic jobs and
+  TestGrid split runs per component. `docs/references.md` cites them only for run records (§ Prow
   started/finished.json) and the grid (§ TestGrid). Read `docs.prow.k8s.io`
   on periodics before step 2, and add a row to `docs/references.md`; if they
   do not support it, say so in the ADR-007 note below as the missing
@@ -125,7 +127,37 @@ when several images publish at once; read the last publish runs with more
 than two images (e.g. 2026-12-01) for jobs cancelled with "Canceling since a
 higher priority waiting request ... exists".
 
-### What does not change
+#### Decided while building (2026-12-06)
+
+- **Concurrency: neither (a) nor (b).** GitHub's docs ("Control the
+  concurrency of workflows and jobs", read 2026-12-06) add `queue: max` to a
+  group: up to 100 jobs wait, first in, first out, none is cancelled by the
+  next. Experiment run 47650168127 (GitHub-hosted, throwaway branch, deleted
+  after): four matrix jobs in one group, two cancelled with the default
+  queue, none with `queue: max`; with `max-parallel: 1` and the default queue,
+  none in that run either (one waiter at a time). So every self-hosted job
+  (`build-certify.yaml` `openshift`, `retest.yaml` `openshift`,
+  `openshift-janitor.yaml`) keeps `group: openshift-smoke` and gains
+  `queue: max`: one job at a time on the cluster across all workflows, no job
+  lost, a publish's job interleaves with the re-test's instead of waiting for
+  all of it. No lock code, no RBAC change. `tests/run.sh` requires `queue:
+  max` on every self-hosted job. actionlint 1.7.12 (the latest release) does
+  not know the key yet; `.github/actionlint.yaml` ignores that one message.
+  ⚠️ Owner: the first scheduled re-test after merge is the first run of
+  `queue: max` on the self-hosted runner.
+- **Lost jobs in publish runs so far: none,** because only one publish run
+  has reached its `openshift` job (47642263172, one image); every other run
+  skipped it. A publish of three or more images could have lost one under
+  the default queue; `queue: max` fixes that too.
+- **The grace after TERM is 120 s, not 30** (`RUN_LIMIT_GRACE`): the smoke
+  test's cleanup waits up to 180 s for leftovers to go; 30 s would cut it.
+  Whatever the KILL still cuts, the nightly janitor sweeps.
+- `retest-openshift.sh` takes an output directory too
+  (`<dir> <out-dir> <records-dir>`), so the artifacts keep today's layout.
+- `RETEST_REF` (test only) skips the source fetch as well as the lookup and
+  the pull, so the unit cases need no network.
+
+## What does not change
 
 The kind re-test job, the test history format, `report-test.sh`, the issue
 per image, the waiver rule, `build-certify.yaml` (except possibly the

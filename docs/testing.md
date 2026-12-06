@@ -39,7 +39,7 @@ flowchart LR
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
 | Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
 | History | Every publish and every daily re-test, kept with its platform (kind and its version, or OpenShift and its version; Kubernetes version; architecture) and each case passed or failed, on the branch `test-history`; the site shows when each image was last tested, its runs, and a grid of checks by run, with each run's platform, time and trigger, and why a check has no result in a run | `scripts/platform-info.sh`, `test-record.sh`, `history-push.sh`, `site-data.sh` | Kubernetes Prow and TestGrid |
-| Re-test | Every day, the newest published release is tested again without rebuilding; a failure opens an issue | `.github/workflows/retest.yaml` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
+| Re-test | Every day, the newest published release is tested again without rebuilding, one job per image on kind and one job per image on OpenShift (one at a time, story P.2f); a test still running after 20 minutes is stopped, prints the namespace's pods, events and logs, and fails; a failure opens an issue | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/retest-openshift.sh` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
 
 ## How a test is written
 
@@ -123,7 +123,11 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   OpenShift run there at all (ADR-007 rev 5 lists them); they are tested on
   kind only, and nothing says OpenShift about them. Each carries
   `test.openshiftWaiver` (check-image rule 25, issue #237): the daily
-  OpenShift re-test says "not run on OpenShift" and opens no issue.
+  OpenShift re-test says "not run on OpenShift" in that image's job and its
+  summary, and opens no issue. The daily OpenShift re-test is one job per
+  image (story P.2f), one at a time: every job on the cluster, in every
+  workflow, shares the concurrency group `openshift-smoke` and waits in line
+  (`queue: max`), so a waiting job is never cancelled by the next.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.
