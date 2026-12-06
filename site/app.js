@@ -106,15 +106,16 @@ function footer(data) {
 
 // ---------------------------------------------------------------- catalogue
 function renderCatalog(data, root, foot) {
-  const state = { product: "All", query: "" };
+  // view: which tile filters the table ("all", "patched", "listed"); also in the URL hash.
+  const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0, listed: (i) => i.redhat.status === "listed" };
+  const state = { product: "All", query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
   const allProducts = ["All", ...Array.from(new Set(data.images.flatMap(products))).sort()];
   const patched = data.images.filter((i) => i.deviations.length > 0).length;
   const listed = data.images.filter((i) => i.redhat.status === "listed").length;
 
-  const stats = el("dl", { class: "stats" },
-    el("div", { class: "stat" }, el("dt", {}, "Images built here"), el("dd", {}, data.images.length)),
-    el("div", { class: "stat" }, el("dt", {}, "Patched ahead of upstream"), el("dd", {}, patched)),
-    el("div", { class: "stat" }, el("dt", {}, "Listed by Red Hat"), el("dd", {}, listed)));
+  // Each tile is a button that filters the table below to what it counts.
+  const stats = el("div", { class: "stats", role: "group", "aria-label": "Show images" });
+  const tiles = [["all", "Images built here", data.images.length], ["patched", "Patched ahead of upstream", patched], ["listed", "Listed by Red Hat", listed]];
 
   const hero = el("section", { class: "hero" },
     el("div", {},
@@ -127,12 +128,23 @@ function renderCatalog(data, root, foot) {
   const empty = el("p", { class: "quiet", hidden: true }, "No image matches.");
 
   function draw() {
+    stats.replaceChildren(...tiles.map(([view, label, n]) => el("button", {
+      type: "button", class: "stat", "aria-pressed": String(state.view === view),
+      title: view === "all" ? "Show every image" : "Show only these images",
+      onclick: () => {
+        state.view = view;
+        history.replaceState(null, "", view === "all" ? location.pathname + location.search : "#" + view);
+        draw();
+        document.getElementById("images").scrollIntoView({ behavior: "smooth" });
+      },
+    }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-n" }, n))));
     chips.replaceChildren(...allProducts.map((name) => el("button", {
       type: "button", class: "chip", "aria-pressed": String(state.product === name),
       onclick: () => { state.product = name; draw(); },
     }, name)));
     const q = state.query.trim().toLowerCase();
     const rows = data.images.filter((i) =>
+      VIEWS[state.view](i) &&
       (state.product === "All" || products(i).includes(state.product)) &&
       (q === "" || i.name.includes(q) || upstreamName(i).toLowerCase().includes(q) || i.tags.some((t) => t.includes(q))));
     empty.hidden = rows.length > 0;
