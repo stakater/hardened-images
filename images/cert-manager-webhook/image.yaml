@@ -51,6 +51,12 @@ deviations:
     upstreamPR: none needed; cert-manager release-1.21 already has golang.org/x/net v0.62.0 (checked 2026-12-04), not yet released
 
 test:
+  # Not run on OpenShift (check-image rule 25): never a pass, and no OpenShift
+  # claim (ADR-010 rev 4). Short on purpose: the runner is to get cluster-admin
+  # on a test cluster from 2026-12-07 (owner), and then this goes (SA-10036).
+  openshiftWaiver:
+    reason: "its chart creates cluster-wide role bindings (signers approve, certificatesigningrequests sign) and patches webhook configurations, which the shared OpenShift cluster's runner may not do (#237); on OpenShift SCO uses Red Hat's cert-manager Operator, this build is for vanilla Kubernetes"
+    until: 2026-12-13
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
   # The binary has no version flag. It logs its version first thing on
