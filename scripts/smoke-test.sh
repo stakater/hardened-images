@@ -373,9 +373,12 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
+# Stopped from outside (a time limit, scripts/lib.sh run_with_limit; story
+# P.2f): say where it stood, then the EXIT trap cleans up as usual.
+trap 'dump; exit 143' TERM
 
-fail() {
-  echo "FAIL - $1" >&2
+# What the namespace holds: pods, events, logs. For a failure, and a stop.
+dump() {
   {
     echo "--- pods"
     kubectl -n "$NS" get pods -o wide 2>&1 || true
@@ -391,6 +394,10 @@ fail() {
       kubectl -n "$NS" logs smoke --tail=40 2>&1 || true
     fi
   } >&2
+}
+fail() {
+  echo "FAIL - $1" >&2
+  dump
   exit 1
 }
 

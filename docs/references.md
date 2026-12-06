@@ -232,6 +232,19 @@ Read on 2026-12-04. What each rule enforces: `docs/hardened-actions.md`.
 
 **What we add:** the site and nginx's per-site files are read-only in the image and copied to `/tmp` at each start, so the root filesystem stays read-only while upstream's script still edits them; the start-up script, the licence texts of every bundled package, and the source pointer AGPL needs.
 
+## 19. One job per image, and one cluster at a time (added 2026-12-06, story P.2f)
+Read on 2026-12-06.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Kubernetes Prow, "ProwJobs" (docs.prow.k8s.io/docs/jobs/) ✅ | A periodic is its own named job (`name`, `interval`, `decorate`), scheduled by horologium; each run is its own ProwJob with its own result | One re-test job per image on OpenShift, each with its own result and log, as the kind re-test already is |
+| Kubernetes Prow, "entrypoint" (docs.prow.k8s.io/docs/components/pod-utilities/entrypoint/) ✅ | Wraps the test process, records its output and exit code, and takes a `timeout` and a `grace_period` | `run_with_limit` (`scripts/lib.sh`): a time limit, then a grace period for the test's own cleanup. ⚠️ The page does not say which signal is sent at the limit; TERM then KILL after the grace is our reading, not verified in Prow's docs |
+| GitHub, "Control the concurrency of workflows and jobs" (docs.github.com) ✅ | One running and, by default, one pending job per concurrency group: a new waiting job cancels the one already waiting. `queue: max` keeps up to 100 waiting, first in, first out (order not guaranteed) | Every job on the shared OpenShift cluster shares `group: openshift-smoke` with `queue: max`. Shown by experiment run 47650168127 (2026-12-06): four jobs in one group, two cancelled with the default, none with `queue: max` |
+
+⚠️ Not read: how TestGrid groups many periodic jobs on one dashboard. Our site's grid is per image already (§13), so nothing here depends on it.
+
+**What we add:** a hang ends at its limit and prints the namespace's pods, events and logs (`scripts/smoke-test.sh`'s dump, run from its TERM trap) before cleanup, so the job log says where it stopped.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

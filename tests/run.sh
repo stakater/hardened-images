@@ -240,6 +240,65 @@ os_retest() { # <image dir>: the OpenShift re-test's output must be the waiver's
   }
 }
 expect_pass "retest-image: an OpenShift waiver is not run on OpenShift, and says why" os_retest "$dir"
+# P.2f: one job per image on OpenShift (scripts/retest-openshift.sh). A waived
+# image is a green job that says why it was not run.
+os_job_waived() {
+  local got
+  got=$(GITHUB_STEP_SUMMARY="$TMP/os-job-summary" scripts/retest-openshift.sh "$1" "$TMP/os-job-out" "$TMP/os-job-records") || return 1
+  grep -q 'not run on OpenShift: needs escalate and bind' <<<"$got" &&
+    grep -q 'needs escalate and bind' "$TMP/os-job-summary" && [ ! -d "$TMP/os-job-records" ]
+}
+expect_pass "retest-openshift: a waived image is not run, says why in the log and the job summary, records nothing" os_job_waived "$dir"
+
+# P.2f: a re-test that hangs fails at its time limit, and says so, instead of
+# holding every image after it. run_with_limit (scripts/lib.sh) is the portable
+# timeout: macOS has no timeout(1). Each case is itself bounded by the shell's
+# own clock, so a red case fails instead of hanging.
+rwl() { RUN_LIMIT_GRACE=1 bash -c '. scripts/lib.sh && run_with_limit "$@"' rwl "$@"; }
+rwl_stops() {
+  local start rc=0 out
+  start=$(date +%s)
+  out=$(rwl 1 sleep 37 2>&1) || rc=$?
+  [ "$rc" = 124 ] || { echo "exit $rc, not 124"; return 1; }
+  [ $(($(date +%s) - start)) -le 6 ] || { echo "took $(($(date +%s) - start)) s"; return 1; }
+  grep -q 'did not finish within 1 s' <<<"$out" || { echo "no message: $out"; return 1; }
+  ! pgrep -f 'sleep 37' >/dev/null || { echo "left: $(pgrep -fl 'sleep 37')"; return 1; }
+}
+expect_pass "run_with_limit: a command past its limit is stopped, exits 124, says so" rwl_stops
+rwl_quick() {
+  local start
+  start=$(date +%s)
+  rwl 47 true || return 1
+  [ $(($(date +%s) - start)) -le 3 ] || { echo "waited for the limit"; return 1; }
+  ! pgrep -f 'sleep 47' >/dev/null || { echo "the watcher was left running"; return 1; }
+}
+expect_pass "run_with_limit: a command within its limit exits with its own status and leaves no watcher" rwl_quick
+expect_fail "run_with_limit: a failing command's status is kept" "" rwl 30 false
+# A stand-in smoke test that hangs (RETEST_SMOKE), on a release given by
+# reference (RETEST_REF): no registry, no cluster.
+RT="$TMP/retest-hang"
+mkdir -p "$RT"
+printf '#!/usr/bin/env bash\necho "ok   - started"\nsleep 41\n' >"$RT/hang.sh"
+printf '#!/usr/bin/env bash\necho "FAIL - functional: stores a row"\nexit 1\n' >"$RT/fail.sh"
+chmod +x "$RT/hang.sh" "$RT/fail.sh"
+RT_REF=ghcr.io/stakater/ubi/image-good:1.0.0-1@sha256:aa
+rt_hang() {
+  local got
+  got=$(rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RT/hang.sh" RETEST_TIMEOUT=2 \
+    scripts/retest-image.sh "$FIX/image-good" "$RT/out" 2>"$RT/stderr") || { echo "exit $?: $got"; return 1; }
+  grep -qx 'result=failed' <<<"$got" || { echo "got: $got"; return 1; }
+  grep -q 'did not finish within 2 s' "$RT/out/test.log" || { echo "test.log: $(cat "$RT/out/test.log")"; return 1; }
+  grep -q 'did not finish within 2 s' "$RT/stderr" || { echo "the job log does not show it: $(cat "$RT/stderr")"; return 1; }
+}
+expect_pass "retest-image: a smoke test that hangs fails at RETEST_TIMEOUT, and the log says so" rt_hang
+# A failing image's job is red and still writes its record.
+rt_os_fail() {
+  rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RT/fail.sh" RUN_URL=https://example.test/run RUN_ID=1-1-openshift \
+    GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
+}
+expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
+expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 dir=$(os_waived os-no-reason '' 2026-12-20)
 expect_fail "check-image: an OpenShift waiver without a reason fails rule 25" "rule 25:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(os_waived os-expired later 2026-11-20)
@@ -1269,17 +1328,21 @@ expect_fail "workflows: the Scorecard job's actions must still be pinned by SHA"
 # and its own if: refuses pull-request events too: build-certify.yaml is called
 # by images.yaml on pull requests, and a called workflow sees the caller's
 # event. It holds no secret and only a read token, and every such job shares
-# one concurrency group, because they share one cluster.
+# one concurrency group, because they share one cluster. The group queues
+# (queue: max): with GitHub's default of one pending job per group, a third
+# job waiting for the cluster cancels the one already waiting, so a daily
+# re-test of one job per image, or a publish of several images, would lose
+# runs (story P.2f).
 # workflow_jobs <file>: one line per job, |-separated: name, runs-on line,
-# if line, permissions, uses a secret (yes|no), concurrency group.
+# if line, permissions, uses a secret (yes|no), concurrency group, queue.
 workflow_jobs() {
   awk '
-    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp }
+    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp, queue }
     /^jobs:/ { injobs = 1; next }
     injobs && /^[^ #]/ { flush(); job = ""; injobs = 0 }
     injobs && /^  [A-Za-z0-9_-]+:/ {
       flush(); job = $1; sub(/:$/, "", job)
-      runs = cond = perm = grp = ""; sec = "no"; inperm = 0; next
+      runs = cond = perm = grp = queue = ""; sec = "no"; inperm = 0; next
     }
     injobs && job != "" {
       if (inperm && $0 ~ /^      [a-z-]+:/) { perm = perm " " $1 $2; next }
@@ -1288,16 +1351,17 @@ workflow_jobs() {
       if ($0 ~ /^    if:/) cond = $0
       if ($0 ~ /^    permissions:/) { inperm = 1; perm = "permissions:"; next }
       if ($0 ~ /^      group:/) grp = $2
+      if ($0 ~ /^      queue:/) queue = $2
       if ($0 ~ /secrets\./) sec = "yes"
     }
     END { flush() }
   ' "$1"
 }
 self_hosted_rules() {
-  local f bad=0 triggers job runs cond perm sec grp
+  local f bad=0 triggers job runs cond perm sec grp queue
   for f in "$@"; do
     triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { sub(/:.*/, ""); sub(/^ +/, ""); print }' "$f")
-    while IFS='|' read -r job runs cond perm sec grp; do
+    while IFS='|' read -r job runs cond perm sec grp queue; do
       [[ "$runs" == *self-hosted* ]] || continue
       if grep -qxE 'pull_request|pull_request_target' <<<"$triggers"; then
         echo "$f: job $job runs on a self-hosted runner in a workflow that pull requests trigger"
@@ -1319,11 +1383,15 @@ self_hosted_rules() {
         echo "$f: job $job runs on a self-hosted runner outside the one concurrency group openshift-smoke"
         bad=1
       fi
+      if [ "$queue" != max ]; then
+        echo "$f: job $job runs on a self-hosted runner without queue: max, so a job waiting for the cluster can be cancelled by the next"
+        bad=1
+      fi
     done < <(workflow_jobs "$f")
   done
   return $bad
 }
-expect_pass "workflows: self-hosted jobs are unreachable from pull requests, hold no secret, read only, one concurrency group" \
+expect_pass "workflows: self-hosted jobs are unreachable from pull requests, hold no secret, read only, one queued concurrency group" \
   self_hosted_rules "${WORKFLOW_FILES[@]}"
 self_hosted_count() {
   local got
@@ -1337,6 +1405,8 @@ expect_pass "workflows: the self-hosted runner is used by build-certify (level 2
 expect_fail "workflows: a self-hosted job in a workflow pull requests trigger is rejected" "workflow that pull requests trigger" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
 expect_fail "workflows: a self-hosted job without the pull-request guard in its if: is rejected" "without refusing pull-request events" \
+  self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+expect_fail "workflows: a self-hosted job whose concurrency group does not queue is rejected" "without queue: max" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
 expect_fail "workflows: a self-hosted job that uses a secret is rejected" "uses a secret" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
@@ -2462,6 +2532,18 @@ d=$(ft_image stops "$REAL_TEST")
 expect_pass "shutdown: an image that stops at once passes" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'stopped within'"
 expect_fail "shutdown: an image that does not stop in time fails the smoke test" "did not stop within 1s" \
   env STUB_DELETE_SECONDS=3 SMOKE_SHUTDOWN_SECONDS=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
+# P.2f: stopped by a time limit (here, while the pod is being deleted), the
+# smoke test says where it stood: its pods, events and logs.
+smoke_stopped() {
+  local out rc=0
+  out=$(STUB_DELETE_SECONDS=40 SMOKE_SHUTDOWN_SECONDS=60 rwl 3 env PATH="$FT/bin:$PATH" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$1" 2>&1) || rc=$?
+  if [ "$rc" != 124 ] || ! grep -q 'did not finish within 3 s' <<<"$out" || ! grep -q -- '--- pods' <<<"$out"; then
+    echo "exit $rc: $out"
+    return 1
+  fi
+}
+expect_pass "smoke: stopped by a time limit, it prints the namespace's pods, events and logs" smoke_stopped "$d"
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
 expect_fail "functional: a failing functional test fails the smoke test" "functional test failed" smoke "$d"
 expect_pass "functional: and the test's own explanation is shown" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the workload was not rolled'"
