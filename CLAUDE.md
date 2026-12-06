@@ -162,7 +162,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 
 | Level | Checks | Tools |
 |---|---|---|
-| Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
+| Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit, and workflows use only `stakater/actions` pinned by SHA (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
 | Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
 | Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it gates promotion to Red Hat, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
