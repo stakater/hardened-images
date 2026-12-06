@@ -1,0 +1,74 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1240 cluster-scoped objects of 32 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-opencost-1796570255 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: extra manifests applied and their deployments are available"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod is Ready (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: GET /healthz on port 9003 succeeds"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: still running, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: no price for a node that does not exist"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: OpenCost priced a node of this cluster above zero per hour"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: and its CPU and memory prices are above zero"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: asked to stop, it stopped within 15s (1s)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

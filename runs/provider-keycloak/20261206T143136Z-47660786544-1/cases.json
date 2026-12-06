@@ -1,0 +1,58 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 188 cluster-scoped objects of 29 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-provider-keycloak-1796567554 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Crossplane 2.5.0 is up (ghcr.io/stakater/ubi/crossplane:v2.5.0-2@sha256:508e4f027ae10a821dec33b03560a9bab77b0492e2d317352db06f6b4d1c9d80)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image under test is in the cluster's registry as 10.96.240.144:5000/stakater/provider-keycloak:v3.3.0"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Crossplane installed the package: Installed and Healthy, 215 CRD(s) of its own"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: its pod runs the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: Keycloak answers for its master realm and does not know 'made-by-provider' yet"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the provider created the realm: Keycloak answers for 'made-by-provider'; the Realm is Synced and Ready"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the Realm deleted the realm in Keycloak"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  }
+]
