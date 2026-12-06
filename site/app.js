@@ -216,19 +216,22 @@ function overviewTab(image, rel) {
     ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
     os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned. See the Tests tab."] : null,
   ].filter(Boolean);
+  const gaps = [
+    !os ? "It has not passed on OpenShift yet. The tests run under restricted pod security on a test cluster, which approximates it." : null,
+    !image.checks.functional ? "It has no test of what it does, only that it starts and answers." : null,
+    image.redhat.status !== "listed" ? "It is not certified by Red Hat." : null,
+    rel && rel.provenance !== "verified" ? "The newest release's build provenance did not verify when this page was generated." : null,
+  ].filter(Boolean);
   return [
     el("section", { class: "card" },
       el("h2", {}, "What every release of this image is put through"),
       el("ul", { class: "plain" }, checks.map(([title, detail]) => el("li", {}, tick(20),
         el("div", { class: "grow" }, el("div", { class: "strong" }, title), el("div", { class: "pre-line soft", style: "font-size:14px" }, detail)))))),
-    el("section", { class: "card warn" },
+    // Only when there is a gap: an empty warning box reads as a broken page.
+    gaps.length ? el("section", { class: "card warn" },
       el("h2", {}, "What was not checked"),
-      el("ul", { class: "dots" },
-        !os ? el("li", {}, "It has not passed on OpenShift yet. The tests run under restricted pod security on a test cluster, which approximates it.") : null,
-        !image.checks.functional ? el("li", {}, "It has no test of what it does, only that it starts and answers.") : null,
-        image.redhat.status !== "listed" ? el("li", {}, "It is not certified by Red Hat.") : null,
-        rel && rel.provenance !== "verified" ? el("li", {}, "The newest release's build provenance did not verify when this page was generated.") : null)),
-  ];
+      el("ul", { class: "dots" }, gaps.map((g) => el("li", {}, g)))) : null,
+  ].filter(Boolean);
 }
 
 function containerTab(image, details, data) {
