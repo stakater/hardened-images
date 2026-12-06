@@ -153,12 +153,14 @@ images:
     repository: ghcr.io/stakater/ubi/kube-state-metrics
     dmap:
       "sha256:781a731f3da942c328eab5c00d84e3e08b3bd361e099590ece780b494f96341e": ["v2.20.0-6"]
+      "sha256:ec0d749c83f09f824d7dd3acea1bdd612b8e4346c6656d149a9c8d360dfd5ca4": ["v2.20.0-7"]
   - name: prometheus
     purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
     source: factory
     repository: ghcr.io/stakater/ubi/prometheus
     dmap:
       "sha256:80d806893864dffd45dedce2b4ec32048e4539491e9fdaf64b7f53d2ab193051": ["v3.16.0-8"]
+      "sha256:816d4b879ede4f7dc4d8dc3fbf64a5f57994b499a0a1fe3b77272716a8630de6": ["v3.16.0-9"]
   - name: opencost
     purpose: OpenCost's exporter, the cost model. MTO deploys it. Needs a writable /var/configs (a writable root filesystem, or a volume there).
     source: factory
