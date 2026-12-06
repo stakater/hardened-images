@@ -181,6 +181,48 @@ OpenShift" is true for the version a customer actually runs.*
   upgraded and retired, and the cost.
 - **Depends on:** P.2b level 2 (#186) working on one cluster first.
 
+**Story P.2f — the daily OpenShift re-test runs one job per image** 📝 *(raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
+*As the factory team reading a daily re-test, I want each image's OpenShift
+run to be its own job, with its own status, log and time limit, so that one
+image that hangs or fails does not hide or block the others, and the failing
+image and stage are visible without reading one long log.*
+- **Why (2026-12-06, run 47614964550):** `retest.yaml`'s `openshift` job tests
+  every image in one step, in a loop, with one 300-minute limit. netbird-relay
+  hung in its smoke test (a `kubectl` call that never returned) from 06:18
+  until the run was cancelled at 08:54; every image after it was not tested
+  that day, and which image had hung could only be read once the run was
+  cancelled, because the smoke test's output goes to a file printed at the
+  end. Failures of different images also sat in one job: three images failed
+  on cert-manager's leftovers, not on their own (SA-9928). Pull-request builds
+  already run OpenShift per image (`build-certify.yaml`, job `openshift`); only
+  the daily re-test does not.
+- **Shape (to plan):** the `openshift` job of `retest.yaml` becomes a matrix
+  over the image directories `list` already outputs, one at a time on the
+  shared cluster, each job named `on OpenShift (<image>)` with a per-image
+  timeout (about 20 minutes; the longest passing image so far took about 5).
+  The smoke test itself gets a time limit inside the job and, when it is hit,
+  prints its log and the namespace's pods and events before failing, so a
+  hang says where it stopped. Waived images (`test.openshiftWaiver`) are a
+  job that reports "not run on OpenShift" with the reason, instead of a line
+  in a shared log. Records and the per-image issue (`report-openshift`) work
+  as today, from the matrix jobs' artifacts.
+- **Risk to check first:** a GitHub `concurrency` group keeps one running and
+  one pending job and cancels older pending ones, so a matrix whose jobs share
+  `group: openshift-smoke` would drop images. One at a time must come from
+  `strategy.max-parallel: 1` within the run, with the run-level group only
+  keeping runs apart. ⚠️ Not checked: whether PR builds, which use the same
+  group per image, already lose pending OpenShift jobs this way.
+- **Cost:** a runner pod starts per image, about a minute each: roughly 35
+  more minutes a night, still well inside the window before the site build.
+- **Done:** a hanging image fails its own job at its time limit with its log
+  shown; the other images still run that night; the Actions page shows one
+  job per image with its result; the test history and issues are unchanged
+  for images that pass; shown by a run with a deliberately hanging fixture.
+- **Prior art:** this repository's own PR builds (one OpenShift job per
+  image). ⚠️ Not yet read: how Prow and TestGrid split periodic jobs per
+  component (`docs/references.md` cites them only for run records and the
+  grid); read before planning, per ADR-002 rule 7.
+
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
 who built it, from which commit, on what base and when, so that I am not told
