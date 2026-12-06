@@ -1,7 +1,7 @@
 package e2e
 
 // SCO's NetBird management upgrade (story T.2, SA-9846; Jira SA-9828).
-// SCO runs management 0.75.0 (stakater-ab/catalog netbird/helm, chart
+// SCO runs management 0.75.0 (SCO's netbird chart,
 // 1.0.29) with its data in PostgreSQL through CloudNativePG; the factory
 // builds 0.84.0. This runs upstream's 0.75.0 the way SCO wires its store
 // (NETBIRD_STORE_ENGINE=postgres, the DSN from the CloudNativePG app secret's

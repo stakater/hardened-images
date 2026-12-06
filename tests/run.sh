@@ -3384,6 +3384,19 @@ done
 expect_fail "hook: a failing verify fails the hook" "" \
   bash -c "printf '%s' '{\"file_path\":\"$ROOT/Makefile\"}' | VERIFY_CMD=false scripts/verify-hook.sh"
 
+# -------------------------------------------------------- check-public.sh
+# This repository is public: it may cite Jira keys, never a private
+# repository by name (owner, 2026-12-06). The pattern is split so this file
+# does not match itself.
+PRIV="stakater""-ab/"
+pub=$TMP/public-check
+mkdir -p "$pub/clean" "$pub/leak"
+printf 'tracked in SA-1234, see the image catalogue\n' >"$pub/clean/a.md"
+printf 'SCO runs it from %scatalog netbird/helm\n' "$PRIV" >"$pub/leak/b.yaml"
+expect_pass "check-public: a Jira key and a generic description pass" scripts/check-public.sh "$pub/clean"
+expect_fail "check-public: a private repository by name fails, with the file" "leak/b.yaml" scripts/check-public.sh "$pub/leak"
+expect_pass "check-public: this repository names no private repository" scripts/check-public.sh
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
