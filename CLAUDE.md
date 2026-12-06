@@ -213,6 +213,11 @@ Rules for working with it:
   mark only after checking, and record the date.
 - **Commits:** one logical change; the message says what and why and cites the
   story or ADR. Feature branch, never `main`.
+- **This repository is public.** Jira keys may be cited (they open only with a
+  Stakater login). A private repository is never named, in files, commits,
+  pull requests or issues: describe it ("SCO's charts", "MTO's operator").
+  Nor is a private repository's commit hash. `scripts/check-public.sh`
+  (in `make verify`) fails on a private repository's path. Owner, 2026-12-06.
 - **Docs move with the change.** A change that leaves the README, an ADR
   reference or this file stale is unfinished.
 - **One step, one script.** Each pipeline step is a script in `scripts/` that
@@ -236,6 +241,7 @@ scripts/approved-add.sh        adds a published digest to a factory entry (or a 
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
+scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources, dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step)
 scripts/build-image.sh         fetch -> prefetch -> build with the network off

@@ -1,7 +1,7 @@
 # What MTO deploys today, and what each image moves to (ADR-011).
 #
 # Source (2026-12-03): MTO's own code decides, not the chart defaults.
-# stakater-ab/tenant-operator renders a custom resource per dependency from
+# MTO's operator (a private repository) renders a custom resource per dependency from
 # pkg/constants/embedded/*.yaml and pkg/constants/images.go, and
 # stakater/mto-dependencies-operator installs each with its chart. Where MTO
 # sets an image, that wins; where it does not, the chart's default applies
@@ -26,7 +26,7 @@ images:
     target: prometheus
     decision: move to the factory's Prometheus 3.x once MTO's showback queries and configuration are tested on 3.x; a major version, so deliberately, in tenant-operator
   - reference: ghcr.io/stakater/public/mto/dex:v0.0.7
-    usedBy: Dex (dex.yaml sets the tag; the image is Dex v2.45.1 with MTO's login theme, built in stakater-ab/catalog mto-dex-theme)
+    usedBy: Dex (dex.yaml sets the tag; the image is Dex v2.45.1 with MTO's login theme, built in a private repository as a separate theme image)
     group: open
     decision: build MTO's theme on top of the factory's Dex (its files only), so the binary is the factory's; until then keep MTO's image
   - reference: ghcr.io/stakater/public/mto/postgresql:18.2

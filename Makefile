@@ -25,8 +25,11 @@ RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
         test-result \
 	build test-image scan preflight image test-hermetic publish-rehearsal smoke smoke-openshift test-smoke stack site
 
-verify: lint check-renovate check-images check-tools check-approved test ## run every check
+verify: lint check-renovate check-images check-tools check-approved check-public test ## run every check
 	@echo "verify: all checks passed"
+
+check-public: ## this public repository names no private repository (scripts/check-public.sh)
+	scripts/check-public.sh
 
 lint: lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go
 
