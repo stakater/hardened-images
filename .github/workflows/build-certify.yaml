@@ -85,10 +85,10 @@ jobs:
       evidence: ${{ steps.evidence.outputs.name }}
       previous: ${{ steps.previous.outputs.image }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
 
@@ -134,7 +134,7 @@ jobs:
 
       - name: Log in to GHCR (staging)
         if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -238,7 +238,7 @@ jobs:
 
       - name: Install cosign
         if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
 
       - name: Sign and attest the staged image
         if: ${{ steps.mode.outputs.stage == 'true' }}
@@ -270,7 +270,7 @@ jobs:
 
       - name: Keep the record for the record job
         if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ steps.record.outputs.name }}
           path: ${{ runner.temp }}/records
@@ -278,7 +278,9 @@ jobs:
 
       - name: Attest build provenance (staged image)
         if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: stakater/actions/attest@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        env:
+          NODE_OPTIONS: --max-http-header-size=32768 # what attest-build-provenance set
         with:
           subject-name: ${{ steps.plan.outputs.staging_repository }}
           subject-digest: ${{ steps.stage.outputs.digest }}
@@ -334,7 +336,7 @@ jobs:
 
       - name: Keep it for the approve job
         if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ steps.published.outputs.name }}
           path: ${{ runner.temp }}/published
@@ -350,7 +352,7 @@ jobs:
 
       - name: Upload evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ steps.evidence.outputs.name }}
           path: .ctx/*/evidence/
@@ -385,7 +387,7 @@ jobs:
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
 
@@ -430,7 +432,7 @@ jobs:
 
       - name: Keep the record for the record job
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ steps.names.outputs.record }}
           path: ${{ runner.temp }}/records
@@ -439,7 +441,7 @@ jobs:
       # The log and the platform, for the signed result the redhat job makes.
       - name: Keep the evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ steps.names.outputs.evidence }}
           path: ${{ runner.temp }}/openshift
@@ -466,36 +468,36 @@ jobs:
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           egress-policy: audit
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
 
       # The SBOMs the build job made; attested again on a Red Hat-hosted image.
       - name: Evidence from the build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ needs.build.outputs.evidence }}
           path: .ctx
 
       # The staged image is read from GHCR: by preflight, or by the copy.
       - name: Log in to GHCR (staging)
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
 
       # What level 2 tested, signed and attached to the staged image next to
       # the kind result (ADR-010 layer 8): its platform says OpenShift and the
       # version. The openshift job holds no signing identity; this job does.
       - name: Evidence from OpenShift
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ needs.openshift.outputs.evidence }}
           path: .ctx-openshift
@@ -610,7 +612,9 @@ jobs:
 
       - name: Attest build provenance (Red Hat image)
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: stakater/actions/attest@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        env:
+          NODE_OPTIONS: --max-http-header-size=32768 # what attest-build-provenance set
         with:
           subject-name: ${{ needs.build.outputs.repository }}
           subject-digest: ${{ steps.redhat.outputs.digest }}
@@ -651,7 +655,7 @@ jobs:
 
       - name: Upload evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ steps.evidence.outputs.name }}
           path: .ctx/*/evidence/preflight-submit/

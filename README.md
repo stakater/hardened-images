@@ -61,7 +61,7 @@ Images:
 
 | Image | Upstream | Builds and passes checks | Staging (GHCR) | Red Hat (certified) |
 |---|---|---|---|---|
-| `openbao` | openbao/openbao (server and command line; **no web UI**) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/openbao`, public by declaration; nothing published yet | No component yet |
+| `openbao` | openbao/openbao (server and command line, with its web UI built from source) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/openbao`, public by declaration; nothing published yet | No component yet |
 | `openbao-plugin-kms-aws` | openbao/openbao-plugins, `kms/aws` (MPL-2.0): OpenBao 2.7's AWS KMS seal plugin, for an init container to copy into OpenBao's plugin directory (SA-9920). From `-2` its copy overwrites (`cp -f`), so a restarted init container no longer fails on the read-only copy it left (SA-10000) | Yes | `ghcr.io/stakater/ubi/openbao-plugin-kms-aws`, public by declaration; `kms-aws-v0.1.1-1` published 2026-12-05 | No component yet |
 | `netbird-signal` | netbirdio/netbird, signal server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-signal`, public by declaration; nothing published yet | No component yet |
 | `netbird-relay` | netbirdio/netbird, relay server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-relay`, public by declaration; nothing published yet | No component yet |

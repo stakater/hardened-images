@@ -1,0 +1,49 @@
+diff --git a/_tools/pnpm/package.json b/_tools/pnpm/package.json
+new file mode 100644
+--- /dev/null
++++ b/_tools/pnpm/package.json
+@@ -0,0 +1,10 @@
++{
++  "name": "stakater-build-tool-pnpm",
++  "version": "1.0.0",
++  "private": true,
++  "description": "Added by Stakater's image factory (ADR-003 decision 11, revision 10 exception): the pnpm that ui/package.json names in packageManager, for Hermeto's npm fetcher to prefetch. Not part of OpenBao.",
++  "license": "MPL-2.0",
++  "dependencies": {
++    "pnpm": "10.34.4"
++  }
++}
+diff --git a/_tools/pnpm/package-lock.json b/_tools/pnpm/package-lock.json
+new file mode 100644
+--- /dev/null
++++ b/_tools/pnpm/package-lock.json
+@@ -0,0 +1,29 @@
++{
++  "name": "stakater-build-tool-pnpm",
++  "version": "1.0.0",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "stakater-build-tool-pnpm",
++      "version": "1.0.0",
++      "license": "MPL-2.0",
++      "dependencies": {
++        "pnpm": "10.34.4"
++      }
++    },
++    "node_modules/pnpm": {
++      "version": "10.34.4",
++      "resolved": "https://registry.npmjs.org/pnpm/-/pnpm-10.34.4.tgz",
++      "integrity": "sha512-h2i+VSAK4/Iia2Un/Momh+FLxOXxLXchoPJdo99HkVF3BYZI20F3uvNIEg+guidS2NjZP2vq8f5krhjajelhrw==",
++      "license": "MIT",
++      "bin": {
++        "pnpm": "bin/pnpm.cjs",
++        "pnpx": "bin/pnpx.cjs"
++      },
++      "engines": {
++        "node": ">=18.12"
++      }
++    }
++  }
++}
