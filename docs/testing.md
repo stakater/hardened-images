@@ -101,8 +101,8 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   through a restart and a kill.
 - **Upgrades.** Six images have a release-to-release upgrade test
   (`functional/upgrade.bats`: etcd-wrapper, openbao, dex, prometheus, NetBird
-  management, vector). Vector's has not run yet: it has no published release
-  to start from, so its first run is the release after the first. Their previous releases are the same upstream version as the
+  management, vector). Vector's first ran in PR #256 (2026-12-05), from
+  v0.63.0-1. Their previous releases are the same upstream version as the
   new build so far, so an upgrade across upstream versions is first proven at
   the next version bump. Product upgrades: CloudNativePG and NetBird, in
   `tests/e2e`.
