@@ -223,6 +223,54 @@ image and stage are visible without reading one long log.*
   component (`docs/references.md` cites them only for run records and the
   grid); read before planning, per ADR-002 rule 7.
 
+**Story P.2g — the Red Hat state of an image is shown in four steps, the last one proven by a pull** 📝 *(raised by the owner 2026-12-06: "it is certified and pushed already on RH registry and it's published; maybe we should have two states for RH registry? 1. pushed? 2. published? published can be validated by the pipeline if I add credentials to log in to the registry")*
+*As a product team or customer choosing an image, I want the site to say how
+far each image has got with Red Hat (submitted, listed, pullable) and when
+that was last checked, so that "certified" on the site means a customer can
+pull it, and a stalled step (an export approval, a missing key) is visible.*
+- **Why:** the site has three Red Hat states today (`scripts/site-data.sh`
+  `redhat_status`): not submitted (no component), not listed, listed (Red
+  Hat's public catalogue says `published: true`). They miss what lies between:
+  on 2026-12-01 the pipeline copied OpenCost v1.121.5-11 to Red Hat and its
+  preflight passed, but for five days the site said only "not listed", with
+  nothing to say the image was submitted and was waiting on a person (the
+  export approval). And "listed" is not "pullable": for setup B (Reloader)
+  Red Hat lists the image and refuses the pull (P.2d). The site also reads
+  the catalogue once a day, so it lags Red Hat by up to a day (2026-12-06:
+  published 08:31, site data from 07:16).
+- **The four states, each from a fact the pipeline or the site can check:**
+  1. *Not submitted*: no Partner Connect component in `image.yaml`.
+  2. *Submitted*: a publish copied this digest to Red Hat (setup A) or
+     submitted the GHCR digest (setup B), and preflight passed. Source: the
+     publish run records it (a record per digest next to the test history, or
+     an attestation), with the date.
+  3. *Listed*: Red Hat's public catalogue says the repository is published
+     (today's check, no login).
+  4. *Pull verified*: a scheduled job logs in to `registry.connect.redhat.com`
+     as a customer would, resolves the newest release's tag, and the digest
+     equals ours; it pulls the manifest, not the layers. With the date of the
+     last check. A failed pull is shown as such, never as listed.
+- **Needs a decision first:** state 4 needs a pull credential, a Red Hat
+  registry service account (customer side, not a partner key). CLAUDE.md and
+  ADR-002 allow two Red Hat secrets today (`RH_PYXIS_TOKEN`,
+  `RH_REGISTRY_KEYS`); a third, repository-wide, read-only one
+  (`RH_PULL_CREDENTIALS`, say) is an ADR-002 revision, and the owner creates
+  the service account and the secret (human step). Which account owns it,
+  and whether a pull counts against anything, to settle in the ADR.
+- **Shape (to plan):** state 2 written by `publish.yaml`'s Red Hat job;
+  states 3 and 4 by a daily job (the re-scan's time, or the site build), so
+  the site shows each state with its date; the site's Red Hat pill and the
+  pull box from #270 show only at state 4 (or state 3 with "not yet pulled").
+  Setup B images stay at "listed, pull refused" until P.2d is solved, which
+  this story makes visible rather than fixes.
+- **Done:** OpenCost shows *pull verified* with a date; an image with a
+  component but no export approval shows *submitted* with its date; Reloader
+  (setup B, if still read) shows *listed, pull refused*; the site never says
+  certified without state 4; docs/red-hat-distribution.md and ADR-002 say so.
+- **Prior art:** ⚠️ to find. Red Hat's own catalogue shows only published or
+  not; read how other partners or Red Hat's Hummingbird report it before
+  planning (ADR-002 rule 7).
+
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
 who built it, from which commit, on what base and when, so that I am not told
