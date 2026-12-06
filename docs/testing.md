@@ -38,7 +38,7 @@ flowchart LR
 | Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
 | Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
-| History | Every publish and every daily re-test, kept with its platform (kind and its version, or OpenShift and its version; Kubernetes version; architecture) and each case passed or failed, on the branch `test-history`; the site shows when each image was last tested, its runs, and a grid of checks by run | `scripts/platform-info.sh`, `test-record.sh`, `history-push.sh`, `site-data.sh` | Kubernetes Prow and TestGrid |
+| History | Every publish and every daily re-test, kept with its platform (kind and its version, or OpenShift and its version; Kubernetes version; architecture) and each case passed or failed, on the branch `test-history`; the site shows when each image was last tested, its runs, and a grid of checks by run, with each run's platform, time and trigger, and why a check has no result in a run | `scripts/platform-info.sh`, `test-record.sh`, `history-push.sh`, `site-data.sh` | Kubernetes Prow and TestGrid |
 | Re-test | Every day, the newest published release is tested again without rebuilding; a failure opens an issue | `.github/workflows/retest.yaml` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
 
 ## How a test is written

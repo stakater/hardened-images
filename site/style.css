@@ -193,4 +193,15 @@ table.history .hcol { font-weight: 500; font-size: 12px; white-space: nowrap; }
 table.history .hcell { text-align: center; font-weight: 600; padding: 4px 6px; }
 table.history .hcell.pass { color: var(--good); }
 table.history .hcell.fail { color: var(--warn); background: var(--warn-bg); }
-table.history .hcell.none { color: var(--line); }
+table.history .hcell.none { color: var(--ink-2); }
+table.history .hcell.skip { color: var(--warn); }
+table.history .hnum { color: var(--ink-2); font-size: 12px; font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
+table.history .hcol .pbadge { display: inline-block; margin: 2px 0; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; }
+/* OpenShift filled, kind outlined, unknown dashed: told apart by text and shape, not colour */
+table.history .hcol .p-openshift { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+table.history .hcol .p-unknown { border-style: dashed; color: var(--muted); }
+.legend .hcell { display: inline-block; min-width: 1.2em; text-align: center; font-weight: 600; }
+.legend .hcell.pass { color: var(--good); }
+.legend .hcell.fail { color: var(--warn); background: var(--warn-bg); }
+.legend .hcell.skip { color: var(--warn); }
+.legend .hcell.none { color: var(--ink-2); }

@@ -264,14 +264,52 @@ if [ -z "$HISTORY" ] && [ "$offline" = false ]; then
 fi
 HISTORY_DAYS=${SITE_HISTORY_DAYS:-90}
 
-# history_of <name>: prints {summary, runs}. runs: the image's recorded runs of
+# The grid of checks by run that the site shows (TestGrid): one row per check,
+# in the order checks first appear, newest run first, one cell per run. A check
+# is the same check across runs when its name differs only in numbers (a
+# namespace with a timestamp, how long a stop took); the row shows the newest
+# wording. A run that did not record a check says why, from the record alone,
+# first that applies: never recorded on this run's platform; never recorded in
+# a run of this kind (publish or daily re-test); first recorded after this
+# run; not reached, when the run failed at a check; otherwise not recorded.
+# shellcheck disable=SC2016 # jq source, not shell
+GRID_JQ='
+def grid($shown):
+  def key: gsub("[0-9]+"; "N");
+  def short: if length > 60 then .[:59] + "…" else . end;
+  def who($p): { kind: "kind", openshift: "OpenShift" }[$p] // null;
+  def why($t): { publish: "when a release is published", retest: "in a daily re-test" }[$t] // null;
+  ($shown | map({ p: (.platform.platform // "unknown"), t: .trigger, failed: (.passed | not),
+                  res: (reduce (.cases // [])[] as $c ({}; if has($c.name | key) then . else . + { ($c.name | key): $c.result } end)) })) as $r
+  | (reduce ($shown[] | (.cases // [])[]) as $c ([];
+       if any(.[]; .k == ($c.name | key)) then . else . + [{ k: ($c.name | key), name: $c.name }] end)) as $checks
+  | [ $checks | to_entries[] | .key as $j | .value as $c
+      | [ $r[] | select(.res | has($c.k)) ] as $in
+      | ([ $in[].p ] | unique) as $plats
+      | ([ $in[].t ] | unique) as $trigs
+      | ([ $r | to_entries[] | select(.value.res | has($c.k)) | .key ] | max) as $oldest
+      | { name: $c.name, cells: [ $r | to_entries[] | .key as $i | .value as $run
+          | if $run.res | has($c.k) then { result: $run.res[$c.k] }
+            else ([ $checks | to_entries[] | select($run.res[.value.k] == "failed") | .key ][0]) as $stop
+              | if who($run.p) and (any($plats[]; . == $run.p) | not) and any($plats[]; who(.)) then
+                  { result: "not run", why: "does not run on \(who($run.p))" }
+                elif why($run.t) and (any($trigs[]; . == $run.t) | not) and any($trigs[]; why(.)) then
+                  { result: "not run", why: "does not run \(why($run.t))" }
+                elif $oldest < $i then { result: "not run", why: "not in this run: the check was added later" }
+                elif $run.failed and $stop != null then
+                  { result: "not reached", why: "not reached: the run stopped at check \($stop + 1) (\($checks[$stop].name | short))" }
+                else { result: "not run", why: "not recorded in this run" } end
+            end ] } ];
+'
+
+# history_of <name>: prints {summary, runs, grid}. runs: the image's recorded runs of
 # the last HISTORY_DAYS days, newest first, each its started.json and
 # finished.json merged, with its cases. summary: the last run, and the runs and
-# failures of the last 30 days.
+# failures of the last 30 days. grid: the newest 30 runs, as GRID_JQ makes it.
 history_of() {
   local name=$1 run
   if [ -z "$HISTORY" ] || [ ! -d "$HISTORY" ]; then
-    echo '{"summary":{"status":"unknown"},"runs":[]}'
+    echo '{"summary":{"status":"unknown"},"runs":[],"grid":[]}'
     return
   fi
   : >"$work/runs.jsonl"
@@ -283,7 +321,7 @@ history_of() {
                 platform: ($f[0].metadata // {platform: "unknown"}), cases: $c[0] }' \
       >>"$work/runs.jsonl" 2>/dev/null || continue
   done
-  jq -cs --argjson now "$(date +%s)" --argjson days "$HISTORY_DAYS" '
+  jq -cs --argjson now "$(date +%s)" --argjson days "$HISTORY_DAYS" "$GRID_JQ"'
     map(select(.timestamp >= ($now - $days * 86400))) | sort_by(-.timestamp) as $runs
     | [ $runs[] | select(.timestamp >= ($now - 30 * 86400)) ] as $month
     | { summary: (if ($runs | length) == 0 then { status: "none" } else
@@ -297,7 +335,7 @@ history_of() {
           + ([ $runs[] | select(.passed and .platform.platform == "openshift") ][0]
              | if . then { openshift: { version: (.platform["openshift-version"] // "unknown"),
                                          timestamp: .timestamp, tag: .tag } } else {} end) end),
-        runs: $runs }' "$work/runs.jsonl"
+        runs: $runs, grid: grid($runs[:30]) }' "$work/runs.jsonl"
 }
 
 : >"$work/images.jsonl"
@@ -331,7 +369,8 @@ for dir in "$IMAGES"/*/; do
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   hist=$(history_of "$name")
   printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json" &&
-  jq --slurpfile runs "$work/d-runs.json" '. + {history: $runs[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
+  printf '%s' "$hist" | jq -c .grid >"$work/d-grid.json" &&
+  jq --slurpfile runs "$work/d-runs.json" --slurpfile grid "$work/d-grid.json" '. + {history: $runs[0], historyGrid: $grid[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
     mv "$work/details.json" "$OUT/details/$name.json"
   printf '%s' "$json" | jq -c \
     --arg repo "$repo" \

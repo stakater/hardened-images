@@ -451,40 +451,51 @@ function testsTab(image, details) {
     para("In the last 30 days: " + plural(t.runs30, "run", "runs") + ", " + plural(t.failures30, "failure", "failures") + ". " +
       "Every run is kept on the repository's test-history branch."));
 
-  const rows = runs.map((r) => el("tr", {},
+  // Runs are numbered newest first, here and in the grid's column headers.
+  const num = (i) => "#" + (i + 1);
+  const why = (r) => (r.trigger === "retest" ? "Daily re-test" : "Publish");
+  const rows = runs.map((r, i) => el("tr", {},
+    el("td", { class: "mono" }, num(i)),
     el("td", {}, when(iso(r.timestamp))),
     el("td", { class: "mono" }, r.tag || r.ref.split("@")[1].slice(0, 19)),
-    el("td", {}, r.trigger === "retest" ? "Daily re-test" : "Publish"),
+    el("td", {}, why(r)),
     el("td", {}, platformText(r.platform)),
     el("td", {}, r.passed ? ok("Passed") : el("span", { class: "bad" }, "Failed")),
     el("td", {}, (r.cases || []).filter((c) => c.result === "passed").length + " / " + (r.cases || []).length),
     el("td", {}, r.url ? el("a", { href: r.url }, "Run") : "–")));
   const runsCard = el("section", { class: "card" }, el("h3", {}, "Runs"),
-    table(["When (UTC)", "Release", "Why", "Platform", "Result", "Checks", "Log"], rows));
+    table(["Run", "When (UTC)", "Release", "Why", "Platform", "Result", "Checks", "Log"], rows));
 
   // The grid: checks down, the last 30 runs across, newest on the left.
-  // A check is the same check across runs when its name differs only in
-  // numbers (a namespace with a timestamp, how long a stop took): match on
-  // the name with every number replaced, and show the newest run's wording.
+  // scripts/site-data.sh builds it (historyGrid): which check is which across
+  // runs, and why a run has no result for a check. This only draws it.
   const recent = runs.slice(0, 30);
-  const key = (name) => name.replace(/[0-9]+/g, "N");
-  const names = [];
-  const label = {};
-  recent.forEach((r) => (r.cases || []).forEach((c) => {
-    const k = key(c.name);
-    if (!names.includes(k)) { names.push(k); label[k] = c.name; }
-  }));
-  const cell = (r, n) => {
-    const c = (r.cases || []).find((x) => key(x.name) === n);
-    const v = !c ? ["none", "·", "not run"] : c.result === "passed" ? ["pass", "✓", "passed"] : ["fail", "✗", "failed"];
-    return el("td", { class: "hcell " + v[0], title: when(iso(r.timestamp)) + ": " + v[2], "aria-label": v[2] }, v[1]);
+  const checks = (details && details.historyGrid) || [];
+  const platform = (p) => ({ openshift: "OpenShift", kind: "kind" })[p && p.platform] || "unknown";
+  const SYMBOL = { passed: ["pass", "✓", "passed"], failed: ["fail", "✗", "failed"], "not reached": ["skip", "–"], "not run": ["none", "·"] };
+  const cell = (c, i) => {
+    const v = SYMBOL[c.result] || ["none", "?", c.result];
+    const text = c.why || v[2];
+    return el("td", { class: "hcell " + v[0], title: num(i) + ", " + when(iso(recent[i].timestamp)) + ": " + text, "aria-label": text }, v[1]);
   };
+  const head = (r, i) => el("th", { scope: "col", class: "hcol", title: num(i) + " · " + when(iso(r.timestamp)) + " · " + why(r) + " · " + platformText(r.platform) },
+    el("div", {}, num(i)),
+    el("div", {}, day(iso(r.timestamp)).slice(5)),
+    el("div", { class: "quiet" }, iso(r.timestamp).slice(11, 16)),
+    el("div", { class: "pbadge p-" + platform(r.platform).toLowerCase() }, platform(r.platform)),
+    el("div", { class: "quiet" }, r.trigger === "retest" ? "re-test" : "publish"));
   const grid = el("section", { class: "card" }, el("h3", {}, "Checks by run"),
-    para("Each column is a run, newest first; hover a cell for its time."),
+    para("Each column is a run, newest first, numbered as in the table of runs, with its day and time (UTC), the platform it ran on and why it ran. Each row is a check, numbered."),
     el("div", { class: "table-box" }, el("table", { class: "history" },
-      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Check"),
-        recent.map((r) => el("th", { scope: "col", class: "hcol", title: when(iso(r.timestamp)) + " · " + platformText(r.platform) }, day(iso(r.timestamp)).slice(5))))),
-      el("tbody", {}, names.map((n) => el("tr", {}, el("th", { scope: "row" }, label[n]), recent.map((r) => cell(r, n))))))));
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "hnum" }, "#"), el("th", { scope: "col" }, "Check"), recent.map(head))),
+      el("tbody", {}, checks.map((row, j) => el("tr", {},
+        el("td", { class: "hnum" }, String(j + 1)), el("th", { scope: "row" }, row.name), row.cells.map(cell)))))),
+    el("p", { class: "soft legend" },
+      el("span", { class: "hcell pass" }, "✓"), " passed  ",
+      el("span", { class: "hcell fail" }, "✗"), " failed  ",
+      el("span", { class: "hcell skip" }, "–"), " not reached: the run stopped at an earlier failed check  ",
+      el("span", { class: "hcell none" }, "·"), " not run: the check does not run on that platform or in that kind of run, was added after that run, or was not recorded. " +
+      "Hover a cell for its reason."));
   return [summary, runsCard, grid];
 }
 
