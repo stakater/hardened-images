@@ -181,7 +181,7 @@ OpenShift" is true for the version a customer actually runs.*
   upgraded and retired, and the cost.
 - **Depends on:** P.2b level 2 (#186) working on one cluster first.
 
-**Story P.2f — the daily OpenShift re-test runs one job per image** 📝 *(raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
+**Story P.2f — the daily OpenShift re-test runs one job per image** 👍 *(approved by the owner 2026-12-06; planning: [p2f-openshift-per-image](planning/p2f-openshift-per-image.md); raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
 *As the factory team reading a daily re-test, I want each image's OpenShift
 run to be its own job, with its own status, log and time limit, so that one
 image that hangs or fails does not hide or block the others, and the failing
