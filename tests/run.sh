@@ -770,11 +770,16 @@ expect_fail "check-image: an extra source with neither version nor untagged fail
 # Story L.2: compiledIn says whether a source ends up in the shipped artifact
 # (for the compiled-in sources SBOM); submoduleOf says the entry is a git
 # submodule of an earlier entry (or of the main source, "."), inside it.
-dir=$(extra_yaml extra-rule-compiled 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag
-      compiledIn: true')
-expect_pass "check-image: compiledIn true passes rule 20" scripts/check-image.sh "$dir"
-dir=$(extra_yaml extra-rule-compiled-str 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag
-      compiledIn: "yes"')
+compiled_yaml() { # <case> <compiledIn value>; a second pass, because macOS awk -v takes no newline
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+  awk -v v="$2" '{ print } /^      untagged: no tag$/ { print "      compiledIn: " v }' "$dir/image.yaml" >"$dir/image.yaml.new" &&
+    mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(compiled_yaml extra-rule-compiled true)
+expect_pass "check-image: compiledIn true passes rule 20" bash -c "grep -q 'compiledIn: true' '$dir/image.yaml' && scripts/check-image.sh '$dir'"
+dir=$(compiled_yaml extra-rule-compiled-str '"yes"')
 expect_fail "check-image: compiledIn that is not a boolean fails rule 20" "rule 20:.*compiledIn" scripts/check-image.sh "$dir"
 sub_yaml() { # <case> <submoduleOf> <submodule path>: the engine entry, then a submodule entry
   local dir
