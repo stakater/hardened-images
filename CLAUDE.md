@@ -85,7 +85,7 @@ through a normal PR. A change to the pipeline, the rules or an ADR needs a story
 | `/fix-cve` | The CVE gate or the re-scan reports a vulnerability in an image | `.claude/skills/fix-cve/SKILL.md` |
 | Daily re-scan | Scans the newest published release of every image, keeps one issue per image, and opens a fix pull request on branch `auto/fix-<image>`. It never merges | `.github/workflows/rescan.yaml`, `scripts/auto-fix.sh` |
 | Approved list after a publish | Adds the digests a publish run released to `approved/images.yaml` on branch `auto/approved`: one rolling pull request that later runs add to, never one per run. It never merges; a person reviews (ADR-011) | `.github/workflows/publish.yaml` (job `approve`), `scripts/approved-pr.sh`, `scripts/approved-add.sh` |
-| Daily re-test | Runs the smoke test and the functional test on the newest **published** release of every image, without rebuilding, and keeps one issue per image that fails (ADR-010) | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/report-test.sh` |
+| Daily re-test | Runs the smoke test and the functional test on the newest **published** release of every image, without rebuilding, keeps one issue per image that fails (ADR-010), and ends with one Slack message for the whole run (story N.2) | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/report-test.sh`, `scripts/daily-report.sh` |
 | Verify hook | Runs `make verify` after every edit to a checked file, so an unverified change cannot be called done | `.claude/settings.json`, `scripts/verify-hook.sh` |
 
 If the hook reports a failure, fix it before doing anything else. Do not edit
@@ -276,7 +276,8 @@ scripts/publish-rehearsal.sh   the registry half of a publish against a local re
 scripts/changed-images.sh      which images a merge touched
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
-scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status
+scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
+scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status; daily.json for the daily page (N.2)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings

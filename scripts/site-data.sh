@@ -19,7 +19,8 @@
 #   - the test history (branch test-history, T.2 step 6): every recorded
 #     publish and re-test run, with its platform and cases
 #
-# Also writes <out-dir>/details/<name>.json (configuration, SBOM packages, scan
+# Also writes <out-dir>/daily.json (the daily page, story N.2: the daily
+# re-tests of the last 30 days) and <out-dir>/details/<name>.json (configuration, SBOM packages, scan
 # findings, test history) and <out-dir>/sbom/<name>.<kind>.spdx.json (the signed SBOMs, for
 # download).
 #
@@ -348,6 +349,7 @@ for dir in "$IMAGES"/*/; do
   printf '%s' "$json" | jq -e 'type == "object" and (.name | type == "string")' >/dev/null 2>&1 ||
     die "$dir/image.yaml is not an image manifest; fix it, the image is not skipped"
   [ "$(printf '%s' "$json" | jq -r '.staging.visibility // "private"')" = "public" ] || continue
+  printf '%s' "$json" | jq -c '{name, waiver: (.test.openshiftWaiver.reason // null)}' >>"$work/daily-images.jsonl"
 
   cf="$dir/Containerfile"
   base_registry=$(sed -n 's/^ARG BASE_REGISTRY=//p' "$cf" | head -n 1)
@@ -447,6 +449,55 @@ while [ "$i" -lt "$count" ]; do
   printf '%s' "$entry" | jq -c --slurpfile scan "$work/d-ext-scan.json" '. + {scan: $scan[0]}' >>"$work/external.jsonl"
   i=$((i + 1))
 done
+
+# The daily page (story N.2): the daily re-tests of the public images over the
+# last 30 days, newest day first, one cell per image, day and platform. A cell
+# with no record says why: waived on OpenShift (today's reason), or no run
+# recorded. A failure carries its stage (STAGE_JQ), never the check's text,
+# which can hold cluster names and counts. Without a history: unknown.
+daily_status=unknown
+: >"$work/daily-runs.jsonl"
+echo '[]' >"$work/empty.json"
+if [ -n "$HISTORY" ] && [ -d "$HISTORY" ]; then
+  daily_status=recorded
+  for name in $(jq -r .name "$work/daily-images.jsonl"); do
+    for run in "$HISTORY/runs/$name"/*/; do
+      [ -f "${run}started.json" ] && [ -f "${run}finished.json" ] || continue
+      cases="${run}cases.json"
+      [ -f "$cases" ] || cases="$work/empty.json"
+      jq -cn --arg dir "$(basename "$run")" --argjson now "$(date +%s)" \
+        --slurpfile s "${run}started.json" --slurpfile f "${run}finished.json" --slurpfile c "$cases" "$STAGE_JQ"'
+        $s[0] | select(.trigger == "retest" and .timestamp >= ($now - 31 * 86400))
+        | { image, timestamp, day: (.timestamp | todate[:10]), url: (.url // null),
+            platform: (if ($dir | endswith("-openshift")) then "openshift" else "kind" end),
+            passed: ($f[0].passed == true),
+            stage: (if $f[0].passed == true then null else ($c[0] | stage) end),
+            version: (($f[0].metadata // {}) | platform_text) }' >>"$work/daily-runs.jsonl" 2>/dev/null || continue
+    done
+  done
+fi
+jq -n --slurpfile runs "$work/daily-runs.jsonl" --slurpfile images "$work/daily-images.jsonl" --arg status "$daily_status" \
+  --argjson now "$(date +%s)" --arg repo "$REPO" "$STAGE_JQ"'
+  def cell($i; $p; $today):
+    ([ $today[] | select(.image == $i.name and .platform == $p) ] | sort_by(.timestamp) | last) as $r
+    | if $r == null then
+        (if $p == "openshift" and $i.waiver then { result: "not run", why: ("waived: " + $i.waiver) }
+         else { result: "not run", why: "no run recorded" } end)
+      elif $r.passed then { result: "passed", url: $r.url }
+      else { result: "failed", stage: $r.stage, url: $r.url, issue: issue_url("https://github.com"; $repo; $i.name; $p) } end;
+  { generated: ($now | todate), status: (if $status == "unknown" then "unknown" elif ($runs | length) == 0 then "none" else "recorded" end),
+    images: [ $images[].name ],
+    days: (if $status == "unknown" then [] else
+      [ range(0; 30) | ($now - . * 86400 | todate[:10]) as $d
+        | [ $runs[] | select(.day == $d) ] as $today
+        | [ $images[] as $i | { image: $i.name, kind: cell($i; "kind"; $today), openshift: cell($i; "openshift"; $today) } ] as $cells
+        | { date: $d, runs: ([ $today[].url // empty ] | unique), versions: ([ $today[].version // empty ] | unique),
+            counts: ([ "kind", "openshift" ] | map(. as $p | { ($p): { passed: ([ $cells[][$p] | select(.result == "passed") ] | length),
+                                                                       failed: ([ $cells[][$p] | select(.result == "failed") ] | length),
+                                                                       notRun: ([ $cells[][$p] | select(.result == "not run") ] | length) } }) | add),
+            failures: [ $cells[] as $c | ("kind", "openshift") as $p | $c[$p] | select(.result == "failed")
+                        | { image: $c.image, platform: $p, stage, url, issue } ],
+            cells: $cells } ] end) }' >"$OUT/daily.json"
 
 commit=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
 jq -n --slurpfile images "$work/images.jsonl" --slurpfile stacks "$work/stacks.jsonl" --slurpfile external "$work/external.jsonl" \

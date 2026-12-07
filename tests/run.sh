@@ -3582,6 +3582,192 @@ expect_pass "check-public: a Jira key and a generic description pass" scripts/ch
 expect_fail "check-public: a private repository by name fails, with the file" "leak/b.yaml" scripts/check-public.sh "$pub/leak"
 expect_pass "check-public: this repository names no private repository" scripts/check-public.sh
 
+
+# ------------------------------------------------------- daily-report.sh
+# One Slack message a day on the re-test (story N.2, SA-10129). Self-contained:
+# its own images, records, jobs list and curl stub.
+DR="$TMP/daily-report"
+mkdir -p "$DR/bin" "$DR/images/alpha" "$DR/images/beta" "$DR/images/gamma" "$DR/images/delta"
+printf 'name: alpha\n' >"$DR/images/alpha/image.yaml"
+printf 'name: beta\ntest:\n  openshiftWaiver:\n    reason: needs cluster-admin\n    until: "2027-01-01"\n' >"$DR/images/beta/image.yaml"
+printf 'name: gamma\n' >"$DR/images/gamma/image.yaml"
+printf 'name: delta\n' >"$DR/images/delta/image.yaml"
+cat >"$DR/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null
+printf '%s\n' "$*" >>"$DR_LOG/curl.args"
+out=""
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; esac; shift; done
+[ -n "$out" ] && printf ok >"$out"
+printf 200
+STUB
+chmod +x "$DR/bin/curl"
+# dr_rec <set> <image> <platform> <passed> <cases json>: one record, as test-record.sh writes it
+dr_rec() {
+  local d="$DR/$1/$2/20261207T060000Z-99-1"
+  [ "$3" = kind ] || d="$d-openshift"
+  mkdir -p "$d"
+  printf '{"timestamp":1796623200,"image":"%s","trigger":"retest","ref":"ghcr.io/stakater/ubi/%s@sha256:aa","tag":"v1-1","url":"https://github.com/stakater/hardened-images/actions/runs/99"}' "$2" "$2" >"$d/started.json"
+  if [ "$3" = kind ]; then
+    printf '{"timestamp":1796623300,"passed":%s,"metadata":{"platform":"kind","kubernetes-version":"v1.36.4","kind-version":"v0.31.0","node-os":"Debian"}}' "$4" >"$d/finished.json"
+  else
+    printf '{"timestamp":1796623300,"passed":%s,"metadata":{"platform":"openshift","kubernetes-version":"v1.34.9","openshift-version":"4.21.32"}}' "$4" >"$d/finished.json"
+  fi
+  printf '%s' "$5" >"$d/cases.json"
+}
+OKC='[{"name":"smoke: serves","result":"passed"}]'
+for i in alpha beta gamma; do dr_rec green "$i" kind true "$OKC"; done
+dr_rec green alpha openshift true "$OKC"
+dr_rec green gamma openshift true "$OKC"
+dr_rec red alpha kind false '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: functional test failed: the image starts but does not do its job","result":"failed"}]'
+dr_rec red alpha openshift true "$OKC"
+dr_rec red beta kind true "$OKC"
+dr_rec red gamma kind true "$OKC"
+dr_rec red gamma openshift false '[{"name":"smoke: cluster-scoped objects this run created are still there after its cleanup: clusterrole/x","result":"failed"}]'
+printf '%s\n' '{"name":"images/alpha","conclusion":"failure","html_url":"https://github.com/stakater/hardened-images/actions/runs/99/job/1"}' \
+  '{"name":"on OpenShift (images/gamma)","conclusion":"failure","html_url":"https://github.com/stakater/hardened-images/actions/runs/99/job/2"}' \
+  '{"name":"images/delta","conclusion":"success"}' '{"name":"on OpenShift (images/delta)","conclusion":"success"}' >"$DR/jobs.jsonl"
+# dr <set> [VAR=value...] [-- image...]: the text of the message --print makes
+dr() {
+  local set=$1 vars=() images=(alpha beta gamma)
+  shift
+  while [ $# -gt 0 ]; do
+    if [ "$1" = -- ]; then shift; images=("$@"); break; fi
+    vars+=("$1"); shift
+  done
+  env -u SLACK_FAILURE_MENTION DAILY_IMAGES_DIR="$DR/images" DAILY_DATE=2026-12-07 DAILY_JOBS="$DR/jobs.jsonl" \
+    GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=stakater/hardened-images GITHUB_RUN_ID=99 ${vars[@]+"${vars[@]}"} \
+    scripts/daily-report.sh --print "$DR/$set" ${images[@]+"${images[@]}"} | jq -er .text
+}
+dr_has() { # <set> <text> [args of dr...]
+  local set=$1 want=$2 t
+  shift 2
+  t=$(dr "$set" "$@") && grep -qF -- "$want" <<<"$t"
+}
+dr_hasnt() {
+  local set=$1 want=$2 t
+  shift 2
+  t=$(dr "$set" "$@") && ! grep -qF -- "$want" <<<"$t"
+}
+expect_pass "daily-report: all green says so, with the date and how many images" dr_has green "Daily test report 2026-12-07: no failures, 3 images"
+expect_pass "daily-report: it names the kind version from the records" dr_has green "kind v0.31.0 (Kubernetes v1.36.4)"
+expect_pass "daily-report: it names the OpenShift version from the records" dr_has green "OpenShift 4.21.32 (Kubernetes v1.34.9)"
+expect_pass "daily-report: it counts per platform" dr_has green "kind: 3 passed"
+expect_pass "daily-report: a waiver counts as not run" dr_has green "OpenShift: 2 passed, 1 not run"
+expect_pass "daily-report: a waiver is listed with its reason" dr_has green "Not run on OpenShift (waived): needs cluster-admin: beta"
+expect_pass "daily-report: it links the run" dr_has green "<https://github.com/stakater/hardened-images/actions/runs/99|Run>"
+expect_pass "daily-report: it links the daily page" dr_has green "https://stakater.github.io/hardened-images/daily.html"
+expect_pass "daily-report: all green has no mention, even when one is configured" dr_hasnt green "subteam" "SLACK_FAILURE_MENTION=<!subteam^S123>"
+expect_pass "daily-report: all green has no failure lines" dr_hasnt green "failed at"
+expect_pass "daily-report: a failure marks the message red" dr_has red ":red_circle: *Daily test report 2026-12-07: 2 failed, 3 images*"
+expect_pass "daily-report: a failure line names the image, platform and stage (kind)" dr_has red "*alpha* on kind failed at *functional*"
+expect_pass "daily-report: a failure line names the image, platform and stage (OpenShift)" dr_has red "*gamma* on OpenShift failed at *cleanup (leftovers)*"
+expect_pass "daily-report: a failure line links its issue" dr_has red "Published%20gamma%20fails%20on%20OpenShift"
+expect_pass "daily-report: a failure line links the job's log" dr_has red "<https://github.com/stakater/hardened-images/actions/runs/99/job/2|log>"
+expect_pass "daily-report: a failure mentions SLACK_FAILURE_MENTION when it is set" dr_has red "<!subteam^S123>" "SLACK_FAILURE_MENTION=<!subteam^S123>"
+expect_pass "daily-report: and has no mention when it is not set" dr_hasnt red "subteam"
+expect_pass "daily-report: one message for both platforms" \
+  bash -c "[ \"\$(DAILY_IMAGES_DIR='$DR/images' scripts/daily-report.sh --print '$DR/red' alpha beta gamma | jq -s length)\" = 1 ]"
+expect_pass "daily-report: a job that succeeded without a record is not published, not a failure" \
+  dr_has green "Not run on kind: no published release: delta" -- alpha beta gamma delta
+expect_pass "daily-report: and that does not make it red" dr_hasnt green ":red_circle:" -- alpha beta gamma delta
+expect_pass "daily-report: an image with no record and no successful job is no result, and red" \
+  bash -c "t=\$(DAILY_IMAGES_DIR='$DR/images' scripts/daily-report.sh --print '$DR/green' alpha beta gamma delta | jq -er .text) && grep -qF '*delta* on kind: no result' <<<\"\$t\" && grep -qF ':red_circle:' <<<\"\$t\""
+expect_pass "daily-report: results that cannot be read are said" dr_has nowhere "results could not be read"
+expect_pass "daily-report: and are never green" dr_hasnt nowhere "no failures"
+cp -R "$DR/green" "$DR/broken" && printf 'not json' >"$DR/broken/alpha/20261207T060000Z-99-1/finished.json"
+expect_pass "daily-report: a record that cannot be read is said" dr_has broken "results could not be read"
+expect_pass "daily-report: and is never green" dr_hasnt broken "no failures"
+expect_pass "daily-report: no image list is said, never green" dr_has green "results could not be read" --
+# Where a run stopped, from its cases (STAGE_JQ in lib.sh), first that applies.
+dr_stage() { # <expected stage> <failed case names...>
+  local want=$1 cases got
+  shift
+  cases=$(if [ $# -gt 0 ]; then printf '%s\n' "$@"; fi | jq -R '{name: ., result: "failed"}' | jq -cs .)
+  # shellcheck source=scripts/lib.sh
+  got=$(. scripts/lib.sh && jq -nr --argjson c "$cases" "$STAGE_JQ"' $c | stage')
+  [ "$got" = "$want" ] || { echo "got '$got'"; return 1; }
+}
+expect_pass "daily-report stage: the time limit wins" dr_stage "time limit" "smoke: functional test failed: x" "test: the test did not finish within 1200 s (stopped)"
+expect_pass "daily-report stage: an undeclared CRD is the CRD guard" dr_stage "CRD guard" "smoke: this run installed CRDs whose API groups are not declared in images/x/smoke/crd-groups.txt: a"
+expect_pass "daily-report stage: a do-nothing image passing is the control" dr_stage "control" "smoke: mutation: the functional test passes even when the image does nothing"
+expect_pass "daily-report stage: a second run is the second run" dr_stage "second run" "smoke: functional test does not pass a second time on the same image: x"
+expect_pass "daily-report stage: anything before the functional test is deploy" dr_stage "deploy" "smoke: the pod did not become Ready within 120s"
+expect_pass "daily-report stage: a run that failed with no failed check says so" dr_stage "no failed check recorded"
+# Sending: through notify-slack.sh, the webhook never on curl's command line.
+DRHOOK=https://hooks.slack.com/services/T000/B000/DAILYSECRETPART
+dr_send() {
+  rm -rf "$DR/log" && mkdir -p "$DR/log" &&
+    env DR_LOG="$DR/log" PATH="$DR/bin:$PATH" DAILY_IMAGES_DIR="$DR/images" SLACK_WEBHOOK_URL="$1" scripts/daily-report.sh "$DR/green" alpha beta gamma
+}
+dr_sent_once() { dr_send "$DRHOOK" >/dev/null 2>&1 && [ "$(grep -c . "$DR/log/curl.args")" = 1 ]; }
+expect_pass "daily-report: sends one message when a webhook is set" dr_sent_once
+dr_hook_hidden() { ! dr_send "$DRHOOK" 2>&1 | grep -q DAILYSECRETPART && ! grep -q DAILYSECRETPART "$DR/log/curl.args"; }
+expect_pass "daily-report: the webhook is neither on curl's command line nor printed" dr_hook_hidden
+dr_no_hook() { local out; out=$(dr_send "" 2>&1) && grep -q SLACK_WEBHOOK_URL <<<"$out" && [ ! -s "$DR/log/curl.args" ]; }
+expect_pass "daily-report: no webhook: says so, sends nothing, exits 0" dr_no_hook
+
+# site-data.sh daily.json: the daily page's data (story N.2), from fixture
+# records in a history checkout. Self-contained: its own images and history.
+DS="$TMP/site-daily"
+mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/hidden" "$DS/stacks" "$DS/out"
+for i in one two hidden; do
+  awk -v n="$i" '/^name:/ { print "name: " n; next } { print } /^test:$/ && n == "one" { print "  openshiftWaiver:"; print "    reason: needs cluster-admin" }' \
+    "$FIX/image-good/image.yaml" >"$DS/images/$i/image.yaml"
+  cp "$FIX/image-good/Containerfile" "$DS/images/$i/Containerfile"
+  [ "$i" = hidden ] || printf 'staging:\n  visibility: public\n' >>"$DS/images/$i/image.yaml"
+done
+echo '[]' >"$DS/external.json"
+ds_now=$(date +%s)
+ds_rec() { # <image> <dir> <seconds ago> <trigger> <passed> <cases json>
+  local d="$DS/history/runs/$1/$2"
+  mkdir -p "$d"
+  printf '{"timestamp":%s,"image":"%s","trigger":"%s","ref":"x@sha256:aa","url":"https://github.com/stakater/hardened-images/actions/runs/7"}' $((ds_now - $3)) "$1" "$4" >"$d/started.json"
+  case "$2" in
+    *-openshift) printf '{"timestamp":%s,"passed":%s,"metadata":{"platform":"openshift","openshift-version":"4.21.32","kubernetes-version":"v1.34.9","node-os":"RHCOS"}}' $((ds_now - $3)) "$5" >"$d/finished.json" ;;
+    *) printf '{"timestamp":%s,"passed":%s,"metadata":{"platform":"kind","kind-version":"v0.31.0","kubernetes-version":"v1.36.4"}}' $((ds_now - $3)) "$5" >"$d/finished.json" ;;
+  esac
+  printf '%s' "$6" >"$d/cases.json"
+}
+# Seconds ago, kept within today (UTC) and yesterday whatever the time of day.
+ds_today=$((ds_now % 86400 / 2))
+ds_yesterday=$((ds_now % 86400 + 3600))
+COUNTED='[{"name":"smoke: listed the cluster before the run: 1240 cluster-scoped objects of 32 kinds, to compare after it","result":"passed"}]'
+ds_rec one a-1 "$ds_today" retest true "$COUNTED"
+ds_rec two a-1 "$ds_today" retest false '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: functional test failed: the image starts but does not do its job","result":"failed"}]'
+ds_rec two a-1-openshift "$ds_today" retest true "$COUNTED"
+ds_rec two b-1 "$ds_yesterday" retest true "$COUNTED"
+ds_rec two c-1 0 publish true '[]'
+ds_rec two old-1 $((40 * 86400)) retest false '[]'
+ds_rec hidden a-1 "$ds_today" retest false '[]'
+ds_data() { SITE_HISTORY_DIR="$DS/history" SITE_OFFLINE=1 SITE_IMAGES_DIR="$DS/images" SITE_STACKS_DIR="$DS/stacks" SITE_EXTERNAL="$DS/external.json" scripts/site-data.sh "$DS/out"; }
+dsq() { jq -e "$1" "$DS/out/daily.json" >/dev/null; }
+expect_pass "site-data daily: writes daily.json" ds_data
+expect_pass "site-data daily: 30 days, newest first, from today (UTC)" \
+  dsq '(.days | length) == 30 and .days[0].date == (now | todate[:10]) and .days[0].date > .days[1].date'
+expect_pass "site-data daily: only public images" dsq '.images == ["one","two"]'
+expect_pass "site-data daily: a failed re-test is failed, with its stage and issue" \
+  dsq '.days[0].cells[1].kind | .result == "failed" and .stage == "functional" and (.issue | test("Published%20two%20fails%20its%20tests"))'
+expect_pass "site-data daily: a passed re-test is passed, with its run" \
+  dsq '.days[0].cells[1].openshift == {result: "passed", url: "https://github.com/stakater/hardened-images/actions/runs/7"}'
+expect_pass "site-data daily: a waived image is not run on OpenShift, with the reason" \
+  dsq '.days[0].cells[0].openshift == {result: "not run", why: "waived: needs cluster-admin"}'
+expect_pass "site-data daily: no record on a day is not run, never passed" dsq '.days[2].cells[1].kind == {result: "not run", why: "no run recorded"}'
+expect_pass "site-data daily: yesterday's run is on yesterday" dsq '.days[1].cells[1].kind.result == "passed"'
+expect_pass "site-data daily: a publish run is not a daily re-test" dsq '.days[0].cells[1].kind.result == "failed"'
+expect_pass "site-data daily: counts per day and platform" \
+  dsq '.days[0].counts == {kind: {passed: 1, failed: 1, notRun: 0}, openshift: {passed: 1, failed: 0, notRun: 1}}'
+expect_pass "site-data daily: the failures of the day" \
+  dsq '.days[0].failures == [{image: "two", platform: "kind", stage: "functional", url: .days[0].cells[1].kind.url, issue: .days[0].cells[1].kind.issue}]'
+expect_pass "site-data daily: the versions of the day" dsq '.days[0].versions == ["OpenShift 4.21.32 (Kubernetes v1.34.9)","kind v0.31.0 (Kubernetes v1.36.4)"]'
+ds_private() { ! grep -Eq 'cluster-scoped objects|1240|RHCOS|node-os|hidden' "$DS/out/daily.json"; }
+expect_pass "site-data daily: no check text, cluster object counts, node details or private images" ds_private
+ds_none() {
+  SITE_OFFLINE=1 SITE_IMAGES_DIR="$DS/images" SITE_STACKS_DIR="$DS/stacks" SITE_EXTERNAL="$DS/external.json" scripts/site-data.sh "$DS/out-none" 2>/dev/null &&
+    jq -e '.status == "unknown" and .days == []' "$DS/out-none/daily.json" >/dev/null
+}
+expect_pass "site-data daily: without a history it is unknown, with no days" ds_none
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -598,6 +598,92 @@ function renderImage(data, details, name, root, foot, crumb) {
   window.addEventListener("hashchange", () => show(fromHash(), false));
 }
 
+// ---------------------------------------------------------------- daily
+// Story N.2: the daily re-test of every public image, from daily.json
+// (scripts/site-data.sh). The newest day first, then a grid like TestGrid's:
+// images down, the last 30 days across, one cell per platform. A failure shows
+// its stage, never the check's text.
+const PLATFORMS = [["kind", "kind"], ["openshift", "OpenShift"]];
+
+function renderDaily(daily, data, root, foot) {
+  foot.replaceChildren(...footer(data));
+  const intro = el("section", { class: "hero" }, el("div", {},
+    el("h1", {}, "Daily tests"),
+    el("p", { class: "lede" }, "Every day the newest published release of every image is pulled and tested again, without rebuilding, on kind and on an OpenShift cluster: deployed under restricted pod security with no route to the internet, its functional test run twice, and run once more against an image that does nothing, which must fail.")));
+  if (daily.status === "unknown") {
+    root.replaceChildren(intro, el("section", { class: "card" }, el("h2", {}, "Results"),
+      para("The test history could not be read when this page was generated. That is not a passing result.")));
+    return;
+  }
+  const newest = daily.days.find((d) => d.runs.length > 0);
+  const imageLink = (name) => el("a", { href: "image.html?name=" + encodeURIComponent(name) + "#tests" }, name);
+  let summary;
+  if (!newest) {
+    summary = el("section", { class: "card" }, el("h2", {}, "Newest run"), para("No daily re-test was recorded in the last 30 days."));
+  } else {
+    const notRun = {};
+    for (const c of newest.cells) {
+      for (const [key, label] of PLATFORMS) {
+        if (c[key].result !== "not run") continue;
+        const why = label + ": " + c[key].why;
+        (notRun[why] = notRun[why] || []).push(c.image);
+      }
+    }
+    const failures = newest.failures.length === 0
+      ? el("p", {}, ok("No image failed."))
+      : table(["Image", "Platform", "Failed at", "Issue", "Log"], newest.failures.map((f) => el("tr", {},
+        el("td", {}, imageLink(f.image)),
+        el("td", {}, f.platform === "openshift" ? "OpenShift" : "kind"),
+        el("td", {}, el("span", { class: "bad" }, f.stage)),
+        el("td", {}, el("a", { href: f.issue }, "Issue")),
+        el("td", {}, f.url ? el("a", { href: f.url }, "Run") : "–"))));
+    summary = el("section", { class: "card" },
+      el("h2", {}, "Newest run: " + newest.date),
+      el("dl", { class: "facts two" },
+        el("div", {}, el("dt", {}, "Platforms"), el("dd", {}, newest.versions.length ? newest.versions.join(" · ") : "not recorded")),
+        PLATFORMS.map(([key, label]) => {
+          const n = newest.counts[key];
+          return el("div", {}, el("dt", {}, label), el("dd", {}, n.passed + " passed, " + n.failed + " failed, " + n.notRun + " not run"));
+        }),
+        el("div", {}, el("dt", {}, "Images"), el("dd", {}, String(daily.images.length))),
+        el("div", {}, el("dt", {}, "Runs"), el("dd", {}, newest.runs.map((u, i) => [i ? ", " : "", el("a", { href: u }, "#" + u.split("/").pop())])))),
+      el("h3", {}, "Failures"), failures,
+      Object.keys(notRun).length
+        ? [el("h3", {}, "Not run"), table(["Platform and why", "Images"], Object.entries(notRun).map(([why, images]) =>
+          el("tr", {}, el("td", {}, why), el("td", {}, images.join(", ")))))]
+        : null);
+  }
+
+  // The grid: images down, days across (newest on the left), kind then OpenShift.
+  const SYMBOL = { passed: ["pass", "✓"], failed: ["fail", "✗"], "not run": ["none", "·"] };
+  const cellText = (c) => (c.result === "failed" ? "failed at " + c.stage : c.result === "passed" ? "passed" : "not run: " + c.why);
+  const cell = (image, date, label, c) => {
+    const [cls, sym] = SYMBOL[c.result] || ["none", "?"];
+    const text = image + ", " + date + ", " + label + ": " + cellText(c);
+    return el("td", { class: "hcell " + cls, title: text, "aria-label": text },
+      c.url ? el("a", { href: c.url, "aria-label": text }, sym) : sym);
+  };
+  const grid = el("section", { class: "card" }, el("h2", {}, "The last 30 days"),
+    para("One row per image, one column per day (UTC), newest on the left; each day has a kind and an OpenShift cell. Hover a cell for what happened; a passed or failed cell links its run."),
+    el("div", { class: "table-box" }, el("table", { class: "history daily" },
+      el("thead", {},
+        el("tr", {}, el("th", { scope: "col", rowspan: "2" }, "Image"),
+          daily.days.map((d) => el("th", { scope: "colgroup", colspan: "2", class: "hcol", title: d.date }, d.date.slice(5)))),
+        el("tr", {}, daily.days.map(() => PLATFORMS.map(([key, label]) =>
+          el("th", { scope: "col", class: "hcol" }, el("span", { class: "pbadge p-" + key, title: label }, key === "openshift" ? "OS" : "k")))))),
+      el("tbody", {}, daily.images.map((name, row) => el("tr", {},
+        el("th", { scope: "row" }, imageLink(name)),
+        daily.days.map((d) => PLATFORMS.map(([key, label]) => cell(name, d.date, label, d.cells[row][key])))))))),
+    el("h4", {}, "Legend"),
+    table(["Symbol", "Meaning"], [
+      ["pass", "✓", "Passed"],
+      ["fail", "✗", "Failed: hover for the stage (deploy, functional, second run, control, cleanup, CRD guard, time limit)"],
+      ["none", "·", "Not run: waived on that platform (with the reason), or no run was recorded that day"],
+      ["badge", "k / OS", "kind / OpenShift"],
+    ].map(([cls, sym, text]) => el("tr", {}, el("td", { class: "legend" }, el("span", { class: "hcell " + cls }, sym)), el("td", {}, text)))));
+  root.replaceChildren(intro, summary, grid);
+}
+
 // ---------------------------------------------------------------- start
 async function getJSON(path) {
   const response = await fetch(path, { cache: "no-cache" });
@@ -615,6 +701,8 @@ async function main() {
       const known = data.images.some((i) => i.name === name);
       const details = known ? await getJSON("details/" + encodeURIComponent(name) + ".json") : null;
       renderImage(data, details, name, root, foot, document.getElementById("crumb"));
+    } else if (document.body.dataset.page === "daily") {
+      renderDaily(await getJSON("daily.json"), data, root, foot);
     } else {
       renderCatalog(data, root, foot);
     }
