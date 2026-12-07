@@ -799,6 +799,85 @@ expect_fail "check-image: submoduleOf naming no earlier entry fails rule 20" "ru
 dir=$(sub_yaml sub-rule-outside _sources/engine _sources/zlib)
 expect_fail "check-image: a submodule outside its parent fails rule 20" "rule 20:.*inside" scripts/check-image.sh "$dir"
 
+# Story L.2, ADR-008 rev 4: a compiled-in source names the purl and CPE the
+# vulnerability databases know it by, at the version the entry pins. A stale
+# one would scan a version that is not built, so it must agree with version.
+purl_yaml() { # <case> <version line> <lines after it, |-separated>
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 "$2")
+  awk -v more="$3" -v at="$2" '{ print } $0 == at { n = split(more, l, "|"); for (i = 1; i <= n; i++) print l[i] }' \
+    "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+ZPURL='      purl: pkg:conan/zlib@1.3'
+ZCPE='      cpe: "cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*"'
+dir=$(purl_yaml purl-good '      version: v1.3' "      compiledIn: true|$ZPURL|$ZCPE")
+expect_pass "check-image: a compiled-in source with a purl and CPE at its version passes rule 20" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-not-compiled '      version: v1.3' "$ZPURL")
+expect_fail "check-image: a purl on a source that is not compiled in fails rule 20" "rule 20:.*purl.*compiledIn" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-shape '      version: v1.3' "      compiledIn: true|      purl: conan/zlib@1.3")
+expect_fail "check-image: a purl that is not pkg:<type>/... fails rule 20" "rule 20:.*purl" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-stale '      version: v1.3' "      compiledIn: true|      purl: pkg:conan/zlib@1.2.13")
+expect_fail "check-image: a purl at another version than the entry's fails rule 20" "rule 20:.*purl.*version" scripts/check-image.sh "$dir"
+dir=$(purl_yaml cpe-stale '      version: v1.3' "      compiledIn: true|      cpe: \"cpe:2.3:a:zlib:zlib:1.2.13:*:*:*:*:*:*:*\"")
+expect_fail "check-image: a CPE at another version than the entry's fails rule 20" "rule 20:.*cpe.*version" scripts/check-image.sh "$dir"
+dir=$(purl_yaml cpe-shape '      version: v1.3' "      compiledIn: true|      cpe: zlib:zlib:1.3")
+expect_fail "check-image: a CPE that is not cpe:2.3:a: fails rule 20" "rule 20:.*cpe" scripts/check-image.sh "$dir"
+# NVD files some projects under more than one vendor (c-ares and
+# c-ares_project): cpe may be a list, every one at the entry's version.
+dir=$(purl_yaml cpe-list '      version: v1.3' "      compiledIn: true|      cpe:|        - \"cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*\"|        - \"cpe:2.3:a:gnu:zlib:1.3:*:*:*:*:*:*:*\"")
+expect_pass "check-image: a list of CPEs at the entry's version passes rule 20" scripts/check-image.sh "$dir"
+dir=$(purl_yaml cpe-list-stale '      version: v1.3' "      compiledIn: true|      cpe:|        - \"cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*\"|        - \"cpe:2.3:a:gnu:zlib:1.2.13:*:*:*:*:*:*:*\"")
+expect_fail "check-image: one stale CPE in a list fails rule 20" "rule 20:.*gnu:zlib:1.2.13.*version" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-untagged '      untagged: no tag' "      compiledIn: true|$ZPURL")
+expect_fail "check-image: a purl on an untagged source fails rule 20 (no version a database knows)" "rule 20:.*purl.*untagged" scripts/check-image.sh "$dir"
+
+# sources-sbom.sh (story L.2, ADR-008 rev 4): the list of compiled-in sources
+# an image carries, for both scanners. One SPDX package per compiledIn entry,
+# none for a build tool; a declared purl and CPE as external references; a
+# source with no purl a database knows gets its GitHub purl at its commit.
+SS="$TMP/sources-sbom"
+mkdir -p "$SS/img" "$SS/plain"
+cat >"$SS/img/image.yaml" <<'YAML'
+name: srcs
+upstream:
+  version: v2.0.0
+build:
+  prefetch: '[]'
+  extraSources:
+    - path: _sources/cmake
+      repo: https://github.com/Kitware/CMake
+      version: v3.31.12
+      commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+    - path: _sources/zlib
+      repo: https://github.com/madler/zlib
+      version: v1.3
+      commit: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+      compiledIn: true
+      purl: pkg:conan/zlib@1.3
+      cpe:
+        - "cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*"
+        - "cpe:2.3:a:gnu:zlib:1.3:*:*:*:*:*:*:*"
+    - path: _sources/highwayhash
+      repo: https://github.com/google/highwayhash
+      commit: f8381f3331d9c56a9792f9b4a35f61c41108c39e
+      untagged: branch head
+      compiledIn: true
+YAML
+cp "$FIX/image-good/image.yaml" "$SS/plain/image.yaml"
+expect_pass "sources-sbom: one SPDX package per compiled-in source, none for a build tool" \
+  bash -c "scripts/sources-sbom.sh '$SS/img' '$SS/out.json' >/dev/null &&
+    jq -e '.spdxVersion == \"SPDX-2.3\" and ([.packages[].name] | sort) == [\"highwayhash\", \"zlib\"]' '$SS/out.json' >/dev/null"
+expect_pass "sources-sbom: a declared purl and CPE are written as external references, with the version" \
+  jq -e '.packages[] | select(.name == "zlib") | .versionInfo == "v1.3"
+    and ([.externalRefs[] | select(.referenceType == "purl") | .referenceLocator] == ["pkg:conan/zlib@1.3"])
+    and ([.externalRefs[] | select(.referenceType == "cpe23Type") | .referenceLocator] == ["cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*", "cpe:2.3:a:gnu:zlib:1.3:*:*:*:*:*:*:*"])' "$SS/out.json"
+expect_pass "sources-sbom: a source without a declared purl gets its GitHub purl at its commit, and no CPE" \
+  jq -e '.packages[] | select(.name == "highwayhash") | .versionInfo == "f8381f3331d9c56a9792f9b4a35f61c41108c39e"
+    and ([.externalRefs[].referenceLocator] == ["pkg:github/google/highwayhash@f8381f3331d9c56a9792f9b4a35f61c41108c39e"])' "$SS/out.json"
+expect_pass "sources-sbom: an image with no compiled-in source writes no file" \
+  bash -c "scripts/sources-sbom.sh '$SS/plain' '$SS/none.json' >/dev/null && [ ! -e '$SS/none.json' ]"
+
 # rule 6 (story L.2): an image whose every input is a pinned source has
 # nothing for Hermeto to prefetch. '[]' says so, and only with extraSources.
 dir=$(extra_yaml prefetch-empty-ok 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
@@ -3041,7 +3120,13 @@ case " $* " in
   *mikefarah/yq*) exec "$REAL_ENGINE" "$@" ;; # check-vex.sh reads image.yaml with the real yq
   *" save "*) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && : >"$2"; shift; done ;;
   *"spdx-json="*) echo '{"spdxVersion":"SPDX-2.3"}' >"$ev/sbom.image.spdx.json" ;;
+  # The compiled-in sources list, copied out of the image: SG_SOURCES plays
+  # the file the image carries; unset, the image carries none.
+  " create "*) echo stub-container ;;
+  " cp "*) [ -n "${SG_SOURCES:-}" ] || exit 1; for a in "$@"; do dest=$a; done; cp "$SG_SOURCES" "$dest" ;;
+  " rm "*) ;;
   # STUB_*_RC: one exit status per call, the last one repeats ("1 0": fails once)
+  *sbom:/ev/sources.spdx.json*) echo "grype sources report"; exit "$(pick sbom: ${STUB_SOURCES_RC:-0})" ;;
   *trivy*) echo "trivy report"; exit "$(pick trivy ${STUB_TRIVY_RC:-0})" ;;
   *grype*) echo "grype report"; exit "$(pick grype ${STUB_GRYPE_RC:-0})" ;;
 esac
@@ -3082,6 +3167,35 @@ gv_stmt="{$NA,$THIS}"
 gv=$(vex_image gate-vex "$gv_stmt") && cp "$FIX/image-good/Containerfile" "$gv/"
 expect_pass "scan-image: an image's VEX file is given to both scanners" \
   bash -c "$(declare -f gate); SG='$SG'; NOW=$VEX_NOW gate 0 0 '$gv' >/dev/null 2>&1; grep trivy '$SG/log' | grep -q -- '--vex' && grep grype '$SG/log' | grep -q -- '--vex'"
+# ADR-008 rev 4 (story L.2, SA-10104): C/C++ compiled into a shared object is
+# seen by no image scan, so an image with compiled-in sources carries their
+# list (scripts/sources-sbom.sh). trivy reads it in the image; grype is given
+# the copy taken out of the image. A finding there fails the gate like any
+# other; an image that should carry the list and does not fails too.
+mkdir -p "$SG/src-img"
+cp "$FIX/image-good/Containerfile" "$SG/src-img/"
+awk '{ print } /^  prefetch:/ { print "  extraSources:"; print "    - path: _sources/zlib"
+  print "      repo: https://github.com/madler/zlib"; print "      version: v1.3"
+  print "      commit: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851"; print "      compiledIn: true" }' \
+  "$FIX/image-good/image.yaml" >"$SG/src-img/image.yaml"
+echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SG/sources.spdx.json"
+srcgate() { # <sources rc> [image dir]: gate 0 0 on an image with compiled-in sources
+  SG_SOURCES="$SG/sources.spdx.json" STUB_SOURCES_RC="$1" gate 0 0 "${2:-$SG/src-img}"
+}
+expect_pass "scan-image: compiled-in sources are taken out of the image and scanned by grype, the list kept as evidence" \
+  bash -c "$(declare -f gate srcgate); SG='$SG'; srcgate 0 >/dev/null 2>&1 &&
+    grep -q 'cp stub-container:/usr/share/image-good/sources.spdx.json' '$SG/log' &&
+    grep 'sbom:/ev/sources.spdx.json' '$SG/log' | grep -q -- '--only-fixed --fail-on high' &&
+    [ -s '$SG/ctx/evidence/sources.spdx.json' ] && [ -s '$SG/ctx/evidence/grype-sources.txt' ]"
+expect_fail "scan-image: a fixable critical or high in the compiled-in sources fails the gate" \
+  "found by grype \(compiled-in sources\)" bash -c "$(declare -f gate srcgate); SG='$SG'; srcgate 2"
+expect_fail "scan-image: an image with compiled-in sources that does not carry their list fails the gate" \
+  "does not carry" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 '$SG/src-img'"
+expect_pass "scan-image: an image with no compiled-in source makes no sources pass" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; ! grep -q 'sbom:' '$SG/log'"
+gvs=$(vex_image gate-vex-src "$gv_stmt") && cp "$SG/src-img/image.yaml" "$SG/src-img/Containerfile" "$gvs/"
+expect_pass "scan-image: an image's VEX file is given to the compiled-in sources pass too" \
+  bash -c "$(declare -f gate srcgate); SG='$SG'; NOW=$VEX_NOW srcgate 0 '$gvs' >/dev/null 2>&1; grep 'sbom:' '$SG/log' | grep -q -- '--vex'"
 
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red

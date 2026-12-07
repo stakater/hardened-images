@@ -1,0 +1,21 @@
+# The CVE gate's test fixture for compiled-in sources (scripts/test-gate.sh,
+# story L.2, ADR-008 rev 4, SA-10138). Not an image: only what scan-image.sh
+# and sources-sbom.sh read. zlib v1.3, as gRPC v1.70.1 pins it: both
+# vulnerability databases file fixable HIGH findings for it under zlib
+# itself (trivy: CVE-2026-22184 and CVE-2026-85091 by its Conan purl), so the
+# gate must fail. test-gate.sh rewrites it to v1.4, which must pass.
+# CVE-2023-45853 is not used: it is minizip's, which no database files under
+# zlib (step 0, question 6).
+name: gate-zlib
+upstream:
+  version: v1.3
+build:
+  prefetch: '[]'
+  extraSources:
+    - path: _sources/zlib
+      repo: https://github.com/madler/zlib
+      version: v1.3
+      commit: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+      compiledIn: true
+      purl: pkg:conan/zlib@1.3
+      cpe: "cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*"

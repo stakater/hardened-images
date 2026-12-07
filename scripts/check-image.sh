@@ -274,6 +274,45 @@ else
     if [ -z "$(x .version)" ] && [ -z "$(x .untagged)" ]; then
       err 20 "build.extraSources entry '$x_path' needs version (the tag at that commit) or untagged (why there is no tag, and what identifies the commit)"
     fi
+    # ADR-008 rev 4: purl and cpe are what the scanners match a compiled-in
+    # source by (scripts/sources-sbom.sh). Only on a compiled-in, tagged
+    # source, and at its version: a stale one would scan what is not built.
+    # The numbers must agree: the entry's, in order, end the reference's
+    # (v29.0 is protobuf's C++ 5.29.0, cares-1_19_1 is c-ares 1.19.1), or the
+    # same digits run together (re2's tag 2022-04-01 is Conan's 20220401).
+    # cpe may be a list: NVD files some projects under several vendors.
+    while read -r ref ref_v; do
+      [ -n "$ref_v" ] || continue
+      if [ "$(x .compiledIn)" != true ]; then
+        err 20 "build.extraSources entry '$x_path': $ref is only for a compiledIn: true source"
+        continue
+      fi
+      if [ -z "$(x .version)" ]; then
+        err 20 "build.extraSources entry '$x_path': $ref needs version; an untagged source has no version a database knows"
+        continue
+      fi
+      if [ "$ref" = purl ]; then
+        [[ "$ref_v" =~ ^pkg:[a-z]+/[^@[:space:]]+@[^@[:space:]]+$ ]] || {
+          err 20 "build.extraSources entry '$x_path': purl must be pkg:<type>/<name>@<version>, got '$ref_v'"
+          continue
+        }
+        ref_at=${ref_v##*@}
+        ref_at=${ref_at%%[?#]*}
+      else
+        [[ "$ref_v" =~ ^cpe:2\.3:a:[^:]+:[^:]+:[^:]+(:[^:]+){7}$ ]] || {
+          err 20 "build.extraSources entry '$x_path': cpe must be cpe:2.3:a:<vendor>:<product>:<version>:..., got '$ref_v'"
+          continue
+        }
+        ref_at=$(printf '%s' "$ref_v" | cut -d: -f6)
+      fi
+      want=$(printf '%s' "$(x .version)" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      got=$(printf '%s' "$ref_at" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      if [ -z "$want" ] || { [[ " $got" != *" $want" ]] && [ "${got// /}" != "${want// /}" ]; }; then
+        err 20 "build.extraSources entry '$x_path': $ref '$ref_v' is not at the entry's version $(x .version)"
+      fi
+    done <<EOF3
+$(printf '%s' "$extra" | jq -r '(.purl // empty | "purl \(.)"), ([.cpe // empty] | flatten[] | "cpe \(.)")')
+EOF3
   done <<EOF2
 $(printf '%s' "$JSON" | jq -c '(.build.extraSources // [])[]')
 EOF2
