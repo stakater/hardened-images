@@ -462,6 +462,60 @@ other image.*
   that sees its crates; ADR-003 revised for Rust as a main language.
 - **Licence:** MPL-2.0, signed off by the owner's decision to build it.
 
+**Story L.2 — C++ with pinned submodules, starting with Valkey's search and JSON modules** 📝 *(raised by the owner 2026-12-06: replace Dragonfly in Reloader Enterprise with Valkey and its modules; Jira SA-10080, why: SA-10078)*
+*As the Reloader Enterprise team, I want Valkey's search and JSON modules built
+by the factory, so that the gateway's store is open source, certified and
+patched like every other image, instead of Dragonfly, which the factory may
+not build (BSL 1.1 for v1.29.0, the Dragonfly Source-Available License from
+v2.1; `docs/licences-tldr.md`: never build source-available).*
+- **Why:** the gateway needs Redis-compatible search (`FT.CREATE`, `FT.INFO`,
+  `FT.SEARCH`) over JSON documents. Red Hat's certified Valkey
+  (`registry.access.redhat.com/hi/valkey`, 9.2.1) has neither module
+  (checked 2026-12-06). With a decoder change in the gateway
+  (in the Reloader team's repository), its repository tests pass on Valkey 9.2.0 with
+  valkey-search 1.3.0 and valkey-json 1.1.0 (all BSD-3-Clause).
+- **What is new for the factory:** C++ dependencies that upstream takes from
+  git. valkey-json fetches rapidjson with CMake `FetchContent`; valkey-search
+  builds gRPC, Protobuf, GTest and Abseil from git submodules, and gRPC has
+  submodules of its own; UBI packages none of them. Offline, each becomes a
+  pinned extra source (ADR-003 decision 10, as Vector's CMake and protobuf),
+  checked at its commit; CMake is pointed at the local copy
+  (`FETCHCONTENT_SOURCE_DIR_*`, submodule paths). ⚠️ To find: whether Hermeto
+  can prefetch git submodules, or a list of pinned sources is the way; the
+  size and build time of gRPC from source.
+- **Shape (to plan):** one image per module, or one image with both, that an
+  init container copies into Red Hat's Valkey, as `openbao-plugin-kms-aws` does
+  for OpenBao, so the server stays Red Hat's certified build; the modules must
+  match its version (⚠️ module API compatibility across 9.x to check). Or, if
+  that does not hold, a factory build of Valkey with both modules. Functional
+  test: index JSON documents and search them, sorted, with a control.
+- **Done:** the module image(s) published, passing on OpenShift, on the
+  approved list; the gateway's repository tests pass against Red Hat's Valkey
+  with our modules; the Reloader chart's switch is the Reloader team's PR.
+
+**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 📝 *(raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
+*As the SCO team, I want a Keycloak built by the factory, so that SCO on
+vanilla Kubernetes has a hardened, scanned and patched Keycloak it can pull
+without a Red Hat login.*
+- **Why:** SCO runs the Red Hat build of Keycloak (RHBK) on OpenShift; RHBK
+  (`rhbk/keycloak-rhel9`) needs a Red Hat login to pull, which SCO on vanilla
+  Kubernetes must not need. Keycloak is Apache-2.0; upstream 26.8.2
+  (2026-11-05); RHBK tracks 26.x.
+- **What is new for the factory:** Java as a main language. Keycloak is a Maven
+  build (the Quarkus distribution) plus JavaScript admin and account UIs. The
+  pinned Hermeto (0.64.0) has a `maven` fetcher (checked 2026-12-06), never used
+  here. ⚠️ To find: Maven plugins resolved at build time; the
+  frontend-maven-plugin downloading Node and pnpm (the OpenBao UI pattern,
+  ADR-003 rev 10); build time and size. An ADR-003 revision for Java.
+- **Scope proposed (owner to confirm):** like cert-manager, OpenShift keeps
+  RHBK (Red Hat certified, included with OpenShift) and vanilla Kubernetes uses
+  ours; or ours on both. The standard Keycloak distribution with upstream's
+  default features; SCO's login theme loads on top as today. Not included
+  unless asked: the Keycloak operator, FIPS mode (the factory claims no FIPS).
+- **Done:** `images/keycloak` published, passing on kind and OpenShift with a
+  functional test (a realm, a client, a login through the OIDC flow, with a
+  control), on the approved list; SCO's in-use entry updated.
+
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
