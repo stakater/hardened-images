@@ -10,3 +10,10 @@
 ^node/  # nodes join and leave with the cluster's own scaling, not with a test
 ^csinode\.storage\.k8s\.io/  # one per node, follows the node
 ^certificatesigningrequest\.certificates\.k8s\.io/  # kubelets renew their certificates on their own schedule
+# ADR-007 rev 6: with cluster-admin every cluster-scoped kind is listed, and a
+# run also fails on what was there before and changed. These kinds OpenShift
+# writes on its own. ⚠️ Not yet checked on the cluster (SA-10054): the first
+# runs there will show what else belongs here.
+^apirequestcount\.apiserver\.openshift\.io/  # OpenShift counts requests per API, and adds one for each API a test first uses
+^rangeallocation\.security\.internal\.openshift\.io/  # OpenShift allocates each new project a UID range here, and frees it later
+^(oauthaccesstoken|useroauthaccesstoken|oauthauthorizetoken)\.oauth\.openshift\.io/  # people logging in to the cluster, not a test

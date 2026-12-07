@@ -1,23 +1,28 @@
 # What the factory's self-hosted GitHub runner may do on the OpenShift cluster
-# its tests run on (story P.2b level 2, ADR-007 rev 5,
-# docs/planning/p2b-level2-openshift.md). Applied by the cluster's owners:
-# nothing in this repository applies it.
+# its tests run on (story P.2b level 2, docs/planning/p2b-level2-openshift.md).
+# Applied by the cluster's owners: nothing in this repository applies it.
 #
 #   oc apply -f deploy/openshift-runner/rbac.yaml
 #
-# Least privilege. Every rule says which test needs it. There is no
-# cluster-admin, no wildcard, no escalate, bind or impersonate, no right over
-# secrets, webhooks or pods outside the runner's own projects, and no right to
-# create a namespace except through OpenShift's own project request, which
-# makes the runner admin of that project and of nothing else. tests/run.sh
-# ("openshift-runner RBAC") rejects a file that breaks any of this.
+# ADR-007 rev 6: the owner states the cluster is dedicated to these tests,
+# with no other workload, and grants the runner cluster-admin on it (from
+# 2026-12-07), so images whose tests install CRDs, webhooks and cluster roles
+# are tested on OpenShift too. Any job on the runner therefore controls the
+# whole test cluster: never apply this file to a cluster that runs anything
+# else. Three checks, not RBAC, keep a test to its own objects
+# (docs/testing.md, SA-10054): it never changes or deletes a cluster-scoped
+# object it did not create (scripts/smoke-test.sh), never installs a CRD the
+# cluster already has (smoke/crd-groups.txt), and never reads a secret outside
+# its own project (scripts/check-secret-reads.sh). tests/run.sh
+# ("openshift-runner RBAC") rejects a file that binds anyone else, or binds the
+# runner to anything but cluster-admin.
 #
-# The cluster is not dedicated to the tests: it also holds other secrets, so
-# the role stays scoped (checked with the cluster's owners, 2026-12-04). Names
-# are the cluster's: the runner pods run as ServiceAccount
+# Names are the cluster's: the runner pods run as ServiceAccount
 # hardened-images-runner in stakater-actions-runner-controller. Apply only when
 # the runner is idle: an object that appears during a run is treated as the
-# run's leftover.
+# run's leftover. The scoped ClusterRole and Role of revision 5 are no longer
+# needed; the cluster's owners delete them (hardened-images-runner,
+# hardened-images-runner-api-endpoints in default) once this is applied.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -25,190 +30,13 @@ metadata:
   namespace: stakater-actions-runner-controller
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: hardened-images-runner
-rules:
-  # Every image's test: a fresh project per run (scripts/smoke-test.sh with
-  # SMOKE_PROJECT_REQUEST=1). The runner becomes admin of each project it
-  # requests, by OpenShift's default project template, and works inside it
-  # through that binding; it deletes the project the same way.
-  - apiGroups: [project.openshift.io]
-    resources: [projectrequests]
-    verbs: [create]
-  # Every image's test: label its project for restricted pod security and
-  # with the run; list namespaces for the before/after listing of the cluster
-  # and the sweep of earlier runs (scripts/smoke-sweep.sh). ⚠️ Residual risk
-  # (ADR-007 rev 5): patch reaches every namespace on a shared cluster, so the
-  # runner could relabel another's (its pod security, a GitOps managed-by
-  # label). Kept until a narrower way to label its own project is shown.
-  - apiGroups: [""]
-    resources: [namespaces]
-    verbs: [get, list, watch, patch]
-  # Every run's record: the platform (scripts/platform-info.sh) reads the
-  # nodes' architecture and OS. kube-state-metrics' and OpenCost's ClusterRoles
-  # grant node reads to their test's service account, which RBAC allows only
-  # to an identity that holds them.
-  - apiGroups: [""]
-    resources: [nodes]
-    verbs: [get, list, watch]
-  # Every run's record: OpenShift and its version (scripts/platform-info.sh).
-  - apiGroups: [config.openshift.io]
-    resources: [clusterversions]
-    verbs: [get, list]
-  # Every image's test: its pods run under restricted-v2, and the test fails
-  # under any other SCC (SMOKE_REQUIRE_SCC). Named, so it grants nothing more.
-  - apiGroups: [security.openshift.io]
-    resources: [securitycontextconstraints]
-    resourceNames: [restricted-v2]
-    verbs: [use]
-  # kube-state-metrics, OpenCost and kube-rbac-proxy: their smoke/rbac.yaml
-  # makes ClusterRoles and bindings for the test's service accounts. Create
-  # and read any; RBAC lets the runner grant only what it holds.
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [clusterroles, clusterrolebindings]
-    verbs: [get, list, watch, create]
-  # The same tests' objects, by name only: deleted after the run, labelled
-  # with the run (patch) and swept if a run crashed (delete). The cluster is
-  # shared (ADR-007 rev 5) and a delete has no escalation check, so the
-  # runner may change or delete no other ClusterRole or binding, its own
-  # included.
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [clusterroles, clusterrolebindings]
-    resourceNames: [smoke-kube-state-metrics, smoke-opencost, smoke-kube-rbac-proxy-auth,
-                    smoke-kube-rbac-proxy-metrics]
-    verbs: [update, patch, delete]
-  # The cluster is listed before and after each run (below). Read only: the
-  # cluster is shared (ADR-007 rev 5), and deleting a CRD deletes every
-  # object of its kind in every namespace. A test that installs CRDs cannot
-  # pass level 2 here; each also needs escalate/bind for its operator's
-  # ClusterRole.
-  - apiGroups: [apiextensions.k8s.io]
-    resources: [customresourcedefinitions]
-    verbs: [get, list, watch]
-  # kube-state-metrics and OpenCost: the reads their ClusterRoles grant to the
-  # test's service account (images/*/smoke/rbac.yaml). RBAC lets the runner
-  # grant only what it holds, so it holds these reads cluster-wide. No secrets.
-  - apiGroups: [""]
-    resources: [configmaps, endpoints, limitranges, persistentvolumeclaims, persistentvolumes, pods,
-                replicationcontrollers, resourcequotas, services]
-    verbs: [get, list, watch]
-  # kube-state-metrics and OpenCost, as above.
-  - apiGroups: [apps]
-    resources: [daemonsets, deployments, replicasets, statefulsets]
-    verbs: [get, list, watch]
-  # OpenCost, as above.
-  - apiGroups: [batch]
-    resources: [cronjobs, jobs]
-    verbs: [get, list, watch]
-  # OpenCost, as above.
-  - apiGroups: [autoscaling]
-    resources: [horizontalpodautoscalers]
-    verbs: [get, list, watch]
-  # OpenCost, as above.
-  - apiGroups: [policy]
-    resources: [poddisruptionbudgets]
-    verbs: [get, list, watch]
-  # OpenCost, as above.
-  - apiGroups: [storage.k8s.io]
-    resources: [storageclasses]
-    verbs: [get, list, watch]
-  # kube-rbac-proxy: its smoke/rbac.yaml binds the proxy's service account to
-  # system:auth-delegator, and RBAC lets the runner bind only what it holds:
-  # creating TokenReviews...
-  - apiGroups: [authentication.k8s.io]
-    resources: [tokenreviews]
-    verbs: [create]
-  # kube-rbac-proxy, as above: ...and SubjectAccessReviews.
-  - apiGroups: [authorization.k8s.io]
-    resources: [subjectaccessreviews]
-    verbs: [create]
-  # kube-rbac-proxy: its smoke/rbac.yaml grants a reader get on /metrics (a
-  # non-resource URL); as above, the runner must hold it to grant it.
-  - nonResourceURLs: [/metrics]
-    verbs: [get]
-  # Every image's test: the cluster is listed before and after each run, and
-  # any new cluster-scoped object fails the run (SMOKE_LEFTOVERS). These are
-  # the other cluster-scoped kinds a test, a chart or the software under test
-  # could create. List only: the runner cannot create them.
-  - apiGroups: [admissionregistration.k8s.io]
-    resources: [validatingwebhookconfigurations, mutatingwebhookconfigurations,
-                validatingadmissionpolicies, validatingadmissionpolicybindings]
-    verbs: [list]
-  # As above: an aggregated API (metrics, cert-manager style operators).
-  - apiGroups: [apiregistration.k8s.io]
-    resources: [apiservices]
-    verbs: [list]
-  # As above.
-  - apiGroups: [scheduling.k8s.io]
-    resources: [priorityclasses]
-    verbs: [list]
-  # As above: a Service's ClusterIP is an IPAddress object.
-  - apiGroups: [networking.k8s.io]
-    resources: [ingressclasses, ipaddresses, servicecidrs]
-    verbs: [list]
-  # As above.
-  - apiGroups: [node.k8s.io]
-    resources: [runtimeclasses]
-    verbs: [list]
-  # As above: a volume a test's claim attached.
-  - apiGroups: [storage.k8s.io]
-    resources: [csidrivers, volumeattachments]
-    verbs: [list]
-  # As above: group-sync-operator makes OpenShift Groups.
-  - apiGroups: [user.openshift.io]
-    resources: [groups]
-    verbs: [list]
-  # As above: OpenShift's cluster-wide quotas.
-  - apiGroups: [quota.openshift.io]
-    resources: [clusterresourcequotas]
-    verbs: [list]
-  # As above: Crossplane and its packages (crossplane, provider-*, function-*).
-  - apiGroups: [pkg.crossplane.io]
-    resources: [providers, functions, configurations, deploymentruntimeconfigs, providerrevisions,
-                functionrevisions, configurationrevisions, locks]
-    verbs: [list]
-  # As above: Crossplane compositions (function-* tests).
-  - apiGroups: [apiextensions.crossplane.io]
-    resources: [compositeresourcedefinitions, compositions, compositionrevisions, environmentconfigs]
-    verbs: [list]
----
-apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: hardened-images-runner
+  name: hardened-images-runner-cluster-admin
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: hardened-images-runner
-subjects:
-  - kind: ServiceAccount
-    name: hardened-images-runner
-    namespace: stakater-actions-runner-controller
----
-# Every image's test: the no-internet network policy allows the Kubernetes
-# API server, whose addresses are the EndpointSlices of default/kubernetes.
-# Only there, so a Role in default.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: hardened-images-runner-api-endpoints
-  namespace: default
-rules:
-  # Every image's test: the API server's addresses, for the no-internet policy.
-  - apiGroups: [discovery.k8s.io]
-    resources: [endpointslices]
-    verbs: [get, list]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: hardened-images-runner-api-endpoints
-  namespace: default
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: hardened-images-runner-api-endpoints
+  name: cluster-admin
 subjects:
   - kind: ServiceAccount
     name: hardened-images-runner

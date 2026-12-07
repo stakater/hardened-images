@@ -4,6 +4,9 @@
 # CRDs and ClusterRoles go only if this run created them (see the end).
 set -uo pipefail
 
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/../../../scripts/lib.sh"
+
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 kubectl -n "$NS-kcp" delete rootshards.operator.kcp.io --all --ignore-not-found --wait=false >/dev/null 2>&1 || true
 kubectl delete namespace "$NS-kcp" --ignore-not-found --wait=false >/dev/null 2>&1 || true
@@ -17,8 +20,5 @@ kubectl delete clusterrole "kcp-operator-$NS" --ignore-not-found --wait=false >/
 # the kcp operator and its cert-manager fixture (by name): the label alone
 # also marks anything else that appeared meanwhile, such as RBAC the cluster's
 # owners applied.
-kubectl get customresourcedefinitions,clusterroles -l stakater.com/smoke-run -o name 2>/dev/null |
-  grep -E '^customresourcedefinition\.apiextensions\.k8s\.io/[^/]+\.(operator\.kcp\.io|cert-manager\.io)$|^clusterrole\.rbac\.authorization\.k8s\.io/kcpop-cert-manager' |
-  while read -r obj; do
-    kubectl delete "$obj" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  done
+delete_run_objects customresourcedefinitions,clusterroles \
+  '\.(operator\.kcp\.io|cert-manager\.io)$|/kcpop-cert-manager'

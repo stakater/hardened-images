@@ -28,11 +28,6 @@ build:
 #     binary does not read it.
 #   - The build date is not compiled in, so the same source gives the same binary.
 test:
-  # Not run on the shared OpenShift cluster (ADR-007 rev 5, check-image rule 25):
-  # never a pass, and no OpenShift claim (ADR-010 rev 4).
-  openshiftWaiver:
-    reason: "its test needs escalate/bind, webhooks or CRD writes, which the shared OpenShift cluster does not give; https://github.com/stakater/hardened-images/issues/237"
-    until: 2027-01-03
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--version"]
   # How the binary reports its version; the build fails unless it names the

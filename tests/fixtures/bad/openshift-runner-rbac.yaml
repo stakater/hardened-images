@@ -1,4 +1,12 @@
-# Too much for the OpenShift runner on purpose: tests/run.sh must reject it.
+# Wrong for the OpenShift runner on purpose: tests/run.sh must reject it.
+# No decision cited in this header.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hardened-images-runner
+  namespace: stakater-actions-runner-controller
+---
+# A role of its own: not the decision (cluster-admin, and nothing else).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -7,31 +15,30 @@ rules:
   - apiGroups: ["*"]
     resources: ["*"]
     verbs: ["*"]
-  # Bind and escalate: the same as cluster-admin.
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [clusterroles]
-    verbs: [bind, escalate]
-  - apiGroups: [""]
-    resources: [secrets]
-    verbs: [get, list]
-  # Deleting a CRD deletes every object of its kind, in every namespace.
-  - apiGroups: [apiextensions.k8s.io]
-    resources: [customresourcedefinitions]
-    verbs: [get, list, create, delete]
-  # Deleting any ClusterRole: no escalation check stops a delete.
-  - apiGroups: [rbac.authorization.k8s.io]
-    resources: [clusterroles, clusterrolebindings]
-    verbs: [get, list, delete]
 ---
+# Everyone who can log in, as cluster-admin.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: too-much
+  name: everyone
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: cluster-admin
 subjects:
+  - kind: Group
+    name: system:authenticated
+---
+# The runner, but to another role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hardened-images-runner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: too-much
+subjects:
   - kind: ServiceAccount
-    name: certified-images-runner
-    namespace: certified-images-runner
+    name: hardened-images-runner
+    namespace: stakater-actions-runner-controller

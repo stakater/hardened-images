@@ -9,7 +9,7 @@
 # retest.yaml's matrix job `openshift` runs it once per image.
 #
 # Exits 0 when the image passed, has no published release, or carries
-# test.openshiftWaiver (ADR-007 rev 5: not run, no record, no issue; the
+# test.openshiftWaiver (ADR-007 rev 6: not run, no record, no issue; the
 # reason goes to the log and, in CI, the job summary). Exits 1 when the
 # image failed or could not be looked up or pulled.
 #

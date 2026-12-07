@@ -103,6 +103,9 @@ cluster_listable_kinds() {
     # same objects as RBAC's and the namespaces, under another name: listed
     # twice, and the sweep fails to delete the alias (2026-12-04).
     case "$kind" in *.authorization.openshift.io | projects.project.openshift.io) continue ;; esac
+    # A node's metrics are a reading, not an object: new on every scrape, so
+    # the before/after listing would see every node "changed" (ADR-007 rev 6).
+    [ "$kind" != nodes.metrics.k8s.io ] || continue
     awk -v kind="$kind" '
       BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
       NR == 1 { next }
@@ -139,6 +142,24 @@ runner_protected() {
         or (.kind == "ServiceAccount" and "system:serviceaccount:\(.namespace):\(.name)" == $me)))
     | "clusterrolebinding.rbac.authorization.k8s.io/\(.metadata.name)",
       (select(.roleRef.kind == "ClusterRole") | "clusterrole.rbac.authorization.k8s.io/\(.roleRef.name)")' <<<"$crbs"
+}
+
+# delete_run_objects <kinds> [<ERE>]: for an image's smoke/cleanup.sh. Deletes,
+# by name, the cluster-scoped objects of <kinds> (kubectl's comma list) that
+# this run created, and whose kubectl name matches <ERE>: smoke-test.sh labels
+# what appeared during the run stakater.com/smoke-run=$TEST_RUN_ID before the
+# cleanup runs. Never an object that was there before the run (ADR-007 rev 6,
+# rule 1). Best effort: the before/after listing fails the run on what stays.
+delete_run_objects() {
+  local obj objs
+  [ -n "${TEST_RUN_ID:-}" ] || {
+    echo "delete_run_objects: TEST_RUN_ID must be set (smoke-test.sh sets it)" >&2
+    return 1
+  }
+  objs=$(kubectl get "$1" -l "stakater.com/smoke-run=$TEST_RUN_ID" -o name 2>/dev/null | { grep -E -- "${2:-.}" || true; })
+  for obj in $objs; do
+    kubectl delete "$obj" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  done
 }
 
 # Crossplane on a cluster that outlives the test (P.2b level 2). The tests that
