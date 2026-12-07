@@ -7,6 +7,9 @@
 # plugin's included). This removes the rest this run created.
 set -uo pipefail
 
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/../../../scripts/lib.sh"
+
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 "$(dirname "$0")/../../cloudnative-pg/smoke/cleanup.sh"
 helm uninstall pbc-cert-manager --namespace "$NS" >/dev/null 2>&1 || true
@@ -15,8 +18,5 @@ helm uninstall pbc-cert-manager --namespace "$NS" >/dev/null 2>&1 || true
 # by smoke-test.sh) and only by their names: the label alone also marks
 # anything else that appeared meanwhile, such as RBAC the cluster's owners
 # applied.
-kubectl get customresourcedefinitions,clusterroles -l stakater.com/smoke-run -o name 2>/dev/null |
-  grep -E '^customresourcedefinition\.apiextensions\.k8s\.io/[^/]+\.cert-manager\.io$|^clusterrole\.rbac\.authorization\.k8s\.io/(barman-plugin-|plugin-barman-cloud$|pbc-cert-manager)' |
-  while read -r obj; do
-    kubectl delete "$obj" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  done
+delete_run_objects customresourcedefinitions,clusterroles \
+  '\.cert-manager\.io$|/(barman-plugin-|plugin-barman-cloud$|pbc-cert-manager)'

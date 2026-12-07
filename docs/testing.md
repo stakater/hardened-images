@@ -110,24 +110,47 @@ every rule once and checks that it fails (`make verify`, 476 checks).
 - **The product.** No SCO or MTO install has run end to end on our images
   (ADR-010 §6 planned it).
 - **OpenShift.** Level 2 (story P.2b) runs the same tests on a real
-  OpenShift cluster, shared with other workloads and their secrets
-  (ADR-007 rev 5): before promotion to Red Hat, and daily on every published
-  release, recorded next to the kind runs. We may say "passed on OpenShift
-  <version> on <date>" exactly when the history holds that run (ADR-010
-  rev 4). ⚠️ Until the cluster's owners apply `deploy/openshift-runner/`,
-  only images whose tests stay in one namespace can run there; and many
-  images' tests do not yet pass restricted-v2 (a fixed `fsGroup: 0` or UID in
-  their deploy scripts), see the planning doc. On the shared cluster the
-  runner may not write CRDs, bind or escalate, or create webhooks, so
-  Crossplane and its packages and the operators that install CRDs get no
-  OpenShift run there at all (ADR-007 rev 5 lists them); they are tested on
-  kind only, and nothing says OpenShift about them. Each carries
-  `test.openshiftWaiver` (check-image rule 25, issue #237): the daily
-  OpenShift re-test says "not run on OpenShift" in that image's job and its
-  summary, and opens no issue. The daily OpenShift re-test is one job per
-  image (story P.2f), one at a time: every job on the cluster, in every
-  workflow, shares the concurrency group `openshift-smoke` and waits in line
-  (`queue: max`), so a waiting job is never cancelled by the next.
+  OpenShift cluster dedicated to these tests (ADR-007 rev 6): before
+  promotion to Red Hat, and daily on every published release, recorded next
+  to the kind runs. We may say "passed on OpenShift <version> on <date>"
+  exactly when the history holds that run (ADR-010 rev 4). The runner is
+  cluster-admin there (`deploy/openshift-runner/`, applied by the cluster's
+  owners), so every image is run there, the operators that install CRDs,
+  webhooks and cluster roles and Crossplane and its packages included. Three
+  checks keep a test to its own objects (SA-10054):
+  1. **Never touch a cluster-scoped object the run did not create.** The
+     cluster is listed before and after each run; a run fails if it leaves a
+     new object, or if an object that was there before it was changed (any
+     field but its status, resourceVersion and managed fields) or deleted.
+     Extra manifests (`smoke/*.yaml`) that name an object the cluster already
+     has are refused before anything is applied, and a cleanup deletes only
+     what the run created, by name (`delete_run_objects`, `scripts/lib.sh`).
+     A change undone before the run ends is not seen.
+  2. **Never install a CRD the cluster already has.** An image whose test
+     installs CRDs lists their API groups in `smoke/crd-groups.txt`. Before
+     anything is deployed, a CRD of one of those groups (or a subgroup) that
+     the cluster has and an earlier run of ours did not make fails the run:
+     that image stays waived on that cluster. Every run, kind included, fails
+     if a CRD appeared of a group the file does not list, so the list stays
+     complete.
+  3. **Never read a secret outside the test's own project.**
+     `scripts/check-secret-reads.sh` (in `make verify`) refuses `kubectl get`
+     or `describe` of secrets with `-A`, without `-n`, or with a namespace
+     other than the test's, in every functional test, smoke script and stack
+     test. It is a text check: what it cannot see is listed in the script.
+
+  An image that cannot run on OpenShift carries `test.openshiftWaiver`
+  (check-image rule 25): the daily OpenShift re-test says "not run on
+  OpenShift" in that image's job and its summary, and opens no issue. One
+  does today: traefik, which needs Gateway API v1.7.0 where OpenShift's
+  Ingress Operator owns the Gateway API CRDs (rule 2). The daily OpenShift
+  re-test is one job per image (story P.2f), one at a time: every job on the
+  cluster, in every workflow, shares the concurrency group `openshift-smoke`
+  and waits in line (`queue: max`), so a waiting job is never cancelled by
+  the next. ⚠️ Not yet run on the cluster with cluster-admin: the first runs
+  will show which images' tests need changes for restricted-v2, and which
+  cluster-scoped objects OpenShift itself changes during a run (see
+  `scripts/leftovers-allowed.txt`).
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.

@@ -1,0 +1,7 @@
+# The API groups of the CRDs this test installs (ADR-007 rev 6, rule 2):
+# a CRD of one of them, or of a subgroup, that the cluster already has and no
+# earlier run of ours made fails the run before anything is deployed; a CRD
+# the run installs of a group not listed here fails it too. "unserved": the
+# deploy installs it only where the cluster serves none of it, and checks.
+cnpg.io  # CloudNativePG and the plugin's ObjectStore
+cert-manager.io  # the cert-manager chart the plugin needs

@@ -1892,15 +1892,24 @@ case "$*" in
   # OpenShift's projectrequests says it may be listed; the answer is a Status.
   # Its authorization.openshift.io kinds and its projects only mirror RBAC and
   # namespaces.
-  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nprojectrequests.project.openshift.io\nclusterroles.authorization.openshift.io\nclusterrolebindings.authorization.openshift.io\nprojects.project.openshift.io\n' ;;
+  'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nnodes.metrics.k8s.io\nprojectrequests.project.openshift.io\nclusterroles.authorization.openshift.io\nclusterrolebindings.authorization.openshift.io\nprojects.project.openshift.io\n' ;;
   'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
   *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
-  'get namespaces,'*' -o name')
-    # The first listing is before the run, every later one after it.
-    if [ -e "$KLOG.listed" ]; then printf '%s' "${STUB_AFTER:-}"; else printf '%s' "${STUB_BEFORE:-}"; fi
+  'get namespaces,'*' -o json')
+    # The first listing is before the run, every later one after it. One
+    # object per line: its kubectl name, then its labels as key=value. Its
+    # resourceVersion and status differ on every listing, as on a cluster.
+    if [ -e "$KLOG.listed" ]; then objs=${STUB_AFTER:-}; else objs=${STUB_BEFORE:-}; fi
     touch "$KLOG.listed"
+    printf '%s\n' "$objs" | jq -R 'select(. != "") | split(" ") as $f | ($f[0] | split("/")) as [$k, $n] | ($k | index(".")) as $i
+      | { apiVersion: (if $i then $k[$i + 1:] + "/v1" else "v1" end), kind: (if $i then $k[:$i] else $k end),
+          metadata: ({ name: $n, uid: "uid-\($f[0])", resourceVersion: "\(now)" }
+            + if ($f | length) > 1 then { labels: ($f[1:] | map(split("=") | { key: .[0], value: .[1] }) | from_entries) } else {} end),
+          status: { observed: now } }' | jq -s '{ apiVersion: "v1", kind: "List", items: . }'
     ;;
+  *' -l stakater.com/smoke-run='*' -o name'*) printf '%s' "${STUB_RUN_OBJS:-}" ;;
+  *'get configmap crossplane-smoke-owner'*) exit 1 ;;
   *'type=="Ready"'*) printf True ;;
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
@@ -1912,7 +1921,10 @@ case "$*" in
 esac
 exit 0
 STUB
-chmod +x "$FN/bin/kubectl"
+# Never a real helm: a cleanup under test must not reach a real cluster.
+# shellcheck disable=SC2016 # the stub's own variables
+printf '#!/usr/bin/env bash\necho "helm $*" >>"$KLOG"\n' >"$FN/bin/helm"
+chmod +x "$FN/bin/kubectl" "$FN/bin/helm"
 # fixed_smoke <log> [VAR=value...]: run the smoke test against the stub
 fixed_smoke() {
   local log=$1
@@ -2039,7 +2051,7 @@ cani_is() { # <rules> <expected kinds>: the kinds a rule list lets this identity
     return 1
   }
 }
-expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status), nor the kinds that only mirror others (authorization.openshift.io, projects)" \
+expect_pass "cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status), nor the kinds that only mirror others (authorization.openshift.io, projects), nor node metrics (a reading, not an object)" \
   cani_is 'R N RN V\n*.*   []   []   [*]' 'namespaces clusterroles.rbac.authorization.k8s.io nodes'
 expect_pass "cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list" \
   cani_is 'R N RN V\nnamespaces   []   []   [get list]\n*.rbac.authorization.k8s.io   []   []   [list]\nnodes   []   [n1]   [list]\nnodes   []   []   [get]' \
@@ -2123,6 +2135,161 @@ expect_fail "smoke-sweep: if it cannot tell who the runner is, it fails" "who th
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-w.log" STUB_WHOAMI_FAIL=1 STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' scripts/smoke-sweep.sh
 sweep_w_deleted_nothing() { ! grep -q '^delete ' "$FN/sweep-w.log"; }
 expect_pass "smoke-sweep: ... and deletes nothing" sweep_w_deleted_nothing
+
+# ADR-007 rev 6: the runner is cluster-admin on the dedicated test cluster, so
+# three rules keep a test to its own objects (SA-10054).
+# Rule 1: never touch a cluster-scoped object the run did not create. The
+# before/after listing also fails a run that changed or deleted an object
+# that was there before it; resourceVersion and status are not changes.
+expect_fail "rule 1: an object that was there before the run and was changed by it fails the run, by name" \
+  "changed or deleted.*changed: clusterrole.rbac.authorization.k8s.io/admin" \
+  fixed_smoke "$FN/r1-changed.log" STUB_CANI=yes STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/admin a=1' \
+  STUB_AFTER='clusterrole.rbac.authorization.k8s.io/admin a=2'
+expect_fail "rule 1: an object that was there before the run and is gone after it fails the run, by name" \
+  "deleted: customresourcedefinition.apiextensions.k8s.io/things.example.com" \
+  fixed_smoke "$FN/r1-deleted.log" STUB_CANI=yes STUB_BEFORE='customresourcedefinition.apiextensions.k8s.io/things.example.com'
+expect_pass "rule 1: an object only re-read (new resourceVersion, new status) is not a change" \
+  leftover_says "$FN/r1-same.log" '^ok   - every cluster-scoped object this run created is gone, and none it found was changed or deleted' \
+  STUB_CANI=yes STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/admin a=1' STUB_AFTER='clusterrole.rbac.authorization.k8s.io/admin a=1'
+expect_pass "rule 1: on a throwaway cluster (report) a changed object is reported, not failed" \
+  leftover_says "$FN/r1-report.log" '^note - .*changed: clusterrole.rbac.authorization.k8s.io/admin' STUB_CANI=yes SMOKE_LEFTOVERS=report \
+  STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/admin a=1' STUB_AFTER='clusterrole.rbac.authorization.k8s.io/admin a=2'
+# An extra manifest (smoke/*.yaml) is applied, and deleted after the run, by
+# name: one that names a cluster-scoped object the cluster already has is
+# refused before anything is applied.
+mkdir -p "$FN/image-extras-cr/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-extras-cr/"
+printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: smoke-x\nrules: []\n' >"$FN/image-extras-cr/smoke/rbac.yaml"
+extras_exist() {
+  local out
+  : >"$FN/r1-extras.log"
+  rm -f "$FN/r1-extras.log.listed"
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/r1-extras.log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes \
+    STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/smoke-x' STUB_AFTER='clusterrole.rbac.authorization.k8s.io/smoke-x' \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras-cr" 2>&1) && return 1
+  printf '%s\n' "$out" | grep -q 'already has clusterrole.rbac.authorization.k8s.io/smoke-x' || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  ! grep -qE 'apply -f /|delete -f /' "$FN/r1-extras.log"
+}
+expect_pass "rule 1: an extra manifest naming a cluster-scoped object the cluster already has is refused, and nothing is applied or deleted" extras_exist
+expect_pass "rule 1: ... an extra manifest whose objects are new is applied as before" \
+  env PATH="$FN/bin:$PATH" KLOG="$FN/r1-extras-new.log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes \
+  scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras-cr"
+# A cleanup deletes only cluster-scoped objects this run created, by name:
+# delete_run_objects (lib.sh) reads them from the run's label, which
+# smoke-test.sh puts on what appeared during the run (TEST_RUN_ID).
+run_objects_deleted() {
+  : >"$FN/dro.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/dro.log" TEST_RUN_ID=smoke-a-1 \
+    STUB_RUN_OBJS="$(printf 'customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io\nclusterrole.rbac.authorization.k8s.io/other\n')" \
+    bash -c '. scripts/lib.sh; delete_run_objects customresourcedefinitions,clusterroles "\.cert-manager\.io$"' || return 1
+  grep -q -- 'get customresourcedefinitions,clusterroles -l stakater.com/smoke-run=smoke-a-1 -o name' "$FN/dro.log" &&
+    grep -q '^delete customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io' "$FN/dro.log" &&
+    ! grep -q '^delete clusterrole' "$FN/dro.log"
+}
+expect_pass "rule 1: delete_run_objects deletes what this run created and matches, by name, nothing else" run_objects_deleted
+expect_fail "rule 1: delete_run_objects without the run's ID refuses" "TEST_RUN_ID" \
+  env PATH="$FN/bin:$PATH" KLOG="$FN/dro-noid.log" bash -c '. scripts/lib.sh; delete_run_objects clusterroles'
+# Every image's cleanup, after a run that created nothing cluster-scoped,
+# deletes nothing outside its namespace but what is named after it.
+cleanups_only_own() {
+  local c ns=smoke-t-1 bad=0
+  for c in images/*/smoke/cleanup.sh scripts/xpkg-smoke-cleanup.sh; do
+    : >"$FN/co.log"
+    env PATH="$FN/bin:$PATH" KLOG="$FN/co.log" TEST_NAMESPACE=$ns TEST_RUN_ID=$ns TEST_SOURCE="$FN/no-source" "$c" >/dev/null 2>&1
+    if grep -E '(^| )delete ' "$FN/co.log" | grep -v -- "$ns"; then
+      echo "$c deletes what this run did not create"
+      bad=1
+    fi
+  done
+  return $bad
+}
+expect_pass "rule 1: no image's cleanup deletes a cluster-scoped object this run did not create" cleanups_only_own
+# Rule 2: never install a CRD the cluster already has. An image whose test
+# installs CRDs says which API groups in smoke/crd-groups.txt; a CRD of one of
+# them (or a subgroup) already on the cluster, and not from an earlier run of
+# ours (the run label), fails the run before anything is deployed. A group
+# marked "unserved" is one the deploy installs only where the cluster serves
+# none of it, and checks itself.
+mkdir -p "$FN/image-crd/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-crd/"
+printf '# CRDs this test installs\ncert-manager.io\ngateway.networking.k8s.io unserved\n' >"$FN/image-crd/smoke/crd-groups.txt"
+crd_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes "$@" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-crd"
+}
+CM_CRD=customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io
+expect_fail "rule 2: a CRD of a declared group (here a subgroup) already on the cluster fails the run, by name" \
+  "already has.*challenges.acme.cert-manager.io.*waived" crd_smoke "$FN/r2-have.log" STUB_BEFORE="$CM_CRD" STUB_AFTER="$CM_CRD"
+r2_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-have.log"; }
+expect_pass "rule 2: ... and nothing is deployed" r2_nothing_deployed
+expect_pass "rule 2: a CRD of a declared group from an earlier run of ours (its label) is not refused" \
+  crd_smoke "$FN/r2-ours.log" STUB_BEFORE="$CM_CRD stakater.com/smoke-run=smoke-old-1" STUB_AFTER="$CM_CRD stakater.com/smoke-run=smoke-old-1"
+expect_pass "rule 2: a group the deploy installs only where unserved is not refused when present" \
+  crd_smoke "$FN/r2-unserved.log" STUB_BEFORE='customresourcedefinition.apiextensions.k8s.io/gateways.gateway.networking.k8s.io' \
+  STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/gateways.gateway.networking.k8s.io'
+expect_pass "rule 2: a CRD of a group not declared is not refused (nothing says this test installs it)" \
+  crd_smoke "$FN/r2-other.log" STUB_BEFORE='customresourcedefinition.apiextensions.k8s.io/things.example.com' \
+  STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/things.example.com'
+# The declaration is kept complete by every run, kind included: a CRD that
+# appeared during the run, of a group not declared, fails it.
+expect_fail "rule 2: a CRD the run installed whose group is not declared fails the run, even on a throwaway cluster" \
+  "not declared.*widgets.example.com" crd_smoke "$FN/r2-undeclared.log" SMOKE_LEFTOVERS=report \
+  STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/widgets.example.com'
+expect_pass "rule 2: a CRD the run installed of a declared group passes (reported on a throwaway cluster)" \
+  crd_smoke "$FN/r2-declared.log" SMOKE_LEFTOVERS=report STUB_AFTER="$CM_CRD"
+crd_groups_shape() { # every images/*/smoke/crd-groups.txt: a group per line, optionally "unserved"
+  ! sed -e 's/#.*//' -e '/^[[:space:]]*$/d' images/*/smoke/crd-groups.txt |
+    grep -vE '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]+( unserved)?[[:space:]]*$'
+}
+expect_pass "rule 2: every smoke/crd-groups.txt lists API groups, one per line" crd_groups_shape
+# Rule 3: never read a secret outside the test's own project
+# (scripts/check-secret-reads.sh, run on every test and smoke script).
+SR="$TMP/secret-reads" && mkdir -p "$SR"
+cat >"$SR/good.sh" <<'GOOD'
+NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
+ca=$(kubectl -n "$NS" get secret "$CA" -o jsonpath='{.data.tls\.crt}')
+run kubectl get secrets x --namespace="$TEST_NAMESPACE"
+kubectl -n "$NS" create secret tls gateway-tls --cert=a --key=b --dry-run=client -o yaml | kubectl -n "$NS" apply -f -
+kubectl get pods -A
+jq '.valueFrom.secretKeyRef' x.json
+GOOD
+expect_pass "rule 3: reading secrets only in the test namespace passes" scripts/check-secret-reads.sh "$SR/good.sh"
+sr_bad() { # <case> <line>: the line must be refused
+  # shellcheck disable=SC2016 # the script under check's own variable
+  printf 'NS=${TEST_NAMESPACE:?}\n%s\n' "$2" >"$SR/$1.sh"
+  scripts/check-secret-reads.sh "$SR/$1.sh"
+}
+expect_fail "rule 3: -A is refused" "every namespace" sr_bad all 'kubectl get secrets -A'
+expect_fail "rule 3: --all-namespaces is refused" "every namespace" sr_bad all2 'kubectl describe secret --all-namespaces'
+# shellcheck disable=SC2016 # lines of a script under check
+expect_fail "rule 3: another namespace is refused" "openshift-config" sr_bad other 'x=$(kubectl -n openshift-config get secret pull-secret -o json)'
+expect_fail "rule 3: another namespace through oc is refused" "kube-system" sr_bad oc 'oc get secrets/x -n kube-system'
+expect_fail "rule 3: no namespace (the runner's own) is refused" "without -n" sr_bad none 'kubectl get sa,secret x | grep y'
+# shellcheck disable=SC2016 # lines of a script under check
+expect_fail "rule 3: a variable that is not the test namespace is refused" "OTHER" sr_bad var 'kubectl get secret x --namespace "$OTHER"'
+expect_fail "rule 3: secrets through the raw API are refused" "raw API" sr_bad raw 'kubectl get --raw /api/v1/secrets'
+# shellcheck disable=SC2016 # lines of a script under check
+printf 'NS=kube-system\nkubectl -n "$NS" get secret x\n' >"$SR/ns-not-test.sh"
+expect_fail "rule 3: \$NS that is not set from TEST_NAMESPACE is refused" "NS" scripts/check-secret-reads.sh "$SR/ns-not-test.sh"
+secret_read_files() {
+  find images/*/functional images/*/smoke stacks -type f \( -path '*/functional/*' -o -name '*.sh' \) 2>/dev/null
+  ls scripts/smoke-*.sh scripts/xpkg-smoke*.sh scripts/functional-*.sh scripts/stack-test.sh
+}
+secret_reads_repo() {
+  local files
+  files=$(secret_read_files | sort -u)
+  [ -n "$files" ] || return 1
+  # shellcheck disable=SC2086 # one argument per file; no spaces in paths
+  scripts/check-secret-reads.sh $files
+}
+expect_pass "rule 3: no test or smoke script reads a secret outside the test's own namespace" secret_reads_repo
 
 # ------------------------------------------------------ smoke-openshift.sh
 # Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a
@@ -2353,62 +2520,46 @@ expect_pass "bats: a passed case is ok, a failed one FAIL" tap_is 'ok 1 a # in 5
 expect_pass "bats: a skipped case is skip, with its reason, never ok" tap_is 'ok 3 c # skip not OpenShift\n' 'skip - c (not OpenShift)'
 
 # The OpenShift runner's RBAC (deploy/openshift-runner/rbac.yaml), applied by
-# the cluster's owners: least privilege, every rule explained.
+# the cluster's owners. ADR-007 rev 6: on the dedicated test cluster the
+# runner is cluster-admin, and nothing else is: the runner's ServiceAccount
+# and one ClusterRoleBinding of it, and only it, to cluster-admin.
 runner_rbac() { # <file>
   local f=$1 json bad=0
-  json=$("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -o=json -I=0 '.' <"$f" | jq -s .) || {
+  json=$("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -o=json -I=0 '.' <"$f" | jq -s 'map(select(. != null))') || {
     echo "$f: not YAML"
     return 1
   }
-  if jq -e '[.[] | select(.rules) | .rules[] | (.apiGroups + .resources + .verbs)[] | select(. == "*")] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: a wildcard"
+  if jq -e '[.[] | select(.kind != "ServiceAccount" and .kind != "ClusterRoleBinding")] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: a kind other than the runner's ServiceAccount and its ClusterRoleBinding"
     bad=1
   fi
-  if jq -e '[.[] | select(.rules) | .rules[] | .verbs[] | select(. == "escalate" or . == "bind" or . == "impersonate")] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: escalate, bind or impersonate"
+  if jq -e '[.[] | select(.kind == "ClusterRoleBinding")] | length != 1' <<<"$json" >/dev/null; then
+    echo "$f: not exactly one ClusterRoleBinding"
     bad=1
   fi
-  if jq -e '[.[] | select(.roleRef.name == "cluster-admin" or .roleRef.name == "admin" or .roleRef.name == "edit")] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: bound to a built-in all-powerful role"
+  # Anyone else bound to cluster-admin (a group, a user, another account)
+  # would control the cluster from outside the runner.
+  if jq -e '[.[] | select(.kind == "ClusterRoleBinding") | (.subjects // [])[]
+      | select(.kind != "ServiceAccount" or .name != "hardened-images-runner" or .namespace != "stakater-actions-runner-controller")] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: binds someone other than the runner's ServiceAccount"
     bad=1
   fi
-  if jq -e '[.[] | select(.rules) | .rules[] | select(.resources | index("secrets"))] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: a right over secrets"
+  if jq -e '[.[] | select(.kind == "ClusterRoleBinding") | select(.roleRef.kind != "ClusterRole" or .roleRef.name != "cluster-admin")] | length > 0' <<<"$json" >/dev/null; then
+    echo "$f: a binding to something other than cluster-admin (ADR-007 rev 6)"
     bad=1
   fi
-  if jq -e '[.[] | select(.kind == "ClusterRole") | .rules[] | select((.resources | any(test("^pods"))) and (.verbs - ["get", "list", "watch"] | length > 0))] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: more than reading pods across the cluster"
-    bad=1
-  fi
-  if jq -e '[.[] | select(.rules) | .rules[] | select(.resources | any(test("webhookconfigurations$"))) | select(.verbs != ["list"])] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: more than listing webhooks"
-    bad=1
-  fi
-  # The cluster is shared (ADR-007 rev 5): deleting a CRD deletes every object
-  # of its kind, in every namespace, and an update rewrites another's API.
-  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | index("customresourcedefinitions")) | select(.verbs - ["get", "list", "watch"] | length > 0)] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: writing CRDs (shared cluster)"
-    bad=1
-  fi
-  # A delete has no escalation check: only the objects the tests make, by name.
-  if jq -e '[.[] | select(.rules) | .rules[] | select((.resources // []) | any(. == "clusterroles" or . == "clusterrolebindings")) | select((.resourceNames // []) == []) | select(.verbs | any(. == "update" or . == "patch" or . == "delete" or . == "deletecollection"))] | length > 0' <<<"$json" >/dev/null; then
-    echo "$f: changing or deleting ClusterRoles or bindings not named (resourceNames)"
-    bad=1
-  fi
-  # Every rule says why: a comment line right above it.
-  if awk '/^  - apiGroups:/ && prev !~ /^  #/ { print FILENAME ":" FNR ": a rule without a comment above it"; bad = 1 } { prev = $0 } END { exit !bad }' "$f"; then
+  if ! grep -q 'ADR-007 rev 6' "$f" || ! grep -q 'idle' "$f"; then
+    echo "$f: the header must cite ADR-007 rev 6 and say it is applied only when the runner is idle"
     bad=1
   fi
   return $bad
 }
-expect_pass "openshift-runner RBAC: least privilege, every rule explained" runner_rbac deploy/openshift-runner/rbac.yaml
-expect_fail "openshift-runner RBAC: a wildcard is rejected" "a wildcard" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: escalate or bind is rejected" "escalate, bind" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: a binding to cluster-admin is rejected" "built-in all-powerful" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: a right over secrets is rejected" "secrets" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: a rule without a reason is rejected" "without a comment" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: any write on CRDs is rejected (shared cluster, ADR-007 rev 5)" "writing CRDs" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
-expect_fail "openshift-runner RBAC: changing or deleting RBAC objects not named is rejected (ADR-007 rev 5)" "not named" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_pass "openshift-runner RBAC: the runner, and only it, is cluster-admin (ADR-007 rev 6)" runner_rbac deploy/openshift-runner/rbac.yaml
+expect_fail "openshift-runner RBAC: a ClusterRole or any other kind is rejected" "a kind other" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: more than one binding is rejected" "exactly one" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: binding a group or another account is rejected" "someone other" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a binding to another role is rejected" "other than cluster-admin" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+expect_fail "openshift-runner RBAC: a header without the decision is rejected" "ADR-007 rev 6" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.
