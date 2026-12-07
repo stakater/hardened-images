@@ -226,7 +226,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor, and extraSources for a part built from a second repository), deviations, test command (and test.openshiftWaiver for an image the shared OpenShift cluster cannot test, rule 25), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source and compiledIn for one that ends up in the artifact), deviations, test command (and test.openshiftWaiver for an image the shared OpenShift cluster cannot test, rule 25), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -242,8 +242,8 @@ scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for e
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
-scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources, dependency-only patches, drops upstream's vendor/ when image.yaml says so
-scripts/prefetch.sh            Hermeto prefetch (the only networked build step)
+scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
+scripts/prefetch.sh            Hermeto prefetch (the only networked build step); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image

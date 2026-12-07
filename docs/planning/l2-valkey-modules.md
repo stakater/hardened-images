@@ -462,6 +462,116 @@ The server image (Red Hat's, untouched); the pipeline's gates; Go and Rust
 images; `fetch-source.sh`'s behaviour for every existing entry (no
 `submoduleOf`, same checks); Hermeto and its pin.
 
+## Spike results (step 0), 2026-12-07
+
+Branch `feat/l2-valkey-modules-spike`, draft PR (link in the roadmap's L.2
+entry once open). Built in CI only (`images.yaml`); the local machine is an
+Apple Silicon Mac and the gRPC build is far too slow under emulation. Local
+work: `make verify`, `scripts/fetch-source.sh` for both images, the scanner
+fixtures below, and the module check on upstream's `libjson.so`.
+
+<!-- step0-ci -->
+
+### Question 6: the CVE gate does not see compiled-in C/C++. Stopped: the owner's decision
+
+Not built: `scripts/sources-sbom.sh`, `compiledIn` in any SBOM, the gate test.
+Nothing in the spike may claim "no fixable critical or high" for the code
+compiled into either module (invariant 8). What was tried, 2026-12-07, with
+the pinned scanners (`tools.env`: syft v1.57.2, grype v0.122.1, trivy
+0.76.2), on a UBI-minimal image (the pinned `UBI_MINIMAL_IMAGE`) carrying one
+SPDX 2.3 file at `/usr/share/q6/sources.spdx.json` with zlib 1.3:
+
+| Fixture package | `trivy image` as `scan-image.sh` runs it | `grype docker-archive:` as `scan-image.sh` runs it |
+|---|---|---|
+| zlib 1.3, purl `pkg:github/madler/zlib@v1.3`, CPE `cpe:2.3:a:zlib:zlib:1.3:…` | not read ("Number of language-specific files num=0"); no zlib 1.3 finding | not read: syft's default catalogers for an image skip SBOM files (`foundBy` lists only `rpm-db-cataloger`); exit 0 |
+| zlib 1.3, purl `pkg:conan/zlib@1.3` | **read** (target `usr/share/q6/sources.spdx.json`, type conan) and **gate fails**, exit 2: CVE-2026-22184 HIGH (fixed 1.3.2), CVE-2026-85091 HIGH (fixed 1.4) | not read; exit 0 |
+
+And outside the gate's commands:
+- `syft scan --select-catalogers +sbom-cataloger` does read the file
+  (`foundBy: sbom-cataloger`, `UnknownPackage`, with the CPE), and
+  `grype sbom:<file>` matches it by CPE: only CVE-2026-27171, Medium (fixed
+  1.3.2). Grype's configuration has no switch for that cataloger
+  (`grype config`, v0.122.1), so the gate would need a second grype run on
+  the extracted file (a change to `scan-image.sh`).
+- **CVE-2023-45853 is reported by neither scanner, in any form**, and it is
+  not a fault of the method: grype's database (`grype db search --vuln
+  CVE-2023-45853`) attributes it to `cpe:2.3:a:zlib:minizip`,
+  `madler:minizip` and `minizip_project:minizip` (`< 1.3.1`) and to distro
+  packages, not to `zlib:zlib`; trivy's conan data (GitLab's advisories)
+  does not list it for zlib. The fixture the plan chose is the wrong one:
+  minizip is not zlib, as the plan itself says.
+
+What this means: trivy can see C/C++ dependencies through an SBOM in the
+image, but only those with a `pkg:conan` purl, and only advisories GitLab
+records for Conan packages (⚠️ which of gRPC, Abseil, protobuf, re2, c-ares,
+GoogleTest, HighwayHash, ICU have Conan advisories at all was not checked);
+grype sees none of them unless the pipeline changes. The two scanners also
+disagree on zlib 1.3 itself (trivy two HIGH, grype one Medium), so "either
+scanner fails the gate" would rest on trivy alone for C/C++.
+
+**For the owner (stopped here, nothing weakened):**
+1. Accept a recorded gap, as ADR-003 decision 9 does for SQLite: the CVE
+   gate does not cover the modules' compiled-in sources; the daily re-scan
+   neither. Something else must (for example, a pinned-versions check
+   against the projects' own security advisories, by hand at each bump).
+2. Or let the design change, then build it: `sources-sbom.sh` writes
+   `pkg:conan` purls (trivy reads them in the image, unchanged gate) and a CPE
+   per source, and `scan-image.sh` adds a grype run on that file
+   (`grype sbom:`), so both scanners gate it; the gate test uses zlib 1.3 and
+   CVE-2026-22184 (trivy) and CVE-2026-27171 (grype) instead of
+   CVE-2023-45853. Still a partial view: Conan advisories and NVD CPEs cover
+   only some of these projects.
+3. Or do not ship the modules.
+
+Until the owner decides, both images build and run in CI, and the gate's
+"no fixable CRITICAL or HIGH" line in their logs covers the UBI packages
+only.
+
+### Hermeto and `prefetch: '[]'`
+
+Hermeto 0.64.0 (our pin) refuses an empty list: "InvalidInput: … at least
+one package must be defined, got an empty list" (`hermeto fetch-deps
+--source ./src … '[]'` on an empty git repository, 2026-12-07). So
+`prefetch.sh` does not run it for `[]` (the design above, and the ⚠️ there
+resolved): it writes an SPDX document with no packages as
+`hermeto-output/bom.json`, an empty `hermeto.env`, and removes `src/.git`.
+Rule 6 accepts `[]` only with `build.extraSources`.
+
+### The module check fails on a bad module (red)
+
+The shared-library checks of `images/valkey-json/Containerfile`, run by hand
+in the pinned gcc image (amd64) against upstream's own `libjson.so` from
+`valkey/valkey-bundle:9.2.0`: "shared libraries needed: ld-linux-x86-64.so.2
+libc.so.6 libgcc_s.so.1 libm.so.6 libstdc++.so.6", then "needs
+libstdc++.so.6, which Red Hat's Valkey does not have", exit 1. Our build adds
+`-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL` and passes (CI,
+above).
+
+### Proposed ADR-003 revision 11 (not yet in the ADR)
+
+Decision 14, as the spike leaves it (accepted by PR review before the
+implementing change merges, CLAUDE.md):
+
+> 14. **C and C++ may be an image's main language, with every dependency a
+> pinned source.** The first are Valkey's JSON and search modules (story
+> L.2). When upstream fetches its dependencies from git at build time
+> (submodules, CMake `FetchContent`, clones in its build scripts), each is a
+> `build.extraSources` entry at a pinned commit, checked against its tag or
+> marked `untagged` with the reason, and upstream's own offline switches
+> point the build at it; nothing is patched (decision 6). A git submodule of
+> another source is an entry with `submoduleOf: <parent path>` (or `.`), and
+> `fetch-source.sh` fails unless its commit is the one the parent's tree
+> records. An image with no package-manager dependencies declares
+> `build.prefetch: '[]'` (only with extra sources); Hermeto does not run and
+> the dependency SBOM is empty. A build tool missing from the toolchain image
+> is built from its own pinned source and not shipped (13 (b)). The build
+> checks the module's shared libraries and glibc symbol versions against the
+> server it loads into, not UBI (decision 9). `compiledIn: true` marks a
+> source that ends up in the shipped artifact. **The CVE gate does not see
+> compiled-in C/C++** (scanners read no package list from a `.so`): the
+> owner's decision on the options in `l2-valkey-modules.md` (step 0,
+> question 6) is recorded here before the first such image is published.
+
 ## Checks (red first)
 
 Static and unit (`make verify`, `tests/run.sh`), each written first and

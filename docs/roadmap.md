@@ -462,7 +462,7 @@ other image.*
   that sees its crates; ADR-003 revised for Rust as a main language.
 - **Licence:** MPL-2.0, signed off by the owner's decision to build it.
 
-**Story L.2 — C++ with pinned submodules, starting with Valkey's search and JSON modules** 👍 *(approved by the owner 2026-12-07; planning: [l2-valkey-modules](planning/l2-valkey-modules.md); raised by the owner 2026-12-06: replace Dragonfly in Reloader Enterprise with Valkey and its modules; Jira SA-10080, why: SA-10078)*
+**Story L.2 — C++ with pinned submodules, starting with Valkey's search and JSON modules** 🔨 *(approved by the owner 2026-12-07; step 0 started 2026-12-07, its CVE-gate question is the owner's decision (planning doc, question 6); planning: [l2-valkey-modules](planning/l2-valkey-modules.md); raised by the owner 2026-12-06: replace Dragonfly in Reloader Enterprise with Valkey and its modules; Jira SA-10080, why: SA-10078)*
 *As the Reloader Enterprise team, I want Valkey's search and JSON modules built
 by the factory, so that the gateway's store is open source, certified and
 patched like every other image, instead of Dragonfly, which the factory may
