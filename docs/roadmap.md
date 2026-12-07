@@ -232,6 +232,35 @@ image and stage are visible without reading one long log.*
   image). Prow's periodic jobs and its entrypoint's `timeout` and
   `grace_period`, read 2026-12-06 (`docs/references.md` §19).
 
+**Story P.2i — a reviewed, automated cleanup of the OpenShift test cluster** 👍 *(approved by the owner 2026-12-07; Jira SA-10168; planning: [p2i-cluster-hygiene](planning/p2i-cluster-hygiene.md))*
+*As the factory team, I want a tool that lists what our own earlier test runs
+left on the dedicated OpenShift test cluster, and what is dead there, with a
+reason for each object, and removes exactly that list once a person has read
+it, so that images blocked by those leftovers can be tested on OpenShift.*
+- **Why:** 12 images cannot be tested on OpenShift: 5 because the cluster
+  already has cert-manager's CRDs (SA-10123), 7 Crossplane packages because a
+  mutating admission webhook times out (SA-10152). Most likely these are
+  leftovers of our own early runs, from before runs labelled what they made
+  (#293). The guard rules (ADR-007 rev 6) rightly stop a *test* from touching
+  an unmarked object; nothing yet finds and removes such leftovers.
+- **Shape:** runs also label what they make `stakater.com/test-owner=hardened-images`.
+  `scripts/cluster-hygiene.sh` lists, one line per object with a reason:
+  objects labelled as a test's; unmarked CRDs of a group some image's test
+  installs (`smoke/crd-groups.txt`) and webhook configurations and RBAC
+  named as our tests' charts name them (`scripts/hygiene-ours.txt`), when
+  nothing else manages them (OLM, an owner, a live Helm release) and, for a
+  CRD, no custom resource of it lives outside a `smoke-*` namespace; and
+  webhook configurations whose service does not exist. `--apply` deletes
+  exactly the removable ones and fails if any remain. A `workflow_dispatch`
+  workflow on the OpenShift runner, dry run by default.
+- **Done:** the unit cases pass with a stub kubectl (OLM-managed CRD left
+  alone, unmarked leftover CRD found, CRD in use reported for a person, dead
+  webhook found, live one not, `--apply` deletes only the list and fails on
+  what remains, the runner's RBAC never listed); after merge the owner reads
+  a dry run before any apply.
+- **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
+  janitor (`docs/references.md` §21).
+
 **Story P.2g — the Red Hat state of an image is shown in four steps, the last one proven by a pull** 📝 *(raised by the owner 2026-12-06: "it is certified and pushed already on RH registry and it's published; maybe we should have two states for RH registry? 1. pushed? 2. published? published can be validated by the pipeline if I add credentials to log in to the registry")*
 *As a product team or customer choosing an image, I want the site to say how
 far each image has got with Red Hat (submitted, listed, pullable) and when
