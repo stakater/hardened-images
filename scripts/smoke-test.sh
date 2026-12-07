@@ -234,8 +234,10 @@ FIXED_NS=${SMOKE_NAMESPACE:-}
 NS=${FIXED_NS:-$RUN_ID}
 # Carried by the run's namespace from the start, and by every cluster-scoped
 # object the run created, before cleanup: what a crashed run leaves is found
-# again by scripts/smoke-sweep.sh.
+# again by scripts/smoke-sweep.sh. The owner label says whose test it was, on
+# a cluster other repositories test on too (scripts/cluster-hygiene.sh, P.2i).
 RUN_LABEL=stakater.com/smoke-run
+OWNER_LABEL=stakater.com/test-owner=hardened-images
 LEFTOVERS=${SMOKE_LEFTOVERS:-fail}
 case "$LEFTOVERS" in
   fail) LEFTOVER_TIMEOUT=${SMOKE_LEFTOVER_TIMEOUT:-180} ;;
@@ -374,7 +376,7 @@ mark_new() {
   snapshot >"$STATE/during" 2>/dev/null || return 0
   cut -f1 "$STATE/during" | LC_ALL=C comm -13 "$STATE/before.names" - >"$STATE/new"
   while read -r obj; do
-    kubectl label "$obj" "$RUN_LABEL=$RUN_ID" --overwrite >/dev/null 2>&1 || true
+    kubectl label "$obj" "$RUN_LABEL=$RUN_ID" "$OWNER_LABEL" --overwrite >/dev/null 2>&1 || true
   done <"$STATE/new"
   # Rule 2 holds only if smoke/crd-groups.txt is complete: a CRD that
   # appeared during the run, of a group it does not list, fails the run.
@@ -511,7 +513,7 @@ else
     kubectl create namespace "$NS" >/dev/null || fail "could not create the namespace $NS"
   fi
   # podSecurityLabelSync=false: on OpenShift, keep these labels as set.
-  kubectl label namespace "$NS" --overwrite "$RUN_LABEL=$RUN_ID" \
+  kubectl label namespace "$NS" --overwrite "$RUN_LABEL=$RUN_ID" "$OWNER_LABEL" \
     pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest \
     security.openshift.io/scc.podSecurityLabelSync=false >/dev/null || fail "could not label the namespace $NS"
   # A new namespace gets its default service account a moment later, and a pod

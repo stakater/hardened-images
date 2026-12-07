@@ -1,0 +1,63 @@
+# By hand only: list, and on request remove, what earlier test runs of ours
+# left on the dedicated OpenShift test cluster, and what is dead there (story
+# P.2i, SA-10168; scripts/cluster-hygiene.sh). A dry run unless "apply" is
+# chosen: a person reads the dry run's list (the job summary) before anyone
+# runs it with apply.
+#
+# On the self-hosted runner, so never for a pull request: no pull_request
+# trigger, and the job's if: refuses those events too (tests/run.sh). It
+# shares the cluster's one concurrency group, so no test runs while it does.
+# ⚠️ The cluster lock (story P.2h, scripts/cluster-lock.sh) was not on main
+# when this was written: once it is, this job's step runs under it too.
+name: cluster-hygiene
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete the objects listed as removable (otherwise only list them)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hygiene:
+    name: clean up the OpenShift test cluster
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
+    runs-on: [self-hosted, openshift-smoke]
+    timeout-minutes: 30
+    concurrency:
+      group: openshift-smoke
+      cancel-in-progress: false
+      # Wait in line behind any test on the cluster (story P.2f).
+      queue: max
+    permissions:
+      contents: read
+    steps:
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: List (and with apply, remove)
+        env:
+          APPLY: ${{ inputs.apply }}
+        run: |
+          args=()
+          [ "$APPLY" != true ] || args=(--apply)
+          rc=0
+          ENGINE=docker scripts/cluster-hygiene.sh ${args[@]+"${args[@]}"} >"$RUNNER_TEMP/hygiene.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/hygiene.txt"
+          {
+            if [ "$APPLY" = true ]; then echo "### OpenShift test cluster: hygiene, applied"; else echo "### OpenShift test cluster: hygiene, dry run"; fi
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/hygiene.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$rc"

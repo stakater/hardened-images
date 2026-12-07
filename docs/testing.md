@@ -150,7 +150,12 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   the next. ⚠️ Not yet run on the cluster with cluster-admin: the first runs
   will show which images' tests need changes for restricted-v2, and which
   cluster-scoped objects OpenShift itself changes during a run (see
-  `scripts/leftovers-allowed.txt`).
+  `scripts/leftovers-allowed.txt`). What runs left before they labelled
+  what they make, and webhook configurations whose service is gone, are
+  listed by `scripts/cluster-hygiene.sh` (story P.2i, workflow
+  `cluster-hygiene`, dispatched by hand, a dry run unless asked) and removed
+  only once a person has read the list. Runs label what they make
+  `stakater.com/smoke-run=<run>` and `stakater.com/test-owner=hardened-images`.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.
