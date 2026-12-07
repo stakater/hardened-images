@@ -38,21 +38,28 @@ RUN ./bootstrap --parallel="$(nproc)" --prefix=/opt/tools -- \
 # prefix, same arguments and CXXFLAGS, from the pinned sources; plus ours for
 # gRPC: no archive downloads (an empty third-party directory fails at
 # configure time instead of trying the network) and no systemd. Make, not
-# Ninja (the gcc image has neither; CMake drives either).
+# Ninja (the gcc image has neither; CMake drives either). zlib is v1.4 from
+# its own pinned source, not gRPC's v1.3 submodule (a security bump,
+# image.yaml deviations), through gRPC's own switch ZLIB_ROOT_DIR; zlib's
+# tests, shared library and install are off, as SKIP_INSTALL_ALL kept them
+# off for v1.3.
 FROM docker.io/library/gcc:${GCC_TAG} AS deps
 COPY --from=tools /opt/tools/ /opt/tools/
 COPY src/_sources/grpc/ /deps-src/grpc/
+COPY src/_sources/zlib/ /deps-src/zlib/
 COPY src/_sources/googletest/ /deps-src/googletest/
 COPY src/_sources/highwayhash/ /deps-src/highwayhash/
 ENV PATH=/opt/tools/bin:${PATH} \
     CXXFLAGS="-Wno-missing-requires -Wno-attributes -Wno-deprecated -Wno-return-type -Wno-stringop-overflow -Wno-deprecated-declarations"
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-RUN deps=/opt/valkey-search-deps && \
+RUN grep -q '#define ZLIB_VERSION "1.4"' /deps-src/zlib/zlib.h && \
+    deps=/opt/valkey-search-deps && \
     common=(-Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON "-DCMAKE_INSTALL_PREFIX=${deps}" -DCMAKE_CXX_STANDARD=20 -DCMAKE_POLICY_VERSION_MINIMUM=3.5) && \
     start=$(date +%s) && \
     cmake -S /deps-src/grpc -B /tmp/b/grpc "${common[@]}" \
       -DSKIP_INSTALL_ALL=ON -DgRPC_INSTALL=ON -DgRPC_BUILD_TESTS=OFF -DgRPC_SSL_PROVIDER=package \
-      -DgRPC_DOWNLOAD_ARCHIVES=OFF -DgRPC_USE_SYSTEMD=OFF && \
+      -DgRPC_DOWNLOAD_ARCHIVES=OFF -DgRPC_USE_SYSTEMD=OFF \
+      -DZLIB_ROOT_DIR=/deps-src/zlib -DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_SHARED=OFF -DZLIB_INSTALL=OFF && \
     cmake --build /tmp/b/grpc --target install --parallel "$(nproc)" && \
     echo "gRPC built in $(( $(date +%s) - start ))s" && \
     cmake -S /deps-src/googletest -B /tmp/b/googletest "${common[@]}" && \
@@ -188,9 +195,14 @@ COPY --from=build /src/_sources/grpc/third_party/abseil-cpp/LICENSE /licenses/ab
 COPY --from=build /src/_sources/grpc/third_party/protobuf/LICENSE /licenses/protobuf/LICENSE
 COPY --from=build /src/_sources/grpc/third_party/re2/LICENSE /licenses/re2/LICENSE
 COPY --from=build /src/_sources/grpc/third_party/cares/cares/LICENSE.md /licenses/c-ares/LICENSE.md
-COPY --from=build /src/_sources/grpc/third_party/zlib/LICENSE /licenses/zlib/LICENSE
+COPY --from=build /src/_sources/zlib/LICENSE /licenses/zlib/LICENSE
 COPY --from=build /src/_sources/googletest/LICENSE /licenses/googletest/LICENSE
 COPY --from=build /src/_sources/highwayhash/LICENSE /licenses/highwayhash/LICENSE
+
+# The sources compiled into the module, for the CVE gate: no scanner reads
+# them out of a shared object (ADR-008 rev 4; scripts/sources-sbom.sh, run
+# by scripts/build-image.sh).
+COPY sources.spdx.json /usr/share/valkey-search/sources.spdx.json
 
 # The directory Red Hat's Valkey image uses for modules.
 COPY --from=build --chown=1001:0 --chmod=0555 /out/libsearch.so /usr/lib64/valkey/modules/libsearch.so

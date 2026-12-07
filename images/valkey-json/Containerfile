@@ -138,6 +138,11 @@ COPY --from=build /src/LICENSE /licenses/LICENSE
 COPY --from=build /src/_sources/rapidjson/license.txt /licenses/rapidjson/license.txt
 COPY --from=build /src/_sources/valkey/COPYING /licenses/valkey/COPYING
 
+# The sources compiled into the module, for the CVE gate: no scanner reads
+# them out of a shared object (ADR-008 rev 4; scripts/sources-sbom.sh, run
+# by scripts/build-image.sh).
+COPY sources.spdx.json /usr/share/valkey-json/sources.spdx.json
+
 # The directory Red Hat's Valkey image uses for modules.
 COPY --from=build --chown=1001:0 --chmod=0555 /out/libjson.so /usr/lib64/valkey/modules/libjson.so
 

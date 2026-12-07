@@ -51,6 +51,14 @@ build:
       version: 9.2.1
       commit: d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef
       compiledIn: true
+      # Only the module API header is compiled in, but it is listed as the
+      # server's release so a scanner reports what NVD files for it: a
+      # finding that does not reach the header is a VEX not_affected
+      # statement (ADR-008), never a silent omission. No Conan package.
+      cpe:
+        - "cpe:2.3:a:lfprojects:valkey:9.2.1:*:*:*:*:*:*:*"
+        - "cpe:2.3:a:linuxfoundation:valkey:9.2.1:*:*:*:*:*:*:*"
+        - "cpe:2.3:a:valkey-io:valkey:9.2.1:*:*:*:*:*:*:*"
     # Upstream's FetchContent GIT_TAG in CMakeLists.txt at 1.1.0, pointed at
     # this copy with FETCHCONTENT_SOURCE_DIR_RAPIDJSON.
     - path: _sources/rapidjson
@@ -61,6 +69,9 @@ build:
         "Increase CMake minimum version to 3.5"); rapidjson's last tag, v1.1.0,
         is from 2016
       compiledIn: true
+      # No purl or CPE a database can match: untagged, and Conan's and NVD's
+      # rapidjson versions are releases (1.1.0) or Conan's own dates. Listed
+      # in the sources SBOM by its GitHub purl at this commit.
 
 # Differences from upstream's image (valkey/valkey-bundle 9.2.0, Debian), on
 # purpose:
