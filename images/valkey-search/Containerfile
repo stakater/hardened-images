@@ -42,24 +42,31 @@ RUN ./bootstrap --parallel="$(nproc)" --prefix=/opt/tools -- \
 # its own pinned source, not gRPC's v1.3 submodule (a security bump,
 # image.yaml deviations), through gRPC's own switch ZLIB_ROOT_DIR; zlib's
 # tests, shared library and install are off, as SKIP_INSTALL_ALL kept them
-# off for v1.3.
+# off for v1.3. Abseil 20250127.2 and c-ares 1.34.9 the same way, through
+# ABSL_ROOT_DIR and CARES_ROOT_DIR (security bumps too); each version is
+# checked from its own header first.
 FROM docker.io/library/gcc:${GCC_TAG} AS deps
 COPY --from=tools /opt/tools/ /opt/tools/
 COPY src/_sources/grpc/ /deps-src/grpc/
 COPY src/_sources/zlib/ /deps-src/zlib/
+COPY src/_sources/abseil-cpp/ /deps-src/abseil-cpp/
+COPY src/_sources/c-ares/ /deps-src/c-ares/
 COPY src/_sources/googletest/ /deps-src/googletest/
 COPY src/_sources/highwayhash/ /deps-src/highwayhash/
 ENV PATH=/opt/tools/bin:${PATH} \
     CXXFLAGS="-Wno-missing-requires -Wno-attributes -Wno-deprecated -Wno-return-type -Wno-stringop-overflow -Wno-deprecated-declarations"
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN grep -q '#define ZLIB_VERSION "1.4"' /deps-src/zlib/zlib.h && \
+    grep -q '#define ABSL_LTS_RELEASE_VERSION 20250127' /deps-src/abseil-cpp/absl/base/config.h && \
+    grep -q '#define ARES_VERSION_STR *"1.34.9"' /deps-src/c-ares/include/ares_version.h && \
     deps=/opt/valkey-search-deps && \
     common=(-Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON "-DCMAKE_INSTALL_PREFIX=${deps}" -DCMAKE_CXX_STANDARD=20 -DCMAKE_POLICY_VERSION_MINIMUM=3.5) && \
     start=$(date +%s) && \
     cmake -S /deps-src/grpc -B /tmp/b/grpc "${common[@]}" \
       -DSKIP_INSTALL_ALL=ON -DgRPC_INSTALL=ON -DgRPC_BUILD_TESTS=OFF -DgRPC_SSL_PROVIDER=package \
       -DgRPC_DOWNLOAD_ARCHIVES=OFF -DgRPC_USE_SYSTEMD=OFF \
-      -DZLIB_ROOT_DIR=/deps-src/zlib -DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_SHARED=OFF -DZLIB_INSTALL=OFF && \
+      -DZLIB_ROOT_DIR=/deps-src/zlib -DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_SHARED=OFF -DZLIB_INSTALL=OFF \
+      -DABSL_ROOT_DIR=/deps-src/abseil-cpp -DCARES_ROOT_DIR=/deps-src/c-ares && \
     cmake --build /tmp/b/grpc --target install --parallel "$(nproc)" && \
     echo "gRPC built in $(( $(date +%s) - start ))s" && \
     cmake -S /deps-src/googletest -B /tmp/b/googletest "${common[@]}" && \
@@ -191,10 +198,10 @@ LABEL name="stakater/valkey-search" \
 COPY --from=build /src/LICENSE /licenses/LICENSE
 COPY --from=build /src/THIRD_PARTY_NOTICES /licenses/THIRD_PARTY_NOTICES
 COPY --from=build /src/_sources/grpc/LICENSE /licenses/grpc/LICENSE
-COPY --from=build /src/_sources/grpc/third_party/abseil-cpp/LICENSE /licenses/abseil-cpp/LICENSE
+COPY --from=build /src/_sources/abseil-cpp/LICENSE /licenses/abseil-cpp/LICENSE
 COPY --from=build /src/_sources/grpc/third_party/protobuf/LICENSE /licenses/protobuf/LICENSE
 COPY --from=build /src/_sources/grpc/third_party/re2/LICENSE /licenses/re2/LICENSE
-COPY --from=build /src/_sources/grpc/third_party/cares/cares/LICENSE.md /licenses/c-ares/LICENSE.md
+COPY --from=build /src/_sources/c-ares/LICENSE.md /licenses/c-ares/LICENSE.md
 COPY --from=build /src/_sources/zlib/LICENSE /licenses/zlib/LICENSE
 COPY --from=build /src/_sources/googletest/LICENSE /licenses/googletest/LICENSE
 COPY --from=build /src/_sources/highwayhash/LICENSE /licenses/highwayhash/LICENSE
