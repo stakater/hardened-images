@@ -506,11 +506,15 @@ documents in search, the functional tests and their controls (story L.2's
 next steps); any OpenShift run.
 
 
-### Question 6: the CVE gate does not see compiled-in C/C++. Stopped: the owner's decision
+### Question 6: the CVE gate does not see compiled-in C/C++. Decided: option 1 below, built
 
-Not built: `scripts/sources-sbom.sh`, `compiledIn` in any SBOM, the gate test.
-Nothing in the spike may claim "no fixable critical or high" for the code
-compiled into either module (invariant 8). What was tried, 2026-12-07, with
+**Decision (owner, 2026-12-07, Jira SA-10104): option 2 of the list below**
+(numbered "option 1" in the owner's message: make the gate see it). Built
+on this branch and recorded as ADR-008 proposed revision 4 (decision 8); the
+evidence and what is still not seen are under "Built" at the end of this
+section. The findings that led to it, as they stood before the decision:
+
+What was tried, 2026-12-07, with
 the pinned scanners (`tools.env`: syft v1.57.2, grype v0.122.1, trivy
 0.76.2), on a UBI-minimal image (the pinned `UBI_MINIMAL_IMAGE`) carrying one
 SPDX 2.3 file at `/usr/share/q6/sources.spdx.json` with zlib 1.3:
@@ -561,6 +565,60 @@ Until the owner decides, both images build and run in CI, and the gate's
 "no fixable CRITICAL or HIGH" line in their logs covers the UBI packages
 only.
 
+#### Built (2026-12-07)
+
+- `scripts/sources-sbom.sh` writes `/usr/share/<name>/sources.spdx.json`
+  from `image.yaml`: one SPDX package per `compiledIn: true` extra source,
+  with the entry's `purl` (Conan) and `cpe` (one or a list), or else its
+  GitHub purl at the commit. `build-image.sh` runs it; each module's
+  Containerfile copies it into the image.
+- `check-image.sh` rule 20: `purl` and `cpe` only on a compiled-in, tagged
+  source, well formed, and at the entry's version.
+- `scan-image.sh`: an image with compiled-in sources must carry the list (or
+  the gate fails); the list is copied out of the image and given to grype
+  (`grype sbom:`, `--only-fixed --fail-on high`, with the VEX file);
+  trivy reads it in the image as before. Either scanner fails the gate.
+- The gate test (SA-10138): `make test-gate` (`scripts/test-gate.sh`,
+  `tests/fixtures/gate-zlib/`), also a job in the images workflow, scans two
+  UBI-minimal images that carry only a list: zlib v1.3 must fail with trivy
+  naming CVE-2026-22184 (a fixable HIGH filed under zlib itself, not
+  minizip), zlib v1.4 must pass. Results, images workflow run
+  [47913413840](https://github.com/stakater/hardened-images/actions/runs/47913413840),
+  job [146956692117](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956692117):
+  "zlib v1.3 in the compiled-in sources fails the gate (trivy:
+  CVE-2026-22184)", grype on the list "CVE-2026-27171 Medium" (not
+  failing on its own: the two databases still disagree on zlib v1.3), "zlib
+  v1.4 in the compiled-in sources passes the gate". Locally, trivy reported
+  CVE-2026-22184 and CVE-2026-85091 (both HIGH, fixed in 1.3.2 and 1.4) for
+  the list, as in step 0.
+- valkey-search's zlib: gRPC v1.70.1's submodule v1.3 replaced by v1.4 from
+  its own pinned source (`_sources/zlib`), given to gRPC's build with gRPC's
+  own `ZLIB_ROOT_DIR` switch; a security deviation in `image.yaml`
+  (invariant 1).
+
+Purls and CPEs, looked up 2026-12-07 (Conan Center's recipe list; grype's
+database for NVD CPEs):
+
+| Image | Source | purl | CPE | Seen by |
+|---|---|---|---|---|
+| valkey-json | Valkey 9.2.1 (module header only) | none (no Conan package) | `lfprojects`, `linuxfoundation`, `valkey-io` `:valkey:9.2.1` | grype |
+| valkey-json | rapidjson (untagged commit) | GitHub purl only | none | **neither** |
+| valkey-search | gRPC v1.70.1 | `pkg:conan/grpc@1.70.1` | `grpc:grpc:1.70.1` | both |
+| valkey-search | Abseil 20240722.0 | `pkg:conan/abseil@20240722.0` | `abseil:common_libraries:20240722.0` | both |
+| valkey-search | protobuf v29.0 | `pkg:conan/protobuf@5.29.0` | `google:protobuf:29.0` | both |
+| valkey-search | re2 2022-04-01 | `pkg:conan/re2@20220401` | none in NVD | trivy |
+| valkey-search | c-ares 1.19.1 | `pkg:conan/c-ares@1.19.1` | `c-ares:c-ares`, `c-ares_project:c-ares` `:1.19.1` | both |
+| valkey-search | zlib v1.4 | `pkg:conan/zlib@1.4` | `zlib:zlib:1.4` | both |
+| valkey-search | GoogleTest v1.18.0 | `pkg:conan/gtest@1.18.0` | none in NVD | trivy |
+| valkey-search | HighwayHash (untagged commit) | GitHub purl only | none | **neither** |
+| valkey-search | vendored in upstream's tree: ICU 76.1, hnswlib, SimSIMD, Snowball, HdrHistogram_c | not listed | not listed | **neither** (⚠️ follow-up: `sbom.vendored`) |
+
+"Seen by" means a database can match it, not that it has advisories:
+⚠️ whether GitLab's Conan advisories cover gRPC, Abseil, protobuf, re2,
+c-ares or GoogleTest at all was not checked.
+
+CI: CI_RESULTS
+
 ### Hermeto and `prefetch: '[]'`
 
 Hermeto 0.64.0 (our pin) refuses an empty list: "InvalidInput: … at least
@@ -601,10 +659,10 @@ implementing change merges, CLAUDE.md):
 > is built from its own pinned source and not shipped (13 (b)). The build
 > checks the module's shared libraries and glibc symbol versions against the
 > server it loads into, not UBI (decision 9). `compiledIn: true` marks a
-> source that ends up in the shipped artifact. **The CVE gate does not see
-> compiled-in C/C++** (scanners read no package list from a `.so`): the
-> owner's decision on the options in `l2-valkey-modules.md` (step 0,
-> question 6) is recorded here before the first such image is published.
+> source that ends up in the shipped artifact, and is listed, with its
+> `purl` and `cpe`, in the sources SBOM the image carries, which the CVE
+> gate scans with both scanners (ADR-008 revision 4, decision 8; the
+> owner's decision of 2026-12-07 on question 6).
 
 ## Checks (red first)
 
@@ -623,9 +681,10 @@ seen failing:
   `hermeto.env`, runs no container (stub engine), removes `src/.git`.
 - `scripts/sources-sbom.sh`: a fixture `image.yaml` gives one SPDX package per
   `compiledIn` source and vendored entry, with purl and CPE; none for CMake.
-  **Gate test:** the fixture with zlib v1.3 makes the CVE step report
-  CVE-2023-45853 in an image that carries the file (step 0, question 6); this
-  is the case that proves the gate can see C/C++ at all.
+  **Gate test** (`make test-gate`, SA-10138): an image carrying a list with
+  zlib v1.3 fails the gate, trivy naming CVE-2026-22184; one with v1.4
+  passes. Not CVE-2023-45853: that one is minizip's, and no database files
+  it under zlib (question 6).
 - `check-image.sh` passes on both new image directories.
 
 Image and end to end (CI, `images.yaml`): both images build with the network

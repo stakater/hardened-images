@@ -1,7 +1,7 @@
 # ADR-008: Supply-chain evidence: SBOM, signatures, provenance, CVE exceptions
 
-- **Status:** Accepted. Revision 3, 2026-11-28 (decision 4: the gate uses two scanners). Earlier revisions are in `archive/`.
-- **References:** Chainguard (SBOM + SLSA attestations on every image, signed with Sigstore); Iron Bank VAT (justified findings); Konflux/Hermeto dependency SBOMs (see `docs/references.md` §1, §4, §5)
+- **Status:** Proposed revision 4, 2026-12-07 (decision 8: the gate sees C/C++ compiled into a shared object through a sources list the image carries; story L.2, owner's decision of 2026-12-07 on question 6, Jira SA-10104). Revision 3 (accepted 2026-11-28, decision 4: two scanners) and earlier revisions are in `archive/`. The owner accepts this revision by merging the pull request that implements it.
+- **References:** Chainguard (SBOM + SLSA attestations on every image, signed with Sigstore); Iron Bank VAT (justified findings); Konflux/Hermeto dependency SBOMs; an SBOM file inside the image for what no scanner can read from a binary (see `docs/references.md` §1, §4, §5, §20)
 
 ## Decision
 Every published artifact carries:
@@ -19,8 +19,21 @@ Every published artifact carries:
 
    This is the Iron Bank VAT idea with a standard format.
 7. **Verification docs:** the README shows customers the exact `cosign verify`, `cosign verify-attestation` and `gh attestation verify` commands with our workflow identity.
+8. **Compiled-in sources are scanned from a list the image carries** (revision 4, story L.2). Neither scanner finds C or C++ compiled into a shared object: there is no package database in a `.so`. So every `build.extraSources` entry marked `compiledIn: true` is listed in an SPDX 2.3 document, `scripts/sources-sbom.sh` writes it from `image.yaml`, and the image carries it at `/usr/share/<name>/sources.spdx.json`. Both scanners gate it, with the same rule as decision 4 and the image's VEX file:
+   - **trivy** reads it in the image, by each package's `pkg:conan/<name>@<version>` purl (its Conan advisories come from GitLab's advisory database);
+   - **grype** does not read an SBOM file inside an image (syft's image catalogers skip it), so `scan-image.sh` copies the file out of the built image and runs `grype sbom:` on it, which matches each package's CPEs against NVD.
+   
+   An entry names its `purl` and `cpe` (one or a list) in `image.yaml`, only when it is compiled in and tagged, and `check-image.sh` rule 20 fails a purl or CPE whose version is not the entry's, so a bump cannot leave the scanners looking at the old version. An entry with neither is listed by its GitHub purl at the pinned commit, which identifies it but which no database matches. An image whose `image.yaml` lists compiled-in sources and that does not carry the file fails the gate. `make test-gate` (and the images workflow) proves it with the real scanners: zlib v1.3 in the list fails the gate, v1.4 passes.
+
+   **Known limits, recorded, not hidden:**
+   - A component is seen only if a database knows it by the purl or CPE we give: Conan advisories cover few C/C++ projects, NVD CPEs miss some, and the two disagree (zlib v1.3: trivy two HIGH, grype one Medium, step 0). Components with neither are listed in the planning doc and in each `image.yaml`; nothing scans them. Today: rapidjson (untagged commit) in valkey-json; re2 and GoogleTest have a purl but no CPE, HighwayHash has neither, in valkey-search.
+   - Code vendored inside upstream's own tree (valkey-search's ICU, hnswlib, SimSIMD, Snowball, HdrHistogram_c) is not in the list yet: it has no `extraSources` entry to list. ⚠️ A follow-up adds it (`sbom.vendored` in the L.2 plan).
+   - The daily re-scan runs trivy on the published image, so it sees the list by its Conan purls only; grype's pass on the list runs at build time (as decision 4's ⚠️ says for the re-scan).
+   - ⚠️ Whether grype applies a VEX statement to a finding from an `sbom:` source as it does for an image (its product matching) is not yet shown; trivy's is unchanged.
 
 ## Consequences
+- \+ (rev 4) "No fixable critical or high" now covers the compiled-in sources a database knows, not just the UBI packages, and says which it does not.
+- − (rev 4) Each compiled-in source needs its purl and CPE looked up by hand, and kept at its version (rule 20 checks the version).
 - \+ Evidence for CISO and tender questionnaires (ISO 27001 A.8.28/A.5.21, DORA ICT third-party, NIS2 supply chain) comes straight from the pipeline.
 - \+ The gate, the re-scan and the SLA all use the same severities, so the SLA can be measured.
 - − Gating on HIGH means more blocked PRs and more exceptions than gating on CRITICAL alone.

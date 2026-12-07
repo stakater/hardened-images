@@ -245,6 +245,15 @@ Read on 2026-12-06.
 
 **What we add:** a hang ends at its limit and prints the namespace's pods, events and logs (`scripts/smoke-test.sh`'s dump, run from its TERM trap) before cleanup, so the job log says where it stopped.
 
+## 20. A list of compiled-in sources inside the image (added 2026-12-07, story L.2, ADR-008 rev 4)
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Bitnami's containers: each image carries an SPDX file per component it built from source (`/opt/bitnami/<component>/.spdx-<component>.spdx`), and trivy reads those files in the image ⚠️ (from memory of Bitnami's images and trivy's documentation; not re-read on 2026-12-07: read one Bitnami image and trivy's "SBOM in container images" page to verify) | Software no package manager installed is still seen by the scanner, through an SBOM file in the image | An SPDX document in the image, `/usr/share/<name>/sources.spdx.json`, one package per compiled-in source |
+| trivy 0.76.2 and grype v0.122.1 (our pins), tried 2026-12-07 (L.2 step 0, question 6) ✅ | trivy reads an SPDX file inside the image and matches `pkg:conan` purls; grype ignores it in an image, but `grype sbom:<file>` matches its CPEs | Conan purls for trivy, CPEs and a second grype run for grype |
+
+**What we add:** the list is generated from `image.yaml`, the same pins the build uses, and rule 20 keeps each purl and CPE at the pinned version; the gate fails an image that should carry the list and does not; `make test-gate` proves with the real scanners that a vulnerable zlib in the list fails the gate.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
