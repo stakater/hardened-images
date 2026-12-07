@@ -1,0 +1,66 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1240 cluster-scoped objects of 32 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-kube-rbac-proxy-1796623430 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: extra manifests applied and their deployments are available"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kube-rbac-proxy is Ready in front of its upstream (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the upstream serves metrics in its pod, and outside the pod only the proxy reaches it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no token, or one Kubernetes does not know, is refused with 401"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a valid token without RBAC permission for /metrics is refused with 403"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a token RBAC allows to GET /metrics gets the upstream's metrics through the proxy"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the same token is refused with 403 on a path RBAC does not grant it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: functional test does not pass a second time on the same image: it depends on a clean namespace, so the mutation check below could not tell a do-nothing image from its own leftovers"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

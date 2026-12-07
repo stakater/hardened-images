@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796622770,
+  "image": "dex",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/dex@sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675",
+  "tag": "v2.46.1-7",
+  "commit": "b218c7261891615eb5c29787b74d9e00f54d68c6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47759233548"
+}
