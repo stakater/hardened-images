@@ -106,6 +106,9 @@ cluster_listable_kinds() {
     # A node's metrics are a reading, not an object: new on every scrape, so
     # the before/after listing would see every node "changed" (ADR-007 rev 6).
     [ "$kind" != nodes.metrics.k8s.io ] || continue
+    # ComponentStatus (v1, deprecated since 1.19) is a status readout, not
+    # objects a run can create; listing it only makes kubectl warn (SA-10141).
+    [ "$kind" != componentstatuses ] || continue
     awk -v kind="$kind" '
       BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
       NR == 1 { next }
@@ -172,11 +175,15 @@ delete_run_objects() {
 # mark <namespace> as the owner. A check that cannot ask fails.
 CROSSPLANE_OWNER=crossplane-smoke-owner
 crossplane_claim() {
-  local found
-  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>&1) || {
-    echo "could not ask whether Crossplane is already installed: $found" >&2
+  local found err
+  # A kubectl warning on stderr must not read as "already installed" (SA-10141).
+  err=$(mktemp)
+  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>"$err") || {
+    echo "could not ask whether Crossplane is already installed: $(cat "$err")" >&2
+    rm -f "$err"
     return 1
   }
+  rm -f "$err"
   [ -z "$found" ] || {
     echo "Crossplane is already installed on this cluster ($found): this test installs its own, and removes it afterwards" >&2
     return 1
