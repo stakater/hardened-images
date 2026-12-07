@@ -1894,7 +1894,10 @@ case "$*" in
   # namespaces.
   'api-resources --namespaced=false'*) printf 'namespaces\nclusterroles.rbac.authorization.k8s.io\nnodes\nnodes.metrics.k8s.io\nprojectrequests.project.openshift.io\nclusterroles.authorization.openshift.io\nclusterrolebindings.authorization.openshift.io\nprojects.project.openshift.io\n' ;;
   'api-resources --api-group=project.openshift.io'*) [ -z "${STUB_PROJECTS:-}" ] || echo projects.project.openshift.io ;;
-  *' -l stakater.com/smoke-run -o name'*) printf '%s' "${STUB_SWEEP:-}" ;;
+  *' -l stakater.com/smoke-run -o name'*)
+    # kubectl warns on stderr when a listed kind is deprecated (ComponentStatus).
+    [ -z "${STUB_SWEEP_WARN:-}" ] || echo 'Warning: v1 ComponentStatus is deprecated in v1.19+' >&2
+    printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
   'get namespaces,'*' -o json')
     # The first listing is before the run, every later one after it. One
@@ -2034,6 +2037,17 @@ sweep_projects() {
   grep -q '^delete projects.project.openshift.io/smoke-x-1' "$FN/sweep-p.log"
 }
 expect_pass "smoke-sweep: on OpenShift a namespace is swept as a project" sweep_projects
+# 2026-12-07: with cluster-admin the sweep lists ComponentStatus too, kubectl
+# warns on stderr, and the warning's words were read as objects to delete:
+# every image's OpenShift run failed at the sweep (retest run 47837629991).
+sweep_ignores_warnings() {
+  : >"$FN/sweep-warn.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-warn.log" STUB_SWEEP_WARN=1 \
+    STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -q '^delete clusterrole.rbac.authorization.k8s.io/smoke-old' "$FN/sweep-warn.log" &&
+    ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
+}
+expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
 expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
 # The allow-list: every line says why.
