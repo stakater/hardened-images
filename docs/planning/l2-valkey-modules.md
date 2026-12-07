@@ -594,7 +594,11 @@ only.
 - valkey-search's zlib: gRPC v1.70.1's submodule v1.3 replaced by v1.4 from
   its own pinned source (`_sources/zlib`), given to gRPC's build with gRPC's
   own `ZLIB_ROOT_DIR` switch; a security deviation in `image.yaml`
-  (invariant 1).
+  (invariant 1). The first build with the gate then failed on two more,
+  both found by grype only: Abseil 20240722.0 (CVE-2025-0838, CRITICAL) and
+  c-ares 1.19.1 (CVE-2026-69184, HIGH). Bumped the same way to Abseil
+  20250127.2 (`ABSL_ROOT_DIR`) and c-ares v1.34.9 (`CARES_ROOT_DIR`), three
+  security deviations in all, each version checked from its header.
 
 Purls and CPEs, looked up 2026-12-07 (Conan Center's recipe list; grype's
 database for NVD CPEs):
@@ -604,20 +608,40 @@ database for NVD CPEs):
 | valkey-json | Valkey 9.2.1 (module header only) | none (no Conan package) | `lfprojects`, `linuxfoundation`, `valkey-io` `:valkey:9.2.1` | grype |
 | valkey-json | rapidjson (untagged commit) | GitHub purl only | none | **neither** |
 | valkey-search | gRPC v1.70.1 | `pkg:conan/grpc@1.70.1` | `grpc:grpc:1.70.1` | both |
-| valkey-search | Abseil 20240722.0 | `pkg:conan/abseil@20240722.0` | `abseil:common_libraries:20240722.0` | both |
+| valkey-search | Abseil 20250127.2 (bumped) | `pkg:conan/abseil@20250127.2` | `abseil:common_libraries:20250127.2` | both |
 | valkey-search | protobuf v29.0 | `pkg:conan/protobuf@5.29.0` | `google:protobuf:29.0` | both |
 | valkey-search | re2 2022-04-01 | `pkg:conan/re2@20220401` | none in NVD | trivy |
-| valkey-search | c-ares 1.19.1 | `pkg:conan/c-ares@1.19.1` | `c-ares:c-ares`, `c-ares_project:c-ares` `:1.19.1` | both |
-| valkey-search | zlib v1.4 | `pkg:conan/zlib@1.4` | `zlib:zlib:1.4` | both |
+| valkey-search | c-ares v1.34.9 (bumped) | `pkg:conan/c-ares@1.34.9` | `c-ares:c-ares`, `c-ares_project:c-ares` `:1.34.9` | both |
+| valkey-search | zlib v1.4 (bumped) | `pkg:conan/zlib@1.4` | `zlib:zlib:1.4` | both |
 | valkey-search | GoogleTest v1.18.0 | `pkg:conan/gtest@1.18.0` | none in NVD | trivy |
 | valkey-search | HighwayHash (untagged commit) | GitHub purl only | none | **neither** |
-| valkey-search | vendored in upstream's tree: ICU 76.1, hnswlib, SimSIMD, Snowball, HdrHistogram_c | not listed | not listed | **neither** (⚠️ follow-up: `sbom.vendored`) |
+| valkey-search | vendored in upstream's tree: ICU 76.1, hnswlib, SimSIMD, Snowball, HdrHistogram_c | not listed | not listed | **neither** (⚠️ follow-up SA-10170: `sbom.vendored`) |
 
 "Seen by" means a database can match it, not that it has advisories:
 ⚠️ whether GitLab's Conan advisories cover gRPC, Abseil, protobuf, re2,
 c-ares or GoogleTest at all was not checked.
 
-CI: CI_RESULTS
+CI, images workflow:
+- run [47913413840](https://github.com/stakater/hardened-images/actions/runs/47913413840) (zlib v1.4 only): gate self-test
+  [green](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956692117); valkey-json
+  [green](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956861630), its gate line "no fixable
+  CRITICAL or HIGH vulnerabilities, by trivy and by grype, in the image and
+  in its compiled-in sources list"; valkey-search
+  [failed the gate](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956860128): trivy 0 findings in
+  the list (zlib fixed), grype CVE-2025-0838 (Abseil, Critical) and
+  CVE-2026-69184 (c-ares, High). zlib v1.4 built and linked with gRPC
+  offline ("gRPC built in 1850s").
+- run [47926810421](https://github.com/stakater/hardened-images/actions/runs/47926810421) (with the Abseil and c-ares bumps):
+  gate self-test [green](https://github.com/stakater/hardened-images/actions/runs/47926810421/job/147004245809); valkey-json
+  [green](https://github.com/stakater/hardened-images/actions/runs/47926810421/job/147004425001); valkey-search
+  [green](https://github.com/stakater/hardened-images/actions/runs/47926810421/job/147004424738): gRPC built offline in 1480 s
+  with all three bumps, the module needs the same libraries and GLIBC_2.36,
+  Red Hat's Valkey loads it ("Module 'search' loaded ... version 66304"),
+  and the gate passes by both scanners, list included.
+
+Still not seen by the gate (follow-ups): the vendored code above
+(SA-10170); whether grype applies VEX to a finding from the list
+(SA-10171); the daily re-scan's grype on the list (SA-10172).
 
 ### Hermeto and `prefetch: '[]'`
 
