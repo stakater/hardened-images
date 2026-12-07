@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tell a Slack channel that an image was published (story N.1):
 #   scripts/notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>
+#   scripts/notify-slack.sh --payload <file>   (send a message built elsewhere,
+#                                              e.g. scripts/daily-report.sh, N.2)
 #
 # Posts to the incoming webhook in SLACK_WEBHOOK_URL. The address is a secret:
 # whoever has it can post to the channel. It is given to curl on stdin, never
@@ -17,25 +19,34 @@ if [ "${1:-}" = "--print" ]; then
   print=true
   shift
 fi
-IMAGE=${1:?usage: notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>}
-TAG=${2:?usage: notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>}
-REF=${3:?usage: notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>}
-[[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || {
-  echo "notify-slack: '$IMAGE' is not an image name" >&2
-  exit 1
-}
-[[ "$REF" =~ @sha256:[a-f0-9]{64}$ ]] || {
-  echo "notify-slack: the reference must be by digest (repository@sha256:...), got '$REF'" >&2
-  exit 1
-}
+if [ "${1:-}" = "--payload" ]; then
+  payload=$(jq -ce 'select(.text | type == "string")' "${2:?usage: notify-slack.sh --payload <file>}") || {
+    echo "notify-slack: ${2} is not a Slack message ({\"text\": ...})" >&2
+    exit 1
+  }
+  what="the message"
+else
+  IMAGE=${1:?usage: notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>}
+  TAG=${2:?usage: notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>}
+  REF=${3:?usage: notify-slack.sh [--print] <image> <tag> <repository@sha256:digest>}
+  [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || {
+    echo "notify-slack: '$IMAGE' is not an image name" >&2
+    exit 1
+  }
+  [[ "$REF" =~ @sha256:[a-f0-9]{64}$ ]] || {
+    echo "notify-slack: the reference must be by digest (repository@sha256:...), got '$REF'" >&2
+    exit 1
+  }
 
-run=""
-if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
-  run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+  run=""
+  if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+    run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+  fi
+  payload=$(jq -cn --arg image "$IMAGE" --arg tag "$TAG" --arg ref "$REF" --arg page "$SITE/image.html?name=$IMAGE" --arg run "$run" '
+    { text: ("Published *" + $image + "* `" + $tag + "`\n`" + $ref + "`\n<" + $page + "|What was checked, and how to verify it>"
+             + (if $run == "" then "" else " · <" + $run + "|pipeline run>" end)) }')
+  what="that $IMAGE $TAG was published"
 fi
-payload=$(jq -cn --arg image "$IMAGE" --arg tag "$TAG" --arg ref "$REF" --arg page "$SITE/image.html?name=$IMAGE" --arg run "$run" '
-  { text: ("Published *" + $image + "* `" + $tag + "`\n`" + $ref + "`\n<" + $page + "|What was checked, and how to verify it>"
-           + (if $run == "" then "" else " · <" + $run + "|pipeline run>" end)) }')
 
 if [ "$print" = true ]; then
   printf '%s\n' "$payload"
@@ -65,4 +76,4 @@ if [ "$code" != "200" ]; then
   echo "notify-slack: Slack answered HTTP ${code:-none}. The message was not delivered." >&2
   exit 1
 fi
-echo "notify-slack: told Slack that $IMAGE $TAG was published"
+echo "notify-slack: told Slack $what"

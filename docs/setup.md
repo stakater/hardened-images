@@ -31,7 +31,7 @@ an issue or a chat.
 | 7 | Set the component ID in `image.yaml`, merge | Factory team | GitHub | image |
 | 8 | Check the publish run and Partner Connect | Factory team | GitHub, Partner Connect | publish |
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
-| 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
+| 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
 
 Steps 6 and 7 can be done in either order. If the component ID is set but
 `RH_PYXIS_TOKEN` or the component's registry key is missing, the run stages
@@ -360,6 +360,15 @@ is published and signed (story N.1). It needs one secret.
 Until the secret exists, each publish run has a notice saying Slack was not
 told, and the release is unaffected. To see the message without sending it:
 `scripts/notify-slack.sh --print <image> <tag> <repository@sha256:digest>`.
+
+**The daily test report (story N.2).** The daily re-test (`retest.yaml`) ends
+with one message to the same webhook: green, or red with one line per image and
+platform that failed, its stage, issue and log, and a link to the site's
+`daily.html`. To have a red report mention people, add a repository
+**variable** (Settings → Secrets and variables → Actions → Variables), name
+`SLACK_FAILURE_MENTION`, value a Slack mention such as `<!subteam^S0123ABCD>`
+(a user group's ID) or `<!here>`. It is not a secret. Without it, a red report
+mentions nobody. To see the message: `scripts/daily-report.sh --print <records-dir> <image>...`.
 
 **New upstream versions.** No code is needed for "a new version was detected":
 Renovate opens a pull request labelled `upstream-bump`. With the GitHub app for

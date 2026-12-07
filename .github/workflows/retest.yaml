@@ -286,3 +286,46 @@ jobs:
           [ -d "$RUNNER_TEMP/records" ] || { echo "No records."; exit 0; }
           HISTORY_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             scripts/history-push.sh "$RUNNER_TEMP/records"
+
+  # One Slack message for the whole run (story N.2): green, or red with one
+  # line per image and platform that failed, its stage, issue and log. Only
+  # for the daily schedule or a run by hand on main, never a pull request. It
+  # reads this run's records and job list and changes nothing. No webhook: a
+  # notice, not a failure.
+  daily-report:
+    needs: [list, test, openshift, record]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the run's jobs, for each failure's log link
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          pattern: record-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/records
+      - name: The run's jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | {name, conclusion, html_url}' >"$RUNNER_TEMP/jobs.jsonl" ||
+            echo "::warning title=Daily report::could not list this run's jobs; failures link the run, and an image without a record is 'no result'"
+      - name: Send the daily report
+        env:
+          DIRS: ${{ needs.list.outputs.dirs }}
+          DAILY_JOBS: ${{ runner.temp }}/jobs.jsonl
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_FAILURE_MENTION: ${{ vars.SLACK_FAILURE_MENTION }}
+        run: |
+          names=()
+          while IFS= read -r dir; do names+=("${dir#images/}"); done < <(printf '%s' "${DIRS:-[]}" | jq -r '.[]')
+          scripts/daily-report.sh "$RUNNER_TEMP/records" ${names[@]+"${names[@]}"}

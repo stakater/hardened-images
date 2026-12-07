@@ -121,7 +121,7 @@ SITE_OUT ?= _site
 
 site: ## generate the catalogue site into _site/
 	@rm -rf "$(SITE_OUT)" && mkdir -p "$(SITE_OUT)"
-	cp site/index.html site/image.html site/app.js site/style.css "$(SITE_OUT)/"
+	cp site/index.html site/image.html site/daily.html site/app.js site/style.css "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"
 
 smoke-openshift: ## run a staged image (REF=<digest ref>) as a pod on OpenShift under restricted-v2
