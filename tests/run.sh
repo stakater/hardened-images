@@ -680,6 +680,76 @@ mkdir -p "$d/patches" && printf '%s\n' 'diff --git a/_sources/engine/evil.rs b/_
 expect_fail "fetch-source: a patch may not add source code to an extra source" "evil.rs.*ADR-003" \
   scripts/fetch-source.sh "$d" "$TMP/fs/extra-code/src"
 
+# submoduleOf (story L.2): an extra source that is a git submodule of an
+# earlier one lands on the empty directory its parent's checkout leaves, and
+# must be pinned at the commit the parent records there. A third throwaway
+# repository plays the parent (gRPC); its gitlink third_party/engine points
+# at the engine repository's v0.1.0.
+UP3="$TMP/upstream3"
+mkdir -p "$UP3"
+(
+  cd "$UP3" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  printf 'parent\n' >README
+  git add README
+  git update-index --add --cacheinfo "160000,$ENG1,third_party/engine"
+  git commit -q -m one
+  git tag v2.0.0
+) >/dev/null 2>&1
+PAR=$(git -C "$UP3" rev-parse 'v2.0.0^{commit}')
+# fs_sub <case> <submodule path> <commit> <submoduleOf> [parent listed after: 1]
+fs_sub() {
+  local d parent sub
+  d=$(fs_image "$1" v1.0.0 "$SHA1")
+  parent=$(printf '    - path: _sources/parent\n      repo: file://%s\n      commit: %s\n      version: v2.0.0\n' "$UP3" "$PAR")
+  sub=$(printf '    - path: %s\n      repo: file://%s\n      commit: %s\n      untagged: test\n      submoduleOf: %s\n' "$2" "$UP2" "$3" "$4")
+  if [ -n "${5:-}" ]; then
+    printf 'build:\n  extraSources:\n%s\n%s\n' "$sub" "$parent" >>"$d/image.yaml"
+  else
+    printf 'build:\n  extraSources:\n%s\n%s\n' "$parent" "$sub" >>"$d/image.yaml"
+  fi
+  echo "$d"
+}
+d=$(fs_sub sub-ok _sources/parent/third_party/engine "$ENG1" _sources/parent)
+expect_pass "fetch-source: a submodule at its parent's gitlink commit is fetched into the parent" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/sub-ok/src' && [ -f '$TMP/fs/sub-ok/src/_sources/parent/third_party/engine/Cargo.toml' ] && [ ! -e '$TMP/fs/sub-ok/src/_sources/parent/third_party/engine/.git' ]"
+d=$(fs_sub sub-moved _sources/parent/third_party/engine "$ENG2" _sources/parent)
+expect_fail "fetch-source: a submodule at another commit than its parent records fails" "submodule .*third_party/engine of _sources/parent is pinned at $ENG1, image.yaml says $ENG2. Do not build" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-moved/src"
+d=$(fs_sub sub-not-gitlink _sources/parent/third_party/other "$ENG1" _sources/parent)
+expect_fail "fetch-source: a submodule on a path that is not a gitlink of its parent fails" "not a git submodule" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-not-gitlink/src"
+d=$(fs_sub sub-first _sources/parent/third_party/engine "$ENG1" _sources/parent 1)
+expect_fail "fetch-source: a submodule listed before its parent fails" "submoduleOf.*_sources/parent" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-first/src"
+d=$(fs_image sub-undeclared v1.0.0 "$SHA1")
+printf 'build:\n  extraSources:\n    - path: _sources/parent\n      repo: file://%s\n      commit: %s\n      version: v2.0.0\n    - path: _sources/parent/third_party/engine\n      repo: file://%s\n      commit: %s\n      untagged: test\n' "$UP3" "$PAR" "$UP2" "$ENG1" >>"$d/image.yaml"
+expect_fail "fetch-source: without submoduleOf, an extra source on an existing path still fails" "already exists" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-undeclared/src"
+
+# prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
+# not run. It writes an empty dependency SBOM and environment, so the steps
+# after it find theirs, and still removes .git. A stub engine answers the
+# image.yaml read with '[]' and records every call.
+PF="$TMP/prefetch-empty"
+mkdir -p "$PF/bin" "$PF/ctx/src" "$PF/img"
+git -C "$PF/ctx/src" init -q
+printf 'build:\n  prefetch: "[]"\n' >"$PF/img/image.yaml"
+cat >"$PF/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$PF_LOG"
+printf '[]\n'
+STUB
+chmod +x "$PF/bin/engine"
+expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and removes .git" \
+  bash -c "PF_LOG='$PF/log' ENGINE='$PF/bin/engine' scripts/prefetch.sh '$PF/img' '$PF/ctx' &&
+    jq -e '.spdxVersion == \"SPDX-2.3\" and (.packages | length) == 0' '$PF/ctx/hermeto-output/bom.json' >/dev/null &&
+    [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
+expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
+
 # rule 20: the shape of build.extraSources, and rule 12's one exception: a
 # deviation that only adds a lockfile fixes no vulnerability.
 extra_yaml() { # <case> <commit> <last line>
@@ -697,6 +767,40 @@ dir=$(extra_yaml extra-rule-commit abc123 '      untagged: no tag for this versi
 expect_fail "check-image: an extra source without a full commit fails rule 20" "rule 20:.*commit" scripts/check-image.sh "$dir"
 dir=$(extra_yaml extra-rule-silent 0123456789abcdef0123456789abcdef01234567 '      note: nothing')
 expect_fail "check-image: an extra source with neither version nor untagged fails rule 20" "rule 20:.*untagged" scripts/check-image.sh "$dir"
+# Story L.2: compiledIn says whether a source ends up in the shipped artifact
+# (for the compiled-in sources SBOM); submoduleOf says the entry is a git
+# submodule of an earlier entry (or of the main source, "."), inside it.
+dir=$(extra_yaml extra-rule-compiled 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag
+      compiledIn: true')
+expect_pass "check-image: compiledIn true passes rule 20" scripts/check-image.sh "$dir"
+dir=$(extra_yaml extra-rule-compiled-str 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag
+      compiledIn: "yes"')
+expect_fail "check-image: compiledIn that is not a boolean fails rule 20" "rule 20:.*compiledIn" scripts/check-image.sh "$dir"
+sub_yaml() { # <case> <submoduleOf> <submodule path>: the engine entry, then a submodule entry
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+  awk -v of="$2" -v path="$3" '{ print } /^      untagged: no tag$/ && !done { done = 1
+    print "    - path: " path; print "      repo: https://github.com/example/zlib"
+    print "      commit: 89abcdef0123456789abcdef0123456789abcdef"; print "      version: v1.3"
+    print "      submoduleOf: " of }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(sub_yaml sub-rule-good _sources/engine _sources/engine/third_party/zlib)
+expect_pass "check-image: a submodule of an earlier entry, inside it, passes rule 20" scripts/check-image.sh "$dir"
+dir=$(sub_yaml sub-rule-main . third_party/zlib)
+expect_pass "check-image: a submodule of the main source (.) passes rule 20" scripts/check-image.sh "$dir"
+dir=$(sub_yaml sub-rule-unknown _sources/other _sources/other/zlib)
+expect_fail "check-image: submoduleOf naming no earlier entry fails rule 20" "rule 20:.*submoduleOf" scripts/check-image.sh "$dir"
+dir=$(sub_yaml sub-rule-outside _sources/engine _sources/zlib)
+expect_fail "check-image: a submodule outside its parent fails rule 20" "rule 20:.*inside" scripts/check-image.sh "$dir"
+
+# rule 6 (story L.2): an image whose every input is a pinned source has
+# nothing for Hermeto to prefetch. '[]' says so, and only with extraSources.
+dir=$(extra_yaml prefetch-empty-ok 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+sed -i.bak -e "s/^  prefetch: .*/  prefetch: '[]'/" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+expect_pass "check-image: prefetch '[]' with extraSources passes rule 6" scripts/check-image.sh "$dir"
+dir=$(mutate prefetch-empty-alone image.yaml "s/^  prefetch: .*/  prefetch: '[]'/")
+expect_fail "check-image: prefetch '[]' without extraSources fails rule 6" "rule 6:.*extraSources" scripts/check-image.sh "$dir"
 dir=$(mutate lockfile-deviation image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n    reason: upstream commits no lockfile\n' >>"$dir/image.yaml"

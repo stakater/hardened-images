@@ -6,7 +6,9 @@
 # 2. Fails unless the tag upstream.version points at that commit. A tag that
 #    was moved or re-pointed after we pinned it stops the build.
 # 3. Fetches each of build.extraSources the same way, into its path inside the
-#    main source (ADR-003 decision 10).
+#    main source (ADR-003 decision 10). An entry with submoduleOf is a git
+#    submodule of an earlier one (or of ".", the main source): it must be
+#    pinned at the commit that parent records for its path (story L.2).
 # 4. Applies images/<name>/patches/*.patch, which may touch dependency
 #    manifests and lockfiles only.
 # 5. Removes upstream's vendor/ directory when image.yaml sets
@@ -61,6 +63,18 @@ head=$(git -C "$OUT" rev-parse HEAD)
 # ships as a binary, built here from its own repository. Each is fetched at
 # exactly its commit into a path inside the main source. With a tag, the tag
 # must point at the commit; without one, the entry must say why (untagged).
+# Git submodules (story L.2): a source's gitlinks, recorded before its .git is
+# removed, as "<source path> <gitlink path> <commit>" lines. An entry with
+# submoduleOf lands on the empty directory its parent's checkout left there,
+# and must be pinned at the commit the parent records.
+GITLINKS=$(mktemp)
+trap 'rm -f "$GITLINKS"' EXIT
+gitlinks() { # <source path, or "."> <directory>
+  git -C "$2" ls-tree -r HEAD | awk -v src="$1" -v pre="${1#.}" -F '\t' '
+    { split($1, f, " ") } f[2] == "commit" { print src, (pre == "" ? "" : pre "/") $2, f[3] }' >>"$GITLINKS"
+}
+gitlinks . "$OUT"
+fetched=" . "
 extras=$(printf '%s' "$JSON" | jq -c '(.build.extraSources // [])[]')
 while IFS= read -r extra; do
   [ -n "$extra" ] || continue
@@ -70,11 +84,23 @@ while IFS= read -r extra; do
   e_commit=$(e .commit)
   e_version=$(e .version)
   e_untagged=$(e .untagged)
+  e_of=$(e .submoduleOf)
   [ -n "$e_path" ] && [ -n "$e_repo" ] && [ -n "$e_commit" ] || die "every build.extraSources entry needs path, repo and commit"
   case "/$e_path/" in
     //* | */../* | */./*) die "build.extraSources path '$e_path' must be a relative path inside the source directory" ;;
   esac
-  [ ! -e "$OUT/$e_path" ] || die "build.extraSources path '$e_path' already exists in the main source"
+  if [ -n "$e_of" ]; then
+    [[ "$fetched" == *" $e_of "* ]] ||
+      die "build.extraSources entry '$e_path': submoduleOf '$e_of' is not '.' or an entry fetched before it (a parent comes before its submodules)"
+    pinned=$(awk -v src="$e_of" -v path="$e_path" '$1 == src && $2 == path { print $3 }' "$GITLINKS")
+    [ -n "$pinned" ] || die "build.extraSources entry '$e_path' is not a git submodule of '$e_of' at its pinned commit"
+    [ "$pinned" = "$e_commit" ] ||
+      die "submodule $e_path of $e_of is pinned at $pinned, image.yaml says $e_commit. Do not build."
+    [ -d "$OUT/$e_path" ] && [ -z "$(ls -A "$OUT/$e_path")" ] ||
+      die "build.extraSources entry '$e_path': the submodule's directory in '$e_of' is missing or not empty"
+  else
+    [ ! -e "$OUT/$e_path" ] || die "build.extraSources path '$e_path' already exists in the main source"
+  fi
   if [ -n "$e_version" ]; then
     e_refs=$(git ls-remote "$e_repo" "refs/tags/$e_version" "refs/tags/$e_version^{}") || die "could not list tags of $e_repo"
     e_tag=$(printf '%s\n' "$e_refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
@@ -93,6 +119,8 @@ while IFS= read -r extra; do
   git -C "$OUT/$e_path" -c advice.detachedHead=false checkout -q FETCH_HEAD
   e_head=$(git -C "$OUT/$e_path" rev-parse HEAD)
   [ "$e_head" = "$e_commit" ] || die "checked out $e_head of $e_repo, expected $e_commit"
+  gitlinks "$e_path" "$OUT/$e_path"
+  fetched="$fetched$e_path "
   # Plain files from here on: patches are applied from the main source's
   # root, and the build context must not carry git history.
   rm -rf "$OUT/$e_path/.git"
