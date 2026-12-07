@@ -2382,6 +2382,207 @@ smoke_openshift_failed_still_records() {
   jq -e '.platform == "openshift"' "$SO/p3.json" >/dev/null
 }
 expect_pass "smoke-openshift: a failed test fails, and the platform is still written for its record" smoke_openshift_failed_still_records
+# ------------------------------------------------------- cluster-lock.sh
+# One lock on the OpenShift test cluster for every repository that tests on
+# it (story P.2h, SA-10148): a Kubernetes Lease, taken by create or by a
+# replace that carries the observed resourceVersion, renewed while the
+# command runs, released only by its holder. The stub kubectl keeps the Lease
+# in a file and answers like the API server: AlreadyExists on a create of a
+# name that exists, Conflict on a replace with a stale resourceVersion.
+CL="$TMP/cluster-lock"
+mkdir -p "$CL/bin"
+cat >"$CL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+d=$CL_STATE
+f=$d/lease.json
+echo "$*" >>"$d/calls"
+[ -z "${STUB_KFAIL:-}" ] || {
+  echo "The connection to the server was refused" >&2
+  exit 1
+}
+while ! mkdir "$d/mutex" 2>/dev/null; do sleep 0.05; done
+trap 'rmdir "$d/mutex"' EXIT
+now=$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)
+race() { # another taker gets there first, once
+  [ -n "${STUB_RACE:-}" ] && [ ! -f "$d/raced" ] || return 0
+  touch "$d/raced"
+  if [ -f "$f" ]; then
+    jq --arg h "$STUB_RACE" --arg t "$now" '.metadata.resourceVersion |= (tonumber + 1 | tostring)
+      | .spec.holderIdentity = $h | .spec.renewTime = $t | .spec.acquireTime = $t' "$f" >"$f.new" && mv "$f.new" "$f"
+  else
+    jq -n --arg h "$STUB_RACE" --arg t "$now" '{apiVersion: "coordination.k8s.io/v1", kind: "Lease",
+      metadata: {name: "openshift-test-cluster", resourceVersion: "1"},
+      spec: {holderIdentity: $h, acquireTime: $t, renewTime: $t, leaseDurationSeconds: 600}}' >"$f"
+  fi
+}
+case "$3" in
+  get) [ ! -f "$f" ] || cat "$f" ;;
+  create)
+    body=$(cat)
+    race
+    [ ! -f "$f" ] || {
+      echo 'Error from server (AlreadyExists): leases.coordination.k8s.io "openshift-test-cluster" already exists' >&2
+      exit 1
+    }
+    jq '.metadata.resourceVersion = "1"' <<<"$body" >"$f"
+    ;;
+  replace)
+    body=$(cat)
+    race
+    [ -f "$f" ] || {
+      echo 'Error from server (NotFound): leases.coordination.k8s.io "openshift-test-cluster" not found' >&2
+      exit 1
+    }
+    cur=$(jq -r .metadata.resourceVersion "$f")
+    [ "$cur" = "$(jq -r .metadata.resourceVersion <<<"$body")" ] || {
+      echo 'Error from server (Conflict): Operation cannot be fulfilled on leases.coordination.k8s.io "openshift-test-cluster": the object has been modified; please apply your changes to the latest version and try again' >&2
+      exit 1
+    }
+    jq --arg rv "$((cur + 1))" '.metadata.resourceVersion = $rv' <<<"$body" >"$f"
+    ;;
+  *)
+    echo "stub kubectl: unexpected $*" >&2
+    exit 1
+    ;;
+esac
+STUB
+chmod +x "$CL/bin/kubectl"
+CLS="$CL/state"
+cl_reset() { rm -rf "$CLS" && mkdir -p "$CLS"; }
+# cl <run id> [VAR=value...] -- <cmd...>: the lock as job <run id> of stakater/test
+cl() {
+  local id=$1
+  shift
+  env CL_STATE="$CLS" PATH="$CL/bin:$PATH" CLUSTER_LOCK_POLL=1 CLUSTER_LOCK_DURATION=600 CLUSTER_LOCK_WAIT=30 \
+    GITHUB_REPOSITORY=stakater/test GITHUB_RUN_ID="$id" GITHUB_RUN_ATTEMPT=1 GITHUB_JOB=openshift RUNNER_NAME="runner-$id" \
+    "$@"
+}
+CL_ME=stakater/test/1/1/openshift/runner-1
+cl_lease() { # <holder> <seconds since its renewTime>: a Lease already on the cluster
+  jq -n --arg h "$1" --argjson ago "$2" '{apiVersion: "coordination.k8s.io/v1", kind: "Lease",
+    metadata: {name: "openshift-test-cluster", namespace: "stakater-actions-runner-controller", resourceVersion: "5"},
+    spec: {holderIdentity: $h, acquireTime: (now - $ago - 60 | floor | todate), renewTime: (now - $ago | floor | todate),
+      leaseDurationSeconds: 600, leaseTransitions: 3}}' >"$CLS/lease.json"
+}
+cl_holder() { jq -r '.spec.holderIdentity // ""' "$CLS/lease.json"; }
+
+cl_free() {
+  cl_reset
+  cl 1 CLUSTER_LOCK_DURATION=3 scripts/cluster-lock.sh run -- sh -c "jq -r .spec.holderIdentity '$CLS/lease.json' >'$CLS/during'; sleep 4" >/dev/null 2>&1 || return 1
+  local calls
+  calls=$(wc -l <"$CLS/calls")
+  sleep 2
+  [ "$(cat "$CLS/during")" = "$CL_ME" ] &&
+    grep -q ' create -f -' "$CLS/calls" &&
+    [ "$(grep -c ' replace -f -' "$CLS/calls")" -ge 3 ] &&
+    [ -z "$(cl_holder)" ] &&
+    [ "$(wc -l <"$CLS/calls")" -eq "$calls" ]
+}
+expect_pass "cluster-lock: a free lock is taken, renewed while the command runs, and released after; the renewer stops with it" cl_free
+cl_lease_shape() {
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- cp "$CLS/lease.json" "$CLS/held.json" >/dev/null 2>&1 || return 1
+  jq -e --arg me "$CL_ME" '.apiVersion == "coordination.k8s.io/v1" and .kind == "Lease"
+    and .metadata.name == "openshift-test-cluster" and .metadata.namespace == "stakater-actions-runner-controller"
+    and .spec.holderIdentity == $me and .spec.leaseDurationSeconds == 600
+    and (.spec.renewTime | test("^[0-9-]{10}T[0-9:]{8}\\.[0-9]{6}Z$")) and (.spec.acquireTime | test("Z$"))' "$CLS/held.json" >/dev/null
+}
+expect_pass "cluster-lock: the lock is Lease openshift-test-cluster in the runner's namespace, holder <repo>/<run>/<attempt>/<job>/<runner>" cl_lease_shape
+cl_status() {
+  local rc=0
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- sh -c 'exit 7' >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 7 ] && [ -z "$(cl_holder)" ]
+}
+expect_pass "cluster-lock: the command's exit status is returned, and the lock released when it fails" cl_status
+cl_waits() {
+  cl_reset
+  cl 1 CLUSTER_LOCK_DURATION=4 scripts/cluster-lock.sh run -- sh -c "sleep 7; date +%s >'$CLS/a-end'" >/dev/null 2>&1 &
+  local a=$!
+  sleep 1
+  cl 2 CLUSTER_LOCK_DURATION=4 scripts/cluster-lock.sh run -- sh -c "date +%s >'$CLS/b-start'" >"$CLS/b.out" 2>&1 || return 1
+  wait "$a" || return 1
+  grep -q "held by $CL_ME" "$CLS/b.out" &&
+    [ "$(cat "$CLS/b-start")" -ge "$(cat "$CLS/a-end")" ] &&
+    [ -z "$(cl_holder)" ]
+}
+cl_cancelled() { # a cancelled job: TERM stops the command and releases the lock at once
+  cl_reset
+  cl 1 sh -c "echo \$\$ >'$CLS/pid'; exec scripts/cluster-lock.sh run -- sleep 30" >/dev/null 2>&1 &
+  local pid=$! start
+  sleep 2
+  start=$(date +%s)
+  kill -TERM "$(cat "$CLS/pid")"
+  wait "$pid" && return 1
+  [ $(($(date +%s) - start)) -lt 10 ] && [ -z "$(cl_holder)" ]
+}
+expect_pass "cluster-lock: a cancelled job (TERM) stops its command and releases the lock" cl_cancelled
+expect_pass "cluster-lock: a second taker waits while the first holds it past one duration, then takes it after the release" cl_waits
+cl_expired() {
+  cl_reset
+  cl_lease other/repo/9/1/job/r 3600
+  cl 1 scripts/cluster-lock.sh run -- sh -c "jq -r '.spec.holderIdentity, .spec.leaseTransitions' '$CLS/lease.json' >'$CLS/during'" >/dev/null 2>&1 || return 1
+  [ "$(paste -sd' ' "$CLS/during")" = "$CL_ME 4" ]
+}
+expect_pass "cluster-lock: an expired lock of another holder is taken over" cl_expired
+cl_held() {
+  cl_reset
+  cl_lease other/repo/9/1/job/r 5
+  cl 1 CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a lock another holds is waited for, up to the limit, then fails clearly" \
+  "did not get the cluster lock within 2 s: held by other/repo/9/1/job/r since " cl_held
+cl_held_untouched() { [ ! -e "$CLS/ran" ] && [ "$(cl_holder)" = other/repo/9/1/job/r ] && jq -e '.metadata.resourceVersion == "5"' "$CLS/lease.json" >/dev/null; }
+expect_pass "cluster-lock: ... and the command never ran, and the other holder's lock is untouched" cl_held_untouched
+cl_create_race() {
+  cl_reset
+  cl 1 STUB_RACE=other/racer CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a create that loses the race reads the lock again and waits for the winner" "held by other/racer" cl_create_race
+cl_race_lost() { [ ! -e "$CLS/ran" ] && [ "$(cl_holder)" = other/racer ]; }
+expect_pass "cluster-lock: ... never two holders: the winner keeps it" cl_race_lost
+cl_replace_race() {
+  cl_reset
+  cl_lease other/repo/9/1/job/r 3600
+  cl 1 STUB_RACE=other/racer CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a takeover that conflicts reads the lock again and waits for the winner" "held by other/racer" cl_replace_race
+expect_pass "cluster-lock: ... never two holders: the winner keeps it" cl_race_lost
+cl_stolen() {
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- sh -c "jq '.metadata.resourceVersion |= (tonumber + 1 | tostring) | .spec.holderIdentity = \"other/thief\"' '$CLS/lease.json' >'$CLS/t' && mv '$CLS/t' '$CLS/lease.json'"
+}
+expect_fail "cluster-lock: a run whose lock was taken from it fails" "lost the cluster lock.*other/thief" cl_stolen
+cl_not_released() { [ "$(cl_holder)" = other/thief ]; }
+expect_pass "cluster-lock: ... and does not release a lock that is no longer its own" cl_not_released
+cl_kfail() {
+  cl_reset
+  cl 1 STUB_KFAIL=1 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a lock that cannot be read fails at once, and the command does not run" "cannot read the cluster lock" cl_kfail
+expect_fail "cluster-lock: run without a command is a usage error" "usage" cl 1 scripts/cluster-lock.sh run --
+# Every job on the OpenShift runner runs its cluster step through the lock,
+# so jobs of other repositories on the same cluster wait for it too.
+self_hosted_locked() {
+  local f bad=0 job
+  for f in "$@"; do
+    while read -r job; do
+      echo "$f: job $job runs on a self-hosted runner but not through scripts/cluster-lock.sh run --"
+      bad=1
+    done < <(awk '
+      /^jobs:/ { injobs = 1; next }
+      injobs && /^[^ #]/ { injobs = 0 }
+      injobs && /^  [A-Za-z0-9_-]+:/ { if (sh && !lock) print job; job = $1; sub(/:$/, "", job); sh = lock = 0; next }
+      injobs && /^    runs-on:.*self-hosted/ { sh = 1 }
+      injobs && /scripts\/cluster-lock\.sh run -- / { lock = 1 }
+      END { if (sh && !lock) print job }
+    ' "$f")
+  done
+  return $bad
+}
+expect_pass "workflows: every self-hosted job runs its cluster step through the cluster lock" self_hosted_locked "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a self-hosted job without the cluster lock is rejected" "not through scripts/cluster-lock.sh" \
+  self_hosted_locked "$FIX/bad/workflows/self-hosted.yaml"
 # ------------------------------------------------- re-scan and automatic fix
 RS="$FIX/rescan"
 RT="$TMP/rescan"
