@@ -36,15 +36,21 @@ fi
 
 kinds=$(cluster_listable_kinds) || die "cannot read which cluster-scoped kinds this identity can list"
 [ -n "$kinds" ] || die "this identity can list no cluster-scoped kind, so nothing can be swept"
-objects=$(kubectl get "$(printf '%s\n' "$kinds" | paste -sd, -)" -l "$LABEL" -o name 2>&1) ||
-  die "cannot list the objects labelled $LABEL: $objects"
+# kubectl's warnings (a deprecated kind) go to stderr and are never read as
+# object names (2026-12-07: the words of one were "deleted", SA-10141).
+err=$(mktemp)
+objects=$(kubectl get "$(printf '%s\n' "$kinds" | paste -sd, -)" -l "$LABEL" -o name 2>"$err") ||
+  die "cannot list the objects labelled $LABEL: $(cat "$err")"
+rm -f "$err"
 # The runner's own RBAC is never swept, even if a run labelled it (2026-12-04:
 # a sweep deleted the runner's ClusterRole).
 mine=$(runner_protected) ||
   die "cannot tell who this identity is, or read the ClusterRoleBindings, so the runner's own RBAC cannot be told from a leftover"
 namespaces=""
 if printf '%s\n' "$kinds" | grep -qx namespaces; then
-  namespaces=$(kubectl get namespaces -o name 2>&1) || die "cannot list namespaces: $namespaces"
+  err=$(mktemp)
+  namespaces=$(kubectl get namespaces -o name 2>"$err") || die "cannot list namespaces: $(cat "$err")"
+  rm -f "$err"
 fi
 projects=false
 kubectl api-resources --api-group=project.openshift.io -o name 2>/dev/null | grep -qx projects.project.openshift.io && projects=true

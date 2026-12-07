@@ -350,6 +350,19 @@ image is published, so that I know the digest I use has a successor.*
 - **Open:** a person must add the `SLACK_WEBHOOK_URL` secret. Until then the
   step reports "not told". ⚠️ No message has been sent yet.
 
+**Story N.2 — one daily test report in Slack, and a daily results page** 👍 *(approved by the owner 2026-12-07; planning: [n2-daily-report](planning/n2-daily-report.md); Jira SA-10129)*
+*As the factory team, I want one message a day saying how the daily re-test of
+every published image went, on which platform versions, and which image failed
+at which stage, with a page of the last 30 days, so that a failure is seen the
+day it happens without opening each issue.*
+- **Done:** the re-test workflow ends with one Slack message per run (green, or
+  red with one line per failed image and platform, its stage, issue and log,
+  and a mention); results that cannot be read are said, never reported green;
+  the catalogue site has `daily.html`: the newest day and a 30-day grid of
+  images by day and platform, from the test history.
+- **Open:** a person adds `SLACK_WEBHOOK_URL` (N.1) and, optionally, the
+  variable `SLACK_FAILURE_MENTION`. ⚠️ No daily message has been sent yet.
+
 **Story V.3 — the CVE gate uses two scanners** 🔨 *(approved 2026-11-28; planning: [v3-two-scanners](planning/v3-two-scanners.md); decision: ADR-008 rev 3)*
 *As a product team, I want an image refused if either of two scanners finds a
 fixable critical or high vulnerability, so that one scanner's blind spot is not

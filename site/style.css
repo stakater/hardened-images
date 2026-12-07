@@ -211,3 +211,7 @@ table.history .hcol .p-unknown { border-style: dashed; color: var(--muted); }
 .legend .hcell.fail { color: var(--warn); background: var(--warn-bg); }
 .legend .hcell.skip { color: var(--warn); }
 .legend .hcell.none { color: var(--ink-2); }
+/* Daily page (story N.2): two narrow cells per day, sixty a row */
+table.history.daily .hcell { padding: 2px 3px; min-width: 1.1em; }
+table.history.daily .hcell a { color: inherit; text-decoration: none; }
+table.history.daily th[scope="row"] { white-space: nowrap; }

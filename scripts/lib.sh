@@ -106,6 +106,9 @@ cluster_listable_kinds() {
     # A node's metrics are a reading, not an object: new on every scrape, so
     # the before/after listing would see every node "changed" (ADR-007 rev 6).
     [ "$kind" != nodes.metrics.k8s.io ] || continue
+    # ComponentStatus (v1, deprecated since 1.19) is a status readout, not
+    # objects a run can create; listing it only makes kubectl warn (SA-10141).
+    [ "$kind" != componentstatuses ] || continue
     awk -v kind="$kind" '
       BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
       NR == 1 { next }
@@ -172,11 +175,15 @@ delete_run_objects() {
 # mark <namespace> as the owner. A check that cannot ask fails.
 CROSSPLANE_OWNER=crossplane-smoke-owner
 crossplane_claim() {
-  local found
-  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>&1) || {
-    echo "could not ask whether Crossplane is already installed: $found" >&2
+  local found err
+  # A kubectl warning on stderr must not read as "already installed" (SA-10141).
+  err=$(mktemp)
+  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>"$err") || {
+    echo "could not ask whether Crossplane is already installed: $(cat "$err")" >&2
+    rm -f "$err"
     return 1
   }
+  rm -f "$err"
   [ -z "$found" ] || {
     echo "Crossplane is already installed on this cluster ($found): this test installs its own, and removes it afterwards" >&2
     return 1
@@ -205,3 +212,38 @@ crossplane_remove() {
   kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name 2>/dev/null | grep '/crossplane' |
     xargs kubectl delete --ignore-not-found >/dev/null 2>&1 || true
 }
+
+# STAGE_JQ: jq definitions shared by the daily report and the daily page (story
+# N.2), so the two say the same thing. Prepend to a jq program.
+#   stage            input: a run's cases; where it failed, first that applies:
+#                    the time limit, the CRD guard, cleanup (leftovers), the
+#                    control (mutation), the second run, the functional test,
+#                    the image checks, otherwise deploy (anything before the
+#                    functional test). Only the stage, never the check's text:
+#                    that can hold cluster names and counts.
+#   platform_text    input: a record's metadata; its versions, or null
+#   issue_url($server; $repo; $image; $platform): the search for the image's
+#                    issue, as scripts/report-test.sh titles it
+# shellcheck disable=SC2016,SC2034 # jq source, not shell; used by the scripts that source this
+STAGE_JQ='
+def stage:
+  [ .[] | select(.result == "failed") | .name ] as $f
+  | if any($f[]; test("did not finish within")) then "time limit"
+    elif ($f | length) == 0 then "no failed check recorded"
+    else $f[0] as $n
+      | if ($n | test("crd-groups\\.txt")) then "CRD guard"
+        elif ($n | test("still there after its cleanup|after the run, so what it left|sweep what earlier runs left")) then "cleanup (leftovers)"
+        elif ($n | test("^smoke: (upgrade )?mutation:")) then "control"
+        elif ($n | test("does not pass a second time")) then "second run"
+        elif ($n | test("^smoke: (functional test|upgrade test)")) then "functional"
+        elif ($n | test("^test-image:")) then "image checks"
+        else "deploy" end
+    end;
+def platform_text:
+  if .platform == "openshift" then "OpenShift \(.["openshift-version"] // "version unknown") (Kubernetes \(.["kubernetes-version"] // "version unknown"))"
+  elif .platform == "kind" then "kind \(.["kind-version"] // "version unknown") (Kubernetes \(.["kubernetes-version"] // "version unknown"))"
+  else null end;
+def issue_url($server; $repo; $image; $platform):
+  $server + "/" + $repo + "/issues?q="
+  + ("is:issue is:open in:title \"Published " + $image + (if $platform == "openshift" then " fails on OpenShift" else " fails its tests" end) + "\"" | @uri);
+'
