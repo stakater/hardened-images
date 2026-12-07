@@ -291,7 +291,7 @@ same time as ours and fails our before/after check, or we theirs.*
   objects (CRDs, operators), failing each other's before/after check
   (ADR-007 rev 6 rule 1).
 - **Shape:** `scripts/cluster-lock.sh run -- <cmd>` takes a Kubernetes Lease
-  (`openshift-test-cluster` in `stakater-actions-runner-controller`), renews
+  (`openshift-test-cluster` in `openshift-test-lock`), renews
   it while the command runs, and releases it after; a taker waits, up to a
   limit, while another holds it. Every self-hosted job runs its cluster step
   through it; other repositories call the same script from a pinned commit.

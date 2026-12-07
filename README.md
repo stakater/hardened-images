@@ -254,13 +254,13 @@ sequenceDiagram
 
 ### One job at a time on the OpenShift test cluster
 
-Every job that tests on the OpenShift test cluster (the `openshift` jobs of `build-certify.yaml` and `retest.yaml`, and the nightly janitor) must run alone: each run lists the cluster before and after itself and fails if something it did not make changed. Within this repository the concurrency group `openshift-smoke` (with `queue: max`) keeps them in line. Other repositories test on the same cluster, and a concurrency group does not reach across repositories, so each job also runs its cluster step through `scripts/cluster-lock.sh`: a Kubernetes Lease on the cluster itself (story P.2h).
+Every job that tests on the OpenShift test cluster (the `openshift` jobs of `build-certify.yaml` and `retest.yaml`, and the nightly janitor) must run alone: each run lists the cluster before and after itself and fails if something it did not make changed. Within this repository the concurrency group `openshift-smoke` (with `queue: max`) keeps them in line. Other repositories test on the same cluster, and a concurrency group does not reach across repositories, so each job also runs its cluster step through `scripts/cluster-lock.sh`: a Kubernetes Lease on the cluster itself, by one contract every repository follows (story P.2h, `docs/testing.md`).
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant A as job A (any repository)
-  participant L as Lease openshift-test-cluster<br/>in stakater-actions-runner-controller
+  participant L as Lease openshift-test-cluster<br/>in openshift-test-lock
   participant B as job B (any repository)
 
   A->>L: create (or replace an expired one, with its resourceVersion)
@@ -273,8 +273,8 @@ sequenceDiagram
   loop every 200 s while A's test runs
     A->>L: renew (renewTime, with its resourceVersion)
   end
-  A->>L: release: clear the holder, only if still A
-  B->>L: replace with its resourceVersion
+  A->>L: release: delete, only if still A, with its resourceVersion
+  B->>L: create
   L-->>B: taken, holder B
   Note over A,B: Two takers at once: one gets AlreadyExists or Conflict and reads again
 ```

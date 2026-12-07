@@ -7,39 +7,43 @@
 # command's status. GitHub concurrency groups order the jobs of one
 # repository only; a run lists the cluster before and after itself and fails
 # if something it did not make changed (ADR-007 rev 6 rule 1), so a job of
-# another repository must not run at the same time. Another repository uses
+# another repository must not run at the same time. Other repositories call
 # this script from a pinned commit of hardened-images (docs/testing.md).
 #
-# The lock is a Kubernetes Lease (coordination.k8s.io/v1), taken as client-go's
-# leader election takes one (docs/references.md section 20):
-# - absent: create it (a create of a name that exists fails);
-# - no holder, held by us, or expired (renewTime + leaseDurationSeconds is
-#   past): replace it carrying the resourceVersion we read, so of two takers
-#   one gets a Conflict;
-# - losing either race: read it again;
-# - held and valid: wait, saying by whom and since when, polling from
-#   CLUSTER_LOCK_POLL seconds (10) doubling to 60, at most CLUSTER_LOCK_WAIT
-#   seconds (7200), then fail. Any other kubectl error fails at once.
-# While the command runs, the lease is renewed every third of
-# CLUSTER_LOCK_DURATION (600 s). A run whose lock was taken from it fails.
-# The release clears the holder, only while we still hold it; the Lease is
-# never deleted.
+# The contract every repository follows (docs/planning/p2h-openshift-cluster-lock.md):
+# 1. One Lease (coordination.k8s.io/v1): openshift-test-cluster, in the
+#    namespace openshift-test-lock, created if absent.
+# 2. The holder writes holderIdentity (<repo>/<run id>/<attempt>/<job>),
+#    acquireTime, renewTime and leaseDurationSeconds, and renews renewTime
+#    every third of the duration.
+# 3. Expired: now > (renewTime, or acquireTime if it has none) +
+#    (leaseDurationSeconds, or 7200 s if it has none). Only an expired lease
+#    (or one with no holder) is taken over, by a replace carrying the
+#    resourceVersion read, so of two takers one gets a Conflict.
+# 4. Release: delete, only while still the holder, with the resourceVersion
+#    read as a precondition.
 #
-# Holder: <repo>/<run id>/<attempt>/<job>/<runner name> from GitHub's
-# variables (matrix jobs of one run share the job id; each runner pod has
-# its own name). kubectl from KUBECTL_IMAGE (tools.env) if the machine has
-# none; credentials are the runner pod's service account.
+# Taking: absent, create it (a create of a name that exists fails); losing
+# a race, read it again; held and not expired, wait, saying by whom and since
+# when, polling from CLUSTER_LOCK_POLL seconds (10) doubling to 60, for at
+# most CLUSTER_LOCK_WAIT seconds (7200), then fail. Any other kubectl error
+# fails at once. Our leaseDurationSeconds is CLUSTER_LOCK_DURATION (600). A
+# run whose lock was taken from it fails.
+#
+# <job> is CLUSTER_LOCK_JOB if set (a matrix job names its entry), else
+# GITHUB_JOB. kubectl from KUBECTL_IMAGE (tools.env) if the machine has none;
+# credentials are the runner pod's service account.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 
-NS=stakater-actions-runner-controller
+NS=openshift-test-lock
 NAME=openshift-test-cluster
 DURATION=${CLUSTER_LOCK_DURATION:-600}
 WAIT=${CLUSTER_LOCK_WAIT:-7200}
 POLL=${CLUSTER_LOCK_POLL:-10}
-ME="${GITHUB_REPOSITORY:-local}/${GITHUB_RUN_ID:-$$}/${GITHUB_RUN_ATTEMPT:-1}/${GITHUB_JOB:-local}/${RUNNER_NAME:-$(hostname)}"
+ME="${GITHUB_REPOSITORY:-local}/${GITHUB_RUN_ID:-$$}/${GITHUB_RUN_ATTEMPT:-1}/${CLUSTER_LOCK_JOB:-${GITHUB_JOB:-local}}"
 
 usage() {
   echo "usage: cluster-lock.sh run -- <cmd...>" >&2
@@ -62,6 +66,19 @@ if ! command -v kubectl >/dev/null; then
 fi
 
 now_iso() { date -u +%Y-%m-%dT%H:%M:%S.000000Z; }
+# kc <stdin> <kubectl args...>: 0 done, 3 lost a race (AlreadyExists or
+# Conflict), 1 any other error, which it prints.
+kc() {
+  local in=$1 err rc=0
+  shift
+  err=$(mktemp)
+  kubectl "$@" >/dev/null 2>"$err" <<<"$in" || rc=1
+  if [ "$rc" = 1 ]; then
+    if grep -qE '\((AlreadyExists|Conflict)\)' "$err"; then rc=3; else say "kubectl $* failed: $(cat "$err")"; fi
+  fi
+  rm -f "$err"
+  return "$rc"
+}
 # read_lease: the Lease as JSON, or nothing if there is none. Fails if it
 # cannot be read.
 read_lease() {
@@ -76,52 +93,50 @@ read_lease() {
   printf '%s' "$out"
 }
 holder_of() { jq -r '.spec.holderIdentity // ""' <<<"$1"; }
-# write <create|replace> <json>: 0 written, 3 lost a race, 1 any other error.
-write() {
-  local err rc=0
-  err=$(mktemp)
-  kubectl -n "$NS" "$1" -f - >/dev/null 2>"$err" <<<"$2" || rc=1
-  if [ "$rc" = 1 ]; then
-    if grep -qE '\((AlreadyExists|Conflict)\)' "$err"; then rc=3; else say "could not $1 the cluster lock: $(cat "$err")"; fi
-  fi
-  rm -f "$err"
-  return "$rc"
+# The namespace, made by whichever job comes first; a race to make it is fine.
+ensure_namespace() {
+  local found rc=0
+  found=$(kubectl get namespace "$NS" --ignore-not-found -o name 2>/dev/null) || {
+    say "cannot read whether namespace $NS exists"
+    return 1
+  }
+  [ -z "$found" ] || return 0
+  kc "" create namespace "$NS" || rc=$?
+  [ "$rc" != 1 ]
 }
 
 acquire() {
-  local lease holder free waited=0 poll=$POLL rc t
+  local lease holder state waited=0 poll=$POLL rc t since
+  ensure_namespace
   while :; do
     lease=$(read_lease) || return 1
     t=$(now_iso)
     if [ -z "$lease" ]; then
       rc=0
-      write create "$(jq -n --arg ns "$NS" --arg n "$NAME" --arg me "$ME" --arg t "$t" --argjson d "$DURATION" \
+      kc "$(jq -n --arg ns "$NS" --arg n "$NAME" --arg me "$ME" --arg t "$t" --argjson d "$DURATION" \
         '{apiVersion: "coordination.k8s.io/v1", kind: "Lease", metadata: {name: $n, namespace: $ns},
-          spec: {holderIdentity: $me, acquireTime: $t, renewTime: $t, leaseDurationSeconds: $d, leaseTransitions: 0}}')" || rc=$?
-      [ "$rc" = 0 ] && return 0
+          spec: {holderIdentity: $me, acquireTime: $t, renewTime: $t, leaseDurationSeconds: $d, leaseTransitions: 0}}')" \
+        -n "$NS" create -f - || rc=$?
       [ "$rc" = 3 ] && continue
-      return 1
+      return "$rc"
     fi
     holder=$(holder_of "$lease")
-    # Expired: its renewTime (fraction dropped for jq) plus its duration is past.
-    free=$(jq -r --arg me "$ME" '.spec as $s
-      | if ($s.holderIdentity // "") == "" or $s.holderIdentity == $me then "yes"
-        else (($s.renewTime // $s.acquireTime // "1970-01-01T00:00:00Z") | sub("\\.[0-9]+"; "") | fromdateiso8601)
-          + ($s.leaseDurationSeconds // 0) < now | if . then "expired" else "no" end end' <<<"$lease")
-    if [ "$free" != no ]; then
-      [ "$free" != expired ] || say "the lock of $holder has expired (renewed $(jq -r '.spec.renewTime // "never"' <<<"$lease")): taking it over"
+    # Contract rule 3; jq reads the time without its fraction of a second.
+    state=$(jq -r '.spec as $s
+      | if ($s.holderIdentity // "") == "" then "free"
+        elif (($s.renewTime // $s.acquireTime // "1970-01-01T00:00:00Z") | sub("\\.[0-9]+"; "") | fromdateiso8601)
+          + ($s.leaseDurationSeconds // 7200) < now then "expired"
+        else "held" end' <<<"$lease")
+    if [ "$state" != held ]; then
+      [ "$state" != expired ] || say "the lock of $holder has expired (renewed $(jq -r '.spec.renewTime // "never"' <<<"$lease")): taking it over"
       rc=0
-      write replace "$(jq --arg me "$ME" --arg t "$t" --argjson d "$DURATION" '
-        (.spec.holderIdentity // "") as $was
-        | .spec.renewTime = $t | .spec.leaseDurationSeconds = $d
-        | if $was == $me then . else
-            .spec.holderIdentity = $me | .spec.acquireTime = $t
-            | .spec.leaseTransitions = ((.spec.leaseTransitions // 0) + (if $was == "" then 0 else 1 end)) end' <<<"$lease")" || rc=$?
-      [ "$rc" = 0 ] && return 0
+      kc "$(jq --arg me "$ME" --arg t "$t" --argjson d "$DURATION" '
+        .spec.leaseTransitions = ((.spec.leaseTransitions // 0) + (if (.spec.holderIdentity // "") == "" then 0 else 1 end))
+        | .spec.holderIdentity = $me | .spec.acquireTime = $t | .spec.renewTime = $t | .spec.leaseDurationSeconds = $d' <<<"$lease")" \
+        -n "$NS" replace -f - || rc=$?
       [ "$rc" = 3 ] && continue
-      return 1
+      return "$rc"
     fi
-    local since
     since="held by $holder since $(jq -r '.spec.acquireTime // "unknown"' <<<"$lease"), renewed $(jq -r '.spec.renewTime // "never"' <<<"$lease")"
     [ "$waited" -lt "$WAIT" ] || {
       say "FAIL - did not get the cluster lock within $WAIT s: $since"
@@ -138,8 +153,8 @@ acquire() {
 
 # renew_loop <parent pid>: renew every third of the duration while the
 # parent lives; if someone else holds the lock, say so and stop (the release
-# then fails the run). A failed read or write is retried at the next turn: two remain before
-# the lease expires.
+# then fails the run). A failed read or write is retried at the next turn:
+# two remain before the lease expires.
 renew_loop() {
   local parent=$1 every=$((DURATION / 3)) lease holder
   [ "$every" -ge 1 ] || every=1
@@ -154,10 +169,11 @@ renew_loop() {
       say "FAIL - lost the cluster lock while the command ran: it is held by ${holder:-nobody}"
       return 0
     fi
-    write replace "$(jq --arg t "$(now_iso)" '.spec.renewTime = $t' <<<"$lease")" || true
+    kc "$(jq --arg t "$(now_iso)" '.spec.renewTime = $t' <<<"$lease")" -n "$NS" replace -f - || true
   done
 }
 
+# release: contract rule 4. Fails if the lock is no longer ours.
 # shellcheck disable=SC2329 # called from finish, the EXIT trap
 release() {
   local lease holder rc tries=0
@@ -170,7 +186,9 @@ release() {
       return 1
     fi
     rc=0
-    write replace "$(jq 'del(.spec.holderIdentity)' <<<"$lease")" || rc=$?
+    kc "$(jq -n --arg rv "$(jq -r .metadata.resourceVersion <<<"$lease")" \
+      '{kind: "DeleteOptions", apiVersion: "v1", preconditions: {resourceVersion: $rv}}')" \
+      delete --raw "/apis/coordination.k8s.io/v1/namespaces/$NS/leases/$NAME" -f - || rc=$?
     [ "$rc" = 3 ] && continue
     [ "$rc" = 0 ] && say "released the cluster lock"
     return "$rc"
@@ -189,11 +207,9 @@ finish() {
     kill "$RENEWER" 2>/dev/null || true
     wait "$RENEWER" 2>/dev/null || true
   }
-  if [ -n "$HELD" ]; then
-    # release says so, and leaves it alone, if it is no longer ours.
-    if ! release; then
-      [ "$rc" != 0 ] || rc=1
-    fi
+  # release says so, and leaves it alone, if it is no longer ours.
+  if [ -n "$HELD" ] && ! release; then
+    [ "$rc" != 0 ] || rc=1
   fi
   [ -z "$BIN" ] || rm -rf "$BIN"
   exit "$rc"
