@@ -462,7 +462,7 @@ other image.*
   that sees its crates; ADR-003 revised for Rust as a main language.
 - **Licence:** MPL-2.0, signed off by the owner's decision to build it.
 
-**Story L.2 — C++ with pinned submodules, starting with Valkey's search and JSON modules** 📝 *(raised by the owner 2026-12-06: replace Dragonfly in Reloader Enterprise with Valkey and its modules; Jira SA-10080, why: SA-10078)*
+**Story L.2 — C++ with pinned submodules, starting with Valkey's search and JSON modules** 👍 *(approved by the owner 2026-12-07; planning: [l2-valkey-modules](planning/l2-valkey-modules.md); raised by the owner 2026-12-06: replace Dragonfly in Reloader Enterprise with Valkey and its modules; Jira SA-10080, why: SA-10078)*
 *As the Reloader Enterprise team, I want Valkey's search and JSON modules built
 by the factory, so that the gateway's store is open source, certified and
 patched like every other image, instead of Dragonfly, which the factory may
@@ -493,7 +493,7 @@ v2.1; `docs/licences-tldr.md`: never build source-available).*
   approved list; the gateway's repository tests pass against Red Hat's Valkey
   with our modules; the Reloader chart's switch is the Reloader team's PR.
 
-**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 📝 *(raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
+**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 👍 *(approved by the owner 2026-12-07; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
 *As the SCO team, I want a Keycloak built by the factory, so that SCO on
 vanilla Kubernetes has a hardened, scanned and patched Keycloak it can pull
 without a Red Hat login.*
