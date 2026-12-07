@@ -470,7 +470,41 @@ Apple Silicon Mac and the gRPC build is far too slow under emulation. Local
 work: `make verify`, `scripts/fetch-source.sh` for both images, the scanner
 fixtures below, and the module check on upstream's `libjson.so`.
 
-<!-- step0-ci -->
+Evidence: PR #291, images workflow run
+[47820796117](https://github.com/stakater/hardened-images/actions/runs/47820796117);
+valkey-json job
+[146634664483](https://github.com/stakater/hardened-images/actions/runs/47820796117/job/146634664483),
+valkey-search job
+[146634664786](https://github.com/stakater/hardened-images/actions/runs/47820796117/job/146634664786).
+
+| Question | Answer | Evidence |
+|---|---|---|
+| 1. Toolchain | `gcc:14-bookworm` (pinned digest) builds valkey-json offline, and its `libstdc++.a` works in a shared object: with `-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL` the module needs only `ld-linux-x86-64.so.2 libc.so.6 libm.so.6`, no `GLIBCXX_`/`CXXABI_` symbol undefined, newest glibc `GLIBC_2.36` (≤ the server's 2.43). UBI fallback not needed for valkey-json | json job: "shared libraries needed: …", "newest glibc symbol version needed: GLIBC_2.36" |
+| 2. CMake | v3.31.12 from `_sources/cmake`, bootstrapped in the tools stage in 494 s (8 min) on the 4-core runner; `cmake --version` checked | json job, step `#11 DONE 494.3s` |
+| 4. Shared-library needs, and loading | valkey-json: as row 1. Red Hat's Valkey 9.2.1, as the smoke pod's container (restricted pod security, UID 1000680000, read-only root, no internet), loads it from the init container's copy: "Module 'json' loaded from /usr/lib64/valkey/modules/libjson.so (version 10100)"; `MODULE LIST` shows `json` 10100 (so 1.1.0 encodes as 10100) | json job, smoke step |
+| 5. Time and size (valkey-json) | Whole job 13 min (12:38–12:51), of which CMake 8 min and the module about 10 s. `libjson.so` 7.85 MB built, 2.1 MB stripped (upstream's 6.2 MB). The image is UBI minimal plus that file | json job |
+
+Upstream's `rapidjson` and Valkey header switches work as documented: the
+configure log says "Offline build: skipping Valkey source clone", and the
+build had `--network=none`. `test-image`, the smoke test, preflight's
+checks and the scan ran green for valkey-json; the scan's pass covers UBI's
+packages only (question 6).
+
+valkey-search, same run (job 146634664786, green, 12:44–13:51):
+
+| Question | Answer | Evidence |
+|---|---|---|
+| 1. Toolchain | The same `gcc:14-bookworm` builds gRPC, GoogleTest, HighwayHash, ICU and the module offline; `libssl-dev` 3.0 links. UBI fallback not needed | search job, build step |
+| 2. CMake | Same pin, 661 s to bootstrap on that runner | `#11 DONE 660.9s` |
+| 3. gRPC with five submodules | **Yes.** gRPC v1.70.1 configured and installed with only abseil-cpp, protobuf, re2, c-ares and zlib fetched (each checked against gRPC's gitlink by `fetch-source.sh`), `-DgRPC_DOWNLOAD_ARCHIVES=OFF`, under `--network=none`. protobuf v29.0's own submodules were not needed; no target read the empty `envoy-api`, `googleapis`, `xds`, `opencensus-proto` or `protoc-gen-validate` (the ⚠️ in the design resolved). `grpc_cpp_plugin` and `protoc` installed into `/opt/valkey-search-deps`, and upstream's `-DWITH_SUBMODULES_SYSTEM=ON` path found them | "gRPC built in 2360s", "dependencies built in 2381s" |
+| 4. Shared-library needs, and loading | `libsearch.so` needs `ld-linux-x86-64.so.2 libc.so.6 libcrypto.so.3 libgcc_s.so.1 libm.so.6 libssl.so.3`, newest `GLIBC_2.36`, no libstdc++ symbol undefined (no `libsystemd.so.0`, unlike upstream's). Upstream's own post-build check passed ("371 static initializers deferred, 1 left at load time", "check_module_allocators: OK"). Red Hat's Valkey loads it alone: "Module 'search' loaded … (version 66304)"; `MODULE LIST` shows `search` 66304 | search job, build and smoke steps |
+| 5. Time and size | Whole job **67 min** on a 4-core runner (CMake 11, gRPC and deps 40, ICU 2.7, module with its LTO link 9.3), so the 45-minute default would not do: the 240-minute timeout for `images/valkey-search` by name stays (ADR-003 decision 13 (d)). `libsearch.so` 245 MB built (DWARF 5, as upstream's 243 MB), **59.5 MB** stripped of debug information | search job timestamps; `ls -l` in the build step |
+
+Smoke under restricted pod security with no route to the internet passed for
+both. Not yet shown: the two modules together (the stack test), JSON
+documents in search, the functional tests and their controls (story L.2's
+next steps); any OpenShift run.
+
 
 ### Question 6: the CVE gate does not see compiled-in C/C++. Stopped: the owner's decision
 
