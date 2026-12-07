@@ -55,6 +55,29 @@ defaults:
     shell: bash
 
 jobs:
+  # Is GitHub Pages still switched on? It was switched off twice from outside
+  # this repository and the site was down for a day before anyone noticed
+  # (SA-9929). One issue stays open while it is off; it closes when it is back.
+  pages:
+    name: GitHub Pages is on
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # one issue while Pages is switched off
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Check that Pages is switched on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-pages.sh "$GITHUB_REPOSITORY"
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60 # ten images: signatures, signed SBOMs and a full scan each

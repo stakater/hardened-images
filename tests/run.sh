@@ -2261,6 +2261,7 @@ done
 case "$1 $2" in
   "issue list") printf '%s' "$STUB_OPEN_ISSUE" ;;
   "issue create") echo "https://github.com/x/y/issues/7" ;;
+  api\ *) [ "${STUB_API_FAIL:-}" = 1 ] && exit 1; printf '%s\n' "${STUB_HAS_PAGES:-}" ;;
 esac
 exit 0
 STUB
@@ -2308,6 +2309,25 @@ expect_pass "report-test: a pass and no issue: does nothing" \
   bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
 expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
   env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
+
+# check-pages.sh: GitHub Pages was switched off twice (2026-12-04, 2026-12-06)
+# and nobody noticed for a day. The daily site run checks it and keeps one
+# issue open while it is off (Jira SA-9929), against the same stub gh.
+pages() { # <has_pages: true|false|""> <open issue number or empty> [api fails: 1]
+  : >"$RT/gh.log"
+  GH_LOG="$RT/gh.log" STUB_HAS_PAGES=$1 STUB_OPEN_ISSUE=$2 STUB_API_FAIL=${3:-} PATH="$RT/bin:$PATH" \
+    scripts/check-pages.sh stakater/hardened-images >/dev/null 2>&1
+}
+expect_fail "check-pages: Pages off and no open issue: fails" "" pages false ""
+expect_pass "check-pages: and opens one issue" gh_did "^issue create"
+expect_pass "check-pages: the issue says how to switch it back on" grep -q "settings/pages" "$RT/gh.log.body"
+pages false 7 || true
+expect_pass "check-pages: Pages off and an open issue: updates it, no second one" \
+  bash -c "grep -q '^issue edit 7' '$RT/gh.log' && ! grep -q '^issue create' '$RT/gh.log'"
+expect_pass "check-pages: Pages on: passes" pages true ""
+pages true 7
+expect_pass "check-pages: Pages back on closes the issue" gh_did "^issue close 7"
+expect_fail "check-pages: the setting cannot be read: fails, never passes" "" pages "" "" 1
 # Level 2's daily re-test keeps its own issue per image: kind and OpenShift
 # can fail apart.
 report_openshift() {
