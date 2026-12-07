@@ -1398,12 +1398,12 @@ expect_pass "workflows: self-hosted jobs are unreachable from pull requests, hol
 self_hosted_count() {
   local got
   got=$(grep -lE '^    runs-on:.*self-hosted' .github/workflows/*.yaml | paste -sd' ' -)
-  [ "$got" = '.github/workflows/build-certify.yaml .github/workflows/openshift-janitor.yaml .github/workflows/retest.yaml' ] || {
+  [ "$got" = '.github/workflows/build-certify.yaml .github/workflows/cluster-hygiene.yaml .github/workflows/openshift-janitor.yaml .github/workflows/retest.yaml' ] || {
     echo "self-hosted jobs in: $got"
     return 1
   }
 }
-expect_pass "workflows: the self-hosted runner is used by build-certify (level 2), retest and the janitor only" self_hosted_count
+expect_pass "workflows: the self-hosted runner is used by build-certify (level 2), retest, the janitor and cluster hygiene only" self_hosted_count
 expect_fail "workflows: a self-hosted job in a workflow pull requests trigger is rejected" "workflow that pull requests trigger" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
 expect_fail "workflows: a self-hosted job without the pull-request guard in its if: is rejected" "without refusing pull-request events" \
@@ -1987,7 +1987,7 @@ fresh_namespace() { # <log> <made pattern> <deleted pattern> [VAR=value...]
   shift 3
   fixed_smoke "$log" "$@" >/dev/null 2>&1 || return 1
   grep -qE "$made" "$log" &&
-    grep -qE '^label namespace smoke-image-good-[0-9]+ --overwrite stakater.com/smoke-run=smoke-image-good-[0-9]+ .*pod-security.kubernetes.io/enforce=restricted' "$log" &&
+    grep -qE '^label namespace smoke-image-good-[0-9]+ --overwrite stakater.com/smoke-run=smoke-image-good-[0-9]+ stakater.com/test-owner=hardened-images .*pod-security.kubernetes.io/enforce=restricted' "$log" &&
     grep -qE "$gone" "$log"
 }
 expect_pass "smoke-test: by default each run makes its own namespace, labelled with the run, and deletes it" \
@@ -2110,10 +2110,10 @@ labels_new_objects() {
   # what is checked here.
   fixed_smoke "$FN/mark.log" STUB_CANI=yes STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/old' \
     STUB_AFTER="$(printf 'clusterrole.rbac.authorization.k8s.io/old\nclusterrole.rbac.authorization.k8s.io/new')" >/dev/null 2>&1 || true
-  grep -qE '^label clusterrole.rbac.authorization.k8s.io/new stakater.com/smoke-run=smoke-image-good-[0-9]+' "$FN/mark.log" &&
+  grep -qE '^label clusterrole.rbac.authorization.k8s.io/new stakater.com/smoke-run=smoke-image-good-[0-9]+ stakater.com/test-owner=hardened-images ' "$FN/mark.log" &&
     ! grep -q '^label clusterrole.rbac.authorization.k8s.io/old' "$FN/mark.log"
 }
-expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label; older ones do not" labels_new_objects
+expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label and the owner label (P.2i); older ones do not" labels_new_objects
 # The runner's own RBAC is never the run's (2026-12-04: the owner applied it
 # while a run was in progress, that run labelled it, and the next run's sweep
 # deleted the runner's ClusterRole). Found from who the runner is: the
@@ -2306,6 +2306,164 @@ secret_reads_repo() {
   scripts/check-secret-reads.sh $files
 }
 expect_pass "rule 3: no test or smoke script reads a secret outside the test's own namespace" secret_reads_repo
+
+# ----------------------------------------------------- cluster-hygiene.sh
+# Story P.2i (SA-10168): what earlier runs of ours left on the dedicated
+# OpenShift test cluster, and what is dead there, listed with a reason each;
+# removed only with --apply, by name. A stub kubectl plays the cluster in
+# tests/fixtures/cluster-hygiene: one file per "kubectl get <kind> -o json",
+# <name>.fail for a list that fails, labelled.json for the label selectors,
+# services.json and namespaces. Deletes are logged; a name in $HY/stuck stays.
+HY="$TMP/cluster-hygiene"
+mkdir -p "$HY/bin"
+cat >"$HY/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$HY/log"
+F=tests/fixtures/cluster-hygiene
+case "$*" in
+  'auth can-i --list'*) printf 'Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]\n' ;;
+  'api-resources --namespaced=false'*) printf 'namespaces\nnodes\ncustomresourcedefinitions.apiextensions.k8s.io\nclusterroles.rbac.authorization.k8s.io\nclusterrolebindings.rbac.authorization.k8s.io\nvalidatingwebhookconfigurations.admissionregistration.k8s.io\nmutatingwebhookconfigurations.admissionregistration.k8s.io\n' ;;
+  'api-resources '*) ;;
+  'auth whoami'*) printf 'system:serviceaccount:stakater-actions-runner-controller:hardened-images-runner' ;;
+  *' -l stakater.com/smoke-run -o json'*) cat "$F/labelled.json" ;;
+  *' -l stakater.com/test-owner -o json'*) jq '.items |= map(select(.metadata.labels["stakater.com/test-owner"]))' "$F/labelled.json" ;;
+  'get namespaces -o name'*) cat "$F/namespaces" ;;
+  'get services -A -o json'*) cat "$F/services.json" ;;
+  'get '*' --ignore-not-found -o name'*)
+    if grep -qxF -- "$2" "$HY/stuck" 2>/dev/null || ! grep -qxF -- "$2" "$HY/deleted" 2>/dev/null; then echo "$2"; fi
+    ;;
+  'get '*' -o json'*)
+    [ ! -e "$F/$2.fail" ] || {
+      echo "Error from server: conversion webhook failed" >&2
+      exit 1
+    }
+    if [ -f "$F/$2.json" ]; then cat "$F/$2.json"; else echo '{"items":[]}'; fi
+    ;;
+  'delete '*) echo "$2" >>"$HY/deleted" ;;
+  *)
+    echo "stub kubectl: unexpected: $*" >&2
+    exit 1
+    ;;
+esac
+STUB
+chmod +x "$HY/bin/kubectl"
+hygiene() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
+  : >"$HY/log"
+  : >"$HY/deleted"
+  env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh "$@" >"$HY/out" 2>&1
+}
+hy_line() { # <status> <object>: the output has that object with that status
+  grep -qE "^$1 +- $2: " "$HY/out" || {
+    echo "no '$1' line for $2 in:"
+    cat "$HY/out"
+    return 1
+  }
+}
+hy_absent() { # <object>: never listed
+  ! grep -qF -- "$1" "$HY/out" || {
+    grep -F -- "$1" "$HY/out"
+    return 1
+  }
+}
+CRD_=customresourcedefinition.apiextensions.k8s.io
+MWC_=mutatingwebhookconfiguration.admissionregistration.k8s.io
+VWC_=validatingwebhookconfiguration.admissionregistration.k8s.io
+CR_=clusterrole.rbac.authorization.k8s.io
+CRB_=clusterrolebinding.rbac.authorization.k8s.io
+expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
+hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
+expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
+hy_olm() { hygiene && hy_absent "$CRD_/certificates.cert-manager.io"; }
+expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is left alone" hy_olm
+hy_other_managers() {
+  hygiene && hy_absent "$CRD_/providers.pkg.crossplane.io" && hy_absent "$CRD_/compositions.apiextensions.crossplane.io"
+}
+expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is left alone" hy_other_managers
+hy_not_ours() {
+  hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
+    hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
+    hy_absent "$CR_/system:crossplane-thing" && hy_absent "$CRB_/team-binding"
+}
+expect_pass "cluster-hygiene: CRDs of groups no test installs (or only where unserved), OpenShift's own and others' RBAC are not listed" hy_not_ours
+hy_leftover_crd() { hygiene && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
+expect_pass "cluster-hygiene: an unmarked leftover CRD of a group our tests install, with no custom resources, is removable" hy_leftover_crd
+hy_gone_release() { hygiene && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
+expect_pass "cluster-hygiene: a CRD of a Helm release whose namespace is gone, its resources only in smoke-* namespaces, is removable" hy_gone_release
+hy_in_use() { hygiene && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
+expect_pass "cluster-hygiene: a CRD with custom resources outside smoke-* namespaces is in use: needs a person, with the namespace" hy_in_use
+hy_cluster_cr() { hygiene && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
+expect_pass "cluster-hygiene: a CRD with a cluster-scoped resource needs a person" hy_cluster_cr
+hy_cannot_list() { hygiene && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
+expect_pass "cluster-hygiene: a CRD whose resources cannot be listed needs a person" hy_cannot_list
+hy_live_webhook_group() { hygiene && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
+expect_pass "cluster-hygiene: a CRD whose group a live webhook serves needs a person" hy_live_webhook_group
+hy_dead() {
+  hygiene && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
+    grep -q 'some-dead: .*not one of ours' "$HY/out" &&
+    hy_line remove "$MWC_/crossplane" && grep -q "$MWC_/crossplane: .*smoke-old-1/crossplane-webhooks.*matches ours" "$HY/out"
+}
+expect_pass "cluster-hygiene: a webhook configuration whose service is missing is removable, names the service and says whether it is ours" hy_dead
+hy_live() { hygiene && hy_absent "$VWC_/live-thing"; }
+expect_pass "cluster-hygiene: a webhook configuration whose service exists is not listed" hy_live
+hy_half_dead() { hygiene && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
+expect_pass "cluster-hygiene: a partly dead, or OLM-managed dead, webhook configuration needs a person" hy_half_dead
+hy_ours_live() { hygiene && hy_line person "$VWC_/cert-manager-webhook"; }
+expect_pass "cluster-hygiene: a webhook configuration named as ours whose service lives outside smoke-* needs a person" hy_ours_live
+hy_labelled() {
+  hygiene && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
+    hy_absent "$CR_/other-team" && hy_absent "node/worker-1"
+}
+expect_pass "cluster-hygiene: what carries our test labels is removable; another owner's, or what leftovers-allowed.txt names, is not listed" hy_labelled
+hy_rbac() {
+  hygiene && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
+    hy_line person "$CRB_/cnpg-manager-rolebinding" && hy_line person "$CR_/cnpg-manager"
+}
+expect_pass "cluster-hygiene: RBAC named as ours is removable, unless it binds a live namespace's service account or such a binding uses it" hy_rbac
+hy_runner() { hygiene && hy_absent hardened-images-runner; }
+expect_pass "cluster-hygiene: the runner's own ClusterRole and binding are never listed, even with a run label" hy_runner
+HY_REMOVE="$(printf '%s\n' "$MWC_/crossplane" "$MWC_/some-dead" "$CRD_/functions.pkg.crossplane.io" "$CRD_/issuers.cert-manager.io" \
+  "$CR_/crossplane-rbac-manager" "$CR_/smoke-old" "$CRB_/kcp-operator-smoke-old-1" namespace/smoke-x-1 | LC_ALL=C sort)"
+hy_apply() {
+  hygiene --apply || {
+    cat "$HY/out"
+    return 1
+  }
+  [ "$(LC_ALL=C sort "$HY/deleted")" = "$HY_REMOVE" ] || {
+    echo "deleted:"
+    cat "$HY/deleted"
+    return 1
+  }
+  # Webhooks first (a dead one blocks the rest), then CRDs, then RBAC.
+  awk -v mwc="$MWC_" -v crd="$CRD_" -v cr="$CR_" '
+    index($0, mwc) == 1 { if (seen > 1) bad = 1; seen = 1 }
+    index($0, crd) == 1 { if (seen > 2) bad = 1; seen = 2 }
+    index($0, cr) == 1 { seen = 3 }
+    END { exit bad }' "$HY/deleted"
+}
+expect_pass "cluster-hygiene: --apply deletes exactly the removable objects, webhooks first, then CRDs, then RBAC" hy_apply
+hy_stuck() {
+  local rc=0
+  echo "$CRD_/issuers.cert-manager.io" >"$HY/stuck"
+  hygiene --apply || rc=$?
+  : >"$HY/stuck"
+  [ "$rc" -ne 0 ] && grep -q "still there.*issuers.cert-manager.io" "$HY/out"
+}
+expect_pass "cluster-hygiene: --apply fails, by name, when a listed object is still there afterwards" hy_stuck
+expect_fail "cluster-hygiene: an unknown argument fails" "usage" env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh --force
+hy_ours_reasons() { # <file>
+  [ -s "$1" ] && ! grep -vE '^(#.*)?$|^[^#]*[^[:space:]#][^#]*  # .+' "$1"
+}
+expect_pass "cluster-hygiene: every pattern in hygiene-ours.txt has a reason" hy_ours_reasons scripts/hygiene-ours.txt
+printf '# a comment\n^clusterrole/x-\n' >"$HY/ours-bad.txt"
+expect_fail "cluster-hygiene: a hygiene-ours.txt pattern without a reason is rejected" "x-" hy_ours_reasons "$HY/ours-bad.txt"
+hy_workflow() {
+  local f=.github/workflows/cluster-hygiene.yaml triggers
+  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
+  [ "$triggers" = 'workflow_dispatch:' ] &&
+    grep -qE '^        type: boolean' "$f" && grep -qE '^        default: false' "$f" &&
+    grep -q 'scripts/cluster-hygiene.sh' "$f" && grep -q 'GITHUB_STEP_SUMMARY' "$f"
+}
+expect_pass "cluster-hygiene: its workflow is dispatched by hand only, a dry run unless apply is chosen, the list in the job summary" hy_workflow
 
 # ------------------------------------------------------ smoke-openshift.sh
 # Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a
