@@ -260,7 +260,9 @@ rwl_stops() {
   start=$(date +%s)
   out=$(rwl 1 sleep 37 2>&1) || rc=$?
   [ "$rc" = 124 ] || { echo "exit $rc, not 124"; return 1; }
-  [ $(($(date +%s) - start)) -le 6 ] || { echo "took $(($(date +%s) - start)) s"; return 1; }
+  # 20 s, not 6: still far short of the 37 s it was asked to sleep, and a
+  # loaded machine does not fail it (SA-10122).
+  [ $(($(date +%s) - start)) -le 20 ] || { echo "took $(($(date +%s) - start)) s"; return 1; }
   grep -q 'did not finish within 1 s' <<<"$out" || { echo "no message: $out"; return 1; }
   ! pgrep -f 'sleep 37' >/dev/null || { echo "left: $(pgrep -fl 'sleep 37')"; return 1; }
 }
@@ -2719,11 +2721,15 @@ expect_fail "shutdown: an image that does not stop in time fails the smoke test"
   env STUB_DELETE_SECONDS=3 SMOKE_SHUTDOWN_SECONDS=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 # P.2f: stopped by a time limit (here, while the pod is being deleted), the
 # smoke test says where it stood: its pods, events and logs.
+# The limit and the grace leave room for a loaded machine: with 3 s and 1 s
+# the run had not reached the pod when it was stopped, so there was nothing to
+# dump (SA-10122). The stub pod still hangs (40 s) well past the limit.
 smoke_stopped() {
   local out rc=0
-  out=$(STUB_DELETE_SECONDS=40 SMOKE_SHUTDOWN_SECONDS=60 rwl 3 env PATH="$FT/bin:$PATH" \
+  out=$(STUB_DELETE_SECONDS=40 SMOKE_SHUTDOWN_SECONDS=60 RUN_LIMIT_GRACE=10 bash -c \
+    '. scripts/lib.sh && run_with_limit "$@"' rwl 15 env PATH="$FT/bin:$PATH" \
     scripts/smoke-test.sh registry.example/img@sha256:abc "$1" 2>&1) || rc=$?
-  if [ "$rc" != 124 ] || ! grep -q 'did not finish within 3 s' <<<"$out" || ! grep -q -- '--- pods' <<<"$out"; then
+  if [ "$rc" != 124 ] || ! grep -q 'did not finish within 15 s' <<<"$out" || ! grep -q -- '--- pods' <<<"$out"; then
     echo "exit $rc: $out"
     return 1
   fi
