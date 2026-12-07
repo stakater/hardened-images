@@ -1,0 +1,72 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-07 (Jira SA-10167):
+#   (a) Red Hat ships "External Secrets Operator for Red Hat OpenShift"
+#       (registry.access.redhat.com/external-secrets-operator/
+#       external-secrets-operator-rhel9), but pulling it needs a Red Hat login,
+#       which SCO on vanilla Kubernetes must not need. So, as for cert-manager:
+#       on OpenShift SCO uses Red Hat's operator, on vanilla Kubernetes this
+#       build (proposed; ⚠️ owner to confirm);
+#   (b) Apache-2.0: LICENSE at v2.15.0, for every Go module in the tree it
+#       builds (the root, apis, runtime, providers/*, generators/*). Two other
+#       licence files in that tree, both permissive and shipped in /licenses:
+#       runtime/template/v2/sprig/LICENSE.txt (MIT, a copy of Masterminds'
+#       sprig) and providers/v1/conjur/LICENSE + NOTICES.txt (Apache-2.0,
+#       with the notices of what that provider includes);
+#   (c) maintained: v2.15.0 released 2026-11-10;
+#   (d) SCO deploys it on vanilla Kubernetes (Jira SA-10167).
+# Upstream commits go.sum (ADR-003).
+#
+# One binary, three jobs: the controller, the admission webhook ("webhook")
+# and the certificate controller ("certcontroller") are the same image with
+# different arguments, as in upstream's chart.
+kind: container
+name: external-secrets
+displayName: Stakater build of External Secrets Operator
+summary: "External Secrets Operator rebuilt from source on Red Hat UBI"
+description: >-
+  External Secrets Operator reads secrets from external secret stores (Vault, OpenBao, AWS, Azure, Google Cloud and many more) and keeps them in Kubernetes Secrets. One image runs its controller, its admission webhook and its certificate controller. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [external-secrets, operator, secrets, vault, kubernetes]
+
+upstream:
+  repo: https://github.com/external-secrets/external-secrets
+  # renovate: datasource=github-tags depName=external-secrets/external-secrets
+  version: v2.15.0
+  commit: b872cf4b508f98af6dd9f2ced39c183438ce8f0d   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # The root module; its go.mod replaces apis, runtime and every provider and
+  # generator module with their directories in the tree (ADR-003).
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose:
+#   - USER 1001 in place of 65534. The binary's path (/bin/external-secrets)
+#     and the entrypoint are the same.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream's build compiles no version into the binary and it has no
+      version flag or subcommand (looked at v2.15.0, 2026-12-07).
+
+# Smoke test: the controller, webhook and certificate controller only work
+# together, so smoke/deploy.sh renders upstream's own chart (2.15.0, pinned by
+# checksum, CRDs included) with this image for all three, under restricted
+# pod security, with no route to the internet. functional/test.bats then has
+# it sync Secrets from a store that needs no network (the fake provider).
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/external-secrets, private by default. To make
+# it public, add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO on vanilla Kubernetes (Jira SA-10167)
