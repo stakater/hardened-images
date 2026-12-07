@@ -1,0 +1,139 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Story L.2, step 0 (docs/planning/l2-valkey-modules.md, Jira SA-10080): C++
+# whose dependencies upstream clones from git at build time. Each is a pinned
+# source here, gRPC's own submodules included (submoduleOf), and nothing is
+# left for Hermeto to prefetch.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-07 (the planning doc has the
+# detail):
+#   (a) no Red Hat image: Red Hat's Valkey (registry.access.redhat.com/hi/valkey
+#       9.2.1) ships no modules, and Fedora packages none;
+#   (b) BSD-3-Clause (LICENSE at the tag). Compiled in: Apache-2.0, BSD-3 and
+#       MIT sources; ⚠️ ICU (Unicode-3.0), zlib's licence and HdrHistogram_c's
+#       (CC0-1.0/BSD-2) are not on docs/licences-tldr.md's lists: a person
+#       classifies them (the planning doc's Human steps);
+#   (c) maintained: 1.3.0 released 2026-11-18;
+#   (d) Reloader Enterprise's gateway needs search over JSON (SA-10080).
+kind: container
+name: valkey-search
+displayName: Stakater build of Valkey Search
+summary: "Valkey's search module, rebuilt from source on Red Hat UBI, for an init container to copy into Red Hat's Valkey"
+description: >-
+  The search module for Valkey (FT.CREATE, FT.SEARCH, FT.INFO and the rest of the FT commands), over hashes and, with the JSON module loaded first, JSON documents. The image holds the module at /usr/lib64/valkey/modules/libsearch.so; run as an init container, it copies the module into a volume that Red Hat's Valkey (registry.access.redhat.com/hi/valkey) loads with --loadmodule. Built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later). Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [valkey, search, module, redis]
+
+upstream:
+  repo: https://github.com/valkey-io/valkey-search
+  # renovate: datasource=github-tags depName=valkey-io/valkey-search
+  version: 1.3.0
+  commit: e2f980371afd0b3cb68aab5beefcf714f8c744f4   # lightweight tag, must point at this (ADR-003)
+  license: BSD-3-Clause
+
+build:
+  # Nothing for Hermeto to prefetch (story L.2): every input below is a
+  # pinned source. scripts/prefetch.sh does not run Hermeto for '[]'.
+  prefetch: '[]'
+  # In this order: a parent comes before its submodules. No renovate comment
+  # on the dependencies on purpose: each follows what upstream's
+  # submodules/CMakeLists.txt clones at this version, and gRPC's submodules
+  # follow gRPC (fetch-source.sh fails when gRPC's gitlink moves).
+  extraSources:
+    # Build tool, not shipped (ADR-003 decision 13 (b)): the gcc image has no
+    # cmake. Vector's pin. valkey-search and gRPC need CMake >= 3.16.
+    - path: _sources/cmake
+      repo: https://github.com/Kitware/CMake
+      version: v3.31.12
+      commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+    # gRPC: upstream's submodules/CMakeLists.txt clones this tag, with every
+    # submodule. Only the five gRPC's CMakeLists.txt builds as "module"
+    # providers are fetched; SSL is the system's OpenSSL ("package").
+    - path: _sources/grpc
+      repo: https://github.com/grpc/grpc
+      version: v1.70.1
+      commit: 5e099002c1600c580ebe1e6741f8ff8b182ffea4
+      compiledIn: true
+    - path: _sources/grpc/third_party/abseil-cpp
+      repo: https://github.com/abseil/abseil-cpp
+      version: "20240722.0"
+      commit: 4447c7562e3bc702ade25105912dce503f0c4010
+      submoduleOf: _sources/grpc
+      compiledIn: true
+    - path: _sources/grpc/third_party/protobuf
+      repo: https://github.com/protocolbuffers/protobuf
+      version: v29.0
+      commit: 2d4414f384dc499af113b5991ce3eaa9df6dd931
+      submoduleOf: _sources/grpc
+      compiledIn: true
+    - path: _sources/grpc/third_party/re2
+      repo: https://github.com/google/re2
+      version: 2022-04-01
+      commit: 0c5616df9c0aaa44c9440d87422012423d91c7d1
+      submoduleOf: _sources/grpc
+      compiledIn: true
+    - path: _sources/grpc/third_party/cares/cares
+      repo: https://github.com/c-ares/c-ares
+      version: cares-1_19_1
+      commit: 6360e96b5cf8e5980c887ce58ef727e53d77243a
+      submoduleOf: _sources/grpc
+      compiledIn: true
+    - path: _sources/grpc/third_party/zlib
+      repo: https://github.com/madler/zlib
+      version: v1.3
+      commit: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+      submoduleOf: _sources/grpc
+      compiledIn: true
+    # Upstream clones GoogleTest's branch main; pinned here to the newest
+    # release. Linked into the module for gtest_prod.h (GTest::gtest, PRIVATE).
+    - path: _sources/googletest
+      repo: https://github.com/google/googletest
+      version: v1.18.0
+      commit: 063de7e9578f82b369302001269680b4b1553359
+      compiledIn: true
+    - path: _sources/highwayhash
+      repo: https://github.com/google/highwayhash
+      commit: f8381f3331d9c56a9792f9b4a35f61c41108c39e
+      untagged: >-
+        upstream clones branch master, which has no tags; this is its head
+        (2024-04-18), unchanged on 2026-12-07
+      compiledIn: true
+
+# Differences from upstream's image (valkey/valkey-bundle 9.2.0, Debian), on
+# purpose:
+#   - the server is Red Hat's Valkey 9.2.1, unchanged; this image carries only
+#     the module, for an init container;
+#   - GoogleTest and HighwayHash pinned by commit (upstream floats branches);
+#   - unit tests not built (BUILD_UNIT_TESTS=OFF; nothing of them is shipped),
+#     so Google Benchmark is not needed;
+#   - gRPC built without systemd (upstream's builder has libsystemd-dev, so
+#     its module needs libsystemd.so.0) and without archive downloads;
+#   - debug information is stripped (upstream's is 243 MB with DWARF 5).
+
+test:
+  # Start-up test: the image must exit 0 with these arguments. They are the
+  # copy's destination: the module is copied to /tmp.
+  command: ["/tmp/"]
+  version:
+    none: >-
+      A module has no command line. The functional test (step 1 of story L.2)
+      checks that MODULE LIST reports the module's version (66304 for 1.3.0).
+  functionalWaiver:
+    reason: >-
+      Story L.2 step 0 (the spike) builds the module and loads it into Red
+      Hat's Valkey (smoke/deploy.sh); the functional test of FT.CREATE,
+      FT.SEARCH and FT.INFO, with its control, is the story's next step.
+    until: "2027-01-05"
+
+# Smoke test: smoke/deploy.sh runs Red Hat's Valkey (VALKEY_IMAGE in
+# tools.env) as a pod under restricted pod security, with this image as its
+# init container, and loads the module.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+consumers:
+  - reloader-enterprise   # the gateway's store (SA-10080)

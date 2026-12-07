@@ -1,0 +1,152 @@
+# Stakater build of Valkey's JSON module: rebuilt from upstream source on Red Hat UBI.
+# Story L.2: C++ with every dependency a pinned source (ADR-003, decision 14
+# proposed in docs/planning/l2-valkey-modules.md). Hermetic (ADR-003):
+# scripts/build-image.sh fetches the pinned commit into ./src, with CMake,
+# Valkey's module header and rapidjson under src/_sources/; there is nothing
+# for Hermeto to prefetch; then everything here runs with the network off.
+# Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# GCC 14.3 (upstream's bundle builds with Debian trixie's GCC 14); Debian 12's
+# glibc 2.36, older than the server's 2.43, and the build checks what the
+# module needs against the server it loads into (ADR-003 decision 9).
+# renovate: datasource=docker depName=docker.io/library/gcc
+ARG GCC_TAG=14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c426e0417d1fe3
+
+########## tools stage (not shipped): cmake, from its own source ##########
+# As Vector's: CMake's bootstrap builds it with its bundled libraries.
+FROM docker.io/library/gcc:${GCC_TAG} AS tools
+ARG CMAKE_VERSION=3.31.12
+COPY src/_sources/cmake/ /tools-src/cmake/
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+WORKDIR /tools-src/cmake
+RUN ./bootstrap --parallel="$(nproc)" --prefix=/opt/tools -- \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_USE_OPENSSL=OFF -DBUILD_TESTING=OFF && \
+    make -j"$(nproc)" && make install && \
+    /opt/tools/bin/cmake --version | grep -qx "cmake version ${CMAKE_VERSION}"
+
+########## build stage (not shipped) ##########
+FROM docker.io/library/gcc:${GCC_TAG} AS build
+# renovate: datasource=github-tags depName=valkey-io/valkey-json
+ARG UPSTREAM_VERSION=1.1.0
+ARG UPSTREAM_COMMIT=b6644b78a8ae7fa62f70d4c8f750a388c0c2ca83
+# The server the module loads into: Red Hat's Valkey (VALKEY_IMAGE in
+# tools.env), 9.2.1, whose libc.so.6 is glibc 2.43 (read 2026-12-07).
+ARG VALKEY_VERSION=9.2.1
+ARG VALKEY_GLIBC_MAX=2.43
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/ /src/
+WORKDIR /src
+ENV PATH=/opt/tools/bin:${PATH}
+# No network here. As upstream's build.sh --release (SERVER_VERSION=9.2),
+# with its two documented offline switches: VALKEY_MODULE_H_PATH (no clone of
+# Valkey) and CMake's FETCHCONTENT_SOURCE_DIR_RAPIDJSON with
+# FETCHCONTENT_FULLY_DISCONNECTED (no clone of rapidjson). Upstream's CFLAGS
+# (-g -O3 ... -march=nehalem) are kept. One addition, a linker flag:
+# libstdc++ and libgcc linked in statically, with --exclude-libs,ALL, as
+# valkey-search links itself (its src/CMakeLists.txt explains why both are
+# needed). Red Hat's Valkey has no libstdc++.so.6: without this, the checks
+# below fail, as they do on upstream's own libjson.so from valkey-bundle 9.2.0
+# ("needs libstdc++.so.6", 2026-12-07).
+#
+# The module must load into Red Hat's Valkey (ADR-003 decision 9): no shared
+# library beyond what that image has (the C library with its loader, libm,
+# libgcc_s), no libstdc++ symbol left undefined, and no glibc symbol newer
+# than the server's.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN grep -q "project(ValkeyJSONModule VERSION ${UPSTREAM_VERSION} " CMakeLists.txt && \
+    cmake -S /src -B /src/build -DCMAKE_BUILD_TYPE=Release \
+      -DVALKEY_VERSION="${VALKEY_VERSION}" -DBUILD_RELEASE=ON \
+      -DENABLE_UNIT_TESTS=OFF -DENABLE_INTEGRATION_TESTS=OFF \
+      -DVALKEY_MODULE_H_PATH=/src/_sources/valkey/src/valkeymodule.h \
+      -DFETCHCONTENT_SOURCE_DIR_RAPIDJSON=/src/_sources/rapidjson \
+      -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+      -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL" && \
+    cmake --build /src/build --target json --parallel "$(nproc)" && \
+    so=$(find /src/build -name libjson.so -type f) && [ -n "${so}" ] && \
+    needed=$(objdump -p "${so}" | awk '$1 == "NEEDED" { print $2 }' | sort | tr '\n' ' ') && \
+    echo "shared libraries needed: ${needed}" && \
+    for lib in ${needed}; do \
+      case "${lib}" in ld-linux-x86-64.so.2 | libc.so.6 | libm.so.6 | libgcc_s.so.1) ;; \
+        *) echo "needs ${lib}, which Red Hat's Valkey does not have" >&2; exit 1 ;; esac; \
+    done && \
+    cxx=$(nm -D --undefined-only "${so}" | grep -E '@(GLIBCXX|CXXABI)_' || true) && \
+    { [ -z "${cxx}" ] || { echo "libstdc++ symbols left undefined:" >&2; echo "${cxx}" | head -5 >&2; exit 1; }; } && \
+    newest=$(objdump -T "${so}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1) && \
+    echo "newest glibc symbol version needed: ${newest}" && \
+    [ "$(printf '%s\n' "GLIBC_${VALKEY_GLIBC_MAX}" "${newest}" | sort -V | tail -n 1)" = "GLIBC_${VALKEY_GLIBC_MAX}" ] && \
+    mkdir -p /out && strip --strip-debug -o /out/libjson.so "${so}" && \
+    ls -l "${so}" /out/libjson.so
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=valkey-io/valkey-json
+ARG UPSTREAM_VERSION=1.1.0
+ARG UPSTREAM_COMMIT=b6644b78a8ae7fa62f70d4c8f750a388c0c2ca83
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/valkey-json" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Valkey's JSON module, rebuilt from source on Red Hat UBI, for an init container to copy into Red Hat's Valkey" \
+      description="The JSON module for Valkey (JSON.SET, JSON.GET and the rest of the JSON commands). The image holds the module at /usr/lib64/valkey/modules/libjson.so; run as an init container, it copies the module into a volume that Red Hat's Valkey (registry.access.redhat.com/hi/valkey) loads with --loadmodule. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of Valkey JSON" \
+      io.k8s.description="The JSON module for Valkey (JSON.SET, JSON.GET and the rest of the JSON commands). The image holds the module at /usr/lib64/valkey/modules/libjson.so; run as an init container, it copies the module into a volume that Red Hat's Valkey (registry.access.redhat.com/hi/valkey) loads with --loadmodule. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="valkey,json,module,redis" \
+      org.opencontainers.image.title="Stakater build of Valkey JSON" \
+      org.opencontainers.image.description="The JSON module for Valkey (JSON.SET, JSON.GET and the rest of the JSON commands). The image holds the module at /usr/lib64/valkey/modules/libjson.so; run as an init container, it copies the module into a volume that Red Hat's Valkey (registry.access.redhat.com/hi/valkey) loads with --loadmodule. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/valkey-json" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/valkey-json" \
+      com.stakater.upstream.repo="https://github.com/valkey-io/valkey-json" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Red Hat certification: /licenses (HasLicense). The module's licence, and
+# those of the two sources compiled into it.
+COPY --from=build /src/LICENSE /licenses/LICENSE
+COPY --from=build /src/_sources/rapidjson/license.txt /licenses/rapidjson/license.txt
+COPY --from=build /src/_sources/valkey/COPYING /licenses/valkey/COPYING
+
+# The directory Red Hat's Valkey image uses for modules.
+COPY --from=build --chown=1001:0 --chmod=0555 /out/libjson.so /usr/lib64/valkey/modules/libjson.so
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+USER 1001
+
+# A module cannot run alone; the server loads it. As an init container with
+# the server's module volume at /modules, the image copies the module there
+# and exits. Another destination is the one argument. -f replaces a read-only
+# copy an earlier run left in the same pod (as openbao-plugin-kms-aws, SA-10000).
+ENTRYPOINT ["/usr/bin/cp", "-f", "/usr/lib64/valkey/modules/libjson.so"]
+CMD ["/modules/"]
