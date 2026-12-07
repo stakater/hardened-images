@@ -6,7 +6,9 @@
 # certificate and puts its CA in the webhook configurations). They only work
 # together, so this renders upstream's own chart, 2.15.0, pinned by checksum,
 # with its CRDs, and with the image under test (TEST_IMAGE) for all three.
-# The chart already meets restricted pod security; each pod also runs as the
+# The chart's containers meet restricted pod security; its pods set nothing,
+# so they get runAsNonRoot and RuntimeDefault seccomp, which the init
+# container below needs. Each pod also runs as the
 # arbitrary UID in group 0 (TEST_RUN_AS_USER; the chart's fixed UID 1000 is
 # dropped where the cluster assigns one) with no route to the internet: the
 # init container handed over as TEST_NO_INTERNET_INIT and the label
@@ -67,7 +69,8 @@ manifests=$(jq -s --arg image "$IMAGE" --arg uid "$uid" --arg init "$init" '
   { apiVersion: "v1", kind: "List", items: . }
   | .items |= map(if .kind == "Deployment" then
     .spec.template.metadata.labels["stakater.com/no-internet"] = "true"
-    | .spec.template.spec.securityContext += (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)
+    | .spec.template.spec.securityContext += { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
+      + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)
     | .spec.template.spec.containers |= map(.image = $image
       | .securityContext |= (if $uid == "" then del(.runAsUser) else . + { runAsUser: ($uid | tonumber), runAsGroup: 0 } end))
     | .spec.template.spec.initContainers = (if $init == "" then [] else [ $init | fromjson ] end)
