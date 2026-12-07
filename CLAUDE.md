@@ -226,7 +226,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source and compiledIn for one that ends up in the artifact), deviations, test command (and test.openshiftWaiver for an image the shared OpenShift cluster cannot test, rule 25), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source and compiledIn for one that ends up in the artifact), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions

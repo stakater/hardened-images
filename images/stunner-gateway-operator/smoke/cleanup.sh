@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Remove what smoke/deploy.sh and the functional test created outside the test
 # namespace (scripts/smoke-test.sh runs this last; the namespace it deletes
-# itself). CRDs are left in place: on the throwaway cluster used for pull
-# requests they go with the cluster, and deleting CRDs on a shared cluster is
-# not something a test does.
+# itself). STUNner's CRDs, and the Gateway API ones where the run installed
+# them, go only if this run created them (delete_run_objects, ADR-007 rev 6
+# rule 1).
 set -uo pipefail
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/../../../scripts/lib.sh"
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 # GatewayClasses and Dataplanes are cluster-scoped. The test removes its own;
@@ -14,3 +17,4 @@ for kind in gatewayclasses.gateway.networking.k8s.io dataplanes.stunner.l7mp.io;
 done
 kubectl delete clusterrolebinding "stunner-gateway-operator-$NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 kubectl delete clusterrole "stunner-gateway-operator-$NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+delete_run_objects customresourcedefinitions '\.(stunner\.l7mp\.io|gateway\.networking\.k8s\.io)$'

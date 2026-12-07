@@ -36,8 +36,8 @@ DIR=$(cd "${DIR%/}" && pwd)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
-# test.openshiftWaiver (ADR-007 rev 5, check-image rule 25): the shared
-# OpenShift cluster cannot test this image. Say why and nothing else: no
+# test.openshiftWaiver (ADR-007 rev 6, check-image rule 25): this image
+# cannot be tested on the OpenShift cluster. Say why and nothing else: no
 # run, no record, no issue, and never a pass.
 if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
   reason=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq -r '.test.openshiftWaiver.reason // empty')
