@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796653762,
+  "image": "opencost",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/opencost@sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45",
+  "tag": "v1.121.5-11",
+  "commit": "c1c2e285bf386e06814fed7ca9e1e29a5f269580",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47837629991"
+}

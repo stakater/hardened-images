@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796652712,
+  "image": "cloudnative-pg",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/cloudnative-pg@sha256:2f52a5b7b9fa4ae98df721b698191ead3b382ee8c9767b6b16edbb41e9deefdb",
+  "tag": "v1.30.2-2",
+  "commit": "c1c2e285bf386e06814fed7ca9e1e29a5f269580",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47837629991"
+}

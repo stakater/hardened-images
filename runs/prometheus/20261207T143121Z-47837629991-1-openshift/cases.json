@@ -1,0 +1,10 @@
+[
+  {
+    "result": "failed",
+    "name": "smoke: could not sweep what earlier runs left on this cluster"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
