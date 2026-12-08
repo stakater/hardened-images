@@ -280,6 +280,27 @@ pull it, and a stalled step (an export approval, a missing key) is visible.*
   not; read how other partners or Red Hat's Hummingbird report it before
   planning (ADR-002 rule 7).
 
+**Story P.2h — one lock on the OpenShift test cluster, for every repository** 👍 *(approved by the owner 2026-12-07; Jira SA-10148; planning: [p2h-openshift-cluster-lock](planning/p2h-openshift-cluster-lock.md))*
+*As the factory team, and any other team testing on the dedicated OpenShift
+test cluster, I want one lock on the cluster itself that every pipeline takes
+before it tests there, so that a job of another repository never runs at the
+same time as ours and fails our before/after check, or we theirs.*
+- **Why:** a second repository now tests on the same cluster. GitHub
+  concurrency groups (`openshift-smoke`, `queue: max`) are per repository,
+  so jobs of two repositories can run at once and collide on cluster-scoped
+  objects (CRDs, operators), failing each other's before/after check
+  (ADR-007 rev 6 rule 1).
+- **Shape:** `scripts/cluster-lock.sh run -- <cmd>` takes a Kubernetes Lease
+  (`openshift-test-cluster` in `openshift-test-lock`), renews
+  it while the command runs, and releases it after; a taker waits, up to a
+  limit, while another holds it. Every self-hosted job runs its cluster step
+  through it; other repositories call the same script from a pinned commit.
+- **Done:** the unit cases (take, wait, take over an expired lease, lose a
+  race, renew, release only our own, time out) pass with a stub kubectl; the
+  three self-hosted jobs use it; docs say how another repository adopts it.
+- **Prior art:** Kubernetes Leases and client-go leader election
+  (`docs/references.md` §20).
+
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
 who built it, from which commit, on what base and when, so that I am not told

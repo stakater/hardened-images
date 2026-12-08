@@ -147,7 +147,42 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   re-test is one job per image (story P.2f), one at a time: every job on the
   cluster, in every workflow, shares the concurrency group `openshift-smoke`
   and waits in line (`queue: max`), so a waiting job is never cancelled by
-  the next. ⚠️ Not yet run on the cluster with cluster-admin: the first runs
+  the next. A concurrency group orders one repository's jobs only, and other
+  repositories test on the same cluster, so each job also runs its cluster
+  step through **the cluster lock** (story P.2h,
+  `scripts/cluster-lock.sh run -- <cmd>`). A job that finds it held waits,
+  printing who holds it and since when, for up to 120 minutes, then fails;
+  an expired lease (its holder died) is taken over; a run whose lock was
+  taken from it fails. **The contract every repository follows** (agreed
+  with the other repository testing there, 2026-12-07; `docs/planning/p2h-openshift-cluster-lock.md`):
+
+  1. One Lease: `openshift-test-cluster` in the fixed namespace
+     `openshift-test-lock`, created if absent.
+  2. The holder writes `holderIdentity` (`<repo>/<run id>/<attempt>/<job>`),
+     `acquireTime`, `renewTime` and `leaseDurationSeconds` (600), and renews
+     `renewTime` every third of the duration.
+  3. Expired = now > (`renewTime`, or `acquireTime` if missing) +
+     (`leaseDurationSeconds`, or 7200 s if missing). Only an expired lease
+     may be taken over, with the observed `resourceVersion` as precondition.
+  4. Release = delete, only while still the holder, with the observed
+     `resourceVersion` as precondition.
+
+  **Another repository adopts it** by running its cluster step through this
+  script, from a pinned commit of this repository, rather than writing its
+  own:
+
+  ```bash
+  git clone --filter=blob:none https://github.com/stakater/hardened-images "$RUNNER_TEMP/hi"
+  git -C "$RUNNER_TEMP/hi" checkout <full commit sha>
+  "$RUNNER_TEMP/hi/scripts/cluster-lock.sh" run -- <its test command>
+  ```
+
+  The script needs bash, jq and kubectl (from the pinned image in
+  `tools.env` through docker if the runner has none); the Lease name and
+  namespace are fixed in it, so every user shares one lock. Keep the job's
+  `timeout-minutes` above the 120-minute wait plus the test.
+
+  ⚠️ Not yet run on the cluster with cluster-admin: the first runs
   will show which images' tests need changes for restricted-v2, and which
   cluster-scoped objects OpenShift itself changes during a run (see
   `scripts/leftovers-allowed.txt`).

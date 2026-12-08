@@ -163,14 +163,18 @@ jobs:
     if: ${{ needs.list.outputs.dirs != '[]' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
-    timeout-minutes: 30 # per image; RETEST_TIMEOUT (20 minutes) stops the test first
+    # per image: up to 120 minutes waiting for the cluster lock, then
+    # RETEST_TIMEOUT (20 minutes) stops the test before the job limit.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       max-parallel: 1 # one image at a time
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.dirs) }}
     # One cluster: every job on it, in every workflow, one at a time, waiting
-    # in line (queue: max) so that no waiting job cancels another.
+    # in line (queue: max) so that no waiting job cancels another. The group
+    # orders this repository's jobs; the cluster lock (scripts/cluster-lock.sh,
+    # story P.2h) keeps out other repositories' jobs on the same cluster.
     concurrency:
       group: openshift-smoke
       cancel-in-progress: false
@@ -194,7 +198,9 @@ jobs:
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-openshift
-        run: scripts/retest-openshift.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
+          # The lock's holder names the image: matrix jobs share one job id.
+          CLUSTER_LOCK_JOB: openshift-${{ steps.names.outputs.name }}
+        run: scripts/cluster-lock.sh run -- scripts/retest-openshift.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
 
       - name: Keep the record for the record job
         if: ${{ !cancelled() }}

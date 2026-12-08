@@ -14,8 +14,9 @@
 # Runs at the start of every run on OpenShift (scripts/smoke-test.sh with
 # SMOKE_LEFTOVERS=fail) and nightly (.github/workflows/openshift-janitor.yaml).
 # Safe only while no other run is in progress: every job on the cluster
-# shares the concurrency group openshift-smoke. Fails if it cannot list or
-# delete.
+# shares the concurrency group openshift-smoke, and holds the cluster lock
+# (scripts/cluster-lock.sh) against other repositories' jobs. Fails if it
+# cannot list or delete.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh

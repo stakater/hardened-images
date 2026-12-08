@@ -374,9 +374,11 @@ jobs:
     if: ${{ inputs.publish && needs.build.outputs.redhat == 'true' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
-    timeout-minutes: 60
+    timeout-minutes: 180 # up to 120 minutes waiting for the cluster lock, then the test
     # One cluster: every job on it, in every workflow, one at a time. The
-    # sweep and the before/after listing of the cluster depend on it.
+    # sweep and the before/after listing of the cluster depend on it. The
+    # group orders this repository's jobs; the cluster lock
+    # (scripts/cluster-lock.sh, story P.2h) keeps out other repositories'.
     concurrency:
       group: openshift-smoke
       cancel-in-progress: false
@@ -414,7 +416,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/openshift"
           ENGINE=docker SMOKE_PREVIOUS_IMAGE="$PREVIOUS" SMOKE_PLATFORM_OUT="$RUNNER_TEMP/openshift/platform.json" \
-            scripts/smoke-openshift.sh "$REF" "$IMAGE_DIR" 2>&1 | tee "$RUNNER_TEMP/openshift/smoke.txt"
+            scripts/cluster-lock.sh run -- scripts/smoke-openshift.sh "$REF" "$IMAGE_DIR" 2>&1 | tee "$RUNNER_TEMP/openshift/smoke.txt"
 
       # Into the test history next to the kind run (T.2 step 6), pass or fail.
       - name: Record the run
