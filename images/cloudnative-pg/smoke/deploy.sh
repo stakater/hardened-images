@@ -104,3 +104,17 @@ while :; do
   sleep 3
 done
 echo "ok   - the operator made its own webhook certificate and registered it"
+
+# On OpenShift the operator leaves the PostgreSQL pods' UID to the SCC
+# (pkg/specs/pods.go, GetPodSecurityContext) and ignores postgresUID, so
+# restricted-v2 gives them the first UID of the namespace's range. Red Hat's
+# PostgreSQL image has no passwd entry for it and initdb refuses to run
+# ("could not look up effective user ID 1000770000", SA-10153); its own
+# entrypoint would add one, but the operator bypasses it and mounts / read-only.
+# So the namespace's range becomes the image's user, 999, the UID the test
+# already sets on kind. restricted-v2 still admits every pod; only pods made
+# from now on get it, so the operator keeps the UID it was given.
+if kubectl api-versions | grep -q '^security\.openshift\.io/'; then
+  kubectl annotate namespace "$NS" --overwrite openshift.io/sa.scc.uid-range=999/1 >/dev/null
+  echo "ok   - OpenShift: the namespace's UID range is 999/1, the user of Red Hat's PostgreSQL image, for the PostgreSQL pods"
+fi
