@@ -74,8 +74,10 @@ no_per_image_pyxis_token() {
     .github/workflows scripts images README.md CLAUDE.md docs/setup.md
 }
 expect_pass "secrets: the Pyxis API key is one shared secret, never per image" no_per_image_pyxis_token
-# No secret may be named per image: with many components that is unmanageable
-# (ADR-002 rev 7). Registry credentials are fetched, or held in one secret.
+# No repository secret is named per image, and none is read by a computed
+# name: that hands the job every secret (zizmor overprovisioned-secrets). Each
+# component's registry key is RH_REGISTRY_KEY in its environment rh-<image>,
+# one fixed name (ADR-002 rev 15, story P.2j).
 no_per_image_secrets() {
   ! grep -rnE 'RH_REGISTRY_(USER|PASSWORD)_|secretSuffix|secrets\[format' \
     .github/workflows scripts images README.md CLAUDE.md docs/setup.md .claude/skills
@@ -1015,7 +1017,8 @@ expect_pass "pyxis-probe: shows nothing outside that short list" \
 expect_fail "pyxis-probe: refuses to run without the API key" "RH_PYXIS_TOKEN" rh scripts/pyxis-probe.sh "$CID"
 expect_fail "pyxis-probe: refuses a malformed component ID" "component" rh env RH_PYXIS_TOKEN=t scripts/pyxis-probe.sh not-an-id
 
-# rh-registry-login.sh: one shared secret holds every component's registry key.
+# rh-registry-login.sh: the old shared secret, RH_REGISTRY_KEYS, still read as a
+# fallback (story P.2j): every component's registry key, keyed by component ID.
 KEYS="{\"$CID\":\"key-LOGINSECRET\",\"ffffffffffffffffffffffff\":\"other\"}"
 login() { rh env RH_REGISTRY_KEYS="$1" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$2"; }
 expect_pass "rh-registry-login: logs in with the key held for this component" login "$KEYS" "$CID"
@@ -1042,7 +1045,7 @@ expect_fail "rh-registry-login: a named entry without a key is an error" "key" \
   named_login "{\"$CID\":{\"name\":\"image-good\"}}" image-good
 expect_pass "rh-registry-login: no key for this component exits 3 (skip, not failure)" login_rc 3 "$KEYS" aaaaaaaaaaaaaaaaaaaaaaaa
 expect_pass "rh-registry-login: no secret at all exits 3" login_rc 3 "" "$CID"
-expect_fail "rh-registry-login: it says which secret to add the key to" "RH_REGISTRY_KEYS" login "" "$CID"
+expect_fail "rh-registry-login: it says which environment and secret to add the key to" "environment rh-.*RH_REGISTRY_KEY" login "" "$CID"
 expect_pass "rh-registry-login: a secret that is not JSON is an error, not a skip" login_rc 1 "not json" "$CID"
 expect_pass "rh-registry-login: a failed login is an error, not a skip" \
   bash -c "$(declare -f rh login); RH='$RH'; STUB_DOCKER_RC=1 login '$KEYS' $CID >/dev/null 2>&1; [ \$? = 1 ]"

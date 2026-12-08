@@ -50,6 +50,11 @@ on:
         required: false
       RH_REGISTRY_KEYS:
         required: false
+      # Declared so the linter knows it; no caller passes it. The to Red Hat
+      # job opens environment rh-<image>, whose RH_REGISTRY_KEY GitHub uses
+      # (story P.2j, ADR-002 rev 15).
+      RH_REGISTRY_KEY:
+        required: false
       SLACK_WEBHOOK_URL:
         required: false
 
@@ -79,6 +84,7 @@ jobs:
       ref: ${{ steps.stage.outputs.ref }}
       tag: ${{ steps.release.outputs.tag }}
       component_id: ${{ steps.plan.outputs.component_id }}
+      name: ${{ steps.plan.outputs.name }}
       repository: ${{ steps.plan.outputs.repository }}
       staging_repository: ${{ steps.plan.outputs.staging_repository }}
       staging_visibility: ${{ steps.plan.outputs.staging_visibility }}
@@ -94,7 +100,11 @@ jobs:
 
       - name: Plan
         id: plan
-        run: scripts/publish-plan.sh "$IMAGE_DIR" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          {
+            scripts/publish-plan.sh "$IMAGE_DIR"
+            echo "name=$(basename "$IMAGE_DIR")"
+          } | tee -a "$GITHUB_OUTPUT"
 
       - name: Start time
         id: start
@@ -468,6 +478,10 @@ jobs:
     name: to Red Hat
     needs: [build, openshift]
     if: ${{ needs.build.outputs.redhat == 'true' }}
+    # This component's registry key, and only it: the environment's secret
+    # RH_REGISTRY_KEY, limited to main (story P.2j, ADR-002 rev 15). A
+    # component with no environment yet gets an empty one, and the login skips.
+    environment: rh-${{ needs.build.outputs.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -564,13 +578,15 @@ jobs:
 
       # ---- setup A: Red Hat hosts it. Copy the same digest there, sign, submit.
 
-      # No secret is named per image (ADR-002 rev 7). The username comes from the
-      # component ID; the key comes from the one shared RH_REGISTRY_KEYS secret.
-      # If there is no key for this component yet, the stage is skipped, loudly.
+      # The username comes from the component ID; the key is RH_REGISTRY_KEY of
+      # this job's environment, rh-<image> (ADR-002 rev 15). The old shared
+      # RH_REGISTRY_KEYS is read only when that is empty. If there is no key
+      # for this component yet, the stage is skipped, loudly.
       - name: Log in to Red Hat's partner registry
         id: rhlogin
         if: ${{ steps.rhmode.outputs.hosted == 'true' }}
         env:
+          RH_REGISTRY_KEY: ${{ secrets.RH_REGISTRY_KEY }}
           RH_REGISTRY_KEYS: ${{ secrets.RH_REGISTRY_KEYS }}
           COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: |
@@ -580,10 +596,10 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [ "$rc" = "3" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no registry key for component $COMPONENT_ID in RH_REGISTRY_KEYS (docs/setup.md, step 6)"
+            echo "::warning title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no registry key for component $COMPONENT_ID: environment rh-$(basename "$IMAGE_DIR") has no RH_REGISTRY_KEY (docs/setup.md, step 6b)"
             {
               echo "### $IMAGE_DIR: staged to GHCR, **not published to Red Hat**"
-              echo "No registry key for component \`$COMPONENT_ID\` in the \`RH_REGISTRY_KEYS\` secret."
+              echo "No registry key for component \`$COMPONENT_ID\`: environment \`rh-$(basename "$IMAGE_DIR")\` has no \`RH_REGISTRY_KEY\` secret."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             exit "$rc"
