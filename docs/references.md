@@ -258,6 +258,17 @@ Read on 2026-12-07.
 
 **What we add:** the lock wraps one command (`scripts/cluster-lock.sh run -- <cmd>`) and fails a run that lost the lock while it ran; any repository uses it from a pinned commit of this one.
 
+## 21. Cleaning a shared test cluster (added 2026-12-07, story P.2i)
+Read on 2026-12-07. (§20 is the cluster lock, story P.2h.)
+
+| Source | What it does | What we copy |
+|---|---|---|
+| kube-janitor (codeberg.org/hjacobs/kube-janitor) ✅ | Deletes objects past a TTL, set by annotation or by rules matched in a rules file; each rule has an `id` "used to refer to the rule in log output"; `--dry-run` is "a safety flag to prevent any deletion" | A file of reviewed rules (`scripts/hygiene-ours.txt`), each with its reason, named in every line of the log; dry run as the default, deletion only with `--apply` |
+| Kubernetes Boskos (github.com/kubernetes-sigs/boskos) ✅ | Its janitor "looks for dirty resources from boskos, and will kick off sub-janitor process to clean up the resource", before it is handed to the next test | Cleaning what tests left is a separate job from the tests, run while no test holds the cluster (`openshift-smoke` group) |
+| OLM, Kubernetes garbage collection, Helm | Mark what they manage: `operators.coreos.com/*` and `olm.*` labels, `ownerReferences`, `meta.helm.sh/release-name` and `-namespace` annotations | Any of these, for a Helm release whose namespace still exists, means "not ours to remove" |
+
+**What we add:** no TTL and no schedule: a person reads each dry run before an apply. A CRD with custom resources outside test namespaces, one whose group a live webhook checks, or one whose resources cannot be listed is never removable. A webhook configuration whose every service is missing is removable whatever its name (the API server waits for it until it times out).
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
