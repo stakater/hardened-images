@@ -1,0 +1,34 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1625 cluster-scoped objects of 125 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (crossplane.io upbound.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-provider-vault-1796714036 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Crossplane 2.5.0 is up (ghcr.io/stakater/ubi/crossplane:v2.5.0-2@sha256:508e4f027ae10a821dec33b03560a9bab77b0492e2d317352db06f6b4d1c9d80)"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: /runner/_work/hardened-images/hardened-images/scripts/xpkg-smoke.sh failed: the image could not be deployed and brought up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

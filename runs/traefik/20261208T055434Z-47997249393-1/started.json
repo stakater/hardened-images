@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796709274,
+  "image": "traefik",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/traefik@sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4",
+  "tag": "v3.8.0-1",
+  "commit": "16e6c12f7d56608fb04df2d8a1eaf26abe36613f",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/47997249393"
+}

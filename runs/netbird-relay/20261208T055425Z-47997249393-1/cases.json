@@ -1,0 +1,38 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-netbird-relay-1796709321 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod is Ready (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: GET /health on port 9000 succeeds"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: still running, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: asked to stop, it stopped within 15s (2s)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
