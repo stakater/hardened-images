@@ -269,6 +269,16 @@ Read on 2026-12-07. (§20 is the cluster lock, story P.2h.)
 
 **What we add:** no TTL and no schedule: a person reads each dry run before an apply. A CRD with custom resources outside test namespaces, one whose group a live webhook checks, or one whose resources cannot be listed is never removable. A webhook configuration whose every service is missing is removable whatever its name (the API server waits for it until it times out).
 
+## 22. One credential per deployment target (added 2026-12-08, story P.2j)
+Checked on 2026-12-08.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub Actions environments (docs.github.com, "Managing environments for deployment") ✅ | A secret stored in an environment is available only to a job that names that environment; "deployment branches and tags" limit which branches may use it; required reviewers can gate it. GitHub limits a secret to 48 KB | One environment per Red Hat-hosted component, `rh-<image>`, holding one secret of the same name in each, `RH_REGISTRY_KEY`, limited to `main` |
+| zizmor's `overprovisioned-secrets` audit (docs.zizmor.sh) ✅ (seen with the pinned 1.33.1) | Flags `secrets[...]` indexed by an expression: it "injects the entire secrets context into the runner" | Never read a secret by a computed name; that rules out a repository secret per image |
+
+**What we add:** a dispatch-only workflow that logs in to Red Hat's registry with one component's key and pushes nothing, so a key is proven before a publish needs it.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

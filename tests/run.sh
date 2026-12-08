@@ -1047,6 +1047,38 @@ expect_pass "rh-registry-login: a secret that is not JSON is an error, not a ski
 expect_pass "rh-registry-login: a failed login is an error, not a skip" \
   bash -c "$(declare -f rh login); RH='$RH'; STUB_DOCKER_RC=1 login '$KEYS' $CID >/dev/null 2>&1; [ \$? = 1 ]"
 
+# Story P.2j (ADR-002 rev 15): each component's key in its own GitHub
+# environment, rh-<image>, as RH_REGISTRY_KEY. RH_REGISTRY_KEYS is read only
+# when that is empty, until every hosted component has its environment.
+env_login() { rh env RH_REGISTRY_KEY="$1" RH_REGISTRY_KEYS="$2" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good; }
+expect_pass "rh-registry-login: logs in with the environment's RH_REGISTRY_KEY" env_login key-ENVSECRET ""
+expect_pass "rh-registry-login: the environment's key goes to the engine on stdin, not the command line" \
+  bash -c "grep -q 'key-ENVSECRET' '$RH/log/docker.stdin' && ! grep -q ENVSECRET '$RH/log/docker.args'"
+expect_pass "rh-registry-login: RH_REGISTRY_KEY wins over an entry in RH_REGISTRY_KEYS" \
+  bash -c "$(declare -f rh env_login); RH='$RH' CID=$CID; env_login key-ENVSECRET '$KEYS' >/dev/null 2>&1 && grep -q 'key-ENVSECRET' '$RH/log/docker.stdin'"
+env_login_quiet() { ! env_login key-ENVSECRET "" 2>&1 | grep -q ENVSECRET; }
+expect_pass "rh-registry-login: never prints the environment's key" env_login_quiet
+expect_fail "rh-registry-login: with no key, it names the environment and the secret to make" "rh-image-good.*RH_REGISTRY_KEY|RH_REGISTRY_KEY.*rh-image-good" \
+  env_login "" ""
+rh_env_job() { # the to Red Hat job opens rh-<image> and passes its key to the login
+  local f=.github/workflows/build-certify.yaml
+  awk '/^  redhat:/ { on = 1; next } on && /^  [a-z]/ { exit } on' "$f" >"$TMP/rh-job.yaml"
+  grep -qE '^    environment: rh-\$\{\{ needs\.build\.outputs\.name \}\}$' "$TMP/rh-job.yaml" &&
+    grep -qE 'RH_REGISTRY_KEY: \$\{\{ secrets\.RH_REGISTRY_KEY \}\}' "$TMP/rh-job.yaml" &&
+    grep -qE '^      name: \$\{\{ steps\.plan\.outputs\.name \}\}$' "$f"
+}
+expect_pass "rh-registry-login: the to Red Hat job opens environment rh-<image> and passes its RH_REGISTRY_KEY" rh_env_job
+rh_login_check() { # dispatch-only, opens rh-<image>, logs in, pushes nothing
+  local f=.github/workflows/rh-login-check.yaml triggers
+  [ -f "$f" ] || { echo "$f is missing"; return 1; }
+  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
+  [ "$triggers" = 'workflow_dispatch:' ] &&
+    grep -qE '^    environment: rh-\$\{\{ inputs\.image \}\}$' "$f" &&
+    grep -q 'scripts/rh-registry-login.sh' "$f" &&
+    ! grep -qE 'docker push|copy-image|preflight-submit|cosign' "$f"
+}
+expect_pass "rh-login-check: dispatched by hand only, opens rh-<image>, logs in and pushes nothing" rh_login_check
+
 # ------------------------------------------------------ preflight-submit.sh
 # OUTWARD-FACING in real life; here a stub engine stands in for preflight and
 # prints STUB_OUT as its results. What is tested: the script's own decisions.
