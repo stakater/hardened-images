@@ -2,9 +2,13 @@
 # Log in to Red Hat's partner registry for one component:
 #   scripts/rh-registry-login.sh <component-id> [image-name]
 #
-# No secret is named per image (ADR-002 rev 7). The username is derived from
-# the component ID. The registry key comes from:
-#   RH_REGISTRY_KEYS: one secret, a JSON object keyed by component ID:
+# The username is derived from the component ID. The registry key comes from
+# (ADR-002 rev 15, story P.2j):
+#   RH_REGISTRY_KEY: this component's key alone, the secret of that name in
+#     the GitHub environment rh-<image name>, which the calling job opens.
+#   RH_REGISTRY_KEYS, read only when RH_REGISTRY_KEY is empty, until every
+#     hosted component has its environment: the old shared secret, a JSON
+#     object keyed by component ID:
 #     {"<component-id>": {"name": "<image name>", "key": "<registry key>"}}
 #   "name" is there so a person can read the secret. When it is present and the
 #   image name is given, they must match: that catches a key filed under the
@@ -34,8 +38,8 @@ IMAGE_NAME=${2:-}
 # ⚠️ From Red Hat's push instructions, as remembered. The first real login confirms it.
 USERNAME="redhat-isv-containers+$ID-robot"
 
-key=""
-if [ -n "${RH_REGISTRY_KEYS:-}" ]; then
+key=${RH_REGISTRY_KEY:-}
+if [ -z "$key" ] && [ -n "${RH_REGISTRY_KEYS:-}" ]; then
   printf '%s' "$RH_REGISTRY_KEYS" | jq -e 'type == "object"' >/dev/null 2>&1 || {
     echo "rh-registry-login: RH_REGISTRY_KEYS is not a JSON object of {\"<component-id>\": \"<key>\"}" >&2
     exit 1
@@ -66,7 +70,7 @@ if [ -n "${RH_REGISTRY_KEYS:-}" ]; then
 fi
 
 if [ -z "$key" ]; then
-  echo "rh-registry-login: no registry key for component $ID. Add it to the RH_REGISTRY_KEYS secret as \"$ID\": {\"name\": \"${IMAGE_NAME:-<image name>}\", \"key\": \"<registry key>\"} (docs/setup.md, step 6)." >&2
+  echo "rh-registry-login: no registry key for component $ID. Make the GitHub environment rh-${IMAGE_NAME:-<image name>}, limited to main, with the secret RH_REGISTRY_KEY holding this component's key (docs/setup.md, step 6b)." >&2
   exit 3
 fi
 
@@ -74,7 +78,7 @@ fi
 [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$key"
 
 if ! printf '%s' "$key" | "$ENGINE" login "$REGISTRY" -u "$USERNAME" --password-stdin >/dev/null 2>&1; then
-  echo "rh-registry-login: $REGISTRY refused the login for $USERNAME. Check the key held for $ID in RH_REGISTRY_KEYS." >&2
+  echo "rh-registry-login: $REGISTRY refused the login for $USERNAME. Check the key held for $ID: RH_REGISTRY_KEY in environment rh-${IMAGE_NAME:-<image name>} (or its entry in RH_REGISTRY_KEYS)." >&2
   exit 1
 fi
 echo "rh-registry-login: logged in to $REGISTRY as $USERNAME" >&2
