@@ -261,6 +261,24 @@ it, so that images blocked by those leftovers can be tested on OpenShift.*
 - **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
   janitor (`docs/references.md` §21).
 
+**Story P.2j — one Red Hat registry key per component, in its own GitHub environment** 🔨 *(approved by the owner 2026-12-08; Jira SA-10202; decision: ADR-002 rev 15; planning: [p2j-registry-key-per-component](planning/p2j-registry-key-per-component.md))*
+*As the factory team, I want each Red Hat-hosted component's registry key in
+its own place, so that the keys of 40 and more components fit, and a publish
+job can read only the key of the image it publishes.*
+- **Why:** the one shared secret `RH_REGISTRY_KEYS` passes GitHub's 48 KB
+  limit for one secret at about 40 components (owner, 2026-12-08).
+- **Shape:** environment `rh-<image>` holds secret `RH_REGISTRY_KEY`, limited
+  to `main`. The `to Red Hat` job opens that environment. A repository secret
+  per image was rejected: reading it by a computed name hands the job every
+  repository secret (zizmor `overprovisioned-secrets`). A dispatch-only
+  workflow logs in with one image's key and pushes nothing.
+- **Done:** the unit cases pass; after merge, the login check succeeds for
+  opencost, dex and prometheus with their environment keys, before the owner
+  makes the rest; `RH_REGISTRY_KEYS` is deleted once every hosted component
+  has its environment (follow-up).
+- **Prior art:** GitHub's environment secrets with deployment branch
+  policies; zizmor's `overprovisioned-secrets` audit (`docs/references.md`).
+
 **Story P.2g — the Red Hat state of an image is shown in four steps, the last one proven by a pull** 📝 *(raised by the owner 2026-12-06: "it is certified and pushed already on RH registry and it's published; maybe we should have two states for RH registry? 1. pushed? 2. published? published can be validated by the pipeline if I add credentials to log in to the registry")*
 *As a product team or customer choosing an image, I want the site to say how
 far each image has got with Red Hat (submitted, listed, pullable) and when

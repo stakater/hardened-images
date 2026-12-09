@@ -378,6 +378,7 @@ tests/                          # tests for the scripts and the checks
 .github/workflows/retest.yaml         # daily: test the newest published release of every image again, one job per image on kind and on OpenShift; an issue per image that fails
 .github/workflows/pyxis-probe.yaml    # manual: what Red Hat's API returns for a component, names only
 .github/workflows/rh-submit.yaml      # manual, OUTWARD-FACING: submit a tag already on GHCR to Red Hat (setup B)
+.github/workflows/rh-login-check.yaml # manual: log in to Red Hat's registry with one image's key, push nothing
 .github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
@@ -423,12 +424,12 @@ If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
 ### Setup and secrets
-Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, and a second only for Red Hat-hosted components. No secret is named per image:
+Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, plus one GitHub environment per Red Hat-hosted component. No repository secret is named per image:
 
 | Secret | Needed for | What |
 |---|---|---|
 | `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results and reads how a component is distributed |
-| `RH_REGISTRY_KEYS` | Only components Red Hat hosts (setup A) | One JSON object holding each such component's registry key, keyed by component ID |
+| `RH_REGISTRY_KEY`, in environment `rh-<image>` | Only components Red Hat hosts (setup A) | That component's registry key; the environment is limited to `main` (ADR-002 rev 15) |
 
 New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry key but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
