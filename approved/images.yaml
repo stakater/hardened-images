@@ -59,42 +59,49 @@ images:
     repository: ghcr.io/stakater/ubi/crossplane
     dmap:
       "sha256:d11f5cfc734b9efc5c8a40c90c0e984d6d00feebd0255db1f49a65bdfad4970b": ["v2.5.0-5"]
+      "sha256:8d4cca0cfc4b5ae89115d5b88d86db6828205fb4efd9f2ad39401cda9a858afc": ["v2.5.0-6"]
   - name: kcp
     purpose: kcp, the control plane SCO's workspaces run on. Started by kcp-operator, not by a chart.
     source: factory
     repository: ghcr.io/stakater/ubi/kcp
     dmap:
       "sha256:2dfe6b6819ff81e97a2c2118b99a46f62206b8aab0ac2ab0aa18754b7763cdcc": ["v0.33.6-6"]
+      "sha256:2991b184e3f776d35fd96a9a69aa907dfc9f7e5e49c16e1a70490f8641b6f52e": ["v0.33.6-7"]
   - name: kcp-operator
     purpose: Deploys and runs kcp from RootShard and Shard resources.
     source: factory
     repository: ghcr.io/stakater/ubi/kcp-operator
     dmap:
       "sha256:7fce24ba6c97bc3a0cf1bd8a2e459c48e8146dbcf7c4ab6622dcf7e6df2f657e": ["v0.10.3-2"]
+      "sha256:7deec150569bf59aee35840e1efba1df0d0de425c673e8959dbc7aa8a51bf70c": ["v0.10.3-3"]
   - name: etcd-druid
     purpose: Runs the etcd clusters kcp stores its data in.
     source: factory
     repository: ghcr.io/stakater/ubi/etcd-druid
     dmap:
       "sha256:283572403d12f420b90a1d1e290e3489d230e1c1bca8a311454e14fdf529eeeb": ["v0.39.2-6"]
+      "sha256:0bce73e68d17a9ac918ded8c3736a4fbe982552d9e4282a3550a24e715413079": ["v0.39.2-7"]
   - name: etcd-wrapper
     purpose: The etcd member etcd-druid runs. Started by etcd-druid, not by a chart.
     source: factory
     repository: ghcr.io/stakater/ubi/etcd-wrapper
     dmap:
       "sha256:3cfb55a6814ea43fd795bc472503a485111aa7721933f418e5dc72e1d288c1b5": ["v0.8.4-7"]
+      "sha256:3e5542f9d851dae9851b7f96e0f95c66210dc38af7815fd1649714a7638fdfca": ["v0.8.4-8"]
   - name: etcd-backup-restore
     purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
     source: factory
     repository: ghcr.io/stakater/ubi/etcd-backup-restore
     dmap:
       "sha256:896454b5e41cd23550eb6fbed4321c696f68d587edaf60a370050a57fc5befa4": ["v0.45.3-7"]
+      "sha256:fa8118bab78e98185b01f09f2e6ff44dd882627c26e92276f8df02bbe0d77c56": ["v0.45.3-8"]
   - name: cloudnative-pg
     purpose: PostgreSQL operator that runs SCO's databases. Also the init container of every PostgreSQL pod it starts.
     source: factory
     repository: ghcr.io/stakater/ubi/cloudnative-pg
     dmap:
       "sha256:ad94fc8ff2f2096f5e1dd1c0599de6ad53ebc6ea31ef64b2adc5e117e9e6e306": ["v1.30.2-1"]
+      "sha256:4cd674e0f9f9920f90fc1bb3d081db7ec2a4e93869e20ad603c9978b8a3bf11e": ["v1.30.2-3"]
   - name: openbao
     purpose: Secrets manager (the open-source Vault fork).
     source: factory
@@ -102,30 +109,35 @@ images:
     dmap:
       "sha256:e03c3837072b42dcbb8d095936b13c67754f29d68c2f6a0b7b960d0229c8faba": ["v2.7.3-5"]
       "sha256:396841da9cfa0d00fd612f311ca0fcce7cbe441f0017a49fb412461cbe55346d": ["v2.7.3-6"]
+      "sha256:dd22a307e5935e9283156120ab42833d6f32d71259fe6501822e5cb6902f63e6": ["v2.7.3-7"]
   - name: netbird-management
     purpose: NetBird control plane for SCO's private networks.
     source: factory
     repository: ghcr.io/stakater/ubi/netbird-management
     dmap:
       "sha256:8075724a8739f4cc2a2a22f91303c70ecf87b9acccd46d94da74606f41a72c5f": ["v0.84.0-7"]
+      "sha256:9e92df5dfccbbe5584e9f1d102fd74d9e20b490ec0d65f202d5b967be59c47ad": ["v0.84.0-8"]
   - name: netbird-signal
     purpose: NetBird signal server, which introduces peers to each other.
     source: factory
     repository: ghcr.io/stakater/ubi/netbird-signal
     dmap:
       "sha256:177644999b48704e5dee4e4b0bc0dab278cb6e55d4508207bb76abed4eafb379": ["v0.84.0-5"]
+      "sha256:5842a3f72045212cd2416f86d0dd6aeb6ce1f6f913001b8df92ec8dfba4df060": ["v0.84.0-6"]
   - name: netbird-relay
     purpose: NetBird relay, which carries traffic between peers that cannot reach each other directly.
     source: factory
     repository: ghcr.io/stakater/ubi/netbird-relay
     dmap:
       "sha256:5267f42e982726ffed52c4e2586554ccac953c172db2dc97163f9ac918beec0a": ["v0.84.0-5"]
+      "sha256:ef2cf997959ccfc001b665cf27e0ba2928d663a28ab8aaae3ad19b153bba72d9": ["v0.84.0-7"]
   - name: pushgateway
     purpose: Accepts metrics pushed by short-lived jobs.
     source: factory
     repository: ghcr.io/stakater/ubi/pushgateway
     dmap:
       "sha256:5913fed4a6abcfd2caba813eedb879921a99b1843ca3bc91a83ea53b40ac0313": ["v1.11.4-1"]
+      "sha256:5e50ab090d77f081bd719ea09efc4ce99cb3522996741b1230100e6cf473a578": ["v1.11.4-3"]
 
   - name: kubectl
     purpose: kubectl with bash, grep, sed and awk, for jobs and hooks that script against the Kubernetes API. The one image for what used oc (SA-9806); pulls without a login.
@@ -134,12 +146,14 @@ images:
     dmap:
       "sha256:1f024ac7df49104f3a002e47c40b70c2d7202296fd4dad169dc7bee7d7d5e5c5": ["v1.37.3-1"]
       "sha256:57ce8d4ee81b568a602fe80cea968a61b031ec934c21bbccd7d4be7148d42fc6": ["v1.37.3-2"]
+      "sha256:7d3274117580a4cea5611c5d2b90775eaf2a1a084d7d11dc8c4c2654e73cf523": ["v1.37.3-3"]
   - name: function-kcl
     purpose: Crossplane composition function that runs KCL programs, with its KCL engine built here (a Crossplane package, kind xpkg).
     source: factory
     repository: ghcr.io/stakater/ubi/function-kcl
     dmap:
       "sha256:10e70372175d4d01733b7120d8b81bc5fdbaa55f34ea0988b233e19e4c2a7025": ["v0.13.3-1"]
+      "sha256:592142eafd1add9a79a20a687d5040a9262c66f128401f82e7cab8df1273a1cd": ["v0.13.3-2"]
 
   - name: dex
     purpose: OpenID Connect provider that federates other identity providers. The payload tests log in through it; MTO's own themed Dex is to be built on it.
@@ -147,6 +161,8 @@ images:
     repository: ghcr.io/stakater/ubi/dex
     dmap:
       "sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675": ["v2.46.1-7"]
+      "sha256:692e5962d048be748b08b565f80256daba97fd6b1639fca8ba6b0adcf071a8d2": ["v2.46.1-9"]
+      "sha256:78c736c99fcf5f63a9e6ea3086dd09d3aea0ab36b97cd22e22c09db6abff4a25": ["v2.46.1-8"]
   - name: kube-state-metrics
     purpose: Exposes Prometheus metrics about Kubernetes objects. MTO runs it as a subchart of its Prometheus.
     source: factory
@@ -154,6 +170,7 @@ images:
     dmap:
       "sha256:781a731f3da942c328eab5c00d84e3e08b3bd361e099590ece780b494f96341e": ["v2.20.0-6"]
       "sha256:ec0d749c83f09f824d7dd3acea1bdd612b8e4346c6656d149a9c8d360dfd5ca4": ["v2.20.0-7"]
+      "sha256:dd1c3119f79f28fdba9de1364fe73bd2cf9ca5491d215fbc7b884ef54a477b6b": ["v2.20.0-8"]
   - name: prometheus
     purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
     source: factory
@@ -161,90 +178,146 @@ images:
     dmap:
       "sha256:80d806893864dffd45dedce2b4ec32048e4539491e9fdaf64b7f53d2ab193051": ["v3.16.0-8"]
       "sha256:816d4b879ede4f7dc4d8dc3fbf64a5f57994b499a0a1fe3b77272716a8630de6": ["v3.16.0-9"]
+      "sha256:113252fd2b9f2b07a0fff18ff91eb729352a39dbd082326e4f24e97924d856fc": ["v3.16.0-10"]
   - name: opencost
     purpose: OpenCost's exporter, the cost model. MTO deploys it. Needs a writable /var/configs (a writable root filesystem, or a volume there).
     source: factory
     repository: ghcr.io/stakater/ubi/opencost
     dmap:
       "sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45": ["v1.121.5-11"]
+      "sha256:83b3d6b5bc53aa458a9d07b97d41de53623087c5e1fe7ac237299490f2343e2e": ["v1.121.5-12"]
   - name: prometheus-config-reloader
     purpose: "prometheus-config-reloader rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/prometheus-config-reloader
     dmap:
       "sha256:81d6165f3645559260a6bc76695c2d227270c339353537459ff9ef53150fab61": ["v0.95.2-1"]
+      "sha256:13c610b194c53cd30eabcf6f3115b935ce2b475166934ac3d414cb3a54aa871b": ["v0.95.2-2"]
   - name: group-sync-operator
     purpose: "group-sync-operator rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/group-sync-operator
     dmap:
       "sha256:f6801ea5bb4be9d4b116969f569801d691a19a6b40e65d83e233c048444400b5": ["v0.1.3-1"]
+      "sha256:0f002435bd3e4b7d4a65bef978d4d5668d2ffde14dcd080103835c4ddcc4528c": ["v0.1.3-2"]
   - name: plugin-barman-cloud
     purpose: "CloudNativePG Barman Cloud plugin rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/plugin-barman-cloud
     dmap:
       "sha256:e43956d252fe8fbea0df6a72a421c211993a13a3aed1412c53d633ead47e3549": ["v0.16.0-1"]
+      "sha256:90992b16f9de90daf3bb377afe09962e3a1366d311d9792cb6e71b5603f3f909": ["v0.16.0-2"]
   - name: kube-rbac-proxy
     purpose: "kube-rbac-proxy rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/kube-rbac-proxy
     dmap:
       "sha256:6926a92bc8ef8a52482177d9c30945261b7c8c13a483541b64f4380dd8219738": ["v0.23.1-1"]
+      "sha256:1925bb7ff744cbc5268d49361003955d69e9268851b8e6e01e89991b7d98b328": ["v0.23.1-2"]
   - name: vector
     purpose: "Vector, the observability data pipeline, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/vector
     dmap:
       "sha256:0eb36c9dfba61ae61829d65c92aebf8629e8d03ac9e73029fb486d24dcc20cf2": ["v0.63.0-1"]
+      "sha256:33857c2c0eab705138444e2e08d8d57894d37f561d1b6fc2acec3d842edce7c5": ["v0.63.0-2"]
   - name: stunner-gateway-operator
     purpose: "STUNner gateway operator rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/stunner-gateway-operator
     dmap:
       "sha256:4125b8d3598d12998bff7d3fb25e13cab30a42c985443a791385a8d72cc8ebd2": ["v2.0.2-1"]
+      "sha256:f26a8c30640deaa657382d3bcc1127e56ee08453ad7d8bf160049b5b0e5edeb9": ["v2.0.2-2"]
   - name: stunnerd
     purpose: "stunnerd, the STUNner TURN media gateway, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/stunnerd
     dmap:
       "sha256:64912ab285267b1b6b50f06a696b044c6f0de2dae6f753eb8647265daef67e24": ["v2.0.2-1"]
+      "sha256:1b39b455acbe096f8127e2080f4a4ecb311b8258821b38dc79ff07e161dfef9e": ["v2.0.2-2"]
   - name: traefik
     purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/traefik
     dmap:
       "sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4": ["v3.8.0-1"]
+      "sha256:1ca941c35b99ad952867f1549fe88e04e461297b46ecd7a6258fbef4767b17ec": ["v3.8.0-2"]
   - name: cert-manager-cainjector
     purpose: "cert-manager CA injector rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/cert-manager-cainjector
     dmap:
       "sha256:988582a6a21e8d7ff8abee866acf5e64b40d00192e711a4576367ddd37b9067e": ["v1.21.3-1"]
+      "sha256:3947ebb1aad7f59012da0b29eca89228fe0724f56a2daa1169e2262c49824452": ["v1.21.3-2"]
   - name: cert-manager-controller
     purpose: "cert-manager controller rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/cert-manager-controller
     dmap:
       "sha256:f3c745da53a9fb0dc78e41fdba6664b79e681a8ba3001cd6527490d6bec13dd1": ["v1.21.3-1"]
+      "sha256:85979342bafb806c55fd78ba3a3616211e9139d9c543b6e03e52806816a81396": ["v1.21.3-2"]
   - name: cert-manager-webhook
     purpose: "cert-manager webhook rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/cert-manager-webhook
     dmap:
       "sha256:93807e437a232d5771167cd9e2a31dcb6d662f41bc94042e9993f58219e2b4d1": ["v1.21.3-1"]
+      "sha256:8230026df120a002fe788131733c26b93530a02c5cedf8a023da8918111f2421": ["v1.21.3-2"]
   - name: openbao-plugin-kms-aws
     purpose: "OpenBao's AWS KMS plugin (awskms seal), rebuilt from source on Red Hat UBI, for an init container to copy"
     source: factory
     repository: ghcr.io/stakater/ubi/openbao-plugin-kms-aws
     dmap:
       "sha256:99d300939e520dae3f744446aedc25029a8ef432c76d0bb3297aac2becffa5ea": ["kms-aws-v0.1.1-2"]
+      "sha256:c503d59e85584ffd36dba1afc7e18406b8f4dcba1790403c7b131bfbbfa21eb0": ["kms-aws-v0.1.1-3"]
   - name: netbird-dashboard
     purpose: "NetBird dashboard rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/netbird-dashboard
     dmap:
       "sha256:9025d39c0d66c5f051614f29ee4533e512e00d392cb34849a84734a094bc9d5d": ["v2.100.0-1"]
+  - name: external-secrets
+    purpose: "External Secrets Operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/external-secrets
+    dmap:
+      "sha256:b741d5f8e9d8c76d91c7adc9d822142f5c6209c709d3e60663ba64697ff287a8": ["v2.15.0-2"]
+  - name: function-auto-ready
+    purpose: "Crossplane function-auto-ready rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-auto-ready
+    dmap:
+      "sha256:354ad92dc1e73f49d6fc03fa1121e9b3b570df2e6ba1e037ed0e2fb71c31f484": ["v0.7.5-6"]
+  - name: function-environment-configs
+    purpose: "Crossplane function-environment-configs rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-environment-configs
+    dmap:
+      "sha256:5bedb293eaf99fdf3d37e8341a5b771819e85182aa01095b878f8a0d3d72d72e": ["v0.9.3-6"]
+  - name: provider-helm
+    purpose: "Crossplane provider-helm rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-helm
+    dmap:
+      "sha256:e75978d0c6b6082eda4f1a30981ec678d5a54e876bad928f8b3afb9811cd48ce": ["v1.5.0-5"]
+  - name: provider-keycloak
+    purpose: "Crossplane provider-keycloak rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-keycloak
+    dmap:
+      "sha256:9963808e9dd7c3962a46cc38fdb8ebb0452be7db6ab903ae6c2f77fec2fae749": ["v3.3.0-6"]
+  - name: provider-kubernetes
+    purpose: "Crossplane provider-kubernetes rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-kubernetes
+    dmap:
+      "sha256:12533e58c7e4793967970488ac59bb37ec65bd902b19e3e0535e7f5172da265e": ["v1.4.1-5"]
+  - name: provider-vault
+    purpose: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-vault
+    dmap:
+      "sha256:a35c87a5ddf253f11a15d80da55614b06560db758a1bf8a5e904b57e5974a204": ["v4.1.1-6"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
