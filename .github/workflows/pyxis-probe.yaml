@@ -3,7 +3,7 @@
 # (scripts/pyxis-probe.sh).
 #
 # Why: to find out whether the API hands out a component's registry
-# credentials given the shared API key. If it does, RH_REGISTRY_KEYS is not
+# credentials given the shared API key. If it did, the per-component keys were not
 # needed and the repository holds one Red Hat secret in total (ADR-002 rev 7).
 name: pyxis-probe
 
