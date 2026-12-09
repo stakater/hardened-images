@@ -2342,6 +2342,33 @@ secret_reads_repo() {
 }
 expect_pass "rule 3: no test or smoke script reads a secret outside the test's own namespace" secret_reads_repo
 
+# A script that runs on the OpenShift runner never bind-mounts a file into a
+# container: the runner's container engine cannot see the runner's files, so
+# a missing source path is mounted as an empty directory (SA-10174: crane read
+# xpkg-smoke's image.tar as an empty OCI layout). Copy with "$ENGINE cp", as
+# lib.sh's pinned_binary and bats.sh do.
+no_bind_mounts() { # <file>...: fails naming each bind mount
+  local hits
+  # -v/--volume <host>:/<path>, or --mount with a source: not awk -v or grep -v.
+  hits=$(grep -HnE -- '(^|[[:space:]])((-v|--volume)([[:space:]]+|=)"?[^[:space:]]*:/|--mount([[:space:]]+|=)[^[:space:]]*(src|source)=)' "$@") || true
+  [ -z "$hits" ] || {
+    printf 'bind mount on the OpenShift runner (copy with the engine'"'"'s cp instead):\n%s\n' "$hits"
+    return 1
+  }
+}
+runner_side_files() {
+  find images/*/functional images/*/smoke -type f 2>/dev/null
+  ls scripts/smoke-test.sh scripts/smoke-openshift.sh scripts/smoke-sweep.sh scripts/xpkg-smoke*.sh \
+    scripts/functional-*.sh scripts/bats.sh scripts/retest-image.sh scripts/retest-openshift.sh
+}
+# shellcheck disable=SC2016 # a line of a script under check
+printf '"$ENGINE" run --rm -v "$work/image.tar:/image.tar:ro" img push /image.tar\n' >"$TMP/bind-mount.sh"
+expect_fail "runner: a bind mount in a script on the OpenShift runner is refused" "bind-mount.sh:1" \
+  no_bind_mounts "$TMP/bind-mount.sh"
+# shellcheck disable=SC2046 # one argument per file; no spaces in paths
+expect_pass "runner: no script on the OpenShift runner bind-mounts a file into a container" \
+  no_bind_mounts $(runner_side_files | sort -u)
+
 # ----------------------------------------------------- cluster-hygiene.sh
 # Story P.2i (SA-10168): what earlier runs of ours left on the dedicated
 # OpenShift test cluster, and what is dead there, listed with a reason each;
