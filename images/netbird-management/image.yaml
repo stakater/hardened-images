@@ -88,9 +88,12 @@ test:
 # through the embedded SQLite, the part that needs cgo.
 
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, created by the owner (ID given
+  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
+  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f514983c800de0e729d
+  # with this component's key, RH_REGISTRY_KEY in environment rh-netbird-management
+  # (checked with rh-login-check on 2026-12-09).
+  componentId: "6b154f514983c800de0e729d"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-28 for the images added that day: a rebuild of open-source software

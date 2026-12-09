@@ -72,9 +72,12 @@ smoke:
   path: /-/ready
 
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, created by the owner (ID given
+  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
+  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154ec68d6ae85d2a5ee54e
+  # with this component's key, RH_REGISTRY_KEY in environment rh-pushgateway
+  # (checked with rh-login-check on 2026-12-09).
+  componentId: "6b154ec68d6ae85d2a5ee54e"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-02: a rebuild of Apache-2.0 software on UBI.
