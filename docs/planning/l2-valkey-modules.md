@@ -33,7 +33,7 @@ certified build.
   Valkey's header: ✅ Fine in `docs/licences-tldr.md`, no sign-off needed.
   Compiled-in third-party code: Apache-2.0 (gRPC, Abseil, HighwayHash, hnswlib,
   SimSIMD), BSD-3 (protobuf, re2, GoogleTest, Snowball), MIT (c-ares,
-  rapidjson), all ✅ Fine; **⚠️ three licences are not on the tl;dr's lists:**
+  rapidjson), all ✅ Fine; **three licences were not on the tl;dr's lists (classified ✅ Fine by the owner, 2026-12-09):**
   the ICU/Unicode-3.0 licence (ICU 76.1, vendored in valkey-search), the zlib
   licence (gRPC's zlib) and CC0-1.0/BSD-2 (HdrHistogram_c, vendored). All
   three are permissive; a person classifies them (Human steps). rapidjson's
@@ -727,20 +727,17 @@ restricted pod security", not "works on OpenShift".
 
 ## Human steps and outward-facing actions
 
-- **Licence classification** (a person at Stakater): ICU/Unicode-3.0, zlib and
-  CC0-1.0/BSD-2 into `docs/licences-tldr.md`'s groups (all permissive). The
-  modules' own BSD-3-Clause needs no sign-off.
-- **GHCR visibility** (owner): whether `staging.visibility: public` is set for
-  each image; Reloader Enterprise's customers pull it, so private would need
-  pull credentials. Not set by the implementer.
+- **Licence classification:** done, owner 2026-12-09: ICU/Unicode-3.0, Zlib
+  and CC0-1.0/BSD-2 are ✅ Fine (`docs/licences-tldr.md`). The modules' own
+  BSD-3-Clause needs no sign-off.
+- **GHCR visibility:** done, owner 2026-12-09: `staging.visibility: public`
+  for both images.
 - **Upstream issues** (a person opens them; read valkey-io's CONTRIBUTING and
   AI policy first): valkey-json, link libstdc++ statically as valkey-search
   does, so it loads into servers without libstdc++ (Red Hat's); valkey-search,
   pin GoogleTest and HighwayHash by commit instead of branch.
-- **ADR-003 revision 11** (decision 14: C/C++ as an image's main language;
-  submodules as `submoduleOf` extra sources; `prefetch: '[]'`; the compiled-in
-  sources SBOM, or the gap the owner accepts): accepted by PR review before
-  the implementing change merges.
+- **ADR-003 revision 11** (decision 14) and **ADR-008 revision 4**
+  (decision 8): accepted by the owner 2026-12-09, written into the ADRs.
 - **Merging** (publishes): the owner.
 - **Partner Connect components** for both images: later, by a person; the
   `componentId` stays the placeholder until then.

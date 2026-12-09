@@ -1,6 +1,6 @@
 # ADR-008: Supply-chain evidence: SBOM, signatures, provenance, CVE exceptions
 
-- **Status:** Proposed revision 4, 2026-12-07 (decision 8: the gate sees C/C++ compiled into a shared object through a sources list the image carries; story L.2, owner's decision of 2026-12-07 on question 6, Jira SA-10104). Revision 3 (accepted 2026-11-28, decision 4: two scanners) and earlier revisions are in `archive/`. The owner accepts this revision by merging the pull request that implements it.
+- **Status:** Accepted. Revision 4, 2026-12-07, accepted by the owner 2026-12-09 (decision 8: the gate sees C/C++ compiled into a shared object through a sources list the image carries; story L.2, owner's decision of 2026-12-07 on question 6, Jira SA-10104). Revision 3 (accepted 2026-11-28, decision 4: two scanners) and earlier revisions are in `archive/`.
 - **References:** Chainguard (SBOM + SLSA attestations on every image, signed with Sigstore); Iron Bank VAT (justified findings); Konflux/Hermeto dependency SBOMs; an SBOM file inside the image for what no scanner can read from a binary (see `docs/references.md` §1, §4, §5, §23)
 
 ## Decision
