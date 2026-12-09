@@ -90,14 +90,8 @@ test:
   command: ["/tmp/"]
   version:
     none: >-
-      A module has no command line. The functional test (step 1 of story L.2)
-      checks that MODULE LIST reports the module's version.
-  functionalWaiver:
-    reason: >-
-      Story L.2 step 0 (the spike) builds the module and loads it into Red
-      Hat's Valkey (smoke/deploy.sh); the functional test of JSON.SET and
-      JSON.GET, with its control, is the story's next step.
-    until: "2027-01-05"
+      A module has no command line. The functional test checks that MODULE
+      LIST reports the module's version.
 
 # Smoke test: smoke/deploy.sh runs Red Hat's Valkey (VALKEY_IMAGE in
 # tools.env) as a pod under restricted pod security, with this image as its

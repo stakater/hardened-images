@@ -131,7 +131,10 @@ jobs:
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.stacks) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 45 minutes for every stack but valkey-modules: it builds valkey-search,
+    # whose gRPC and LTO link take about 67 minutes (story L.2, ADR-003
+    # decision 13 (d), as build-certify.yaml gives the image itself).
+    timeout-minutes: ${{ matrix.dir == 'stacks/valkey-modules' && 240 || 45 }}
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
