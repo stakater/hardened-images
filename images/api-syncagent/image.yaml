@@ -46,8 +46,13 @@ redhat:
   # Partner Connect container component (fill after creating the component,
   # as Red Hat-hosted: ADR-002)
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-# Staged to ghcr.io/stakater/ubi/api-syncagent, private by default. To make it public,
-# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-09: a rebuild of Apache-2.0 software on UBI, which may be
+# redistributed. Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
 consumers:
   - stakater-cloud-orchestrator # SCO, which runs kcp; stated by the owner 2026-12-09
 deviations:
