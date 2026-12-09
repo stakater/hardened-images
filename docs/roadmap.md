@@ -261,7 +261,7 @@ it, so that images blocked by those leftovers can be tested on OpenShift.*
 - **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
   janitor (`docs/references.md` §21).
 
-**Story P.2j — one Red Hat registry key per component, in its own GitHub environment** 🔨 *(approved by the owner 2026-12-08; Jira SA-10202; decision: ADR-002 rev 15; planning: [p2j-registry-key-per-component](planning/p2j-registry-key-per-component.md))*
+**Story P.2j — one Red Hat registry key per component, in its own GitHub environment** ✅ *(approved by the owner 2026-12-08; Jira SA-10202; decision: ADR-002 rev 15; planning: [p2j-registry-key-per-component](planning/p2j-registry-key-per-component.md))*
 *As the factory team, I want each Red Hat-hosted component's registry key in
 its own place, so that the keys of 40 and more components fit, and a publish
 job can read only the key of the image it publishes.*

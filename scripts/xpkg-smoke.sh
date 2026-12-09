@@ -104,14 +104,16 @@ kubectl -n "$NS" wait --for=condition=Ready pod/xpkg-smoke-registry --timeout="$
 
 work=$(mktemp -d)
 pf_pid=""
+push_cid=""
 cleanup() {
   [ -z "$pf_pid" ] || kill "$pf_pid" >/dev/null 2>&1 || true
+  [ -z "$push_cid" ] || "$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 "$ENGINE" save "$IMAGE" -o "$work/image.tar"
-chmod 0644 "$work/image.tar"
+chmod 0644 "$work/image.tar" # docker cp keeps the mode; crane may not run as root
 # All interfaces, so the crane container can reach the forwarded port through
 # the host. The port is chosen by kubectl and read from its output.
 kubectl -n "$NS" port-forward --address 0.0.0.0 pod/xpkg-smoke-registry :5000 >"$work/pf.log" 2>&1 &
@@ -127,12 +129,21 @@ done
   cat "$work/pf.log" >&2
   exit 1
 }
-"$ENGINE" run --rm --add-host=host.docker.internal:host-gateway -v "$work/image.tar:/image.tar:ro" \
-  "$CRANE_IMAGE" push --insecure /image.tar "host.docker.internal:$port/stakater/$NAME:$VERSION" >/dev/null 2>"$work/push.log" || {
+# The image goes into crane's container by copy, not a bind mount: on the
+# OpenShift runner the container engine cannot see the runner's files, and a
+# path it cannot see is mounted as an empty directory (SA-10174).
+if ! {
+  push_cid=$("$ENGINE" create --add-host=host.docker.internal:host-gateway \
+    "$CRANE_IMAGE" push --insecure /image.tar "host.docker.internal:$port/stakater/$NAME:$VERSION" 2>"$work/push.log") &&
+    "$ENGINE" cp "$work/image.tar" "$push_cid:/image.tar" 2>>"$work/push.log" &&
+    "$ENGINE" start -a "$push_cid" >/dev/null 2>>"$work/push.log"
+}; then
   echo "xpkg-smoke: could not push the image to the registry in the cluster" >&2
   cat "$work/push.log" >&2
   exit 1
-}
+fi
+"$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
+push_cid=""
 kill "$pf_pid" >/dev/null 2>&1 || true
 wait "$pf_pid" 2>/dev/null || true
 pf_pid=""

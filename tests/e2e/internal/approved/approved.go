@@ -21,9 +21,10 @@ type list struct {
 	} `json:"images"`
 }
 
-// Image returns the named entry's repository at its approved digest
-// ("repo@sha256:..."). If the entry approves several digests it is an error:
-// a test must say which one it means.
+// Image returns the named entry's repository at its newest approved digest
+// ("repo@sha256:..."): the one whose highest tag is highest by version and
+// release number, as scripts/approved.sh newest picks it. Each publish adds a
+// digest, so an entry approves several, and a test runs the newest.
 //
 // E2E_IMAGE_<NAME> (upper case, dashes as underscores) overrides it. That is
 // only for showing a test fails against a broken image (ADR-010 decision 10).
@@ -44,15 +45,62 @@ func Image(name string) (string, error) {
 		if e.Name != name {
 			continue
 		}
-		digests := make([]string, 0, len(e.Dmap))
-		for d := range e.Dmap {
-			digests = append(digests, d)
+		d := newest(e.Dmap)
+		if d == "" {
+			return "", fmt.Errorf("%s approves no digest", name)
 		}
-		sort.Strings(digests)
-		if len(digests) != 1 {
-			return "", fmt.Errorf("%s approves %d digests; name the one the test means", name, len(digests))
-		}
-		return e.Repository + "@" + digests[0], nil
+		return e.Repository + "@" + d, nil
 	}
 	return "", fmt.Errorf("%s is not on the approved list", name)
 }
+
+// newest returns the digest whose highest tag is highest in version order
+// (numbers compared as numbers), or "" for an empty map.
+func newest(dmap map[string][]string) string {
+	best, bestTag := "", ""
+	digests := make([]string, 0, len(dmap))
+	for d := range dmap {
+		digests = append(digests, d)
+	}
+	sort.Strings(digests) // a tie goes the same way every run
+	for _, d := range digests {
+		for _, tag := range dmap[d] {
+			if best == "" || versionLess(bestTag, tag) {
+				best, bestTag = d, tag
+			}
+		}
+	}
+	return best
+}
+
+// versionLess orders tags as sort -V does for ours ("v1.30.2-3"): runs of
+// digits compare as numbers, anything else byte by byte.
+func versionLess(a, b string) bool {
+	for a != "" && b != "" {
+		ra, rb := run(a), run(b)
+		if isDigit(ra[0]) && isDigit(rb[0]) {
+			na, nb := strings.TrimLeft(ra, "0"), strings.TrimLeft(rb, "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+		} else if ra != rb {
+			return ra < rb
+		}
+		a, b = a[len(ra):], b[len(rb):]
+	}
+	return len(a) < len(b)
+}
+
+// run is the leading run of digits, or of non-digits, of a non-empty string.
+func run(s string) string {
+	i := 1
+	for i < len(s) && isDigit(s[i]) == isDigit(s[0]) {
+		i++
+	}
+	return s[:i]
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
