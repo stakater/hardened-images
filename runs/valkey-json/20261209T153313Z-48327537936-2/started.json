@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796830393,
+  "image": "valkey-json",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/valkey-json@sha256:81613d3a2d0247bd099482def931ec47467d3e85c8795b88cd9d5faaf9018583",
+  "tag": "1.1.0-1",
+  "commit": "2bfcf14238a021529f4081a87c5e9f4899d49524",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48327537936"
+}
