@@ -831,6 +831,20 @@ are built; the build itself moves unchanged into `images/valkey`.
   CI timeouts by name (moved to `images/valkey`). Their GHCR tags stay;
   nothing is deleted from GHCR. Neither was on the approved list.
 
+### The CVE gate on a Hummingbird base (⚠️ open, 2026-12-09)
+
+Scanned locally with the pinned scanners, `hi/valkey:9.2.1` by digest:
+trivy 0.76.2 says "Detected OS family=none", "Unsupported os" and scans no
+package of the base (exit 0, "Not scanned"); grype v0.122.1 detects
+`hummingbird` 20251124 (`idLike` fedora, redhat), matches 7 vulnerabilities
+in `filesystem`, `glibc`, `glibc-common`, none fixed, so `--only-fixed
+--fail-on high` passes. The gate is unchanged, but for this image's base
+only grype looks; both still look at the modules' compiled-in sources. Not
+fixed here (it is a change to `scan-image.sh` for every `hi/` base, a
+decision for the owner): the options are to fail the gate when a scanner
+cannot identify the OS, to accept grype alone for `hi/` bases in ADR-008, or
+to wait for trivy to support Hummingbird.
+
 ### Trade-offs, accepted by the owner
 
 - One tag for three versions: `9.2.1-<release>` says the server's; the
