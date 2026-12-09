@@ -23,7 +23,7 @@ RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
 .PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved e2e test \
         test-result \
-	build test-image scan preflight image test-hermetic publish-rehearsal smoke smoke-openshift test-smoke stack site
+	build test-image scan preflight image test-hermetic test-gate publish-rehearsal smoke smoke-openshift test-smoke stack site
 
 verify: lint check-renovate check-images check-tools check-approved check-public test ## run every check
 	@echo "verify: all checks passed"
@@ -135,6 +135,9 @@ scan: ## SBOMs + CVE gate (fixable CRITICAL and HIGH)
 
 test-hermetic: ## prove a build step cannot reach the network
 	ENGINE=$(ENGINE) scripts/test-hermetic.sh
+
+test-gate: ## prove the CVE gate sees compiled-in C/C++ (real scanners; zlib v1.3 must fail, v1.4 pass)
+	ENGINE=$(ENGINE) scripts/test-gate.sh
 
 publish-rehearsal: ## release numbering and push against a throwaway local registry
 	ENGINE=$(ENGINE) scripts/publish-rehearsal.sh $(REF) $(IMAGE_DIR)

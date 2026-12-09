@@ -25,6 +25,9 @@ rm -rf "$CTX"
 mkdir -p "$CTX"
 "$ROOT/scripts/fetch-source.sh" "$DIR" "$CTX/src"
 "$ROOT/scripts/prefetch.sh" "$DIR" "$CTX"
+# The compiled-in sources list (ADR-008 rev 4), when there are any: the
+# Containerfile copies sources.spdx.json to /usr/share/<name>/.
+"$ROOT/scripts/sources-sbom.sh" "$DIR" "$CTX/sources.spdx.json" >&2
 cp "$DIR/Containerfile" "$CTX/Containerfile"
 
 # What built it, when, and on what base (ADR-009). The commit is this

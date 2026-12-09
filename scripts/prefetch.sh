@@ -28,6 +28,24 @@ CTX=$(cd "$CTX" && pwd)
 PREFETCH=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.build.prefetch // ""' <"$DIR/image.yaml") || die "could not read $DIR/image.yaml"
 [ -n "$PREFETCH" ] || die "$DIR/image.yaml has no build.prefetch"
 
+# '[]' (story L.2): every input is a pinned source (build.extraSources), so
+# there is nothing to prefetch. Hermeto refuses an empty list ("at least one
+# package must be defined", 0.64.0), so it does not run; the steps after this
+# one still find a dependency SBOM (with no packages) and an environment file.
+if printf '%s' "$PREFETCH" | jq -e '. == []' >/dev/null 2>&1; then
+  mkdir -p "$CTX/hermeto-output"
+  jq -n --arg name "$(basename "$DIR")" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+    spdxVersion: "SPDX-2.3", dataLicense: "CC0-1.0", SPDXID: "SPDXRef-DOCUMENT",
+    name: ("prefetched dependencies of " + $name + ": none"),
+    documentNamespace: ("https://github.com/stakater/hardened-images/prefetch/" + $name + "/" + $created),
+    creationInfo: { created: $created, creators: ["Tool: scripts/prefetch.sh"] },
+    packages: [], relationships: [] }' >"$CTX/hermeto-output/bom.json"
+  : >"$CTX/hermeto.env"
+  rm -rf "$CTX/src/.git"
+  echo "prefetch: nothing to prefetch (build.prefetch is '[]'); empty dependency SBOM in $CTX/hermeto-output" >&2
+  exit 0
+fi
+
 hermeto() { "$ENGINE" run --rm -v "$CTX:$CTX" -w "$CTX" "$HERMETO_IMAGE" "$@"; }
 
 # SPDX, to match the image SBOM (ADR-008 §1). Hermeto's default is CycloneDX.

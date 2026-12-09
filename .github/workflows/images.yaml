@@ -17,6 +17,7 @@ on:
       - .github/workflows/images.yaml
       - .github/workflows/build-certify.yaml
       - tests/fixtures/network/**
+      - tests/fixtures/gate-zlib/**
       - tests/fixtures/smoke-*/**
 
 permissions:
@@ -79,6 +80,21 @@ jobs:
           persist-credentials: false
       - run: make test-hermetic
 
+  # ADR-008 rev 4 (story L.2): the gate fails an image whose compiled-in
+  # sources list has zlib v1.3, and passes one with v1.4. Real scanners.
+  gate-selftest:
+    name: the CVE gate sees compiled-in sources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - run: make test-gate
+
   smoke-selftest:
     name: the smoke test can fail
     runs-on: ubuntu-24.04
@@ -115,7 +131,10 @@ jobs:
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.stacks) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 45 minutes for every stack but valkey-modules: it builds valkey-search,
+    # whose gRPC and LTO link take about 67 minutes (story L.2, ADR-003
+    # decision 13 (d), as build-certify.yaml gives the image itself).
+    timeout-minutes: ${{ matrix.dir == 'stacks/valkey-modules' && 240 || 45 }}
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:

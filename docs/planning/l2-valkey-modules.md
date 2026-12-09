@@ -33,7 +33,7 @@ certified build.
   Valkey's header: ✅ Fine in `docs/licences-tldr.md`, no sign-off needed.
   Compiled-in third-party code: Apache-2.0 (gRPC, Abseil, HighwayHash, hnswlib,
   SimSIMD), BSD-3 (protobuf, re2, GoogleTest, Snowball), MIT (c-ares,
-  rapidjson), all ✅ Fine; **⚠️ three licences are not on the tl;dr's lists:**
+  rapidjson), all ✅ Fine; **three licences were not on the tl;dr's lists (classified ✅ Fine by the owner, 2026-12-09):**
   the ICU/Unicode-3.0 licence (ICU 76.1, vendored in valkey-search), the zlib
   licence (gRPC's zlib) and CC0-1.0/BSD-2 (HdrHistogram_c, vendored). All
   three are permissive; a person classifies them (Human steps). rapidjson's
@@ -462,6 +462,232 @@ The server image (Red Hat's, untouched); the pipeline's gates; Go and Rust
 images; `fetch-source.sh`'s behaviour for every existing entry (no
 `submoduleOf`, same checks); Hermeto and its pin.
 
+## Spike results (step 0), 2026-12-07
+
+Branch `feat/l2-valkey-modules-spike`, draft PR (link in the roadmap's L.2
+entry once open). Built in CI only (`images.yaml`); the local machine is an
+Apple Silicon Mac and the gRPC build is far too slow under emulation. Local
+work: `make verify`, `scripts/fetch-source.sh` for both images, the scanner
+fixtures below, and the module check on upstream's `libjson.so`.
+
+Evidence: PR #291, images workflow run
+[47820796117](https://github.com/stakater/hardened-images/actions/runs/47820796117);
+valkey-json job
+[146634664483](https://github.com/stakater/hardened-images/actions/runs/47820796117/job/146634664483),
+valkey-search job
+[146634664786](https://github.com/stakater/hardened-images/actions/runs/47820796117/job/146634664786).
+
+| Question | Answer | Evidence |
+|---|---|---|
+| 1. Toolchain | `gcc:14-bookworm` (pinned digest) builds valkey-json offline, and its `libstdc++.a` works in a shared object: with `-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL` the module needs only `ld-linux-x86-64.so.2 libc.so.6 libm.so.6`, no `GLIBCXX_`/`CXXABI_` symbol undefined, newest glibc `GLIBC_2.36` (≤ the server's 2.43). UBI fallback not needed for valkey-json | json job: "shared libraries needed: …", "newest glibc symbol version needed: GLIBC_2.36" |
+| 2. CMake | v3.31.12 from `_sources/cmake`, bootstrapped in the tools stage in 494 s (8 min) on the 4-core runner; `cmake --version` checked | json job, step `#11 DONE 494.3s` |
+| 4. Shared-library needs, and loading | valkey-json: as row 1. Red Hat's Valkey 9.2.1, as the smoke pod's container (restricted pod security, UID 1000680000, read-only root, no internet), loads it from the init container's copy: "Module 'json' loaded from /usr/lib64/valkey/modules/libjson.so (version 10100)"; `MODULE LIST` shows `json` 10100 (so 1.1.0 encodes as 10100) | json job, smoke step |
+| 5. Time and size (valkey-json) | Whole job 13 min (12:38–12:51), of which CMake 8 min and the module about 10 s. `libjson.so` 7.85 MB built, 2.1 MB stripped (upstream's 6.2 MB). The image is UBI minimal plus that file | json job |
+
+Upstream's `rapidjson` and Valkey header switches work as documented: the
+configure log says "Offline build: skipping Valkey source clone", and the
+build had `--network=none`. `test-image`, the smoke test, preflight's
+checks and the scan ran green for valkey-json; the scan's pass covers UBI's
+packages only (question 6).
+
+valkey-search, same run (job 146634664786, green, 12:44–13:51):
+
+| Question | Answer | Evidence |
+|---|---|---|
+| 1. Toolchain | The same `gcc:14-bookworm` builds gRPC, GoogleTest, HighwayHash, ICU and the module offline; `libssl-dev` 3.0 links. UBI fallback not needed | search job, build step |
+| 2. CMake | Same pin, 661 s to bootstrap on that runner | `#11 DONE 660.9s` |
+| 3. gRPC with five submodules | **Yes.** gRPC v1.70.1 configured and installed with only abseil-cpp, protobuf, re2, c-ares and zlib fetched (each checked against gRPC's gitlink by `fetch-source.sh`), `-DgRPC_DOWNLOAD_ARCHIVES=OFF`, under `--network=none`. protobuf v29.0's own submodules were not needed; no target read the empty `envoy-api`, `googleapis`, `xds`, `opencensus-proto` or `protoc-gen-validate` (the ⚠️ in the design resolved). `grpc_cpp_plugin` and `protoc` installed into `/opt/valkey-search-deps`, and upstream's `-DWITH_SUBMODULES_SYSTEM=ON` path found them | "gRPC built in 2360s", "dependencies built in 2381s" |
+| 4. Shared-library needs, and loading | `libsearch.so` needs `ld-linux-x86-64.so.2 libc.so.6 libcrypto.so.3 libgcc_s.so.1 libm.so.6 libssl.so.3`, newest `GLIBC_2.36`, no libstdc++ symbol undefined (no `libsystemd.so.0`, unlike upstream's). Upstream's own post-build check passed ("371 static initializers deferred, 1 left at load time", "check_module_allocators: OK"). Red Hat's Valkey loads it alone: "Module 'search' loaded … (version 66304)"; `MODULE LIST` shows `search` 66304 | search job, build and smoke steps |
+| 5. Time and size | Whole job **67 min** on a 4-core runner (CMake 11, gRPC and deps 40, ICU 2.7, module with its LTO link 9.3), so the 45-minute default would not do: the 240-minute timeout for `images/valkey-search` by name stays (ADR-003 decision 13 (d)). `libsearch.so` 245 MB built (DWARF 5, as upstream's 243 MB), **59.5 MB** stripped of debug information | search job timestamps; `ls -l` in the build step |
+
+Smoke under restricted pod security with no route to the internet passed for
+both. Not yet shown: the two modules together (the stack test), JSON
+documents in search, the functional tests and their controls (story L.2's
+next steps); any OpenShift run.
+
+
+### Question 6: the CVE gate does not see compiled-in C/C++. Decided: option 1 below, built
+
+**Decision (owner, 2026-12-07, Jira SA-10104): option 2 of the list below**
+(numbered "option 1" in the owner's message: make the gate see it). Built
+on this branch and recorded as ADR-008 proposed revision 4 (decision 8); the
+evidence and what is still not seen are under "Built" at the end of this
+section. The findings that led to it, as they stood before the decision:
+
+What was tried, 2026-12-07, with
+the pinned scanners (`tools.env`: syft v1.57.2, grype v0.122.1, trivy
+0.76.2), on a UBI-minimal image (the pinned `UBI_MINIMAL_IMAGE`) carrying one
+SPDX 2.3 file at `/usr/share/q6/sources.spdx.json` with zlib 1.3:
+
+| Fixture package | `trivy image` as `scan-image.sh` runs it | `grype docker-archive:` as `scan-image.sh` runs it |
+|---|---|---|
+| zlib 1.3, purl `pkg:github/madler/zlib@v1.3`, CPE `cpe:2.3:a:zlib:zlib:1.3:…` | not read ("Number of language-specific files num=0"); no zlib 1.3 finding | not read: syft's default catalogers for an image skip SBOM files (`foundBy` lists only `rpm-db-cataloger`); exit 0 |
+| zlib 1.3, purl `pkg:conan/zlib@1.3` | **read** (target `usr/share/q6/sources.spdx.json`, type conan) and **gate fails**, exit 2: CVE-2026-22184 HIGH (fixed 1.3.2), CVE-2026-85091 HIGH (fixed 1.4) | not read; exit 0 |
+
+And outside the gate's commands:
+- `syft scan --select-catalogers +sbom-cataloger` does read the file
+  (`foundBy: sbom-cataloger`, `UnknownPackage`, with the CPE), and
+  `grype sbom:<file>` matches it by CPE: only CVE-2026-27171, Medium (fixed
+  1.3.2). Grype's configuration has no switch for that cataloger
+  (`grype config`, v0.122.1), so the gate would need a second grype run on
+  the extracted file (a change to `scan-image.sh`).
+- **CVE-2023-45853 is reported by neither scanner, in any form**, and it is
+  not a fault of the method: grype's database (`grype db search --vuln
+  CVE-2023-45853`) attributes it to `cpe:2.3:a:zlib:minizip`,
+  `madler:minizip` and `minizip_project:minizip` (`< 1.3.1`) and to distro
+  packages, not to `zlib:zlib`; trivy's conan data (GitLab's advisories)
+  does not list it for zlib. The fixture the plan chose is the wrong one:
+  minizip is not zlib, as the plan itself says.
+
+What this means: trivy can see C/C++ dependencies through an SBOM in the
+image, but only those with a `pkg:conan` purl, and only advisories GitLab
+records for Conan packages (⚠️ which of gRPC, Abseil, protobuf, re2, c-ares,
+GoogleTest, HighwayHash, ICU have Conan advisories at all was not checked);
+grype sees none of them unless the pipeline changes. The two scanners also
+disagree on zlib 1.3 itself (trivy two HIGH, grype one Medium), so "either
+scanner fails the gate" would rest on trivy alone for C/C++.
+
+**For the owner (stopped here, nothing weakened):**
+1. Accept a recorded gap, as ADR-003 decision 9 does for SQLite: the CVE
+   gate does not cover the modules' compiled-in sources; the daily re-scan
+   neither. Something else must (for example, a pinned-versions check
+   against the projects' own security advisories, by hand at each bump).
+2. Or let the design change, then build it: `sources-sbom.sh` writes
+   `pkg:conan` purls (trivy reads them in the image, unchanged gate) and a CPE
+   per source, and `scan-image.sh` adds a grype run on that file
+   (`grype sbom:`), so both scanners gate it; the gate test uses zlib 1.3 and
+   CVE-2026-22184 (trivy) and CVE-2026-27171 (grype) instead of
+   CVE-2023-45853. Still a partial view: Conan advisories and NVD CPEs cover
+   only some of these projects.
+3. Or do not ship the modules.
+
+Until the owner decides, both images build and run in CI, and the gate's
+"no fixable CRITICAL or HIGH" line in their logs covers the UBI packages
+only.
+
+#### Built (2026-12-07)
+
+- `scripts/sources-sbom.sh` writes `/usr/share/<name>/sources.spdx.json`
+  from `image.yaml`: one SPDX package per `compiledIn: true` extra source,
+  with the entry's `purl` (Conan) and `cpe` (one or a list), or else its
+  GitHub purl at the commit. `build-image.sh` runs it; each module's
+  Containerfile copies it into the image.
+- `check-image.sh` rule 20: `purl` and `cpe` only on a compiled-in, tagged
+  source, well formed, and at the entry's version.
+- `scan-image.sh`: an image with compiled-in sources must carry the list (or
+  the gate fails); the list is copied out of the image and given to grype
+  (`grype sbom:`, `--only-fixed --fail-on high`, with the VEX file);
+  trivy reads it in the image as before. Either scanner fails the gate.
+- The gate test (SA-10138): `make test-gate` (`scripts/test-gate.sh`,
+  `tests/fixtures/gate-zlib/`), also a job in the images workflow, scans two
+  UBI-minimal images that carry only a list: zlib v1.3 must fail with trivy
+  naming CVE-2026-22184 (a fixable HIGH filed under zlib itself, not
+  minizip), zlib v1.4 must pass. Results, images workflow run
+  [47913413840](https://github.com/stakater/hardened-images/actions/runs/47913413840),
+  job [146956692117](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956692117):
+  "zlib v1.3 in the compiled-in sources fails the gate (trivy:
+  CVE-2026-22184)", grype on the list "CVE-2026-27171 Medium" (not
+  failing on its own: the two databases still disagree on zlib v1.3), "zlib
+  v1.4 in the compiled-in sources passes the gate". Locally, trivy reported
+  CVE-2026-22184 and CVE-2026-85091 (both HIGH, fixed in 1.3.2 and 1.4) for
+  the list, as in step 0.
+- valkey-search's zlib: gRPC v1.70.1's submodule v1.3 replaced by v1.4 from
+  its own pinned source (`_sources/zlib`), given to gRPC's build with gRPC's
+  own `ZLIB_ROOT_DIR` switch; a security deviation in `image.yaml`
+  (invariant 1). The first build with the gate then failed on two more,
+  both found by grype only: Abseil 20240722.0 (CVE-2025-0838, CRITICAL) and
+  c-ares 1.19.1 (CVE-2026-69184, HIGH). Bumped the same way to Abseil
+  20250127.2 (`ABSL_ROOT_DIR`) and c-ares v1.34.9 (`CARES_ROOT_DIR`), three
+  security deviations in all, each version checked from its header.
+
+Purls and CPEs, looked up 2026-12-07 (Conan Center's recipe list; grype's
+database for NVD CPEs):
+
+| Image | Source | purl | CPE | Seen by |
+|---|---|---|---|---|
+| valkey-json | Valkey 9.2.1 (module header only) | none (no Conan package) | `lfprojects`, `linuxfoundation`, `valkey-io` `:valkey:9.2.1` | grype |
+| valkey-json | rapidjson (untagged commit) | GitHub purl only | none | **neither** |
+| valkey-search | gRPC v1.70.1 | `pkg:conan/grpc@1.70.1` | `grpc:grpc:1.70.1` | both |
+| valkey-search | Abseil 20250127.2 (bumped) | `pkg:conan/abseil@20250127.2` | `abseil:common_libraries:20250127.2` | both |
+| valkey-search | protobuf v29.0 | `pkg:conan/protobuf@5.29.0` | `google:protobuf:29.0` | both |
+| valkey-search | re2 2022-04-01 | `pkg:conan/re2@20220401` | none in NVD | trivy |
+| valkey-search | c-ares v1.34.9 (bumped) | `pkg:conan/c-ares@1.34.9` | `c-ares:c-ares`, `c-ares_project:c-ares` `:1.34.9` | both |
+| valkey-search | zlib v1.4 (bumped) | `pkg:conan/zlib@1.4` | `zlib:zlib:1.4` | both |
+| valkey-search | GoogleTest v1.18.0 | `pkg:conan/gtest@1.18.0` | none in NVD | trivy |
+| valkey-search | HighwayHash (untagged commit) | GitHub purl only | none | **neither** |
+| valkey-search | vendored in upstream's tree: ICU 76.1, hnswlib, SimSIMD, Snowball, HdrHistogram_c | not listed | not listed | **neither** (⚠️ follow-up SA-10170: `sbom.vendored`) |
+
+"Seen by" means a database can match it, not that it has advisories:
+⚠️ whether GitLab's Conan advisories cover gRPC, Abseil, protobuf, re2,
+c-ares or GoogleTest at all was not checked.
+
+CI, images workflow:
+- run [47913413840](https://github.com/stakater/hardened-images/actions/runs/47913413840) (zlib v1.4 only): gate self-test
+  [green](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956692117); valkey-json
+  [green](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956861630), its gate line "no fixable
+  CRITICAL or HIGH vulnerabilities, by trivy and by grype, in the image and
+  in its compiled-in sources list"; valkey-search
+  [failed the gate](https://github.com/stakater/hardened-images/actions/runs/47913413840/job/146956860128): trivy 0 findings in
+  the list (zlib fixed), grype CVE-2025-0838 (Abseil, Critical) and
+  CVE-2026-69184 (c-ares, High). zlib v1.4 built and linked with gRPC
+  offline ("gRPC built in 1850s").
+- run [47926810421](https://github.com/stakater/hardened-images/actions/runs/47926810421) (with the Abseil and c-ares bumps):
+  gate self-test [green](https://github.com/stakater/hardened-images/actions/runs/47926810421/job/147004245809); valkey-json
+  [green](https://github.com/stakater/hardened-images/actions/runs/47926810421/job/147004425001); valkey-search
+  [green](https://github.com/stakater/hardened-images/actions/runs/47926810421/job/147004424738): gRPC built offline in 1480 s
+  with all three bumps, the module needs the same libraries and GLIBC_2.36,
+  Red Hat's Valkey loads it ("Module 'search' loaded ... version 66304"),
+  and the gate passes by both scanners, list included.
+
+Still not seen by the gate (follow-ups): the vendored code above
+(SA-10170); whether grype applies VEX to a finding from the list
+(SA-10171); the daily re-scan's grype on the list (SA-10172).
+
+### Hermeto and `prefetch: '[]'`
+
+Hermeto 0.64.0 (our pin) refuses an empty list: "InvalidInput: … at least
+one package must be defined, got an empty list" (`hermeto fetch-deps
+--source ./src … '[]'` on an empty git repository, 2026-12-07). So
+`prefetch.sh` does not run it for `[]` (the design above, and the ⚠️ there
+resolved): it writes an SPDX document with no packages as
+`hermeto-output/bom.json`, an empty `hermeto.env`, and removes `src/.git`.
+Rule 6 accepts `[]` only with `build.extraSources`.
+
+### The module check fails on a bad module (red)
+
+The shared-library checks of `images/valkey-json/Containerfile`, run by hand
+in the pinned gcc image (amd64) against upstream's own `libjson.so` from
+`valkey/valkey-bundle:9.2.0`: "shared libraries needed: ld-linux-x86-64.so.2
+libc.so.6 libgcc_s.so.1 libm.so.6 libstdc++.so.6", then "needs
+libstdc++.so.6, which Red Hat's Valkey does not have", exit 1. Our build adds
+`-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL` and passes (CI,
+above).
+
+### Proposed ADR-003 revision 11 (not yet in the ADR)
+
+Decision 14, as the spike leaves it (accepted by PR review before the
+implementing change merges, CLAUDE.md):
+
+> 14. **C and C++ may be an image's main language, with every dependency a
+> pinned source.** The first are Valkey's JSON and search modules (story
+> L.2). When upstream fetches its dependencies from git at build time
+> (submodules, CMake `FetchContent`, clones in its build scripts), each is a
+> `build.extraSources` entry at a pinned commit, checked against its tag or
+> marked `untagged` with the reason, and upstream's own offline switches
+> point the build at it; nothing is patched (decision 6). A git submodule of
+> another source is an entry with `submoduleOf: <parent path>` (or `.`), and
+> `fetch-source.sh` fails unless its commit is the one the parent's tree
+> records. An image with no package-manager dependencies declares
+> `build.prefetch: '[]'` (only with extra sources); Hermeto does not run and
+> the dependency SBOM is empty. A build tool missing from the toolchain image
+> is built from its own pinned source and not shipped (13 (b)). The build
+> checks the module's shared libraries and glibc symbol versions against the
+> server it loads into, not UBI (decision 9). `compiledIn: true` marks a
+> source that ends up in the shipped artifact, and is listed, with its
+> `purl` and `cpe`, in the sources SBOM the image carries, which the CVE
+> gate scans with both scanners (ADR-008 revision 4, decision 8; the
+> owner's decision of 2026-12-07 on question 6).
+
 ## Checks (red first)
 
 Static and unit (`make verify`, `tests/run.sh`), each written first and
@@ -479,9 +705,10 @@ seen failing:
   `hermeto.env`, runs no container (stub engine), removes `src/.git`.
 - `scripts/sources-sbom.sh`: a fixture `image.yaml` gives one SPDX package per
   `compiledIn` source and vendored entry, with purl and CPE; none for CMake.
-  **Gate test:** the fixture with zlib v1.3 makes the CVE step report
-  CVE-2023-45853 in an image that carries the file (step 0, question 6); this
-  is the case that proves the gate can see C/C++ at all.
+  **Gate test** (`make test-gate`, SA-10138): an image carrying a list with
+  zlib v1.3 fails the gate, trivy naming CVE-2026-22184; one with v1.4
+  passes. Not CVE-2023-45853: that one is minizip's, and no database files
+  it under zlib (question 6).
 - `check-image.sh` passes on both new image directories.
 
 Image and end to end (CI, `images.yaml`): both images build with the network
@@ -500,20 +727,17 @@ restricted pod security", not "works on OpenShift".
 
 ## Human steps and outward-facing actions
 
-- **Licence classification** (a person at Stakater): ICU/Unicode-3.0, zlib and
-  CC0-1.0/BSD-2 into `docs/licences-tldr.md`'s groups (all permissive). The
-  modules' own BSD-3-Clause needs no sign-off.
-- **GHCR visibility** (owner): whether `staging.visibility: public` is set for
-  each image; Reloader Enterprise's customers pull it, so private would need
-  pull credentials. Not set by the implementer.
+- **Licence classification:** done, owner 2026-12-09: ICU/Unicode-3.0, Zlib
+  and CC0-1.0/BSD-2 are ✅ Fine (`docs/licences-tldr.md`). The modules' own
+  BSD-3-Clause needs no sign-off.
+- **GHCR visibility:** done, owner 2026-12-09: `staging.visibility: public`
+  for both images.
 - **Upstream issues** (a person opens them; read valkey-io's CONTRIBUTING and
   AI policy first): valkey-json, link libstdc++ statically as valkey-search
   does, so it loads into servers without libstdc++ (Red Hat's); valkey-search,
   pin GoogleTest and HighwayHash by commit instead of branch.
-- **ADR-003 revision 11** (decision 14: C/C++ as an image's main language;
-  submodules as `submoduleOf` extra sources; `prefetch: '[]'`; the compiled-in
-  sources SBOM, or the gap the owner accepts): accepted by PR review before
-  the implementing change merges.
+- **ADR-003 revision 11** (decision 14) and **ADR-008 revision 4**
+  (decision 8): accepted by the owner 2026-12-09, written into the ADRs.
 - **Merging** (publishes): the owner.
 - **Partner Connect components** for both images: later, by a person; the
   `componentId` stays the placeholder until then.

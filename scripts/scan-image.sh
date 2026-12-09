@@ -6,6 +6,13 @@
 #   sbom.image.spdx.json   syft scan of the final image (OS packages + binary)
 #   sbom.deps.spdx.json    Hermeto's SBOM of the build inputs (from prefetch)
 #   trivy.txt, grype.txt   the two scan reports
+#   sources.spdx.json, grype-sources.txt
+#                          for an image with compiled-in sources (ADR-008
+#                          rev 4, story L.2): the list the image carries at
+#                          /usr/share/<name>/sources.spdx.json, and grype's
+#                          scan of it. No scanner sees C/C++ compiled into a
+#                          shared object; trivy reads this list in the image,
+#                          grype only when given the file.
 # Fails on any fixable CRITICAL or HIGH vulnerability that the image's VEX file
 # does not cover, reported by EITHER scanner. Two, because each finds what the
 # other misses: on 2026-11-28 grype reported fixable high findings in the etcd
@@ -49,6 +56,23 @@ else
   exit 1
 fi
 
+# Compiled-in sources (ADR-008 rev 4): an image whose image.yaml lists any
+# must carry their list, or the gate would pass without having seen them.
+sources=0
+compiled=$("$ENGINE" run --rm -i "$YQ_IMAGE" '[.build.extraSources[]? | select(.compiledIn == true)] | length' <"$DIR/image.yaml")
+if [ "$compiled" != 0 ]; then
+  name=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.name' <"$DIR/image.yaml")
+  cid=$("$ENGINE" create "$REF")
+  copied=0
+  "$ENGINE" cp "$cid:/usr/share/$name/sources.spdx.json" "$EV/sources.spdx.json" && copied=1
+  "$ENGINE" rm "$cid" >/dev/null
+  if [ "$copied" != 1 ] || [ ! -s "$EV/sources.spdx.json" ]; then
+    echo "scan-image: image.yaml lists $compiled compiled-in sources, but the image does not carry their list at /usr/share/$name/sources.spdx.json (scripts/sources-sbom.sh; ADR-008 rev 4)" >&2
+    exit 1
+  fi
+  sources=1
+fi
+
 # ${arr[@]+"${arr[@]}"}: bash 3.2 (macOS) treats an empty array as unset under set -u.
 vex=()
 if [ -f "$DIR/vex.openvex.json" ]; then
@@ -86,25 +110,43 @@ scan "$EV/trivy.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.trivy-cache:/root
 grype_rc=0
 scan "$EV/grype.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
   docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} || grype_rc=$?
+# grype again, on the compiled-in sources list: syft's image catalogers do not
+# read an SBOM file inside the image, so grype is given it (matched by CPE).
+results="trivy:$trivy_rc:trivy
+grype:$grype_rc:grype"
+if [ "$sources" = 1 ]; then
+  sources_rc=0
+  scan "$EV/grype-sources.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
+    sbom:/ev/sources.spdx.json --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} || sources_rc=$?
+  results="$results
+grype-sources:$sources_rc:grype (compiled-in sources)"
+fi
 
 # A scan that could not run and a scan that found something both fail the
 # gate, but they are said apart: the first is re-run, the second is fixed.
+# Each result is a line <report>:<exit status>:<what to call it>.
 found=""
 failed=0
-for s in trivy:$trivy_rc grype:$grype_rc; do
-  case ${s#*:} in
+while IFS=: read -r report rc label; do
+  case $rc in
     0) ;;
-    2) found="${found:+$found and }${s%%:*} (see $EV/${s%%:*}.txt)" ;;
+    2) found="${found:+$found and }$label (see $EV/$report.txt)" ;;
     *)
-      echo "scan-image: ${s%%:*} could not run after $ATTEMPTS attempts (exit ${s#*:}; e.g. its vulnerability database download failed). This is not a finding: re-run the job." >&2
+      echo "scan-image: $label could not run after $ATTEMPTS attempts (exit $rc; e.g. its vulnerability database download failed). This is not a finding: re-run the job." >&2
       failed=1
       ;;
   esac
-done
+done <<EOF2
+$results
+EOF2
 if [ -n "$found" ]; then
   echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found by $found." >&2
   echo "scan-image: fix by bumping the base digest or a dependency (ADR-002 rule 2), or record an OpenVEX exception (ADR-008 §6)." >&2
   failed=1
 fi
 [ "$failed" -eq 0 ] || exit 1
-echo "scan-image: no fixable CRITICAL or HIGH vulnerabilities, by trivy and by grype. Evidence in $EV" >&2
+if [ "$sources" = 1 ]; then
+  echo "scan-image: no fixable CRITICAL or HIGH vulnerabilities, by trivy and by grype, in the image and in its compiled-in sources list (only the sources a database knows by purl or CPE: ADR-008 rev 4). Evidence in $EV" >&2
+else
+  echo "scan-image: no fixable CRITICAL or HIGH vulnerabilities, by trivy and by grype. Evidence in $EV" >&2
+fi

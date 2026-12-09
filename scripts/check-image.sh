@@ -80,6 +80,10 @@ elif ! printf '%s' "$prefetch" | jq -e 'type == "object" or type == "array"' >/d
   err 6 "build.prefetch must be a JSON object or array, got '$prefetch'"
 elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")] | length > 0' >/dev/null; then
   err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4)"
+elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
+  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null; then
+  # Story L.2: '[]' is for an image whose every input is a pinned source.
+  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources: with neither, the build has no dependencies at all"
 fi
 
 # rule 7 is retired: it checked the field that named per-image secrets. No
@@ -244,17 +248,71 @@ fi
 if ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | type == "array"' >/dev/null; then
   err 20 "build.extraSources must be a list"
 else
+  earlier=" "
   while IFS= read -r extra; do
     [ -n "$extra" ] || continue
     x() { printf '%s' "$extra" | jq -r "$1 // \"\""; }
     x_path=$(x .path)
     [[ "$x_path" =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]*$ ]] && [[ "$x_path" != *..* ]] ||
       err 20 "build.extraSources path '$x_path' must be a relative path inside the source directory"
+    # Story L.2: compiledIn (does the source end up in the shipped artifact)
+    # and submoduleOf (a git submodule of an earlier entry, or of ".", the
+    # main source; fetch-source.sh checks the commit against the parent's).
+    printf '%s' "$extra" | jq -e '(has("compiledIn") | not) or (.compiledIn | type == "boolean")' >/dev/null ||
+      err 20 "build.extraSources entry '$x_path': compiledIn must be true or false, got '$(x .compiledIn)'"
+    x_of=$(x .submoduleOf)
+    if [ -n "$x_of" ] && [ "$x_of" != . ]; then
+      if [[ "$earlier" != *" $x_of "* ]]; then
+        err 20 "build.extraSources entry '$x_path': submoduleOf '$x_of' must be '.' or the path of an earlier entry (a parent comes before its submodules)"
+      elif [[ "$x_path" != "$x_of"/* ]]; then
+        err 20 "build.extraSources entry '$x_path' must be inside '$x_of', the source it is a submodule of"
+      fi
+    fi
+    earlier="$earlier$x_path "
     [[ "$(x .repo)" =~ ^https://[^[:space:]]+$ ]] || err 20 "build.extraSources repo must be an https:// URL, got '$(x .repo)'"
     [[ "$(x .commit)" =~ ^[a-f0-9]{40}$ ]] || err 20 "build.extraSources commit must be 40 hex characters, got '$(x .commit)'"
     if [ -z "$(x .version)" ] && [ -z "$(x .untagged)" ]; then
       err 20 "build.extraSources entry '$x_path' needs version (the tag at that commit) or untagged (why there is no tag, and what identifies the commit)"
     fi
+    # ADR-008 rev 4: purl and cpe are what the scanners match a compiled-in
+    # source by (scripts/sources-sbom.sh). Only on a compiled-in, tagged
+    # source, and at its version: a stale one would scan what is not built.
+    # The numbers must agree: the entry's, in order, end the reference's
+    # (v29.0 is protobuf's C++ 5.29.0, cares-1_19_1 is c-ares 1.19.1), or the
+    # same digits run together (re2's tag 2022-04-01 is Conan's 20220401).
+    # cpe may be a list: NVD files some projects under several vendors.
+    while read -r ref ref_v; do
+      [ -n "$ref_v" ] || continue
+      if [ "$(x .compiledIn)" != true ]; then
+        err 20 "build.extraSources entry '$x_path': $ref is only for a compiledIn: true source"
+        continue
+      fi
+      if [ -z "$(x .version)" ]; then
+        err 20 "build.extraSources entry '$x_path': $ref needs version; an untagged source has no version a database knows"
+        continue
+      fi
+      if [ "$ref" = purl ]; then
+        [[ "$ref_v" =~ ^pkg:[a-z]+/[^@[:space:]]+@[^@[:space:]]+$ ]] || {
+          err 20 "build.extraSources entry '$x_path': purl must be pkg:<type>/<name>@<version>, got '$ref_v'"
+          continue
+        }
+        ref_at=${ref_v##*@}
+        ref_at=${ref_at%%[?#]*}
+      else
+        [[ "$ref_v" =~ ^cpe:2\.3:a:[^:]+:[^:]+:[^:]+(:[^:]+){7}$ ]] || {
+          err 20 "build.extraSources entry '$x_path': cpe must be cpe:2.3:a:<vendor>:<product>:<version>:..., got '$ref_v'"
+          continue
+        }
+        ref_at=$(printf '%s' "$ref_v" | cut -d: -f6)
+      fi
+      want=$(printf '%s' "$(x .version)" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      got=$(printf '%s' "$ref_at" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      if [ -z "$want" ] || { [[ " $got" != *" $want" ]] && [ "${got// /}" != "${want// /}" ]; }; then
+        err 20 "build.extraSources entry '$x_path': $ref '$ref_v' is not at the entry's version $(x .version)"
+      fi
+    done <<EOF3
+$(printf '%s' "$extra" | jq -r '(.purl // empty | "purl \(.)"), ([.cpe // empty] | flatten[] | "cpe \(.)")')
+EOF3
   done <<EOF2
 $(printf '%s' "$JSON" | jq -c '(.build.extraSources // [])[]')
 EOF2

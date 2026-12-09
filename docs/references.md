@@ -279,6 +279,15 @@ Checked on 2026-12-08.
 
 **What we add:** a dispatch-only workflow that logs in to Red Hat's registry with one component's key and pushes nothing, so a key is proven before a publish needs it.
 
+## 23. A list of compiled-in sources inside the image (added 2026-12-07, story L.2, ADR-008 rev 4)
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Bitnami's containers: each image carries an SPDX file per component it built from source (`/opt/bitnami/<component>/.spdx-<component>.spdx`), and trivy reads those files in the image ⚠️ (from memory of Bitnami's images and trivy's documentation; not re-read on 2026-12-07: read one Bitnami image and trivy's "SBOM in container images" page to verify) | Software no package manager installed is still seen by the scanner, through an SBOM file in the image | An SPDX document in the image, `/usr/share/<name>/sources.spdx.json`, one package per compiled-in source |
+| trivy 0.76.2 and grype v0.122.1 (our pins), tried 2026-12-07 (L.2 step 0, question 6) ✅ | trivy reads an SPDX file inside the image and matches `pkg:conan` purls; grype ignores it in an image, but `grype sbom:<file>` matches its CPEs | Conan purls for trivy, CPEs and a second grype run for grype |
+
+**What we add:** the list is generated from `image.yaml`, the same pins the build uses, and rule 20 keeps each purl and CPE at the pinned version; the gate fails an image that should carry the list and does not; `make test-gate` proves with the real scanners that a vulnerable zlib in the list fails the gate.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.

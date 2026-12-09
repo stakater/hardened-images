@@ -684,6 +684,76 @@ mkdir -p "$d/patches" && printf '%s\n' 'diff --git a/_sources/engine/evil.rs b/_
 expect_fail "fetch-source: a patch may not add source code to an extra source" "evil.rs.*ADR-003" \
   scripts/fetch-source.sh "$d" "$TMP/fs/extra-code/src"
 
+# submoduleOf (story L.2): an extra source that is a git submodule of an
+# earlier one lands on the empty directory its parent's checkout leaves, and
+# must be pinned at the commit the parent records there. A third throwaway
+# repository plays the parent (gRPC); its gitlink third_party/engine points
+# at the engine repository's v0.1.0.
+UP3="$TMP/upstream3"
+mkdir -p "$UP3"
+(
+  cd "$UP3" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  printf 'parent\n' >README
+  git add README
+  git update-index --add --cacheinfo "160000,$ENG1,third_party/engine"
+  git commit -q -m one
+  git tag v2.0.0
+) >/dev/null 2>&1
+PAR=$(git -C "$UP3" rev-parse 'v2.0.0^{commit}')
+# fs_sub <case> <submodule path> <commit> <submoduleOf> [parent listed after: 1]
+fs_sub() {
+  local d parent sub
+  d=$(fs_image "$1" v1.0.0 "$SHA1")
+  parent=$(printf '    - path: _sources/parent\n      repo: file://%s\n      commit: %s\n      version: v2.0.0\n' "$UP3" "$PAR")
+  sub=$(printf '    - path: %s\n      repo: file://%s\n      commit: %s\n      untagged: test\n      submoduleOf: %s\n' "$2" "$UP2" "$3" "$4")
+  if [ -n "${5:-}" ]; then
+    printf 'build:\n  extraSources:\n%s\n%s\n' "$sub" "$parent" >>"$d/image.yaml"
+  else
+    printf 'build:\n  extraSources:\n%s\n%s\n' "$parent" "$sub" >>"$d/image.yaml"
+  fi
+  echo "$d"
+}
+d=$(fs_sub sub-ok _sources/parent/third_party/engine "$ENG1" _sources/parent)
+expect_pass "fetch-source: a submodule at its parent's gitlink commit is fetched into the parent" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/sub-ok/src' && [ -f '$TMP/fs/sub-ok/src/_sources/parent/third_party/engine/Cargo.toml' ] && [ ! -e '$TMP/fs/sub-ok/src/_sources/parent/third_party/engine/.git' ]"
+d=$(fs_sub sub-moved _sources/parent/third_party/engine "$ENG2" _sources/parent)
+expect_fail "fetch-source: a submodule at another commit than its parent records fails" "submodule .*third_party/engine of _sources/parent is pinned at $ENG1, image.yaml says $ENG2. Do not build" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-moved/src"
+d=$(fs_sub sub-not-gitlink _sources/parent/third_party/other "$ENG1" _sources/parent)
+expect_fail "fetch-source: a submodule on a path that is not a gitlink of its parent fails" "not a git submodule" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-not-gitlink/src"
+d=$(fs_sub sub-first _sources/parent/third_party/engine "$ENG1" _sources/parent 1)
+expect_fail "fetch-source: a submodule listed before its parent fails" "submoduleOf.*_sources/parent" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-first/src"
+d=$(fs_image sub-undeclared v1.0.0 "$SHA1")
+printf 'build:\n  extraSources:\n    - path: _sources/parent\n      repo: file://%s\n      commit: %s\n      version: v2.0.0\n    - path: _sources/parent/third_party/engine\n      repo: file://%s\n      commit: %s\n      untagged: test\n' "$UP3" "$PAR" "$UP2" "$ENG1" >>"$d/image.yaml"
+expect_fail "fetch-source: without submoduleOf, an extra source on an existing path still fails" "already exists" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/sub-undeclared/src"
+
+# prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
+# not run. It writes an empty dependency SBOM and environment, so the steps
+# after it find theirs, and still removes .git. A stub engine answers the
+# image.yaml read with '[]' and records every call.
+PF="$TMP/prefetch-empty"
+mkdir -p "$PF/bin" "$PF/ctx/src" "$PF/img"
+git -C "$PF/ctx/src" init -q
+printf 'build:\n  prefetch: "[]"\n' >"$PF/img/image.yaml"
+cat >"$PF/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$PF_LOG"
+printf '[]\n'
+STUB
+chmod +x "$PF/bin/engine"
+expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and removes .git" \
+  bash -c "PF_LOG='$PF/log' ENGINE='$PF/bin/engine' scripts/prefetch.sh '$PF/img' '$PF/ctx' &&
+    jq -e '.spdxVersion == \"SPDX-2.3\" and (.packages | length) == 0' '$PF/ctx/hermeto-output/bom.json' >/dev/null &&
+    [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
+expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
+
 # rule 20: the shape of build.extraSources, and rule 12's one exception: a
 # deviation that only adds a lockfile fixes no vulnerability.
 extra_yaml() { # <case> <commit> <last line>
@@ -701,6 +771,124 @@ dir=$(extra_yaml extra-rule-commit abc123 '      untagged: no tag for this versi
 expect_fail "check-image: an extra source without a full commit fails rule 20" "rule 20:.*commit" scripts/check-image.sh "$dir"
 dir=$(extra_yaml extra-rule-silent 0123456789abcdef0123456789abcdef01234567 '      note: nothing')
 expect_fail "check-image: an extra source with neither version nor untagged fails rule 20" "rule 20:.*untagged" scripts/check-image.sh "$dir"
+# Story L.2: compiledIn says whether a source ends up in the shipped artifact
+# (for the compiled-in sources SBOM); submoduleOf says the entry is a git
+# submodule of an earlier entry (or of the main source, "."), inside it.
+compiled_yaml() { # <case> <compiledIn value>; a second pass, because macOS awk -v takes no newline
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+  awk -v v="$2" '{ print } /^      untagged: no tag$/ { print "      compiledIn: " v }' "$dir/image.yaml" >"$dir/image.yaml.new" &&
+    mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(compiled_yaml extra-rule-compiled true)
+expect_pass "check-image: compiledIn true passes rule 20" bash -c "grep -q 'compiledIn: true' '$dir/image.yaml' && scripts/check-image.sh '$dir'"
+dir=$(compiled_yaml extra-rule-compiled-str '"yes"')
+expect_fail "check-image: compiledIn that is not a boolean fails rule 20" "rule 20:.*compiledIn" scripts/check-image.sh "$dir"
+sub_yaml() { # <case> <submoduleOf> <submodule path>: the engine entry, then a submodule entry
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+  awk -v of="$2" -v path="$3" '{ print } /^      untagged: no tag$/ && !done { done = 1
+    print "    - path: " path; print "      repo: https://github.com/example/zlib"
+    print "      commit: 89abcdef0123456789abcdef0123456789abcdef"; print "      version: v1.3"
+    print "      submoduleOf: " of }' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(sub_yaml sub-rule-good _sources/engine _sources/engine/third_party/zlib)
+expect_pass "check-image: a submodule of an earlier entry, inside it, passes rule 20" scripts/check-image.sh "$dir"
+dir=$(sub_yaml sub-rule-main . third_party/zlib)
+expect_pass "check-image: a submodule of the main source (.) passes rule 20" scripts/check-image.sh "$dir"
+dir=$(sub_yaml sub-rule-unknown _sources/other _sources/other/zlib)
+expect_fail "check-image: submoduleOf naming no earlier entry fails rule 20" "rule 20:.*submoduleOf" scripts/check-image.sh "$dir"
+dir=$(sub_yaml sub-rule-outside _sources/engine _sources/zlib)
+expect_fail "check-image: a submodule outside its parent fails rule 20" "rule 20:.*inside" scripts/check-image.sh "$dir"
+
+# Story L.2, ADR-008 rev 4: a compiled-in source names the purl and CPE the
+# vulnerability databases know it by, at the version the entry pins. A stale
+# one would scan a version that is not built, so it must agree with version.
+purl_yaml() { # <case> <version line> <lines after it, |-separated>
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 "$2")
+  awk -v more="$3" -v at="$2" '{ print } $0 == at { n = split(more, l, "|"); for (i = 1; i <= n; i++) print l[i] }' \
+    "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+ZPURL='      purl: pkg:conan/zlib@1.3'
+ZCPE='      cpe: "cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*"'
+dir=$(purl_yaml purl-good '      version: v1.3' "      compiledIn: true|$ZPURL|$ZCPE")
+expect_pass "check-image: a compiled-in source with a purl and CPE at its version passes rule 20" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-not-compiled '      version: v1.3' "$ZPURL")
+expect_fail "check-image: a purl on a source that is not compiled in fails rule 20" "rule 20:.*purl.*compiledIn" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-shape '      version: v1.3' "      compiledIn: true|      purl: conan/zlib@1.3")
+expect_fail "check-image: a purl that is not pkg:<type>/... fails rule 20" "rule 20:.*purl" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-stale '      version: v1.3' "      compiledIn: true|      purl: pkg:conan/zlib@1.2.13")
+expect_fail "check-image: a purl at another version than the entry's fails rule 20" "rule 20:.*purl.*version" scripts/check-image.sh "$dir"
+dir=$(purl_yaml cpe-stale '      version: v1.3' "      compiledIn: true|      cpe: \"cpe:2.3:a:zlib:zlib:1.2.13:*:*:*:*:*:*:*\"")
+expect_fail "check-image: a CPE at another version than the entry's fails rule 20" "rule 20:.*cpe.*version" scripts/check-image.sh "$dir"
+dir=$(purl_yaml cpe-shape '      version: v1.3' "      compiledIn: true|      cpe: zlib:zlib:1.3")
+expect_fail "check-image: a CPE that is not cpe:2.3:a: fails rule 20" "rule 20:.*cpe" scripts/check-image.sh "$dir"
+# NVD files some projects under more than one vendor (c-ares and
+# c-ares_project): cpe may be a list, every one at the entry's version.
+dir=$(purl_yaml cpe-list '      version: v1.3' "      compiledIn: true|      cpe:|        - \"cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*\"|        - \"cpe:2.3:a:gnu:zlib:1.3:*:*:*:*:*:*:*\"")
+expect_pass "check-image: a list of CPEs at the entry's version passes rule 20" scripts/check-image.sh "$dir"
+dir=$(purl_yaml cpe-list-stale '      version: v1.3' "      compiledIn: true|      cpe:|        - \"cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*\"|        - \"cpe:2.3:a:gnu:zlib:1.2.13:*:*:*:*:*:*:*\"")
+expect_fail "check-image: one stale CPE in a list fails rule 20" "rule 20:.*gnu:zlib:1.2.13.*version" scripts/check-image.sh "$dir"
+dir=$(purl_yaml purl-untagged '      untagged: no tag' "      compiledIn: true|$ZPURL")
+expect_fail "check-image: a purl on an untagged source fails rule 20 (no version a database knows)" "rule 20:.*purl.*untagged" scripts/check-image.sh "$dir"
+
+# sources-sbom.sh (story L.2, ADR-008 rev 4): the list of compiled-in sources
+# an image carries, for both scanners. One SPDX package per compiledIn entry,
+# none for a build tool; a declared purl and CPE as external references; a
+# source with no purl a database knows gets its GitHub purl at its commit.
+SS="$TMP/sources-sbom"
+mkdir -p "$SS/img" "$SS/plain"
+cat >"$SS/img/image.yaml" <<'YAML'
+name: srcs
+upstream:
+  version: v2.0.0
+build:
+  prefetch: '[]'
+  extraSources:
+    - path: _sources/cmake
+      repo: https://github.com/Kitware/CMake
+      version: v3.31.12
+      commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+    - path: _sources/zlib
+      repo: https://github.com/madler/zlib
+      version: v1.3
+      commit: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+      compiledIn: true
+      purl: pkg:conan/zlib@1.3
+      cpe:
+        - "cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*"
+        - "cpe:2.3:a:gnu:zlib:1.3:*:*:*:*:*:*:*"
+    - path: _sources/highwayhash
+      repo: https://github.com/google/highwayhash
+      commit: f8381f3331d9c56a9792f9b4a35f61c41108c39e
+      untagged: branch head
+      compiledIn: true
+YAML
+cp "$FIX/image-good/image.yaml" "$SS/plain/image.yaml"
+expect_pass "sources-sbom: one SPDX package per compiled-in source, none for a build tool" \
+  bash -c "scripts/sources-sbom.sh '$SS/img' '$SS/out.json' >/dev/null &&
+    jq -e '.spdxVersion == \"SPDX-2.3\" and ([.packages[].name] | sort) == [\"highwayhash\", \"zlib\"]' '$SS/out.json' >/dev/null"
+expect_pass "sources-sbom: a declared purl and CPE are written as external references, with the version" \
+  jq -e '.packages[] | select(.name == "zlib") | .versionInfo == "v1.3"
+    and ([.externalRefs[] | select(.referenceType == "purl") | .referenceLocator] == ["pkg:conan/zlib@1.3"])
+    and ([.externalRefs[] | select(.referenceType == "cpe23Type") | .referenceLocator] == ["cpe:2.3:a:zlib:zlib:1.3:*:*:*:*:*:*:*", "cpe:2.3:a:gnu:zlib:1.3:*:*:*:*:*:*:*"])' "$SS/out.json"
+expect_pass "sources-sbom: a source without a declared purl gets its GitHub purl at its commit, and no CPE" \
+  jq -e '.packages[] | select(.name == "highwayhash") | .versionInfo == "f8381f3331d9c56a9792f9b4a35f61c41108c39e"
+    and ([.externalRefs[].referenceLocator] == ["pkg:github/google/highwayhash@f8381f3331d9c56a9792f9b4a35f61c41108c39e"])' "$SS/out.json"
+expect_pass "sources-sbom: an image with no compiled-in source writes no file" \
+  bash -c "scripts/sources-sbom.sh '$SS/plain' '$SS/none.json' >/dev/null && [ ! -e '$SS/none.json' ]"
+
+# rule 6 (story L.2): an image whose every input is a pinned source has
+# nothing for Hermeto to prefetch. '[]' says so, and only with extraSources.
+dir=$(extra_yaml prefetch-empty-ok 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+sed -i.bak -e "s/^  prefetch: .*/  prefetch: '[]'/" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+expect_pass "check-image: prefetch '[]' with extraSources passes rule 6" scripts/check-image.sh "$dir"
+dir=$(mutate prefetch-empty-alone image.yaml "s/^  prefetch: .*/  prefetch: '[]'/")
+expect_fail "check-image: prefetch '[]' without extraSources fails rule 6" "rule 6:.*extraSources" scripts/check-image.sh "$dir"
 dir=$(mutate lockfile-deviation image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n    reason: upstream commits no lockfile\n' >>"$dir/image.yaml"
@@ -3438,7 +3626,13 @@ case " $* " in
   *mikefarah/yq*) exec "$REAL_ENGINE" "$@" ;; # check-vex.sh reads image.yaml with the real yq
   *" save "*) while [ $# -gt 0 ]; do [ "$1" = "-o" ] && : >"$2"; shift; done ;;
   *"spdx-json="*) echo '{"spdxVersion":"SPDX-2.3"}' >"$ev/sbom.image.spdx.json" ;;
+  # The compiled-in sources list, copied out of the image: SG_SOURCES plays
+  # the file the image carries; unset, the image carries none.
+  " create "*) echo stub-container ;;
+  " cp "*) [ -n "${SG_SOURCES:-}" ] || exit 1; for a in "$@"; do dest=$a; done; cp "$SG_SOURCES" "$dest" ;;
+  " rm "*) ;;
   # STUB_*_RC: one exit status per call, the last one repeats ("1 0": fails once)
+  *sbom:/ev/sources.spdx.json*) echo "grype sources report"; exit "$(pick sbom: ${STUB_SOURCES_RC:-0})" ;;
   *trivy*) echo "trivy report"; exit "$(pick trivy ${STUB_TRIVY_RC:-0})" ;;
   *grype*) echo "grype report"; exit "$(pick grype ${STUB_GRYPE_RC:-0})" ;;
 esac
@@ -3479,6 +3673,35 @@ gv_stmt="{$NA,$THIS}"
 gv=$(vex_image gate-vex "$gv_stmt") && cp "$FIX/image-good/Containerfile" "$gv/"
 expect_pass "scan-image: an image's VEX file is given to both scanners" \
   bash -c "$(declare -f gate); SG='$SG'; NOW=$VEX_NOW gate 0 0 '$gv' >/dev/null 2>&1; grep trivy '$SG/log' | grep -q -- '--vex' && grep grype '$SG/log' | grep -q -- '--vex'"
+# ADR-008 rev 4 (story L.2, SA-10104): C/C++ compiled into a shared object is
+# seen by no image scan, so an image with compiled-in sources carries their
+# list (scripts/sources-sbom.sh). trivy reads it in the image; grype is given
+# the copy taken out of the image. A finding there fails the gate like any
+# other; an image that should carry the list and does not fails too.
+mkdir -p "$SG/src-img"
+cp "$FIX/image-good/Containerfile" "$SG/src-img/"
+awk '{ print } /^  prefetch:/ { print "  extraSources:"; print "    - path: _sources/zlib"
+  print "      repo: https://github.com/madler/zlib"; print "      version: v1.3"
+  print "      commit: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851"; print "      compiledIn: true" }' \
+  "$FIX/image-good/image.yaml" >"$SG/src-img/image.yaml"
+echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SG/sources.spdx.json"
+srcgate() { # <sources rc> [image dir]: gate 0 0 on an image with compiled-in sources
+  SG_SOURCES="$SG/sources.spdx.json" STUB_SOURCES_RC="$1" gate 0 0 "${2:-$SG/src-img}"
+}
+expect_pass "scan-image: compiled-in sources are taken out of the image and scanned by grype, the list kept as evidence" \
+  bash -c "$(declare -f gate srcgate); SG='$SG'; srcgate 0 >/dev/null 2>&1 &&
+    grep -q 'cp stub-container:/usr/share/image-good/sources.spdx.json' '$SG/log' &&
+    grep 'sbom:/ev/sources.spdx.json' '$SG/log' | grep -q -- '--only-fixed --fail-on high' &&
+    [ -s '$SG/ctx/evidence/sources.spdx.json' ] && [ -s '$SG/ctx/evidence/grype-sources.txt' ]"
+expect_fail "scan-image: a fixable critical or high in the compiled-in sources fails the gate" \
+  "found by grype \(compiled-in sources\)" bash -c "$(declare -f gate srcgate); SG='$SG'; srcgate 2"
+expect_fail "scan-image: an image with compiled-in sources that does not carry their list fails the gate" \
+  "does not carry" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 '$SG/src-img'"
+expect_pass "scan-image: an image with no compiled-in source makes no sources pass" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; ! grep -q 'sbom:' '$SG/log'"
+gvs=$(vex_image gate-vex-src "$gv_stmt") && cp "$SG/src-img/image.yaml" "$SG/src-img/Containerfile" "$gvs/"
+expect_pass "scan-image: an image's VEX file is given to the compiled-in sources pass too" \
+  bash -c "$(declare -f gate srcgate); SG='$SG'; NOW=$VEX_NOW srcgate 0 '$gvs' >/dev/null 2>&1; grep 'sbom:' '$SG/log' | grep -q -- '--vex'"
 
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red

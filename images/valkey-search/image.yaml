@@ -1,0 +1,208 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Story L.2, step 0 (docs/planning/l2-valkey-modules.md, Jira SA-10080): C++
+# whose dependencies upstream clones from git at build time. Each is a pinned
+# source here, gRPC's own submodules included (submoduleOf), and nothing is
+# left for Hermeto to prefetch.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-07 (the planning doc has the
+# detail):
+#   (a) no Red Hat image: Red Hat's Valkey (registry.access.redhat.com/hi/valkey
+#       9.2.1) ships no modules, and Fedora packages none;
+#   (b) BSD-3-Clause (LICENSE at the tag). Compiled in: Apache-2.0, BSD-3 and
+#       MIT sources; ⚠️ ICU (Unicode-3.0), zlib's licence and HdrHistogram_c's
+#       (CC0-1.0/BSD-2) are not on docs/licences-tldr.md's lists: a person
+#       classifies them (the planning doc's Human steps);
+#   (c) maintained: 1.3.0 released 2026-11-18;
+#   (d) Reloader Enterprise's gateway needs search over JSON (SA-10080).
+kind: container
+name: valkey-search
+displayName: Stakater build of Valkey Search
+summary: "Valkey's search module, rebuilt from source on Red Hat UBI, for an init container to copy into Red Hat's Valkey"
+description: >-
+  The search module for Valkey (FT.CREATE, FT.SEARCH, FT.INFO and the rest of the FT commands), over hashes and, with the JSON module loaded first, JSON documents. The image holds the module at /usr/lib64/valkey/modules/libsearch.so; run as an init container, it copies the module into a volume that Red Hat's Valkey (registry.access.redhat.com/hi/valkey) loads with --loadmodule. Built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later). Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [valkey, search, module, redis]
+
+upstream:
+  repo: https://github.com/valkey-io/valkey-search
+  # renovate: datasource=github-tags depName=valkey-io/valkey-search
+  version: 1.3.0
+  commit: e2f980371afd0b3cb68aab5beefcf714f8c744f4   # lightweight tag, must point at this (ADR-003)
+  license: BSD-3-Clause
+
+build:
+  # Nothing for Hermeto to prefetch (story L.2): every input below is a
+  # pinned source. scripts/prefetch.sh does not run Hermeto for '[]'.
+  prefetch: '[]'
+  # In this order: a parent comes before its submodules. No renovate comment
+  # on the dependencies on purpose: each follows what upstream's
+  # submodules/CMakeLists.txt clones at this version, and gRPC's submodules
+  # follow gRPC (fetch-source.sh fails when gRPC's gitlink moves).
+  extraSources:
+    # Build tool, not shipped (ADR-003 decision 13 (b)): the gcc image has no
+    # cmake. Vector's pin. valkey-search and gRPC need CMake >= 3.16.
+    - path: _sources/cmake
+      repo: https://github.com/Kitware/CMake
+      version: v3.31.12
+      commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+    # gRPC: upstream's submodules/CMakeLists.txt clones this tag, with every
+    # submodule. Only the five gRPC's CMakeLists.txt builds as "module"
+    # providers are fetched; SSL is the system's OpenSSL ("package").
+    - path: _sources/grpc
+      repo: https://github.com/grpc/grpc
+      version: v1.70.1
+      commit: 5e099002c1600c580ebe1e6741f8ff8b182ffea4
+      compiledIn: true
+      purl: pkg:conan/grpc@1.70.1
+      cpe: "cpe:2.3:a:grpc:grpc:1.70.1:*:*:*:*:*:*:*"
+    # Abseil: gRPC's submodule is 20240722.0, with a fixable CRITICAL
+    # (deviations below). A security bump, as zlib's: 20250127.2 as its own
+    # source, through gRPC's ABSL_ROOT_DIR switch; gRPC's
+    # third_party/abseil-cpp is left empty.
+    - path: _sources/abseil-cpp
+      repo: https://github.com/abseil/abseil-cpp
+      version: "20250127.2"
+      commit: 3cb205c6ec976b465c532beb748da41c87db75d2
+      compiledIn: true
+      purl: pkg:conan/abseil@20250127.2
+      cpe: "cpe:2.3:a:abseil:common_libraries:20250127.2:*:*:*:*:*:*:*"
+    - path: _sources/grpc/third_party/protobuf
+      repo: https://github.com/protocolbuffers/protobuf
+      version: v29.0
+      commit: 2d4414f384dc499af113b5991ce3eaa9df6dd931
+      submoduleOf: _sources/grpc
+      compiledIn: true
+      # Conan numbers protobuf's C++ runtime 5.29.0 for the v29.0 tag; NVD
+      # uses the tag's number.
+      purl: pkg:conan/protobuf@5.29.0
+      cpe: "cpe:2.3:a:google:protobuf:29.0:*:*:*:*:*:*:*"
+    - path: _sources/grpc/third_party/re2
+      repo: https://github.com/google/re2
+      version: 2022-04-01
+      commit: 0c5616df9c0aaa44c9440d87422012423d91c7d1
+      submoduleOf: _sources/grpc
+      compiledIn: true
+      # No CPE: NVD files nothing under re2 (grype's database, 2026-12-07).
+      purl: pkg:conan/re2@20220401
+    # c-ares: gRPC's submodule is 1.19.1, with a fixable HIGH (deviations
+    # below). A security bump: v1.34.9 as its own source, through gRPC's
+    # CARES_ROOT_DIR switch; gRPC's third_party/cares/cares is left empty.
+    - path: _sources/c-ares
+      repo: https://github.com/c-ares/c-ares
+      version: v1.34.9
+      commit: bc91829cce983a35ec01f5dbc05465858a3df469
+      compiledIn: true
+      purl: pkg:conan/c-ares@1.34.9
+      # NVD files c-ares under both vendors.
+      cpe:
+        - "cpe:2.3:a:c-ares:c-ares:1.34.9:*:*:*:*:*:*:*"
+        - "cpe:2.3:a:c-ares_project:c-ares:1.34.9:*:*:*:*:*:*:*"
+    # zlib: gRPC v1.70.1's submodule is v1.3, which has fixable HIGH
+    # vulnerabilities (deviations below). A security bump: v1.4 as its own
+    # source, outside gRPC's tree, given to gRPC's build with its own switch
+    # ZLIB_ROOT_DIR; gRPC's third_party/zlib is left empty.
+    - path: _sources/zlib
+      repo: https://github.com/madler/zlib
+      version: v1.4
+      commit: 99623ef7097352da7993ba614161fd6a311e046e
+      compiledIn: true
+      purl: pkg:conan/zlib@1.4
+      cpe: "cpe:2.3:a:zlib:zlib:1.4:*:*:*:*:*:*:*"
+    # Upstream clones GoogleTest's branch main; pinned here to the newest
+    # release. Linked into the module for gtest_prod.h (GTest::gtest, PRIVATE).
+    - path: _sources/googletest
+      repo: https://github.com/google/googletest
+      version: v1.18.0
+      commit: 063de7e9578f82b369302001269680b4b1553359
+      compiledIn: true
+      # No CPE: NVD files nothing under googletest (grype's database, 2026-12-07).
+      purl: pkg:conan/gtest@1.18.0
+    - path: _sources/highwayhash
+      repo: https://github.com/google/highwayhash
+      commit: f8381f3331d9c56a9792f9b4a35f61c41108c39e
+      untagged: >-
+        upstream clones branch master, which has no tags; this is its head
+        (2024-04-18), unchanged on 2026-12-07
+      compiledIn: true
+      # No purl or CPE: untagged, and neither Conan nor NVD lists it. Listed
+      # in the sources SBOM by its GitHub purl, which no database matches.
+
+# Security deviations (ADR-002 rule 2, ADR-003 decision 6): a dependency
+# bump that fixes a vulnerability, offered upstream.
+deviations:
+  - source: _sources/zlib
+    reason: >-
+      gRPC v1.70.1 pins zlib v1.3 as its third_party/zlib submodule. The CVE
+      gate, reading the compiled-in sources list (ADR-008 rev 4), finds
+      fixable HIGH vulnerabilities in it (trivy, by pkg:conan/zlib@1.3,
+      2026-12-07). zlib v1.4 is built instead, from its own pinned source,
+      through gRPC's own ZLIB_ROOT_DIR switch; no file of gRPC is changed.
+      Drop when valkey-search moves to a gRPC whose submodule is v1.4 or
+      later.
+    fixes: [CVE-2026-22184, CVE-2026-85091]
+    bumps:
+      - zlib v1.3 -> v1.4
+    upstreamPR: none yet
+  - source: _sources/abseil-cpp
+    reason: >-
+      gRPC v1.70.1 pins Abseil 20240722.0. The CVE gate's grype pass over the
+      compiled-in sources list reports a fixable CRITICAL in it (CVE-2025-0838,
+      fixed in 20250127.0; images run 47913413840, 2026-12-07). 20250127.2 is
+      built instead, through gRPC's own ABSL_ROOT_DIR switch. Drop when
+      valkey-search moves to a gRPC whose submodule is 20250127.0 or later.
+    fixes: [CVE-2025-0838]
+    bumps:
+      - abseil-cpp 20240722.0 -> 20250127.2
+    upstreamPR: none yet
+  - source: _sources/c-ares
+    reason: >-
+      gRPC v1.70.1 pins c-ares 1.19.1. The CVE gate's grype pass reports a
+      fixable HIGH in it (CVE-2026-69184, fixed in 1.34.7; same run). v1.34.9,
+      the newest 1.34 release, is built instead, through gRPC's own
+      CARES_ROOT_DIR switch. Drop when valkey-search moves to a gRPC whose
+      submodule is 1.34.7 or later.
+    fixes: [CVE-2026-69184]
+    bumps:
+      - c-ares 1.19.1 -> 1.34.9
+    upstreamPR: none yet
+
+# Differences from upstream's image (valkey/valkey-bundle 9.2.0, Debian), on
+# purpose:
+#   - the server is Red Hat's Valkey 9.2.1, unchanged; this image carries only
+#     the module, for an init container;
+#   - GoogleTest and HighwayHash pinned by commit (upstream floats branches);
+#   - unit tests not built (BUILD_UNIT_TESTS=OFF; nothing of them is shipped),
+#     so Google Benchmark is not needed;
+#   - gRPC built without systemd (upstream's builder has libsystemd-dev, so
+#     its module needs libsystemd.so.0) and without archive downloads;
+#   - debug information is stripped (upstream's is 243 MB with DWARF 5).
+
+test:
+  # Start-up test: the image must exit 0 with these arguments. They are the
+  # copy's destination: the module is copied to /tmp.
+  command: ["/tmp/"]
+  version:
+    none: >-
+      A module has no command line. The functional test checks that MODULE
+      LIST reports the module's version (66304 for 1.3.0).
+
+# Smoke test: smoke/deploy.sh runs Red Hat's Valkey (VALKEY_IMAGE in
+# tools.env) as a pod under restricted pod security, with this image as its
+# init container, and loads the module.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-09: a rebuild of BSD-3-Clause software, with permissive
+# compiled-in sources (docs/licences-tldr.md), which Reloader Enterprise's
+# customers pull. Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
+consumers:
+  - reloader-enterprise   # the gateway's store (SA-10080)

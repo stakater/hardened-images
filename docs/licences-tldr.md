@@ -10,7 +10,7 @@ Not legal advice. When in doubt, ask before you build.
 
 | | Licences | In plain words |
 |---|---|---|
-| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
+| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0 (ICU), CC0-1.0 | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
 | ⚠️ **Ask first** | MPL-2.0, PostgreSQL, LGPL, GPL, AGPL | Allowed, but you owe something back. A person at Stakater must say yes |
 | ⛔ **Never** | BUSL, SSPL, Elastic License, "source-available", no licence file | Not allowed for what we do. Do not build it |
 
@@ -18,7 +18,7 @@ Not legal advice. When in doubt, ask before you build.
 
 | Licence | You can | You must | You must not |
 |---|---|---|---|
-| **Apache-2.0, MIT, BSD, ISC** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
+| **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0, CC0-1.0** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
 | **PostgreSQL** | Same as above | Same as above | Same as above |
 | **MPL-2.0** | Change it, ship it, sell it | Share the files **you changed** | Hide your changes to their files |
 | **GPL** | Change it, ship it, sell it | Share the **whole** source of what you ship | Build it into closed software and ship that |
@@ -58,3 +58,6 @@ Not legal advice. When in doubt, ask before you build.
 | NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
 | NetBird dashboard | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-04 |
 | NetBird client | BSD-3-Clause | ✅ Fine |
+| Compiled into the Valkey modules: ICU 76.1 (valkey-search) | Unicode-3.0 (the ICU licence) | ✅ Fine: permissive, added to the group by the owner, 2026-12-09 |
+| Compiled into the Valkey modules: zlib (valkey-search, through gRPC) | Zlib | ✅ Fine: permissive, added by the owner, 2026-12-09 |
+| Compiled into the Valkey modules: HdrHistogram_c (valkey-search) | CC0-1.0 or BSD-2-Clause | ✅ Fine: permissive, added by the owner, 2026-12-09 |
