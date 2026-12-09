@@ -141,9 +141,11 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   in `image.yaml` is the owner's decision, per image, and only for rebuilds of
   open-source software. Never add it without being asked, and never for an
   image of Stakater's own code (ADR-002).
-- **Secrets by reference only.** There is one Red Hat secret for the whole
-  repository, `RH_PYXIS_TOKEN`, plus `RH_REGISTRY_KEYS` for components Red Hat
-  hosts. No secret is named per image (ADR-002); never add one. Never read, echo or inline a secret's
+- **Secrets by reference only.** There is one Red Hat repository secret,
+  `RH_PYXIS_TOKEN`. Each component Red Hat hosts has its registry key as
+  `RH_REGISTRY_KEY` in its own GitHub environment, `rh-<image>`, made by a
+  person (ADR-002 rev 15). No repository secret is named per image, and none
+  is read by a computed name; never add one. Never read, echo or inline a secret's
   value, and never print an API response without redacting it.
 - **Human steps stay human.** Creating a Partner Connect component, submitting
   an export questionnaire, adding repository secrets, and opening a PR on an
@@ -262,7 +264,9 @@ scripts/functional-lib.sh      helpers a functional test may source: restart a p
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
 scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
+scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShift test cluster, taken by every job of every repository that tests there (story P.2h)
 scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster; leftovers-allowed.txt: what may stay, and why
+scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
@@ -271,7 +275,7 @@ scripts/copy-image.sh          promotes a digest from staging to Red Hat's regis
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it
-scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: derived username, key from the shared secret
+scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: derived username, key from its environment rh-<image>; rh-login-check.yaml runs it alone
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched

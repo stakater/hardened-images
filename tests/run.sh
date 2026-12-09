@@ -74,8 +74,10 @@ no_per_image_pyxis_token() {
     .github/workflows scripts images README.md CLAUDE.md docs/setup.md
 }
 expect_pass "secrets: the Pyxis API key is one shared secret, never per image" no_per_image_pyxis_token
-# No secret may be named per image: with many components that is unmanageable
-# (ADR-002 rev 7). Registry credentials are fetched, or held in one secret.
+# No repository secret is named per image, and none is read by a computed
+# name: that hands the job every secret (zizmor overprovisioned-secrets). Each
+# component's registry key is RH_REGISTRY_KEY in its environment rh-<image>,
+# one fixed name (ADR-002 rev 15, story P.2j).
 no_per_image_secrets() {
   ! grep -rnE 'RH_REGISTRY_(USER|PASSWORD)_|secretSuffix|secrets\[format' \
     .github/workflows scripts images README.md CLAUDE.md docs/setup.md .claude/skills
@@ -1203,7 +1205,8 @@ expect_pass "pyxis-probe: shows nothing outside that short list" \
 expect_fail "pyxis-probe: refuses to run without the API key" "RH_PYXIS_TOKEN" rh scripts/pyxis-probe.sh "$CID"
 expect_fail "pyxis-probe: refuses a malformed component ID" "component" rh env RH_PYXIS_TOKEN=t scripts/pyxis-probe.sh not-an-id
 
-# rh-registry-login.sh: one shared secret holds every component's registry key.
+# rh-registry-login.sh: the old shared secret, RH_REGISTRY_KEYS, still read as a
+# fallback (story P.2j): every component's registry key, keyed by component ID.
 KEYS="{\"$CID\":\"key-LOGINSECRET\",\"ffffffffffffffffffffffff\":\"other\"}"
 login() { rh env RH_REGISTRY_KEYS="$1" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$2"; }
 expect_pass "rh-registry-login: logs in with the key held for this component" login "$KEYS" "$CID"
@@ -1230,10 +1233,42 @@ expect_fail "rh-registry-login: a named entry without a key is an error" "key" \
   named_login "{\"$CID\":{\"name\":\"image-good\"}}" image-good
 expect_pass "rh-registry-login: no key for this component exits 3 (skip, not failure)" login_rc 3 "$KEYS" aaaaaaaaaaaaaaaaaaaaaaaa
 expect_pass "rh-registry-login: no secret at all exits 3" login_rc 3 "" "$CID"
-expect_fail "rh-registry-login: it says which secret to add the key to" "RH_REGISTRY_KEYS" login "" "$CID"
+expect_fail "rh-registry-login: it says which environment and secret to add the key to" "environment rh-.*RH_REGISTRY_KEY" login "" "$CID"
 expect_pass "rh-registry-login: a secret that is not JSON is an error, not a skip" login_rc 1 "not json" "$CID"
 expect_pass "rh-registry-login: a failed login is an error, not a skip" \
   bash -c "$(declare -f rh login); RH='$RH'; STUB_DOCKER_RC=1 login '$KEYS' $CID >/dev/null 2>&1; [ \$? = 1 ]"
+
+# Story P.2j (ADR-002 rev 15): each component's key in its own GitHub
+# environment, rh-<image>, as RH_REGISTRY_KEY. RH_REGISTRY_KEYS is read only
+# when that is empty, until every hosted component has its environment.
+env_login() { rh env RH_REGISTRY_KEY="$1" RH_REGISTRY_KEYS="$2" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good; }
+expect_pass "rh-registry-login: logs in with the environment's RH_REGISTRY_KEY" env_login key-ENVSECRET ""
+expect_pass "rh-registry-login: the environment's key goes to the engine on stdin, not the command line" \
+  bash -c "grep -q 'key-ENVSECRET' '$RH/log/docker.stdin' && ! grep -q ENVSECRET '$RH/log/docker.args'"
+expect_pass "rh-registry-login: RH_REGISTRY_KEY wins over an entry in RH_REGISTRY_KEYS" \
+  bash -c "$(declare -f rh env_login); RH='$RH' CID=$CID; env_login key-ENVSECRET '$KEYS' >/dev/null 2>&1 && grep -q 'key-ENVSECRET' '$RH/log/docker.stdin'"
+env_login_quiet() { ! env_login key-ENVSECRET "" 2>&1 | grep -q ENVSECRET; }
+expect_pass "rh-registry-login: never prints the environment's key" env_login_quiet
+expect_fail "rh-registry-login: with no key, it names the environment and the secret to make" "rh-image-good.*RH_REGISTRY_KEY|RH_REGISTRY_KEY.*rh-image-good" \
+  env_login "" ""
+rh_env_job() { # the to Red Hat job opens rh-<image> and passes its key to the login
+  local f=.github/workflows/build-certify.yaml
+  awk '/^  redhat:/ { on = 1; next } on && /^  [a-z]/ { exit } on' "$f" >"$TMP/rh-job.yaml"
+  grep -qE '^    environment: rh-\$\{\{ needs\.build\.outputs\.name \}\}$' "$TMP/rh-job.yaml" &&
+    grep -qE 'RH_REGISTRY_KEY: \$\{\{ secrets\.RH_REGISTRY_KEY \}\}' "$TMP/rh-job.yaml" &&
+    grep -qE '^      name: \$\{\{ steps\.plan\.outputs\.name \}\}$' "$f"
+}
+expect_pass "rh-registry-login: the to Red Hat job opens environment rh-<image> and passes its RH_REGISTRY_KEY" rh_env_job
+rh_login_check() { # dispatch-only, opens rh-<image>, logs in, pushes nothing
+  local f=.github/workflows/rh-login-check.yaml triggers
+  [ -f "$f" ] || { echo "$f is missing"; return 1; }
+  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
+  [ "$triggers" = 'workflow_dispatch:' ] &&
+    grep -qE '^    environment: rh-\$\{\{ inputs\.image \}\}$' "$f" &&
+    grep -q 'scripts/rh-registry-login.sh' "$f" &&
+    ! grep -qE 'docker push|copy-image|preflight-submit|cosign' "$f"
+}
+expect_pass "rh-login-check: dispatched by hand only, opens rh-<image>, logs in and pushes nothing" rh_login_check
 
 # ------------------------------------------------------ preflight-submit.sh
 # OUTWARD-FACING in real life; here a stub engine stands in for preflight and
@@ -1586,12 +1621,12 @@ expect_pass "workflows: self-hosted jobs are unreachable from pull requests, hol
 self_hosted_count() {
   local got
   got=$(grep -lE '^    runs-on:.*self-hosted' .github/workflows/*.yaml | paste -sd' ' -)
-  [ "$got" = '.github/workflows/build-certify.yaml .github/workflows/openshift-janitor.yaml .github/workflows/retest.yaml' ] || {
+  [ "$got" = '.github/workflows/build-certify.yaml .github/workflows/cluster-hygiene.yaml .github/workflows/openshift-janitor.yaml .github/workflows/retest.yaml' ] || {
     echo "self-hosted jobs in: $got"
     return 1
   }
 }
-expect_pass "workflows: the self-hosted runner is used by build-certify (level 2), retest and the janitor only" self_hosted_count
+expect_pass "workflows: the self-hosted runner is used by build-certify (level 2), retest, the janitor and cluster hygiene only" self_hosted_count
 expect_fail "workflows: a self-hosted job in a workflow pull requests trigger is rejected" "workflow that pull requests trigger" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
 expect_fail "workflows: a self-hosted job without the pull-request guard in its if: is rejected" "without refusing pull-request events" \
@@ -2175,7 +2210,7 @@ fresh_namespace() { # <log> <made pattern> <deleted pattern> [VAR=value...]
   shift 3
   fixed_smoke "$log" "$@" >/dev/null 2>&1 || return 1
   grep -qE "$made" "$log" &&
-    grep -qE '^label namespace smoke-image-good-[0-9]+ --overwrite stakater.com/smoke-run=smoke-image-good-[0-9]+ .*pod-security.kubernetes.io/enforce=restricted' "$log" &&
+    grep -qE '^label namespace smoke-image-good-[0-9]+ --overwrite stakater.com/smoke-run=smoke-image-good-[0-9]+ stakater.com/test-owner=hardened-images .*pod-security.kubernetes.io/enforce=restricted' "$log" &&
     grep -qE "$gone" "$log"
 }
 expect_pass "smoke-test: by default each run makes its own namespace, labelled with the run, and deletes it" \
@@ -2298,10 +2333,10 @@ labels_new_objects() {
   # what is checked here.
   fixed_smoke "$FN/mark.log" STUB_CANI=yes STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/old' \
     STUB_AFTER="$(printf 'clusterrole.rbac.authorization.k8s.io/old\nclusterrole.rbac.authorization.k8s.io/new')" >/dev/null 2>&1 || true
-  grep -qE '^label clusterrole.rbac.authorization.k8s.io/new stakater.com/smoke-run=smoke-image-good-[0-9]+' "$FN/mark.log" &&
+  grep -qE '^label clusterrole.rbac.authorization.k8s.io/new stakater.com/smoke-run=smoke-image-good-[0-9]+ stakater.com/test-owner=hardened-images ' "$FN/mark.log" &&
     ! grep -q '^label clusterrole.rbac.authorization.k8s.io/old' "$FN/mark.log"
 }
-expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label; older ones do not" labels_new_objects
+expect_pass "smoke-test: cluster-scoped objects that appeared during the run get the run's label and the owner label (P.2i); older ones do not" labels_new_objects
 # The runner's own RBAC is never the run's (2026-12-04: the owner applied it
 # while a run was in progress, that run labelled it, and the next run's sweep
 # deleted the runner's ClusterRole). Found from who the runner is: the
@@ -2495,6 +2530,164 @@ secret_reads_repo() {
 }
 expect_pass "rule 3: no test or smoke script reads a secret outside the test's own namespace" secret_reads_repo
 
+# ----------------------------------------------------- cluster-hygiene.sh
+# Story P.2i (SA-10168): what earlier runs of ours left on the dedicated
+# OpenShift test cluster, and what is dead there, listed with a reason each;
+# removed only with --apply, by name. A stub kubectl plays the cluster in
+# tests/fixtures/cluster-hygiene: one file per "kubectl get <kind> -o json",
+# <name>.fail for a list that fails, labelled.json for the label selectors,
+# services.json and namespaces. Deletes are logged; a name in $HY/stuck stays.
+HY="$TMP/cluster-hygiene"
+mkdir -p "$HY/bin"
+cat >"$HY/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$HY/log"
+F=tests/fixtures/cluster-hygiene
+case "$*" in
+  'auth can-i --list'*) printf 'Resources   Non-Resource URLs   Resource Names   Verbs\n*.*   []   []   [*]\n' ;;
+  'api-resources --namespaced=false'*) printf 'namespaces\nnodes\ncustomresourcedefinitions.apiextensions.k8s.io\nclusterroles.rbac.authorization.k8s.io\nclusterrolebindings.rbac.authorization.k8s.io\nvalidatingwebhookconfigurations.admissionregistration.k8s.io\nmutatingwebhookconfigurations.admissionregistration.k8s.io\n' ;;
+  'api-resources '*) ;;
+  'auth whoami'*) printf 'system:serviceaccount:stakater-actions-runner-controller:hardened-images-runner' ;;
+  *' -l stakater.com/smoke-run -o json'*) cat "$F/labelled.json" ;;
+  *' -l stakater.com/test-owner -o json'*) jq '.items |= map(select(.metadata.labels["stakater.com/test-owner"]))' "$F/labelled.json" ;;
+  'get namespaces -o name'*) cat "$F/namespaces" ;;
+  'get services -A -o json'*) cat "$F/services.json" ;;
+  'get '*' --ignore-not-found -o name'*)
+    if grep -qxF -- "$2" "$HY/stuck" 2>/dev/null || ! grep -qxF -- "$2" "$HY/deleted" 2>/dev/null; then echo "$2"; fi
+    ;;
+  'get '*' -o json'*)
+    [ ! -e "$F/$2.fail" ] || {
+      echo "Error from server: conversion webhook failed" >&2
+      exit 1
+    }
+    if [ -f "$F/$2.json" ]; then cat "$F/$2.json"; else echo '{"items":[]}'; fi
+    ;;
+  'delete '*) echo "$2" >>"$HY/deleted" ;;
+  *)
+    echo "stub kubectl: unexpected: $*" >&2
+    exit 1
+    ;;
+esac
+STUB
+chmod +x "$HY/bin/kubectl"
+hygiene() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
+  : >"$HY/log"
+  : >"$HY/deleted"
+  env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh "$@" >"$HY/out" 2>&1
+}
+hy_line() { # <status> <object>: the output has that object with that status
+  grep -qE "^$1 +- $2: " "$HY/out" || {
+    echo "no '$1' line for $2 in:"
+    cat "$HY/out"
+    return 1
+  }
+}
+hy_absent() { # <object>: never listed
+  ! grep -qF -- "$1" "$HY/out" || {
+    grep -F -- "$1" "$HY/out"
+    return 1
+  }
+}
+CRD_=customresourcedefinition.apiextensions.k8s.io
+MWC_=mutatingwebhookconfiguration.admissionregistration.k8s.io
+VWC_=validatingwebhookconfiguration.admissionregistration.k8s.io
+CR_=clusterrole.rbac.authorization.k8s.io
+CRB_=clusterrolebinding.rbac.authorization.k8s.io
+expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
+hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
+expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
+hy_olm() { hygiene && hy_absent "$CRD_/certificates.cert-manager.io"; }
+expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is left alone" hy_olm
+hy_other_managers() {
+  hygiene && hy_absent "$CRD_/providers.pkg.crossplane.io" && hy_absent "$CRD_/compositions.apiextensions.crossplane.io"
+}
+expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is left alone" hy_other_managers
+hy_not_ours() {
+  hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
+    hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
+    hy_absent "$CR_/system:crossplane-thing" && hy_absent "$CRB_/team-binding"
+}
+expect_pass "cluster-hygiene: CRDs of groups no test installs (or only where unserved), OpenShift's own and others' RBAC are not listed" hy_not_ours
+hy_leftover_crd() { hygiene && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
+expect_pass "cluster-hygiene: an unmarked leftover CRD of a group our tests install, with no custom resources, is removable" hy_leftover_crd
+hy_gone_release() { hygiene && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
+expect_pass "cluster-hygiene: a CRD of a Helm release whose namespace is gone, its resources only in smoke-* namespaces, is removable" hy_gone_release
+hy_in_use() { hygiene && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
+expect_pass "cluster-hygiene: a CRD with custom resources outside smoke-* namespaces is in use: needs a person, with the namespace" hy_in_use
+hy_cluster_cr() { hygiene && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
+expect_pass "cluster-hygiene: a CRD with a cluster-scoped resource needs a person" hy_cluster_cr
+hy_cannot_list() { hygiene && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
+expect_pass "cluster-hygiene: a CRD whose resources cannot be listed needs a person" hy_cannot_list
+hy_live_webhook_group() { hygiene && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
+expect_pass "cluster-hygiene: a CRD whose group a live webhook serves needs a person" hy_live_webhook_group
+hy_dead() {
+  hygiene && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
+    grep -q 'some-dead: .*not one of ours' "$HY/out" &&
+    hy_line remove "$MWC_/crossplane" && grep -q "$MWC_/crossplane: .*smoke-old-1/crossplane-webhooks.*matches ours" "$HY/out"
+}
+expect_pass "cluster-hygiene: a webhook configuration whose service is missing is removable, names the service and says whether it is ours" hy_dead
+hy_live() { hygiene && hy_absent "$VWC_/live-thing"; }
+expect_pass "cluster-hygiene: a webhook configuration whose service exists is not listed" hy_live
+hy_half_dead() { hygiene && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
+expect_pass "cluster-hygiene: a partly dead, or OLM-managed dead, webhook configuration needs a person" hy_half_dead
+hy_ours_live() { hygiene && hy_line person "$VWC_/cert-manager-webhook"; }
+expect_pass "cluster-hygiene: a webhook configuration named as ours whose service lives outside smoke-* needs a person" hy_ours_live
+hy_labelled() {
+  hygiene && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
+    hy_absent "$CR_/other-team" && hy_absent "node/worker-1"
+}
+expect_pass "cluster-hygiene: what carries our test labels is removable; another owner's, or what leftovers-allowed.txt names, is not listed" hy_labelled
+hy_rbac() {
+  hygiene && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
+    hy_line person "$CRB_/cnpg-manager-rolebinding" && hy_line person "$CR_/cnpg-manager"
+}
+expect_pass "cluster-hygiene: RBAC named as ours is removable, unless it binds a live namespace's service account or such a binding uses it" hy_rbac
+hy_runner() { hygiene && hy_absent hardened-images-runner; }
+expect_pass "cluster-hygiene: the runner's own ClusterRole and binding are never listed, even with a run label" hy_runner
+HY_REMOVE="$(printf '%s\n' "$MWC_/crossplane" "$MWC_/some-dead" "$CRD_/functions.pkg.crossplane.io" "$CRD_/issuers.cert-manager.io" \
+  "$CR_/crossplane-rbac-manager" "$CR_/smoke-old" "$CRB_/kcp-operator-smoke-old-1" namespace/smoke-x-1 | LC_ALL=C sort)"
+hy_apply() {
+  hygiene --apply || {
+    cat "$HY/out"
+    return 1
+  }
+  [ "$(LC_ALL=C sort "$HY/deleted")" = "$HY_REMOVE" ] || {
+    echo "deleted:"
+    cat "$HY/deleted"
+    return 1
+  }
+  # Webhooks first (a dead one blocks the rest), then CRDs, then RBAC.
+  awk -v mwc="$MWC_" -v crd="$CRD_" -v cr="$CR_" '
+    index($0, mwc) == 1 { if (seen > 1) bad = 1; seen = 1 }
+    index($0, crd) == 1 { if (seen > 2) bad = 1; seen = 2 }
+    index($0, cr) == 1 { seen = 3 }
+    END { exit bad }' "$HY/deleted"
+}
+expect_pass "cluster-hygiene: --apply deletes exactly the removable objects, webhooks first, then CRDs, then RBAC" hy_apply
+hy_stuck() {
+  local rc=0
+  echo "$CRD_/issuers.cert-manager.io" >"$HY/stuck"
+  hygiene --apply || rc=$?
+  : >"$HY/stuck"
+  [ "$rc" -ne 0 ] && grep -q "still there.*issuers.cert-manager.io" "$HY/out"
+}
+expect_pass "cluster-hygiene: --apply fails, by name, when a listed object is still there afterwards" hy_stuck
+expect_fail "cluster-hygiene: an unknown argument fails" "usage" env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh --force
+hy_ours_reasons() { # <file>
+  [ -s "$1" ] && ! grep -vE '^(#.*)?$|^[^#]*[^[:space:]#][^#]*  # .+' "$1"
+}
+expect_pass "cluster-hygiene: every pattern in hygiene-ours.txt has a reason" hy_ours_reasons scripts/hygiene-ours.txt
+printf '# a comment\n^clusterrole/x-\n' >"$HY/ours-bad.txt"
+expect_fail "cluster-hygiene: a hygiene-ours.txt pattern without a reason is rejected" "x-" hy_ours_reasons "$HY/ours-bad.txt"
+hy_workflow() {
+  local f=.github/workflows/cluster-hygiene.yaml triggers
+  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
+  [ "$triggers" = 'workflow_dispatch:' ] &&
+    grep -qE '^        type: boolean' "$f" && grep -qE '^        default: false' "$f" &&
+    grep -q 'scripts/cluster-hygiene.sh' "$f" && grep -q 'GITHUB_STEP_SUMMARY' "$f"
+}
+expect_pass "cluster-hygiene: its workflow is dispatched by hand only, a dry run unless apply is chosen, the list in the job summary" hy_workflow
+
 # ------------------------------------------------------ smoke-openshift.sh
 # Level 2's wrapper: kubectl from the pinned image, then smoke-test.sh with a
 # fresh project (or SMOKE_NAMESPACE), the UID left to the cluster,
@@ -2572,6 +2765,272 @@ smoke_openshift_failed_still_records() {
   jq -e '.platform == "openshift"' "$SO/p3.json" >/dev/null
 }
 expect_pass "smoke-openshift: a failed test fails, and the platform is still written for its record" smoke_openshift_failed_still_records
+# ------------------------------------------------------- cluster-lock.sh
+# One lock on the OpenShift test cluster for every repository that tests on
+# it (story P.2h, SA-10148), by the contract in
+# docs/planning/p2h-openshift-cluster-lock.md: Lease openshift-test-cluster in
+# namespace openshift-test-lock (made if absent), taken by create or by a
+# replace that carries the observed resourceVersion once expired, renewed
+# while the command runs, released by a delete with a resourceVersion
+# precondition, only by its holder. The stub kubectl keeps the Lease in a
+# file and answers like the API server: AlreadyExists on a create of a name
+# that exists, Conflict on a stale resourceVersion.
+CL="$TMP/cluster-lock"
+mkdir -p "$CL/bin"
+cat >"$CL/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+# stub kubectl for cluster-lock.sh
+d=$CL_STATE
+f=$d/lease.json
+echo "$*" >>"$d/calls"
+[ -z "${STUB_KFAIL:-}" ] || {
+  echo "The connection to the server was refused" >&2
+  exit 1
+}
+while ! mkdir "$d/mutex" 2>/dev/null; do sleep 0.05; done
+trap 'rmdir "$d/mutex"' EXIT
+now=$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)
+conflict() {
+  echo "Error from server (Conflict): Operation cannot be fulfilled on leases.coordination.k8s.io \"openshift-test-cluster\": $1" >&2
+  exit 1
+}
+race() { # another taker gets there first, once
+  [ -n "${STUB_RACE:-}" ] && [ ! -f "$d/raced" ] || return 0
+  touch "$d/raced"
+  if [ -f "$f" ]; then
+    jq --arg h "$STUB_RACE" --arg t "$now" '.metadata.resourceVersion |= (tonumber + 1 | tostring)
+      | .spec.holderIdentity = $h | .spec.renewTime = $t | .spec.acquireTime = $t' "$f" >"$f.new" && mv "$f.new" "$f"
+  else
+    jq -n --arg h "$STUB_RACE" --arg t "$now" '{apiVersion: "coordination.k8s.io/v1", kind: "Lease",
+      metadata: {name: "openshift-test-cluster", namespace: "openshift-test-lock", resourceVersion: "1"},
+      spec: {holderIdentity: $h, acquireTime: $t, renewTime: $t, leaseDurationSeconds: 600}}' >"$f"
+  fi
+}
+case "$*" in
+  "get namespace openshift-test-lock --ignore-not-found -o name")
+    [ ! -f "$d/ns" ] || echo namespace/openshift-test-lock
+    ;;
+  "create namespace openshift-test-lock")
+    [ ! -f "$d/ns" ] || {
+      echo 'Error from server (AlreadyExists): namespaces "openshift-test-lock" already exists' >&2
+      exit 1
+    }
+    touch "$d/ns"
+    ;;
+  "-n openshift-test-lock get lease openshift-test-cluster --ignore-not-found -o json")
+    [ ! -f "$f" ] || cat "$f"
+    ;;
+  "-n openshift-test-lock create -f -")
+    body=$(cat)
+    race
+    [ ! -f "$f" ] || {
+      echo 'Error from server (AlreadyExists): leases.coordination.k8s.io "openshift-test-cluster" already exists' >&2
+      exit 1
+    }
+    jq '.metadata.resourceVersion = "1"' <<<"$body" >"$f"
+    ;;
+  "-n openshift-test-lock replace -f -")
+    body=$(cat)
+    race
+    [ -f "$f" ] || {
+      echo 'Error from server (NotFound): leases.coordination.k8s.io "openshift-test-cluster" not found' >&2
+      exit 1
+    }
+    cur=$(jq -r .metadata.resourceVersion "$f")
+    [ "$cur" = "$(jq -r .metadata.resourceVersion <<<"$body")" ] ||
+      conflict "the object has been modified; please apply your changes to the latest version and try again"
+    jq --arg rv "$((cur + 1))" '.metadata.resourceVersion = $rv' <<<"$body" >"$f"
+    ;;
+  "delete --raw /apis/coordination.k8s.io/v1/namespaces/openshift-test-lock/leases/openshift-test-cluster -f -")
+    body=$(cat)
+    [ -f "$f" ] || exit 1
+    want=$(jq -r '.preconditions.resourceVersion // ""' <<<"$body")
+    [ -n "$want" ] || {
+      echo "stub kubectl: a delete without a resourceVersion precondition" >&2
+      exit 1
+    }
+    [ "$want" = "$(jq -r .metadata.resourceVersion "$f")" ] || conflict "Precondition failed"
+    rm -f "$f"
+    ;;
+  *)
+    echo "stub kubectl: unexpected $*" >&2
+    exit 1
+    ;;
+esac
+STUB
+chmod +x "$CL/bin/kubectl"
+CLS="$CL/state"
+cl_reset() { rm -rf "$CLS" && mkdir -p "$CLS" && touch "$CLS/ns"; }
+# cl <run id> [VAR=value...] <cmd...>: as job <run id> of stakater/test
+cl() {
+  local id=$1
+  shift
+  env CL_STATE="$CLS" PATH="$CL/bin:$PATH" CLUSTER_LOCK_POLL=1 CLUSTER_LOCK_DURATION=600 CLUSTER_LOCK_WAIT=30 \
+    GITHUB_REPOSITORY=stakater/test GITHUB_RUN_ID="$id" GITHUB_RUN_ATTEMPT=1 GITHUB_JOB=openshift CLUSTER_LOCK_JOB= \
+    "$@"
+}
+CL_ME=stakater/test/1/1/openshift
+cl_lease() { # <holder> <seconds since its renewTime>: a Lease of ours already on the cluster
+  jq -n --arg h "$1" --argjson ago "$2" '{apiVersion: "coordination.k8s.io/v1", kind: "Lease",
+    metadata: {name: "openshift-test-cluster", namespace: "openshift-test-lock", resourceVersion: "5"},
+    spec: {holderIdentity: $h, acquireTime: (now - $ago - 60 | floor | todate), renewTime: (now - $ago | floor | todate),
+      leaseDurationSeconds: 600, leaseTransitions: 3}}' >"$CLS/lease.json"
+}
+cl_firstlock_lease() { # <seconds since its acquireTime>: the shape another repository's first lock writes, no renewTime or duration
+  jq -n --argjson ago "$1" '{apiVersion: "coordination.k8s.io/v1", kind: "Lease",
+    metadata: {name: "openshift-test-cluster", namespace: "openshift-test-lock", resourceVersion: "5"},
+    spec: {holderIdentity: "run-9-1", acquireTime: (now - $ago | floor | todate)}}' >"$CLS/lease.json"
+}
+cl_holder() { jq -r '.spec.holderIdentity // ""' "$CLS/lease.json" 2>/dev/null; }
+cl_released() { [ ! -e "$CLS/lease.json" ]; }
+
+cl_free() {
+  cl_reset
+  cl 1 CLUSTER_LOCK_DURATION=3 scripts/cluster-lock.sh run -- sh -c "jq -r .spec.holderIdentity '$CLS/lease.json' >'$CLS/during'; sleep 4" >/dev/null 2>&1 || return 1
+  local calls
+  calls=$(wc -l <"$CLS/calls")
+  sleep 2
+  [ "$(cat "$CLS/during")" = "$CL_ME" ] &&
+    grep -q ' create -f -' "$CLS/calls" &&
+    [ "$(grep -c ' replace -f -' "$CLS/calls")" -ge 2 ] &&
+    grep -q '^delete --raw ' "$CLS/calls" &&
+    cl_released &&
+    [ "$(wc -l <"$CLS/calls")" -eq "$calls" ]
+}
+expect_pass "cluster-lock: a free lock is taken, renewed while the command runs, and released (deleted) after; the renewer stops with it" cl_free
+cl_lease_shape() {
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- cp "$CLS/lease.json" "$CLS/held.json" >/dev/null 2>&1 || return 1
+  jq -e --arg me "$CL_ME" '.apiVersion == "coordination.k8s.io/v1" and .kind == "Lease"
+    and .metadata.name == "openshift-test-cluster" and .metadata.namespace == "openshift-test-lock"
+    and .spec.holderIdentity == $me and .spec.leaseDurationSeconds == 600
+    and (.spec.renewTime | test("^[0-9-]{10}T[0-9:]{8}\\.[0-9]{6}Z$")) and (.spec.acquireTime | test("Z$"))' "$CLS/held.json" >/dev/null
+}
+expect_pass "cluster-lock: the lock is Lease openshift-test-cluster in openshift-test-lock, holder <repo>/<run>/<attempt>/<job>" cl_lease_shape
+cl_matrix_job() {
+  cl_reset
+  cl 1 CLUSTER_LOCK_JOB=openshift-opencost scripts/cluster-lock.sh run -- cp "$CLS/lease.json" "$CLS/held.json" >/dev/null 2>&1 &&
+    jq -e '.spec.holderIdentity == "stakater/test/1/1/openshift-opencost"' "$CLS/held.json" >/dev/null
+}
+expect_pass "cluster-lock: CLUSTER_LOCK_JOB names a matrix job's entry in the holder" cl_matrix_job
+cl_namespace() {
+  rm -rf "$CLS" && mkdir -p "$CLS"
+  cl 1 scripts/cluster-lock.sh run -- true >/dev/null 2>&1 &&
+    grep -qx 'create namespace openshift-test-lock' "$CLS/calls" &&
+    cl 2 scripts/cluster-lock.sh run -- true >/dev/null 2>&1 &&
+    [ "$(grep -c '^create namespace' "$CLS/calls")" = 1 ]
+}
+expect_pass "cluster-lock: the namespace openshift-test-lock is made when absent, and only then" cl_namespace
+cl_status() {
+  local rc=0
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- sh -c 'exit 7' >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 7 ] && cl_released
+}
+expect_pass "cluster-lock: the command's exit status is returned, and the lock released when it fails" cl_status
+cl_cancelled() { # a cancelled job: TERM stops the command and releases the lock at once
+  cl_reset
+  cl 1 sh -c "echo \$\$ >'$CLS/pid'; exec scripts/cluster-lock.sh run -- sleep 30" >/dev/null 2>&1 &
+  local pid=$! start
+  sleep 2
+  start=$(date +%s)
+  kill -TERM "$(cat "$CLS/pid")"
+  wait "$pid" && return 1
+  [ $(($(date +%s) - start)) -lt 10 ] && cl_released
+}
+expect_pass "cluster-lock: a cancelled job (TERM) stops its command and releases the lock" cl_cancelled
+cl_waits() {
+  cl_reset
+  cl 1 CLUSTER_LOCK_DURATION=4 scripts/cluster-lock.sh run -- sh -c "sleep 7; date +%s >'$CLS/a-end'" >/dev/null 2>&1 &
+  local a=$!
+  sleep 1
+  cl 2 CLUSTER_LOCK_DURATION=4 scripts/cluster-lock.sh run -- sh -c "date +%s >'$CLS/b-start'" >"$CLS/b.out" 2>&1 || return 1
+  wait "$a" || return 1
+  grep -q "held by $CL_ME" "$CLS/b.out" &&
+    [ "$(cat "$CLS/b-start")" -ge "$(cat "$CLS/a-end")" ] &&
+    cl_released
+}
+expect_pass "cluster-lock: a second taker waits while the first holds it past one duration, then takes it after the release" cl_waits
+cl_expired() {
+  cl_reset
+  cl_lease other/repo/9/1/job 3600
+  cl 1 scripts/cluster-lock.sh run -- sh -c "jq -r '.spec.holderIdentity, .spec.leaseTransitions' '$CLS/lease.json' >'$CLS/during'" >/dev/null 2>&1 || return 1
+  [ "$(paste -sd' ' "$CLS/during")" = "$CL_ME 4" ]
+}
+expect_pass "cluster-lock: an expired lock of another holder is taken over" cl_expired
+cl_held() {
+  cl_reset
+  cl_lease other/repo/9/1/job 5
+  cl 1 CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a lock another holds is waited for, up to the limit, then fails clearly" \
+  "did not get the cluster lock within 2 s: held by other/repo/9/1/job since " cl_held
+cl_held_untouched() { [ ! -e "$CLS/ran" ] && [ "$(cl_holder)" = other/repo/9/1/job ] && jq -e '.metadata.resourceVersion == "5"' "$CLS/lease.json" >/dev/null; }
+expect_pass "cluster-lock: ... and the command never ran, and the other holder's lock is untouched" cl_held_untouched
+cl_firstlock_young() {
+  cl_reset
+  cl_firstlock_lease 3600
+  cl 1 CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a lease with no renewTime or duration (another repository's first lock) under 2 h old is held" "held by run-9-1" cl_firstlock_young
+cl_firstlock_kept() { [ ! -e "$CLS/ran" ] && [ "$(cl_holder)" = run-9-1 ]; }
+expect_pass "cluster-lock: ... and is not taken over" cl_firstlock_kept
+cl_firstlock_old() {
+  cl_reset
+  cl_firstlock_lease 7300
+  cl 1 scripts/cluster-lock.sh run -- sh -c "jq -r .spec.holderIdentity '$CLS/lease.json' >'$CLS/during'" >/dev/null 2>&1 &&
+    [ "$(cat "$CLS/during")" = "$CL_ME" ]
+}
+expect_pass "cluster-lock: a lease with no renewTime or duration over 2 h old is expired, and taken over" cl_firstlock_old
+cl_create_race() {
+  cl_reset
+  cl 1 STUB_RACE=other/racer CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a create that loses the race reads the lock again and waits for the winner" "held by other/racer" cl_create_race
+cl_race_lost() { [ ! -e "$CLS/ran" ] && [ "$(cl_holder)" = other/racer ]; }
+expect_pass "cluster-lock: ... never two holders: the winner keeps it" cl_race_lost
+cl_replace_race() {
+  cl_reset
+  cl_lease other/repo/9/1/job 3600
+  cl 1 STUB_RACE=other/racer CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a takeover that conflicts reads the lock again and waits for the winner" "held by other/racer" cl_replace_race
+expect_pass "cluster-lock: ... never two holders: the winner keeps it" cl_race_lost
+cl_stolen() {
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- sh -c "jq '.metadata.resourceVersion |= (tonumber + 1 | tostring) | .spec.holderIdentity = \"other/thief\"' '$CLS/lease.json' >'$CLS/t' && mv '$CLS/t' '$CLS/lease.json'"
+}
+expect_fail "cluster-lock: a run whose lock was taken from it fails" "lost the cluster lock.*other/thief" cl_stolen
+cl_not_released() { [ "$(cl_holder)" = other/thief ] && ! grep -q '^delete' "$CLS/calls"; }
+expect_pass "cluster-lock: ... and does not delete a lock that is no longer its own" cl_not_released
+cl_kfail() {
+  cl_reset
+  cl 1 STUB_KFAIL=1 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a lock that cannot be read fails at once, and the command does not run" "cannot read" cl_kfail
+expect_fail "cluster-lock: run without a command is a usage error" "usage" cl 1 scripts/cluster-lock.sh run --
+# Every job on the OpenShift runner runs its cluster step through the lock,
+# so jobs of other repositories on the same cluster wait for it too.
+self_hosted_locked() {
+  local f bad=0 job
+  for f in "$@"; do
+    while read -r job; do
+      echo "$f: job $job runs on a self-hosted runner but not through scripts/cluster-lock.sh run --"
+      bad=1
+    done < <(awk '
+      /^jobs:/ { injobs = 1; next }
+      injobs && /^[^ #]/ { injobs = 0 }
+      injobs && /^  [A-Za-z0-9_-]+:/ { if (sh && !lock) print job; job = $1; sub(/:$/, "", job); sh = lock = 0; next }
+      injobs && /^    runs-on:.*self-hosted/ { sh = 1 }
+      injobs && /scripts\/cluster-lock\.sh run -- / { lock = 1 }
+      END { if (sh && !lock) print job }
+    ' "$f")
+  done
+  return $bad
+}
+expect_pass "workflows: every self-hosted job runs its cluster step through the cluster lock" self_hosted_locked "${WORKFLOW_FILES[@]}"
+expect_fail "workflows: a self-hosted job without the cluster lock is rejected" "not through scripts/cluster-lock.sh" \
+  self_hosted_locked "$FIX/bad/workflows/self-hosted.yaml"
 # ------------------------------------------------- re-scan and automatic fix
 RS="$FIX/rescan"
 RT="$TMP/rescan"

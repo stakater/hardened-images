@@ -43,14 +43,17 @@ patch=$(jq -cn --arg uid "$uid" --argjson init "$init_list" '
   { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
     capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } }
   + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)
-  | { spec: { template: {
+  | { spec: { replicas: 1, template: {
         metadata: { labels: { "stakater.com/no-internet": "true" } },
         spec: ({ containers: [ { name: "etcd-druid", securityContext: . } ] }
           + (if ($init | length) > 0 then { initContainers: $init, securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } } + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)) } else {} end)) } } }')
 
-# The Deployment is applied first and patched at once: until the patch, the
-# namespace refuses its pods, which is the point of the namespace.
-helm template etcd-druid "$CHART" --namespace "$NS" --include-crds \
+# The Deployment is applied with no replicas; the patch, which also scales it
+# to one, starts its only pod. Kind's restricted namespace refuses an
+# unpatched pod, but OpenShift's restricted-v2 SCC fills in the settings and
+# admits it: it ran without the no-internet init container, and was still
+# terminating after the rollout, counted as a second operator (SA-10154).
+helm template etcd-druid "$CHART" --namespace "$NS" --include-crds --set replicas=0 \
   --set "image.repository=$repository" --set "image.tag=$tag" --set image.imagePullPolicy=IfNotPresent |
   kubectl -n "$NS" apply -f - >/dev/null 2>&1 || {
   echo "deploy: could not apply upstream's chart" >&2

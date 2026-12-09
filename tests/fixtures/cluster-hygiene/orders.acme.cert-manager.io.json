@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "a",
+        "namespace": "team-a"
+      }
+    },
+    {
+      "metadata": {
+        "name": "b",
+        "namespace": "smoke-x-1"
+      }
+    },
+    {
+      "metadata": {
+        "name": "c",
+        "namespace": "team-a"
+      }
+    }
+  ]
+}

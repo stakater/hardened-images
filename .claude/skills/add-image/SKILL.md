@@ -155,9 +155,10 @@ State these plainly in the PR description. An agent does not do them.
    **Red Hat Container Registry**. Put the component ID in
    `redhat.componentId`.
 2. Submit the export questionnaire for the component.
-3. Add the component's registry key as one entry in the shared
-   `RH_REGISTRY_KEYS` secret (`docs/setup.md`, step 6b). The Partner Connect
-   API key is shared and already there. Never create a secret named after an
+3. A person makes the GitHub environment `rh-<name>`, limited to `main`,
+   with the component's registry key as `RH_REGISTRY_KEY`, and runs
+   `rh-login-check` (`docs/setup.md`, step 6b). The Partner Connect API key is
+   shared and already there. Never create a repository secret named after an
    image.
 4. A factory-team member reviews and merges. The merge publishes.
 

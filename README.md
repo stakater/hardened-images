@@ -94,6 +94,7 @@ Images:
 | `cert-manager-controller` | cert-manager/cert-manager, the controller. For SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-controller`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-cainjector` | cert-manager/cert-manager, the CA injector (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-cainjector`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-webhook` | cert-manager/cert-manager, the admission webhook (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-webhook`, public by declaration; nothing published yet | No component yet |
+| `external-secrets` | external-secrets/external-secrets: External Secrets Operator (controller, webhook and cert-controller in one image). For SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's operator (⚠️ owner to confirm) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/external-secrets`, private; nothing published yet | No component yet |
 | `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
 | `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
 | `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11). Needs the Gateway API v1.7.0 CRDs: OpenShift 4.21 serves v1.2.1 (⚠️ from release notes, not yet read from the cluster) and its Ingress Operator refuses changes, so its OpenShift run stops at deploy, naming what is missing (run 47387933236, issue #235) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
@@ -252,6 +253,33 @@ sequenceDiagram
   end
 ```
 
+### One job at a time on the OpenShift test cluster
+
+Every job that tests on the OpenShift test cluster (the `openshift` jobs of `build-certify.yaml` and `retest.yaml`, and the nightly janitor) must run alone: each run lists the cluster before and after itself and fails if something it did not make changed. Within this repository the concurrency group `openshift-smoke` (with `queue: max`) keeps them in line. Other repositories test on the same cluster, and a concurrency group does not reach across repositories, so each job also runs its cluster step through `scripts/cluster-lock.sh`: a Kubernetes Lease on the cluster itself, by one contract every repository follows (story P.2h, `docs/testing.md`).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as job A (any repository)
+  participant L as Lease openshift-test-cluster<br/>in openshift-test-lock
+  participant B as job B (any repository)
+
+  A->>L: create (or replace an expired one, with its resourceVersion)
+  L-->>A: taken, holder A
+  B->>L: read
+  L-->>B: held by A since T
+  loop every 10 s, doubling to 60 s, at most 120 min
+    B->>L: read
+  end
+  loop every 200 s while A's test runs
+    A->>L: renew (renewTime, with its resourceVersion)
+  end
+  A->>L: release: delete, only if still A, with its resourceVersion
+  B->>L: create
+  L-->>B: taken, holder B
+  Note over A,B: Two takers at once: one gets AlreadyExists or Conflict and reads again
+```
+
 ### Staying on top of vulnerabilities
 
 Every day `rescan.yaml` looks at what is actually published, not at what was true when it was built:
@@ -350,6 +378,7 @@ tests/                          # tests for the scripts and the checks
 .github/workflows/retest.yaml         # daily: test the newest published release of every image again, one job per image on kind and on OpenShift; an issue per image that fails
 .github/workflows/pyxis-probe.yaml    # manual: what Red Hat's API returns for a component, names only
 .github/workflows/rh-submit.yaml      # manual, OUTWARD-FACING: submit a tag already on GHCR to Red Hat (setup B)
+.github/workflows/rh-login-check.yaml # manual: log in to Red Hat's registry with one image's key, push nothing
 .github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
@@ -395,12 +424,12 @@ If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
 ### Setup and secrets
-Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, and a second only for Red Hat-hosted components. No secret is named per image:
+Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, plus one GitHub environment per Red Hat-hosted component. No repository secret is named per image:
 
 | Secret | Needed for | What |
 |---|---|---|
 | `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results and reads how a component is distributed |
-| `RH_REGISTRY_KEYS` | Only components Red Hat hosts (setup A) | One JSON object holding each such component's registry key, keyed by component ID |
+| `RH_REGISTRY_KEY`, in environment `rh-<image>` | Only components Red Hat hosts (setup A) | That component's registry key; the environment is limited to `main` (ADR-002 rev 15) |
 
 New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry key but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 

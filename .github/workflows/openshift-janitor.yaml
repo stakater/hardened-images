@@ -27,7 +27,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
-    timeout-minutes: 15
+    timeout-minutes: 135 # up to 120 minutes waiting for the cluster lock
     concurrency:
       group: openshift-smoke
       cancel-in-progress: false
@@ -42,7 +42,8 @@ jobs:
           persist-credentials: false
       - name: Sweep
         run: |
-          ENGINE=docker scripts/smoke-sweep.sh | tee "$RUNNER_TEMP/sweep.txt"
+          # Never while another repository tests on the cluster (story P.2h).
+          ENGINE=docker scripts/cluster-lock.sh run -- scripts/smoke-sweep.sh | tee "$RUNNER_TEMP/sweep.txt"
           {
             echo "### OpenShift test cluster swept"
             echo

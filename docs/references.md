@@ -245,7 +245,41 @@ Read on 2026-12-06.
 
 **What we add:** a hang ends at its limit and prints the namespace's pods, events and logs (`scripts/smoke-test.sh`'s dump, run from its TERM trap) before cleanup, so the job log says where it stopped.
 
-## 20. A list of compiled-in sources inside the image (added 2026-12-07, story L.2, ADR-008 rev 4)
+## 20. One lock on a shared test cluster (added 2026-12-07, story P.2h)
+Read on 2026-12-07.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Kubernetes API reference, "Lease v1 coordination.k8s.io" (kubernetes.io/docs/reference/kubernetes-api/cluster-resources/lease-v1/) ✅ | A namespaced object whose spec holds `holderIdentity`, `acquireTime`, `renewTime` (MicroTime), `leaseDurationSeconds` and `leaseTransitions`; candidates wait `leaseDurationSeconds`, measured from the last observed `renewTime`, before forcing it | One Lease, `openshift-test-cluster`, is the lock on the cluster; the same fields, with the same meaning |
+| client-go `tools/leaderelection` (pkg.go.dev/k8s.io/client-go/tools/leaderelection) ✅ | Leader election on a Lease: non-leaders wait `LeaseDuration` (core clients 15 s) before forcing a takeover; the leader renews, retrying for `RenewDeadline` (10 s) every `RetryPeriod` (2 s); with `ReleaseOnCancel` the leader releases the lock when it stops, so the next one need not wait out the lease. Expiry is judged by the client's own time of the last observed change, so clocks need not agree | Take over only an expired lease, renew well inside the duration, release on exit rather than let it expire. A lease with no duration counts as 7200 s, so a lease written without one (the other repository's first lock) is safe for its 2 hours. Our durations are longer (600 s, renewed every 200 s): a test runs for minutes, not a controller for its life |
+| Kubernetes API conventions, optimistic concurrency ⚠️ (known behaviour, not re-read 2026-12-07: the API concepts page's text was cut before that section) | An update carrying a `metadata.resourceVersion` that is no longer current fails with 409 `Conflict`; a create of a name that exists fails with 409 `AlreadyExists` | The take is a create, or a replace carrying the observed `resourceVersion`, so of two takers one loses and reads again. The release is a delete with the observed `resourceVersion` as precondition, only by the holder |
+
+**What differs:** client-go clears the holder on release; we delete the Lease (with a precondition), the contract agreed with the other repository, whose first lock released by delete. client-go judges expiry by the local time it last saw the record change, so clocks need not agree; we compare the Lease's `renewTime` with our own clock, so skew between two runners counts against the 600 s. Both runners are pods on the same cluster. ⚠️ Not measured: their clock skew.
+
+**What we add:** the lock wraps one command (`scripts/cluster-lock.sh run -- <cmd>`) and fails a run that lost the lock while it ran; any repository uses it from a pinned commit of this one.
+
+## 21. Cleaning a shared test cluster (added 2026-12-07, story P.2i)
+Read on 2026-12-07. (§20 is the cluster lock, story P.2h.)
+
+| Source | What it does | What we copy |
+|---|---|---|
+| kube-janitor (codeberg.org/hjacobs/kube-janitor) ✅ | Deletes objects past a TTL, set by annotation or by rules matched in a rules file; each rule has an `id` "used to refer to the rule in log output"; `--dry-run` is "a safety flag to prevent any deletion" | A file of reviewed rules (`scripts/hygiene-ours.txt`), each with its reason, named in every line of the log; dry run as the default, deletion only with `--apply` |
+| Kubernetes Boskos (github.com/kubernetes-sigs/boskos) ✅ | Its janitor "looks for dirty resources from boskos, and will kick off sub-janitor process to clean up the resource", before it is handed to the next test | Cleaning what tests left is a separate job from the tests, run while no test holds the cluster (`openshift-smoke` group) |
+| OLM, Kubernetes garbage collection, Helm | Mark what they manage: `operators.coreos.com/*` and `olm.*` labels, `ownerReferences`, `meta.helm.sh/release-name` and `-namespace` annotations | Any of these, for a Helm release whose namespace still exists, means "not ours to remove" |
+
+**What we add:** no TTL and no schedule: a person reads each dry run before an apply. A CRD with custom resources outside test namespaces, one whose group a live webhook checks, or one whose resources cannot be listed is never removable. A webhook configuration whose every service is missing is removable whatever its name (the API server waits for it until it times out).
+
+## 22. One credential per deployment target (added 2026-12-08, story P.2j)
+Checked on 2026-12-08.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub Actions environments (docs.github.com, "Managing environments for deployment") ✅ | A secret stored in an environment is available only to a job that names that environment; "deployment branches and tags" limit which branches may use it; required reviewers can gate it. GitHub limits a secret to 48 KB | One environment per Red Hat-hosted component, `rh-<image>`, holding one secret of the same name in each, `RH_REGISTRY_KEY`, limited to `main` |
+| zizmor's `overprovisioned-secrets` audit (docs.zizmor.sh) ✅ (seen with the pinned 1.33.1) | Flags `secrets[...]` indexed by an expression: it "injects the entire secrets context into the runner" | Never read a secret by a computed name; that rules out a repository secret per image |
+
+**What we add:** a dispatch-only workflow that logs in to Red Hat's registry with one component's key and pushes nothing, so a key is proven before a publish needs it.
+
+## 23. A list of compiled-in sources inside the image (added 2026-12-07, story L.2, ADR-008 rev 4)
 
 | Source | What it does | What we copy |
 |---|---|---|

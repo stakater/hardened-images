@@ -232,6 +232,53 @@ image and stage are visible without reading one long log.*
   image). Prow's periodic jobs and its entrypoint's `timeout` and
   `grace_period`, read 2026-12-06 (`docs/references.md` §19).
 
+**Story P.2i — a reviewed, automated cleanup of the OpenShift test cluster** 👍 *(approved by the owner 2026-12-07; Jira SA-10168; planning: [p2i-cluster-hygiene](planning/p2i-cluster-hygiene.md))*
+*As the factory team, I want a tool that lists what our own earlier test runs
+left on the dedicated OpenShift test cluster, and what is dead there, with a
+reason for each object, and removes exactly that list once a person has read
+it, so that images blocked by those leftovers can be tested on OpenShift.*
+- **Why:** 12 images cannot be tested on OpenShift: 5 because the cluster
+  already has cert-manager's CRDs (SA-10123), 7 Crossplane packages because a
+  mutating admission webhook times out (SA-10152). Most likely these are
+  leftovers of our own early runs, from before runs labelled what they made
+  (#293). The guard rules (ADR-007 rev 6) rightly stop a *test* from touching
+  an unmarked object; nothing yet finds and removes such leftovers.
+- **Shape:** runs also label what they make `stakater.com/test-owner=hardened-images`.
+  `scripts/cluster-hygiene.sh` lists, one line per object with a reason:
+  objects labelled as a test's; unmarked CRDs of a group some image's test
+  installs (`smoke/crd-groups.txt`) and webhook configurations and RBAC
+  named as our tests' charts name them (`scripts/hygiene-ours.txt`), when
+  nothing else manages them (OLM, an owner, a live Helm release) and, for a
+  CRD, no custom resource of it lives outside a `smoke-*` namespace; and
+  webhook configurations whose service does not exist. `--apply` deletes
+  exactly the removable ones and fails if any remain. A `workflow_dispatch`
+  workflow on the OpenShift runner, dry run by default.
+- **Done:** the unit cases pass with a stub kubectl (OLM-managed CRD left
+  alone, unmarked leftover CRD found, CRD in use reported for a person, dead
+  webhook found, live one not, `--apply` deletes only the list and fails on
+  what remains, the runner's RBAC never listed); after merge the owner reads
+  a dry run before any apply.
+- **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
+  janitor (`docs/references.md` §21).
+
+**Story P.2j — one Red Hat registry key per component, in its own GitHub environment** 🔨 *(approved by the owner 2026-12-08; Jira SA-10202; decision: ADR-002 rev 15; planning: [p2j-registry-key-per-component](planning/p2j-registry-key-per-component.md))*
+*As the factory team, I want each Red Hat-hosted component's registry key in
+its own place, so that the keys of 40 and more components fit, and a publish
+job can read only the key of the image it publishes.*
+- **Why:** the one shared secret `RH_REGISTRY_KEYS` passes GitHub's 48 KB
+  limit for one secret at about 40 components (owner, 2026-12-08).
+- **Shape:** environment `rh-<image>` holds secret `RH_REGISTRY_KEY`, limited
+  to `main`. The `to Red Hat` job opens that environment. A repository secret
+  per image was rejected: reading it by a computed name hands the job every
+  repository secret (zizmor `overprovisioned-secrets`). A dispatch-only
+  workflow logs in with one image's key and pushes nothing.
+- **Done:** the unit cases pass; after merge, the login check succeeds for
+  opencost, dex and prometheus with their environment keys, before the owner
+  makes the rest; `RH_REGISTRY_KEYS` is deleted once every hosted component
+  has its environment (follow-up).
+- **Prior art:** GitHub's environment secrets with deployment branch
+  policies; zizmor's `overprovisioned-secrets` audit (`docs/references.md`).
+
 **Story P.2g — the Red Hat state of an image is shown in four steps, the last one proven by a pull** 📝 *(raised by the owner 2026-12-06: "it is certified and pushed already on RH registry and it's published; maybe we should have two states for RH registry? 1. pushed? 2. published? published can be validated by the pipeline if I add credentials to log in to the registry")*
 *As a product team or customer choosing an image, I want the site to say how
 far each image has got with Red Hat (submitted, listed, pullable) and when
@@ -279,6 +326,27 @@ pull it, and a stalled step (an export approval, a missing key) is visible.*
 - **Prior art:** ⚠️ to find. Red Hat's own catalogue shows only published or
   not; read how other partners or Red Hat's Hummingbird report it before
   planning (ADR-002 rule 7).
+
+**Story P.2h — one lock on the OpenShift test cluster, for every repository** 👍 *(approved by the owner 2026-12-07; Jira SA-10148; planning: [p2h-openshift-cluster-lock](planning/p2h-openshift-cluster-lock.md))*
+*As the factory team, and any other team testing on the dedicated OpenShift
+test cluster, I want one lock on the cluster itself that every pipeline takes
+before it tests there, so that a job of another repository never runs at the
+same time as ours and fails our before/after check, or we theirs.*
+- **Why:** a second repository now tests on the same cluster. GitHub
+  concurrency groups (`openshift-smoke`, `queue: max`) are per repository,
+  so jobs of two repositories can run at once and collide on cluster-scoped
+  objects (CRDs, operators), failing each other's before/after check
+  (ADR-007 rev 6 rule 1).
+- **Shape:** `scripts/cluster-lock.sh run -- <cmd>` takes a Kubernetes Lease
+  (`openshift-test-cluster` in `openshift-test-lock`), renews
+  it while the command runs, and releases it after; a taker waits, up to a
+  limit, while another holds it. Every self-hosted job runs its cluster step
+  through it; other repositories call the same script from a pinned commit.
+- **Done:** the unit cases (take, wait, take over an expired lease, lose a
+  race, renew, release only our own, time out) pass with a stub kubectl; the
+  three self-hosted jobs use it; docs say how another repository adopts it.
+- **Prior art:** Kubernetes Leases and client-go leader election
+  (`docs/references.md` §20).
 
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
@@ -653,5 +721,6 @@ mirror, so that showback works without internet access.*
 - NetBird: the signal and relay servers are added (`images/netbird-signal`, `images/netbird-relay`). AGPL-3.0, approved by the owner on 2026-11-28; for SCO's private networks. The **management server** (`images/netbird-management`) was added on 2026-11-29: the first image compiled with cgo (it embeds SQLite; ADR-003 decision 9). Its functional test creates the first user through the API. ⚠️ For an air-gapped install it needs `NB_DISABLE_GEOLOCATION=true`, or it tries to download a geolocation database at start-up and exits. ⚠️ Not shown working together yet. Next: a NetBird stack test with a client, the three servers and two peers. ⚠️ The signal and relay servers have no functional test. ⚠️ NetBird ships its own UBI images of all three and has its client certified with Red Hat; if it certifies the servers too, re-check whether we still need to build them. ⚠️ Ask NetBird about a commercial or partner licence before SCO installs these at customers.
 - Crossplane packages are story X.1, built as `kind: xpkg` without the Crossplane CLI (ADR-005, second spike). Added 2026-11-29: `provider-kubernetes` (with a functional test), `provider-keycloak`, `function-auto-ready`, `function-environment-configs` (⚠️ these three are only shown to install and become healthy; no functional test). `provider-helm` followed the same day, with a functional test (it installs a chart): upstream's package build adds a conversion webhook to one CRD with kustomize and a plugin; ours adds the same block in the Containerfile, and the result was compared with upstream's published package. ⚠️ Re-compare on every bump. It needs `/tmp` writable (`smoke.writable`). `provider-vault` was added on the owner's word (2026-11-29): it compiles in HashiCorp's Terraform provider for Vault, MPL-2.0, unchanged; ⚠️ no functional test yet, our OpenBao image is the one to test it against. `function-kcl` is story K.1: its KCL engine is a Rust library upstream ships prebuilt, so the image is built from two sources (the function, and `kcl-lang/kcl` at an untagged commit, with a lockfile of ours). With it, all seven packages the owner asked for on 2026-11-29 are built. ⚠️ provider-keycloak compiles in HashiCorp's Terraform plugin libraries (MPL-2.0) as dependencies. Next after these: a Crossplane stack test that runs our Crossplane, the providers and the functions together through one composition.
 - cert-manager (issue #119): the controller, CA injector and webhook are added (`images/cert-manager-controller`, `-cainjector`, `-webhook`), all three from v1.21.3 at one commit, for SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator (owner, 2026-12-02). Admission 2026-12-04: (a) by that decision, (b) Apache-2.0, (c) released 2026-10-23, (d) SCO. Not built: `startupapicheck` (SCO's values turn it off) and `acmesolver` (HTTP-01 only; SCO's issuers are DNS-01). Each image's smoke test installs upstream's chart (pinned by checksum) with upstream's images for the other two; the stack `stacks/cert-manager` runs our three together.
+- External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (⚠️ owner to confirm). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
 - First SCO Crossplane provider (ADR-005), after its open questions are answered.
 - Assess the pipeline against SLSA v1 Build L3 and record the result (ADR-007).
