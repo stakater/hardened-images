@@ -89,4 +89,27 @@ run links.
 
 ## Results
 
-(after merge)
+Recorded 2026-12-09.
+
+**Keys, by `rh-login-check`** (2026-12-08, after #337 merged), each logged in
+to `quay.io` as its own component's robot account:
+
+| Image | Environment | Run |
+|---|---|---|
+| opencost | `rh-opencost` | https://github.com/stakater/hardened-images/actions/runs/48176777974 |
+| prometheus | `rh-prometheus` | https://github.com/stakater/hardened-images/actions/runs/48176784249 |
+| dex (with `component-id`, before its ID was merged) | `rh-dex` | https://github.com/stakater/hardened-images/actions/runs/48176789991 |
+
+**Publishes to Red Hat, end to end** (build, CVE gate, GHCR, OpenShift level
+2, copy by digest, sign, preflight submit). This also settles the ⚠️ in the
+PR: the reusable workflow's job read the environment's secret.
+
+| Image | Release | Red Hat digest | Key from | Run |
+|---|---|---|---|---|
+| opencost | `v1.121.5-12` | `sha256:83b3d6b5bc53aa458a9d07b97d41de53623087c5e1fe7ac237299490f2343e2e` | `rh-opencost` | https://github.com/stakater/hardened-images/actions/runs/48199860412 |
+| prometheus | `v3.16.0-10` | `sha256:113252fd2b9f2b07a0fff18ff91eb729352a39dbd082326e4f24e97924d856fc` | `rh-prometheus` | same run |
+| kube-state-metrics | `v2.20.0-8` | `sha256:dd1c3119f79f28fdba9de1364fe73bd2cf9ca5491d215fbc7b884ef54a477b6b` | `RH_REGISTRY_KEYS` (fallback: `rh-kube-state-metrics` had no key) | same run |
+| dex (first push to Red Hat) | `v2.46.1-9` | `sha256:692e5962d048be748b08b565f80256daba97fd6b1639fca8ba6b0adcf071a8d2` | `rh-dex` | https://github.com/stakater/hardened-images/actions/runs/48205718802 |
+
+Each: `preflight-submit: ... passed and was submitted to component <id>`.
+Submitted is not certified: Red Hat's listing is checked separately.
