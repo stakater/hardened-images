@@ -1,0 +1,6 @@
+# The API groups of the CRDs this test installs (ADR-007 rev 6, rule 2):
+# a CRD of one of them, or of a subgroup, that the cluster already has and no
+# earlier run of ours made fails the run before anything is deployed; a CRD
+# the run installs of a group not listed here fails it too.
+syncagent.kcp.io  # the agent's own CRD (PublishedResource), from the pinned upstream source
+api-syncagent.smoke.stakater.com  # the CRDs the functional test publishes into kcp, one per run

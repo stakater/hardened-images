@@ -1,0 +1,66 @@
+kind: container
+name: api-syncagent
+displayName: Stakater build of api-syncagent
+summary: "kcp API sync agent rebuilt from source on Red Hat UBI"
+description: >-
+  The kcp API sync agent publishes custom resources of a Kubernetes cluster as APIs in a kcp workspace, and keeps the objects consumers create there in sync with the cluster: their desired state down to it, their status back up. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kcp, api-syncagent, sync, multi-tenancy, kubernetes]
+upstream:
+  repo: https://github.com/kcp-dev/api-syncagent
+  # renovate: datasource=github-tags depName=kcp-dev/api-syncagent
+  version: v0.9.0
+  commit: 08402f476208ba3cd3770f8b013605f4bfc9446f # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module
+  # replaces github.com/kcp-dev/api-syncagent/sdk with ./sdk, a module of its
+  # own in the same repository (with its own go.sum).
+  prefetch: '{"type": "gomod", "path": "."}'
+# Differences from upstream's image, on purpose:
+#   - UBI minimal instead of distroless static (debug), and our own non-root
+#     user 1001 instead of "nobody".
+#   - The binary is at /usr/local/bin/api-syncagent and is the entrypoint, as
+#     in upstream's image, so charts written for it keep working.
+#   - The version and commit are compiled in as upstream's Makefile does
+#     (internal/version); the symbol table is stripped as well (-s).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary has no version flag; it logs its version first thing on start
+  # ("Moin, I'm the kcp Sync Agent", with "version"), before it looks for a
+  # cluster. These arguments pass its flag checks, so it logs that line and
+  # then stops, with no cluster to talk to (ADR-010, rule 22).
+  version:
+    command: ["--namespace=version-check", "--apiexportendpointslice-ref=version-check", "--kcp-kubeconfig=/nonexistent"]
+  # Pointed at a kubeconfig that does not exist, it must refuse to start and say so.
+  badConfig:
+    command: ["--namespace=bad-config", "--apiexportendpointslice-ref=bad-config", "--kcp-kubeconfig=/nonexistent", "--kubeconfig=/nonexistent"]
+    message: "unable to get kubeconfig.*/nonexistent"
+# Smoke test: the agent cannot run alone; it publishes APIs of the cluster it
+# runs in into a kcp workspace. smoke/deploy.sh runs our own kcp (KCP_IMAGE)
+# in the namespace, makes the APIExport the agent serves, and runs the agent
+# as one pod under restricted pod security. functional/test.sh then publishes
+# a CRD through it and syncs objects both ways.
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-09: a rebuild of Apache-2.0 software on UBI, which may be
+# redistributed. Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator # SCO, which runs kcp; stated by the owner 2026-12-09
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: A fixable HIGH vulnerability in a Go module, not yet fixed in the pinned upstream release nor on upstream's default branch (checked 2026-12-09). Found by the CVE gate on this image's first build; made with "go get" only. Drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-84445
+      - GHSA-2v4p-qf9q-27wj
+    bumps:
+      - google.golang.org/grpc v1.83.1 -> v1.83.2
+    upstreamPR: none yet
