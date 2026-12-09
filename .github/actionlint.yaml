@@ -3,3 +3,13 @@
 self-hosted-runner:
   labels:
     - openshift-smoke
+
+# GitHub's `concurrency.queue` (docs.github.com, "Control the concurrency of
+# workflows and jobs": `queue: max` keeps up to 100 jobs waiting in a group)
+# is newer than actionlint 1.7.12, the latest release, which rejects the key.
+# Only that one message is ignored, and only for the key `queue` (story P.2f).
+# Remove this once actionlint knows the key.
+paths:
+  .github/workflows/**/*.yaml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

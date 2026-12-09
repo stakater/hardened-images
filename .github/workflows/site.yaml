@@ -7,7 +7,7 @@
 #
 # Pull requests build it and keep the result as an artifact; nothing is
 # deployed. On main it is rebuilt when a stack or the site changes, after
-# every publish run (so after every image change), every day after the re-scan, and by hand.
+# every publish run (so after every image change), every day after the re-scan and after the re-test, and by hand.
 name: site
 
 on:
@@ -28,10 +28,13 @@ on:
       - scripts/site-data.sh
       - .github/workflows/site.yaml
   # Safe use of workflow_run: publish runs only on main (push or by hand),
-  # never for a pull request, and this workflow checks out main and downloads
-  # nothing from the run that triggered it.
-  workflow_run: # zizmor: ignore[dangerous-triggers] triggered only by publish on main; no code or artifact of the triggering run is used
-    workflows: [publish]
+  # never for a pull request; retest runs on a schedule or by hand, and only
+  # its runs on main count here. This workflow checks out main and downloads
+  # nothing from the run that triggered it. After retest, so that the daily
+  # page (story N.2) shows the day's OpenShift results, which finish after the
+  # 06:47 schedule.
+  workflow_run: # zizmor: ignore[dangerous-triggers] triggered only by publish or retest on main; no code or artifact of the triggering run is used
+    workflows: [publish, retest]
     branches: [main]
     types: [completed]
   schedule:
@@ -55,6 +58,29 @@ defaults:
     shell: bash
 
 jobs:
+  # Is GitHub Pages still switched on? It was switched off twice from outside
+  # this repository and the site was down for a day before anyone noticed
+  # (SA-9929). One issue stays open while it is off; it closes when it is back.
+  pages:
+    name: GitHub Pages is on
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # one issue while Pages is switched off
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Check that Pages is switched on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-pages.sh "$GITHUB_REPOSITORY"
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60 # ten images: signatures, signed SBOMs and a full scan each

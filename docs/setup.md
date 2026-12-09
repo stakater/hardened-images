@@ -27,11 +27,11 @@ an issue or a chat.
 | 4 | Create the component, get its ID | Partner Connect user | Red Hat Partner Connect | image |
 | 5 | Submit the export questionnaire | Partner Connect user | Red Hat Partner Connect | image (can be batched) |
 | 6a | Add the shared API key `RH_PYXIS_TOKEN` | Repo admin | GitHub | repo |
-| 6b | Add the component's registry key to the shared `RH_REGISTRY_KEYS` secret | Repo admin | GitHub | image (one entry) |
+| 6b | Make environment `rh-<image>` with the component's registry key `RH_REGISTRY_KEY`, then run `rh-login-check` | Repo admin | GitHub | image |
 | 7 | Set the component ID in `image.yaml`, merge | Factory team | GitHub | image |
 | 8 | Check the publish run and Partner Connect | Factory team | GitHub, Partner Connect | publish |
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
-| 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
+| 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
 
 Steps 6 and 7 can be done in either order. If the component ID is set but
 `RH_PYXIS_TOKEN` or the component's registry key is missing, the run stages
@@ -176,7 +176,7 @@ created one and the publish job will be put behind it.
 been seen to deliver an image to a customer. The choice is made when the
 component is created and, as far as we know, cannot be changed afterwards. The
 sign you got it right: the component's "Set up Preflight" page shows a
-registry login. Its key goes into `RH_REGISTRY_KEYS` (step 6b).
+registry login. Its key goes into environment `rh-<image>` (step 6b).
 
 In Red Hat Partner Connect, under the Stakater product the image ships with:
 
@@ -197,14 +197,14 @@ complete without it.
 
 ## 6. Add the secrets
 
-**One secret for the whole repository, however many images there are**, and a
-second only if some component is hosted by Red Hat. No secret is named per
-image (ADR-002 rev 8).
+**One repository secret, however many images there are**, plus one
+environment per component Red Hat hosts. No repository secret is named per
+image (ADR-002 rev 15).
 
 | Secret | Needed for | What it is |
 |---|---|---|
 | `RH_PYXIS_TOKEN` | every component | Partner Connect (Pyxis) API key. Submits certification results |
-| `RH_REGISTRY_KEYS` | only components Red Hat hosts (setup A) | Those components' registry keys, as one JSON object |
+| `RH_REGISTRY_KEY`, in environment `rh-<image>` | only components Red Hat hosts (setup A) | That component's registry key, one environment each |
 
 A component Red Hat lists while we host the image (setup B) needs no registry
 key: skip step 6b for it. `docs/red-hat-distribution.md` explains the setups.
@@ -225,48 +225,49 @@ changes, or the key is revoked, every publish fails at "Submit to Red Hat".
 repository changes. Record who holds the account and when the key was last
 rotated wherever the team keeps its runbooks.
 
-### 6b. `RH_REGISTRY_KEYS` — only for components Red Hat hosts
+### 6b. `RH_REGISTRY_KEY`, in environment `rh-<image>` — only for components Red Hat hosts
 
 A Red Hat-hosted component (setup A) has its own repository on Red Hat's
 registry and its own registry key. You can tell which kind a component is from
 its "Set up Preflight" page: setup A shows a registry login, setup B shows
-none. The pipeline keeps all setup A keys in one secret:
+none. Each setup A key lives in its own GitHub environment (ADR-002 rev 15,
+story P.2j), so a publish job reads only the key of the image it publishes:
 
-```json
-{
-  "6b07595f3ecfc52e21d75e12": { "name": "opencost",          "key": "<registry key>" },
-  "<component ID>":           { "name": "<image>",           "key": "<registry key>" }
-}
-```
+1. GitHub → `stakater/hardened-images` → Settings → **Environments** → New
+   environment, named **`rh-<image>`**, where `<image>` is the directory
+   under `images/` (e.g. `rh-opencost`, `rh-kube-state-metrics`).
+2. **Deployment branches and tags** → *Selected branches and tags* → add
+   `main`. Only a publish from `main` may read the key.
+3. **Environment secrets** → Add secret, named **`RH_REGISTRY_KEY`** (the
+   same name in every environment), value: that component's registry key,
+   from Partner Connect → the component → "Set up Preflight" / "Push image
+   manually". ⚠️ Page name from memory.
+4. Check it: GitHub → Actions → **`rh-login-check`** → Run workflow → the image
+   name (and its component ID, if `image.yaml` has none yet). It logs in to
+   Red Hat's registry with that key, logs out, and pushes nothing.
 
-- Each entry is filed under the **component ID** from `image.yaml`. That is
-  what the pipeline looks up.
-- **`name`** is the image's name (its directory under `images/`). It is there
-  so a person can read the secret, and the pipeline checks it: if the entry
-  found for a component names a different image, the run stops without logging
-  in. That catches a key pasted under the wrong component.
-- **`key`** is that component's registry key, from Partner Connect → the
-  component → "Set up Preflight" / "Push image manually". ⚠️ Page name from
-  memory.
-- The **username is not stored**. The pipeline derives it:
-  `redhat-isv-containers+<componentId>-robot`. ⚠️ That is the format in Red
-  Hat's push instructions as remembered; the first real login confirms it.
+- The **username is not stored**. The pipeline derives it from the component
+  ID in `image.yaml`: `redhat-isv-containers+<componentId>-robot` (seen
+  working on 2026-12-06 for prometheus and kube-state-metrics).
+- GitHub cannot show you a secret's value: keep each key in the team's
+  password manager.
+- An image whose environment has no key is not an error: the run stages it to
+  GHCR, skips the Red Hat stage, and names the environment to fill.
 
-To add an image later: add one entry and set the secret again. GitHub cannot
-show you a secret's current value, so **keep the full JSON in the team's
-password manager** and paste the whole object each time.
+Until every hosted component has its environment, the old shared secret
+`RH_REGISTRY_KEYS` (a JSON object keyed by component ID,
+`{"<id>": {"name": "<image>", "key": "<key>"}}`) is still read when an
+environment has no key. Once every one has, delete it; it would pass GitHub's
+48 KB limit for one secret at about 40 components.
 
-An image whose component has no entry is not an error: the run stages it to
-GHCR, skips the Red Hat stage, and names the missing component ID.
-
-### 6c. Why `RH_REGISTRY_KEYS` cannot be fetched instead
+### 6c. Why the registry key cannot be fetched instead
 
 Checked on 2026-11-26 with a working API key, using the `pyxis-probe` workflow
 against the Reloader component. Red Hat's API has a per-component `/secrets`
 endpoint, and the key may call it, but it holds one field,
 `docker_config_json`, and it was empty. Nothing in the component record or in
 that endpoint carries the registry key Red Hat issues for pushing. So the key
-has to be copied from Partner Connect once per component, into this one secret.
+has to be copied from Partner Connect once per component, into its environment.
 
 ⚠️ Read of that field: it looks like a credential a partner *gives* Red Hat,
 for pulling from the partner's own registry, not one Red Hat hands out. That
@@ -281,21 +282,23 @@ GitHub → Actions → `pyxis-probe` → Run workflow → the image name.
 ### Where they go
 
 GitHub → `stakater/hardened-images` → Settings → Secrets and variables →
-Actions → **Repository secrets** → New repository secret. Not environment
-secrets, not Dependabot secrets, not variables.
+Actions → **Repository secrets** → New repository secret, for
+`RH_PYXIS_TOKEN`. The registry keys are environment secrets (step 6b). Not
+Dependabot secrets, not variables.
 
 Or from a terminal. Each command prompts for the value, so it never appears in
 your shell history:
 
 ```
-gh secret set RH_PYXIS_TOKEN   --repo stakater/hardened-images
-gh secret set RH_REGISTRY_KEYS --repo stakater/hardened-images
+gh secret set RH_PYXIS_TOKEN  --repo stakater/hardened-images
+gh secret set RH_REGISTRY_KEY --repo stakater/hardened-images --env rh-<image>
 ```
 
 Check they exist (this lists names only):
 
 ```
 gh secret list --repo stakater/hardened-images
+gh secret list --repo stakater/hardened-images --env rh-<image>
 ```
 
 ## 7. Set the component ID and merge
@@ -318,7 +321,7 @@ In GitHub → Actions → `publish`, the run's summary shows the tag
 
 | It fails at | Likely cause |
 |---|---|
-| "Log in to Red Hat's partner registry" | The key held for this component in `RH_REGISTRY_KEYS` is wrong, the secret is not valid JSON, or the derived username format is wrong. (A missing entry skips the stage with a warning instead) |
+| "Log in to Red Hat's partner registry" | The key in environment `rh-<image>` is wrong (run `rh-login-check`), or, for the old fallback, the `RH_REGISTRY_KEYS` entry is wrong or not valid JSON. (No key at all skips the stage with a warning instead) |
 | "Promote the staged digest to Red Hat" | The robot account cannot push, the tag already exists there, or the digest changed in transit |
 | "Release number" | GHCR refused to list the staging repository's tags |
 | "Sign the digest and attest the SBOMs" | The job lacks `id-token: write`, or Sigstore was unreachable |
@@ -361,6 +364,15 @@ Until the secret exists, each publish run has a notice saying Slack was not
 told, and the release is unaffected. To see the message without sending it:
 `scripts/notify-slack.sh --print <image> <tag> <repository@sha256:digest>`.
 
+**The daily test report (story N.2).** The daily re-test (`retest.yaml`) ends
+with one message to the same webhook: green, or red with one line per image and
+platform that failed, its stage, issue and log, and a link to the site's
+`daily.html`. To have a red report mention people, add a repository
+**variable** (Settings → Secrets and variables → Actions → Variables), name
+`SLACK_FAILURE_MENTION`, value a Slack mention such as `<!subteam^S0123ABCD>`
+(a user group's ID) or `<!here>`. It is not a secret. Without it, a red report
+mentions nobody. To see the message: `scripts/daily-report.sh --print <records-dir> <image>...`.
+
 **New upstream versions.** No code is needed for "a new version was detected":
 Renovate opens a pull request labelled `upstream-bump`. With the GitHub app for
 Slack installed, in the channel:
@@ -373,5 +385,5 @@ Slack installed, in the channel:
 
 ## For the next image
 
-Steps 4, 5, 6b and 7 to 9 again: one new entry in `RH_REGISTRY_KEYS`. The API key is already there. Steps 4 and 5 can start as soon
+Steps 4, 5, 6b and 7 to 9 again: one new environment, `rh-<image>`, with its key. The API key is already there. Steps 4 and 5 can start as soon
 as the image is admitted; they do not depend on its PR.

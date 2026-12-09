@@ -151,81 +151,76 @@ jobs:
           exit 1
 
   # Level 2, daily: the newest published release of every image, on the
-  # shared OpenShift cluster (ADR-007 rev 5), one image after
-  # another (story P.2b). Records with trigger retest go into the test history
-  # next to the kind runs. The job holds no write token: the report-openshift
-  # job below keeps the issues.
+  # shared OpenShift cluster (ADR-007 rev 5), one job per image (story P.2f),
+  # one at a time. Each job has its own status, log and time limit, so an
+  # image that hangs or fails neither hides nor blocks the others: the smoke
+  # test is stopped after RETEST_TIMEOUT and prints where it stood. Records
+  # with trigger retest go into the test history next to the kind runs. The
+  # job holds no write token: the report-openshift job below keeps the issues.
   openshift:
-    name: on OpenShift
+    name: on OpenShift (${{ matrix.dir }})
     needs: list
     if: ${{ needs.list.outputs.dirs != '[]' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
-    timeout-minutes: 300
+    # per image: up to 120 minutes waiting for the cluster lock, then
+    # RETEST_TIMEOUT (20 minutes) stops the test before the job limit.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # one image at a time
+      matrix:
+        dir: ${{ fromJSON(needs.list.outputs.dirs) }}
+    # One cluster: every job on it, in every workflow, one at a time, waiting
+    # in line (queue: max) so that no waiting job cancels another. The group
+    # orders this repository's jobs; the cluster lock (scripts/cluster-lock.sh,
+    # story P.2h) keeps out other repositories' jobs on the same cluster.
     concurrency:
       group: openshift-smoke
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
     env:
-      DIRS: ${{ needs.list.outputs.dirs }}
+      IMAGE_DIR: ${{ matrix.dir }}
       SMOKE_NAMESPACE: ${{ inputs.openshift-namespace }}
+      RETEST_TIMEOUT: "1200"
     steps:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
 
-      - name: Test the newest published release of each image on OpenShift
+      - name: Names
+        id: names
+        run: echo "name=$(basename "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+
+      - name: Test the newest published release on OpenShift
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-openshift
-        run: |
-          status=0
-          mkdir -p "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
-          for dir in $(jq -r '.[]' <<<"$DIRS"); do
-            name=$(basename "$dir")
-            out="$RUNNER_TEMP/openshift/$name"
-            started=$(date +%s)
-            if ! ENGINE=docker RETEST_PLATFORM=openshift scripts/retest-image.sh "$dir" "$out" >"$out.env"; then
-              echo "::error title=Not re-tested on OpenShift::$dir could not be looked up or pulled"
-              status=1
-              continue
-            fi
-            # test.openshiftWaiver (ADR-007 rev 5): not run, no record, no issue.
-            if grep -q '^waived=' "$out.env"; then
-              echo "$name: not run on OpenShift: $(sed -n 's/^waived=//p' "$out.env")"
-              continue
-            fi
-            grep -qx 'published=true' "$out.env" || continue
-            ref=$(sed -n 's/^ref=//p' "$out.env")
-            exit_status=1
-            ! grep -qx 'result=passed' "$out.env" || exit_status=0
-            RECORD_TRIGGER=retest RECORD_REF="${ref%:*}@$(sed -n 's/^digest=//p' "$out.env")" \
-              RECORD_TAG="$(sed -n 's/^tag=//p' "$out.env")" RECORD_URL="$RUN_URL" RECORD_COMMIT="$GITHUB_SHA" \
-              RECORD_STARTED="$started" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" \
-              scripts/test-record.sh "$dir" "$out" "$RUNNER_TEMP/records"
-            echo "$name: $(sed -n 's/^result=//p' "$out.env") on OpenShift"
-          done
-          exit "$status"
+          # The lock's holder names the image: matrix jobs share one job id.
+          CLUSTER_LOCK_JOB: openshift-${{ steps.names.outputs.name }}
+        run: scripts/cluster-lock.sh run -- scripts/retest-openshift.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
 
-      - name: Keep the records for the record job
+      - name: Keep the record for the record job
         if: ${{ !cancelled() }}
         uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
-          name: record-openshift
+          name: record-openshift-${{ steps.names.outputs.name }}
           path: ${{ runner.temp }}/records
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Keep the results for the report job
+      - name: Keep the result for the report job
         if: ${{ !cancelled() }}
         uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
-          name: retest-openshift
-          # The logs and results; not the upstream source each re-test fetched.
+          name: retest-openshift-${{ steps.names.outputs.name }}
+          # The log and the result; not the upstream source the re-test fetched.
           path: |
             ${{ runner.temp }}/openshift
             !${{ runner.temp }}/openshift/*/src
+          if-no-files-found: ignore
           retention-days: 7
 
   # One issue per image whose published release fails on OpenShift, apart
@@ -250,10 +245,12 @@ jobs:
           persist-credentials: false
       - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
-          name: retest-openshift
+          pattern: retest-openshift-*
+          merge-multiple: true
           path: ${{ runner.temp }}/openshift
       - name: Report (one issue per image that fails on OpenShift)
         run: |
+          [ -d "$RUNNER_TEMP/openshift" ] || { echo "No results."; exit 0; }
           failed=""
           for env in "$RUNNER_TEMP"/openshift/*.env; do
             grep -qx 'published=true' "$env" || continue
@@ -295,3 +292,46 @@ jobs:
           [ -d "$RUNNER_TEMP/records" ] || { echo "No records."; exit 0; }
           HISTORY_URL="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             scripts/history-push.sh "$RUNNER_TEMP/records"
+
+  # One Slack message for the whole run (story N.2): green, or red with one
+  # line per image and platform that failed, its stage, issue and log. Only
+  # for the daily schedule or a run by hand on main, never a pull request. It
+  # reads this run's records and job list and changes nothing. No webhook: a
+  # notice, not a failure.
+  daily-report:
+    needs: [list, test, openshift, record]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the run's jobs, for each failure's log link
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          pattern: record-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/records
+      - name: The run's jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | {name, conclusion, html_url}' >"$RUNNER_TEMP/jobs.jsonl" ||
+            echo "::warning title=Daily report::could not list this run's jobs; failures link the run, and an image without a record is 'no result'"
+      - name: Send the daily report
+        env:
+          DIRS: ${{ needs.list.outputs.dirs }}
+          DAILY_JOBS: ${{ runner.temp }}/jobs.jsonl
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_FAILURE_MENTION: ${{ vars.SLACK_FAILURE_MENTION }}
+        run: |
+          names=()
+          while IFS= read -r dir; do names+=("${dir#images/}"); done < <(printf '%s' "${DIRS:-[]}" | jq -r '.[]')
+          scripts/daily-report.sh "$RUNNER_TEMP/records" ${names[@]+"${names[@]}"}

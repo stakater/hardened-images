@@ -112,6 +112,12 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["openbao/openbao-plugins"],
       "versioning": "regex:^kms-aws-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "external-secrets/external-secrets tags both the app (v2.15.0) and its chart (helm-chart-2.15.0). images/external-secrets follows only the app tags; smoke/deploy.sh pins the chart of the same version, by checksum, and must move with it",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["external-secrets/external-secrets"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     }
   ]
 }

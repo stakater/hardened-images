@@ -25,8 +25,11 @@ RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
         test-result \
 	build test-image scan preflight image test-hermetic publish-rehearsal smoke smoke-openshift test-smoke stack site
 
-verify: lint check-renovate check-images check-tools check-approved test ## run every check
+verify: lint check-renovate check-images check-tools check-approved check-public test ## run every check
 	@echo "verify: all checks passed"
+
+check-public: ## this public repository names no private repository (scripts/check-public.sh)
+	scripts/check-public.sh
 
 lint: lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go
 
@@ -118,7 +121,7 @@ SITE_OUT ?= _site
 
 site: ## generate the catalogue site into _site/
 	@rm -rf "$(SITE_OUT)" && mkdir -p "$(SITE_OUT)"
-	cp site/index.html site/image.html site/app.js site/style.css "$(SITE_OUT)/"
+	cp site/index.html site/image.html site/daily.html site/app.js site/style.css "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"
 
 smoke-openshift: ## run a staged image (REF=<digest ref>) as a pod on OpenShift under restricted-v2

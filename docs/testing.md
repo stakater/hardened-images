@@ -39,7 +39,7 @@ flowchart LR
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners | `scripts/scan-image.sh` | Iron Bank, Chainguard |
 | Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
 | History | Every publish and every daily re-test, kept with its platform (kind and its version, or OpenShift and its version; Kubernetes version; architecture) and each case passed or failed, on the branch `test-history`; the site shows when each image was last tested, its runs, and a grid of checks by run, with each run's platform, time and trigger, and why a check has no result in a run | `scripts/platform-info.sh`, `test-record.sh`, `history-push.sh`, `site-data.sh` | Kubernetes Prow and TestGrid |
-| Re-test | Every day, the newest published release is tested again without rebuilding; a failure opens an issue | `.github/workflows/retest.yaml` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
+| Re-test | Every day, the newest published release is tested again without rebuilding, one job per image on kind and one job per image on OpenShift (one at a time, story P.2f); a test still running after 20 minutes is stopped, prints the namespace's pods, events and logs, and fails; a failure opens an issue | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/retest-openshift.sh` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
 
 ## How a test is written
 
@@ -101,8 +101,8 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   through a restart and a kill.
 - **Upgrades.** Six images have a release-to-release upgrade test
   (`functional/upgrade.bats`: etcd-wrapper, openbao, dex, prometheus, NetBird
-  management, vector). Vector's has not run yet: it has no published release
-  to start from, so its first run is the release after the first. Their previous releases are the same upstream version as the
+  management, vector). Vector's first ran in PR #256 (2026-12-05), from
+  v0.63.0-1. Their previous releases are the same upstream version as the
   new build so far, so an upgrade across upstream versions is first proven at
   the next version bump. Product upgrades: CloudNativePG and NetBird, in
   `tests/e2e`.
@@ -110,20 +110,87 @@ every rule once and checks that it fails (`make verify`, 476 checks).
 - **The product.** No SCO or MTO install has run end to end on our images
   (ADR-010 §6 planned it).
 - **OpenShift.** Level 2 (story P.2b) runs the same tests on a real
-  OpenShift cluster, shared with other workloads and their secrets
-  (ADR-007 rev 5): before promotion to Red Hat, and daily on every published
-  release, recorded next to the kind runs. We may say "passed on OpenShift
-  <version> on <date>" exactly when the history holds that run (ADR-010
-  rev 4). ⚠️ Until the cluster's owners apply `deploy/openshift-runner/`,
-  only images whose tests stay in one namespace can run there; and many
-  images' tests do not yet pass restricted-v2 (a fixed `fsGroup: 0` or UID in
-  their deploy scripts), see the planning doc. On the shared cluster the
-  runner may not write CRDs, bind or escalate, or create webhooks, so
-  Crossplane and its packages and the operators that install CRDs get no
-  OpenShift run there at all (ADR-007 rev 5 lists them); they are tested on
-  kind only, and nothing says OpenShift about them. Each carries
-  `test.openshiftWaiver` (check-image rule 25, issue #237): the daily
-  OpenShift re-test says "not run on OpenShift" and opens no issue.
+  OpenShift cluster dedicated to these tests (ADR-007 rev 6): before
+  promotion to Red Hat, and daily on every published release, recorded next
+  to the kind runs. We may say "passed on OpenShift <version> on <date>"
+  exactly when the history holds that run (ADR-010 rev 4). The runner is
+  cluster-admin there (`deploy/openshift-runner/`, applied by the cluster's
+  owners), so every image is run there, the operators that install CRDs,
+  webhooks and cluster roles and Crossplane and its packages included. Three
+  checks keep a test to its own objects (SA-10054):
+  1. **Never touch a cluster-scoped object the run did not create.** The
+     cluster is listed before and after each run; a run fails if it leaves a
+     new object, or if an object that was there before it was changed (any
+     field but its status, resourceVersion and managed fields) or deleted.
+     Extra manifests (`smoke/*.yaml`) that name an object the cluster already
+     has are refused before anything is applied, and a cleanup deletes only
+     what the run created, by name (`delete_run_objects`, `scripts/lib.sh`).
+     A change undone before the run ends is not seen.
+  2. **Never install a CRD the cluster already has.** An image whose test
+     installs CRDs lists their API groups in `smoke/crd-groups.txt`. Before
+     anything is deployed, a CRD of one of those groups (or a subgroup) that
+     the cluster has and an earlier run of ours did not make fails the run:
+     that image stays waived on that cluster. Every run, kind included, fails
+     if a CRD appeared of a group the file does not list, so the list stays
+     complete.
+  3. **Never read a secret outside the test's own project.**
+     `scripts/check-secret-reads.sh` (in `make verify`) refuses `kubectl get`
+     or `describe` of secrets with `-A`, without `-n`, or with a namespace
+     other than the test's, in every functional test, smoke script and stack
+     test. It is a text check: what it cannot see is listed in the script.
+
+  An image that cannot run on OpenShift carries `test.openshiftWaiver`
+  (check-image rule 25): the daily OpenShift re-test says "not run on
+  OpenShift" in that image's job and its summary, and opens no issue. One
+  does today: traefik, which needs Gateway API v1.7.0 where OpenShift's
+  Ingress Operator owns the Gateway API CRDs (rule 2). The daily OpenShift
+  re-test is one job per image (story P.2f), one at a time: every job on the
+  cluster, in every workflow, shares the concurrency group `openshift-smoke`
+  and waits in line (`queue: max`), so a waiting job is never cancelled by
+  the next. A concurrency group orders one repository's jobs only, and other
+  repositories test on the same cluster, so each job also runs its cluster
+  step through **the cluster lock** (story P.2h,
+  `scripts/cluster-lock.sh run -- <cmd>`). A job that finds it held waits,
+  printing who holds it and since when, for up to 120 minutes, then fails;
+  an expired lease (its holder died) is taken over; a run whose lock was
+  taken from it fails. **The contract every repository follows** (agreed
+  with the other repository testing there, 2026-12-07; `docs/planning/p2h-openshift-cluster-lock.md`):
+
+  1. One Lease: `openshift-test-cluster` in the fixed namespace
+     `openshift-test-lock`, created if absent.
+  2. The holder writes `holderIdentity` (`<repo>/<run id>/<attempt>/<job>`),
+     `acquireTime`, `renewTime` and `leaseDurationSeconds` (600), and renews
+     `renewTime` every third of the duration.
+  3. Expired = now > (`renewTime`, or `acquireTime` if missing) +
+     (`leaseDurationSeconds`, or 7200 s if missing). Only an expired lease
+     may be taken over, with the observed `resourceVersion` as precondition.
+  4. Release = delete, only while still the holder, with the observed
+     `resourceVersion` as precondition.
+
+  **Another repository adopts it** by running its cluster step through this
+  script, from a pinned commit of this repository, rather than writing its
+  own:
+
+  ```bash
+  git clone --filter=blob:none https://github.com/stakater/hardened-images "$RUNNER_TEMP/hi"
+  git -C "$RUNNER_TEMP/hi" checkout <full commit sha>
+  "$RUNNER_TEMP/hi/scripts/cluster-lock.sh" run -- <its test command>
+  ```
+
+  The script needs bash, jq and kubectl (from the pinned image in
+  `tools.env` through docker if the runner has none); the Lease name and
+  namespace are fixed in it, so every user shares one lock. Keep the job's
+  `timeout-minutes` above the 120-minute wait plus the test.
+
+  ⚠️ Not yet run on the cluster with cluster-admin: the first runs
+  will show which images' tests need changes for restricted-v2, and which
+  cluster-scoped objects OpenShift itself changes during a run (see
+  `scripts/leftovers-allowed.txt`). What runs left before they labelled
+  what they make, and webhook configurations whose service is gone, are
+  listed by `scripts/cluster-hygiene.sh` (story P.2i, workflow
+  `cluster-hygiene`, dispatched by hand, a dry run unless asked) and removed
+  only once a person has read the list. Runs label what they make
+  `stakater.com/smoke-run=<run>` and `stakater.com/test-owner=hardened-images`.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.

@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "namespace": "team-a",
+        "name": "live"
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "cert-manager",
+        "name": "cert-manager-webhook"
+      }
+    }
+  ]
+}

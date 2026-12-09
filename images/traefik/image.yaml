@@ -36,7 +36,9 @@ build:
 #     does.
 test:
   # Not run on OpenShift (check-image rule 25): never a pass, and no OpenShift
-  # claim (ADR-010 rev 4).
+  # claim (ADR-010 rev 4). Kept under ADR-007 rev 6: OpenShift's Ingress
+  # Operator owns the Gateway API CRDs, and a test never installs or changes
+  # a CRD the cluster already has (rule 2).
   openshiftWaiver:
     reason: "vanilla-only by design: SCO uses OpenShift's Gateway API there (SA-9864 option A); Traefik v3.8 needs Gateway API v1.7.0, which OpenShift 4.21 does not serve"
     until: 2027-01-03

@@ -3,7 +3,7 @@
 # Source: the image capture of a scobasic install for the air-gapped work
 # (SA-9626, spike SA-9628, 26-27 Nov 2026): 50 container images outside
 # OpenShift itself, rendered with chart defaults. What each is for comes from
-# the review of 2 Dec 2026, which read SCO's charts in stakater-ab/catalog.
+# the review of 2 Dec 2026, which read SCO's charts (a private repository).
 # References are as captured, so some have no registry, tag or digest.
 #
 # group:
@@ -160,10 +160,10 @@ images:
   - reference: docker.io/hashicorp/vault-k8s:1.7.6
     usedBy: openbao chart (agent injector, the chart's default)
     group: remove
-    decision: switch the injector off (openbao.injector.enabled false). Nothing in stakater-ab/catalog uses agent-inject annotations (checked 2026-12-02; ⚠️ compositions and other repositories not searched)
+    decision: switch the injector off (openbao.injector.enabled false). Nothing in SCO's charts uses agent-inject annotations (checked 2026-12-02; ⚠️ compositions and other repositories not searched)
     tracking: "hardened-images#124, SA-9829"
-  # NetBird (checked in stakater-ab/catalog netbird/helm, chart 1.0.29, commit
-  # 8ade641, 2026-12-03): SCO runs management, signal and relay from its own
+  # NetBird (checked in SCO's netbird chart, 1.0.29,
+  # 2026-12-03): SCO runs management, signal and relay from its own
   # templates at the chart's appVersion, 0.75.0. The 0.46.0 images are the
   # defaults of upstream's subchart (netbirdio/helms 1.9.0), whose Deployments
   # SCO scales to 0 replicas: rendered, mirrored, never run. The capture

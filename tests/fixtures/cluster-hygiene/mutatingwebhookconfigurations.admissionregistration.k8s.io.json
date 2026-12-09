@@ -1,0 +1,93 @@
+{
+  "items": [
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "MutatingWebhookConfiguration",
+      "metadata": {
+        "name": "crossplane"
+      },
+      "webhooks": [
+        {
+          "name": "w.example.com",
+          "clientConfig": {
+            "service": {
+              "namespace": "smoke-old-1",
+              "name": "crossplane-webhooks"
+            },
+            "caBundle": "Q0E="
+          }
+        }
+      ]
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "MutatingWebhookConfiguration",
+      "metadata": {
+        "name": "some-dead"
+      },
+      "webhooks": [
+        {
+          "name": "w.example.com",
+          "clientConfig": {
+            "service": {
+              "namespace": "gone",
+              "name": "x"
+            },
+            "caBundle": "Q0E="
+          }
+        }
+      ]
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "MutatingWebhookConfiguration",
+      "metadata": {
+        "name": "half-dead"
+      },
+      "webhooks": [
+        {
+          "name": "w.example.com",
+          "clientConfig": {
+            "service": {
+              "namespace": "team-a",
+              "name": "live"
+            },
+            "caBundle": "Q0E="
+          }
+        },
+        {
+          "name": "w.example.com",
+          "clientConfig": {
+            "service": {
+              "namespace": "gone",
+              "name": "y"
+            },
+            "caBundle": "Q0E="
+          }
+        }
+      ]
+    },
+    {
+      "apiVersion": "admissionregistration.k8s.io/v1",
+      "kind": "MutatingWebhookConfiguration",
+      "metadata": {
+        "name": "olm-dead",
+        "labels": {
+          "olm.owner": "x.v1"
+        }
+      },
+      "webhooks": [
+        {
+          "name": "w.example.com",
+          "clientConfig": {
+            "service": {
+              "namespace": "gone",
+              "name": "z"
+            },
+            "caBundle": "Q0E="
+          }
+        }
+      ]
+    }
+  ]
+}

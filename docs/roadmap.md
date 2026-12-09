@@ -181,7 +181,7 @@ OpenShift" is true for the version a customer actually runs.*
   upgraded and retired, and the cost.
 - **Depends on:** P.2b level 2 (#186) working on one cluster first.
 
-**Story P.2f — the daily OpenShift re-test runs one job per image** 📝 *(raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
+**Story P.2f — the daily OpenShift re-test runs one job per image** 🔨 *(approved by the owner 2026-12-06; Jira SA-10038; planning: [p2f-openshift-per-image](planning/p2f-openshift-per-image.md); raised by the owner 2026-12-06: "why do we run all of them in one OpenShift block? maybe do it separately per image, so we can easily figure out which one fails and at which stage")*
 *As the factory team reading a daily re-test, I want each image's OpenShift
 run to be its own job, with its own status, log and time limit, so that one
 image that hangs or fails does not hide or block the others, and the failing
@@ -212,6 +212,16 @@ image and stage are visible without reading one long log.*
   `strategy.max-parallel: 1` within the run, with the run-level group only
   keeping runs apart. ⚠️ Not checked: whether PR builds, which use the same
   group per image, already lose pending OpenShift jobs this way.
+  **Checked 2026-12-06:** GitHub's docs ("Control the concurrency of workflows
+  and jobs") confirm it, and add `queue: max` (up to 100 waiting, first in,
+  first out). An experiment (run 47650168127, four matrix jobs per group):
+  with the default queue two of four were cancelled, with `queue: max` none.
+  No publish run has lost an OpenShift job yet only because just one publish
+  run has reached that job so far (47642263172, one image); a publish of
+  three or more images could have (when three wait at once). Decision: every self-hosted job keeps the
+  one group `openshift-smoke` and gains `queue: max`, which keeps one job at
+  a time on the cluster across workflows without dropping any (see the
+  planning doc).
 - **Cost:** a runner pod starts per image, about a minute each: roughly 35
   more minutes a night, still well inside the window before the site build.
 - **Done:** a hanging image fails its own job at its time limit with its log
@@ -219,9 +229,124 @@ image and stage are visible without reading one long log.*
   job per image with its result; the test history and issues are unchanged
   for images that pass; shown by a run with a deliberately hanging fixture.
 - **Prior art:** this repository's own PR builds (one OpenShift job per
-  image). ⚠️ Not yet read: how Prow and TestGrid split periodic jobs per
-  component (`docs/references.md` cites them only for run records and the
-  grid); read before planning, per ADR-002 rule 7.
+  image). Prow's periodic jobs and its entrypoint's `timeout` and
+  `grace_period`, read 2026-12-06 (`docs/references.md` §19).
+
+**Story P.2i — a reviewed, automated cleanup of the OpenShift test cluster** 👍 *(approved by the owner 2026-12-07; Jira SA-10168; planning: [p2i-cluster-hygiene](planning/p2i-cluster-hygiene.md))*
+*As the factory team, I want a tool that lists what our own earlier test runs
+left on the dedicated OpenShift test cluster, and what is dead there, with a
+reason for each object, and removes exactly that list once a person has read
+it, so that images blocked by those leftovers can be tested on OpenShift.*
+- **Why:** 12 images cannot be tested on OpenShift: 5 because the cluster
+  already has cert-manager's CRDs (SA-10123), 7 Crossplane packages because a
+  mutating admission webhook times out (SA-10152). Most likely these are
+  leftovers of our own early runs, from before runs labelled what they made
+  (#293). The guard rules (ADR-007 rev 6) rightly stop a *test* from touching
+  an unmarked object; nothing yet finds and removes such leftovers.
+- **Shape:** runs also label what they make `stakater.com/test-owner=hardened-images`.
+  `scripts/cluster-hygiene.sh` lists, one line per object with a reason:
+  objects labelled as a test's; unmarked CRDs of a group some image's test
+  installs (`smoke/crd-groups.txt`) and webhook configurations and RBAC
+  named as our tests' charts name them (`scripts/hygiene-ours.txt`), when
+  nothing else manages them (OLM, an owner, a live Helm release) and, for a
+  CRD, no custom resource of it lives outside a `smoke-*` namespace; and
+  webhook configurations whose service does not exist. `--apply` deletes
+  exactly the removable ones and fails if any remain. A `workflow_dispatch`
+  workflow on the OpenShift runner, dry run by default.
+- **Done:** the unit cases pass with a stub kubectl (OLM-managed CRD left
+  alone, unmarked leftover CRD found, CRD in use reported for a person, dead
+  webhook found, live one not, `--apply` deletes only the list and fails on
+  what remains, the runner's RBAC never listed); after merge the owner reads
+  a dry run before any apply.
+- **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
+  janitor (`docs/references.md` §21).
+
+**Story P.2j — one Red Hat registry key per component, in its own GitHub environment** 🔨 *(approved by the owner 2026-12-08; Jira SA-10202; decision: ADR-002 rev 15; planning: [p2j-registry-key-per-component](planning/p2j-registry-key-per-component.md))*
+*As the factory team, I want each Red Hat-hosted component's registry key in
+its own place, so that the keys of 40 and more components fit, and a publish
+job can read only the key of the image it publishes.*
+- **Why:** the one shared secret `RH_REGISTRY_KEYS` passes GitHub's 48 KB
+  limit for one secret at about 40 components (owner, 2026-12-08).
+- **Shape:** environment `rh-<image>` holds secret `RH_REGISTRY_KEY`, limited
+  to `main`. The `to Red Hat` job opens that environment. A repository secret
+  per image was rejected: reading it by a computed name hands the job every
+  repository secret (zizmor `overprovisioned-secrets`). A dispatch-only
+  workflow logs in with one image's key and pushes nothing.
+- **Done:** the unit cases pass; after merge, the login check succeeds for
+  opencost, dex and prometheus with their environment keys, before the owner
+  makes the rest; `RH_REGISTRY_KEYS` is deleted once every hosted component
+  has its environment (follow-up).
+- **Prior art:** GitHub's environment secrets with deployment branch
+  policies; zizmor's `overprovisioned-secrets` audit (`docs/references.md`).
+
+**Story P.2g — the Red Hat state of an image is shown in four steps, the last one proven by a pull** 📝 *(raised by the owner 2026-12-06: "it is certified and pushed already on RH registry and it's published; maybe we should have two states for RH registry? 1. pushed? 2. published? published can be validated by the pipeline if I add credentials to log in to the registry")*
+*As a product team or customer choosing an image, I want the site to say how
+far each image has got with Red Hat (submitted, listed, pullable) and when
+that was last checked, so that "certified" on the site means a customer can
+pull it, and a stalled step (an export approval, a missing key) is visible.*
+- **Why:** the site has three Red Hat states today (`scripts/site-data.sh`
+  `redhat_status`): not submitted (no component), not listed, listed (Red
+  Hat's public catalogue says `published: true`). They miss what lies between:
+  on 2026-12-01 the pipeline copied OpenCost v1.121.5-11 to Red Hat and its
+  preflight passed, but for five days the site said only "not listed", with
+  nothing to say the image was submitted and was waiting on a person (the
+  export approval). And "listed" is not "pullable": for setup B (Reloader)
+  Red Hat lists the image and refuses the pull (P.2d). The site also reads
+  the catalogue once a day, so it lags Red Hat by up to a day (2026-12-06:
+  published 08:31, site data from 07:16).
+- **The four states, each from a fact the pipeline or the site can check:**
+  1. *Not submitted*: no Partner Connect component in `image.yaml`.
+  2. *Submitted*: a publish copied this digest to Red Hat (setup A) or
+     submitted the GHCR digest (setup B), and preflight passed. Source: the
+     publish run records it (a record per digest next to the test history, or
+     an attestation), with the date.
+  3. *Listed*: Red Hat's public catalogue says the repository is published
+     (today's check, no login).
+  4. *Pull verified*: a scheduled job logs in to `registry.connect.redhat.com`
+     as a customer would, resolves the newest release's tag, and the digest
+     equals ours; it pulls the manifest, not the layers. With the date of the
+     last check. A failed pull is shown as such, never as listed.
+- **Needs a decision first:** state 4 needs a pull credential, a Red Hat
+  registry service account (customer side, not a partner key). CLAUDE.md and
+  ADR-002 allow two Red Hat secrets today (`RH_PYXIS_TOKEN`,
+  `RH_REGISTRY_KEYS`); a third, repository-wide, read-only one
+  (`RH_PULL_CREDENTIALS`, say) is an ADR-002 revision, and the owner creates
+  the service account and the secret (human step). Which account owns it,
+  and whether a pull counts against anything, to settle in the ADR.
+- **Shape (to plan):** state 2 written by `publish.yaml`'s Red Hat job;
+  states 3 and 4 by a daily job (the re-scan's time, or the site build), so
+  the site shows each state with its date; the site's Red Hat pill and the
+  pull box from #270 show only at state 4 (or state 3 with "not yet pulled").
+  Setup B images stay at "listed, pull refused" until P.2d is solved, which
+  this story makes visible rather than fixes.
+- **Done:** OpenCost shows *pull verified* with a date; an image with a
+  component but no export approval shows *submitted* with its date; Reloader
+  (setup B, if still read) shows *listed, pull refused*; the site never says
+  certified without state 4; docs/red-hat-distribution.md and ADR-002 say so.
+- **Prior art:** ⚠️ to find. Red Hat's own catalogue shows only published or
+  not; read how other partners or Red Hat's Hummingbird report it before
+  planning (ADR-002 rule 7).
+
+**Story P.2h — one lock on the OpenShift test cluster, for every repository** 👍 *(approved by the owner 2026-12-07; Jira SA-10148; planning: [p2h-openshift-cluster-lock](planning/p2h-openshift-cluster-lock.md))*
+*As the factory team, and any other team testing on the dedicated OpenShift
+test cluster, I want one lock on the cluster itself that every pipeline takes
+before it tests there, so that a job of another repository never runs at the
+same time as ours and fails our before/after check, or we theirs.*
+- **Why:** a second repository now tests on the same cluster. GitHub
+  concurrency groups (`openshift-smoke`, `queue: max`) are per repository,
+  so jobs of two repositories can run at once and collide on cluster-scoped
+  objects (CRDs, operators), failing each other's before/after check
+  (ADR-007 rev 6 rule 1).
+- **Shape:** `scripts/cluster-lock.sh run -- <cmd>` takes a Kubernetes Lease
+  (`openshift-test-cluster` in `openshift-test-lock`), renews
+  it while the command runs, and releases it after; a taker waits, up to a
+  limit, while another holds it. Every self-hosted job runs its cluster step
+  through it; other repositories call the same script from a pinned commit.
+- **Done:** the unit cases (take, wait, take over an expired lease, lose a
+  race, renew, release only our own, time out) pass with a stub kubectl; the
+  three self-hosted jobs use it; docs say how another repository adopts it.
+- **Prior art:** Kubernetes Leases and client-go leader election
+  (`docs/references.md` §20).
 
 **Story P.2c — images carry correct labels** 🔨 *(approved 2026-11-26; decision: [ADR-009](adr/ADR-009-image-labels.md))*
 *As someone inspecting an image, or a scanner reading it, I want its labels to say
@@ -292,6 +417,19 @@ image is published, so that I know the digest I use has a successor.*
   failed post never fails the release.
 - **Open:** a person must add the `SLACK_WEBHOOK_URL` secret. Until then the
   step reports "not told". ⚠️ No message has been sent yet.
+
+**Story N.2 — one daily test report in Slack, and a daily results page** 👍 *(approved by the owner 2026-12-07; planning: [n2-daily-report](planning/n2-daily-report.md); Jira SA-10129)*
+*As the factory team, I want one message a day saying how the daily re-test of
+every published image went, on which platform versions, and which image failed
+at which stage, with a page of the last 30 days, so that a failure is seen the
+day it happens without opening each issue.*
+- **Done:** the re-test workflow ends with one Slack message per run (green, or
+  red with one line per failed image and platform, its stage, issue and log,
+  and a mention); results that cannot be read are said, never reported green;
+  the catalogue site has `daily.html`: the newest day and a 30-day grid of
+  images by day and platform, from the test history.
+- **Open:** a person adds `SLACK_WEBHOOK_URL` (N.1) and, optionally, the
+  variable `SLACK_FAILURE_MENTION`. ⚠️ No daily message has been sent yet.
 
 **Story V.3 — the CVE gate uses two scanners** 🔨 *(approved 2026-11-28; planning: [v3-two-scanners](planning/v3-two-scanners.md); decision: ADR-008 rev 3)*
 *As a product team, I want an image refused if either of two scanners finds a
@@ -395,7 +533,7 @@ images we publish without anyone copying digests by hand.*
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
 
-**Story L.1 — Rust as an image's main language, starting with Vector** 🔨 *(in progress 2026-12-04, PR #179; the Hermeto defect is worked around by the factory's patched Hermeto, ADR-003 decision 12 (#225, pin #236); approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
+**Story L.1 — Rust as an image's main language, starting with Vector** ✅ *(done 2026-12-06: `vector:v0.63.0-1` published, on the approved list, SCO's entry moved (#265); re-test failure #266 open; PR #179; the Hermeto defect is worked around by the factory's patched Hermeto, ADR-003 decision 12 (#225, pin #236); approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
 *As the SCO team, I want Vector built from source by the factory, so that the
 collector of SCO's audit logs is hardened, scanned and proven like every
 other image.*
@@ -404,6 +542,60 @@ other image.*
   of SCO's pipeline shape, an upgrade test of its disk buffer, and a CVE gate
   that sees its crates; ADR-003 revised for Rust as a main language.
 - **Licence:** MPL-2.0, signed off by the owner's decision to build it.
+
+**Story L.2 — C++ with pinned submodules, starting with Valkey's search and JSON modules** 👍 *(approved by the owner 2026-12-07; planning: [l2-valkey-modules](planning/l2-valkey-modules.md); raised by the owner 2026-12-06: replace Dragonfly in Reloader Enterprise with Valkey and its modules; Jira SA-10080, why: SA-10078)*
+*As the Reloader Enterprise team, I want Valkey's search and JSON modules built
+by the factory, so that the gateway's store is open source, certified and
+patched like every other image, instead of Dragonfly, which the factory may
+not build (BSL 1.1 for v1.29.0, the Dragonfly Source-Available License from
+v2.1; `docs/licences-tldr.md`: never build source-available).*
+- **Why:** the gateway needs Redis-compatible search (`FT.CREATE`, `FT.INFO`,
+  `FT.SEARCH`) over JSON documents. Red Hat's certified Valkey
+  (`registry.access.redhat.com/hi/valkey`, 9.2.1) has neither module
+  (checked 2026-12-06). With a decoder change in the gateway
+  (in the Reloader team's repository), its repository tests pass on Valkey 9.2.0 with
+  valkey-search 1.3.0 and valkey-json 1.1.0 (all BSD-3-Clause).
+- **What is new for the factory:** C++ dependencies that upstream takes from
+  git. valkey-json fetches rapidjson with CMake `FetchContent`; valkey-search
+  builds gRPC, Protobuf, GTest and Abseil from git submodules, and gRPC has
+  submodules of its own; UBI packages none of them. Offline, each becomes a
+  pinned extra source (ADR-003 decision 10, as Vector's CMake and protobuf),
+  checked at its commit; CMake is pointed at the local copy
+  (`FETCHCONTENT_SOURCE_DIR_*`, submodule paths). ⚠️ To find: whether Hermeto
+  can prefetch git submodules, or a list of pinned sources is the way; the
+  size and build time of gRPC from source.
+- **Shape (to plan):** one image per module, or one image with both, that an
+  init container copies into Red Hat's Valkey, as `openbao-plugin-kms-aws` does
+  for OpenBao, so the server stays Red Hat's certified build; the modules must
+  match its version (⚠️ module API compatibility across 9.x to check). Or, if
+  that does not hold, a factory build of Valkey with both modules. Functional
+  test: index JSON documents and search them, sorted, with a control.
+- **Done:** the module image(s) published, passing on OpenShift, on the
+  approved list; the gateway's repository tests pass against Red Hat's Valkey
+  with our modules; the Reloader chart's switch is the Reloader team's PR.
+
+**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 👍 *(approved by the owner 2026-12-07; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
+*As the SCO team, I want a Keycloak built by the factory, so that SCO on
+vanilla Kubernetes has a hardened, scanned and patched Keycloak it can pull
+without a Red Hat login.*
+- **Why:** SCO runs the Red Hat build of Keycloak (RHBK) on OpenShift; RHBK
+  (`rhbk/keycloak-rhel9`) needs a Red Hat login to pull, which SCO on vanilla
+  Kubernetes must not need. Keycloak is Apache-2.0; upstream 26.8.2
+  (2026-11-05); RHBK tracks 26.x.
+- **What is new for the factory:** Java as a main language. Keycloak is a Maven
+  build (the Quarkus distribution) plus JavaScript admin and account UIs. The
+  pinned Hermeto (0.64.0) has a `maven` fetcher (checked 2026-12-06), never used
+  here. ⚠️ To find: Maven plugins resolved at build time; the
+  frontend-maven-plugin downloading Node and pnpm (the OpenBao UI pattern,
+  ADR-003 rev 10); build time and size. An ADR-003 revision for Java.
+- **Scope proposed (owner to confirm):** like cert-manager, OpenShift keeps
+  RHBK (Red Hat certified, included with OpenShift) and vanilla Kubernetes uses
+  ours; or ours on both. The standard Keycloak distribution with upstream's
+  default features; SCO's login theme loads on top as today. Not included
+  unless asked: the Keycloak operator, FIPS mode (the factory claims no FIPS).
+- **Done:** `images/keycloak` published, passing on kind and OpenShift with a
+  functional test (a realm, a client, a login through the OIDC flow, with a
+  control), on the approved list; SCO's in-use entry updated.
 
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
@@ -529,5 +721,6 @@ mirror, so that showback works without internet access.*
 - NetBird: the signal and relay servers are added (`images/netbird-signal`, `images/netbird-relay`). AGPL-3.0, approved by the owner on 2026-11-28; for SCO's private networks. The **management server** (`images/netbird-management`) was added on 2026-11-29: the first image compiled with cgo (it embeds SQLite; ADR-003 decision 9). Its functional test creates the first user through the API. ⚠️ For an air-gapped install it needs `NB_DISABLE_GEOLOCATION=true`, or it tries to download a geolocation database at start-up and exits. ⚠️ Not shown working together yet. Next: a NetBird stack test with a client, the three servers and two peers. ⚠️ The signal and relay servers have no functional test. ⚠️ NetBird ships its own UBI images of all three and has its client certified with Red Hat; if it certifies the servers too, re-check whether we still need to build them. ⚠️ Ask NetBird about a commercial or partner licence before SCO installs these at customers.
 - Crossplane packages are story X.1, built as `kind: xpkg` without the Crossplane CLI (ADR-005, second spike). Added 2026-11-29: `provider-kubernetes` (with a functional test), `provider-keycloak`, `function-auto-ready`, `function-environment-configs` (⚠️ these three are only shown to install and become healthy; no functional test). `provider-helm` followed the same day, with a functional test (it installs a chart): upstream's package build adds a conversion webhook to one CRD with kustomize and a plugin; ours adds the same block in the Containerfile, and the result was compared with upstream's published package. ⚠️ Re-compare on every bump. It needs `/tmp` writable (`smoke.writable`). `provider-vault` was added on the owner's word (2026-11-29): it compiles in HashiCorp's Terraform provider for Vault, MPL-2.0, unchanged; ⚠️ no functional test yet, our OpenBao image is the one to test it against. `function-kcl` is story K.1: its KCL engine is a Rust library upstream ships prebuilt, so the image is built from two sources (the function, and `kcl-lang/kcl` at an untagged commit, with a lockfile of ours). With it, all seven packages the owner asked for on 2026-11-29 are built. ⚠️ provider-keycloak compiles in HashiCorp's Terraform plugin libraries (MPL-2.0) as dependencies. Next after these: a Crossplane stack test that runs our Crossplane, the providers and the functions together through one composition.
 - cert-manager (issue #119): the controller, CA injector and webhook are added (`images/cert-manager-controller`, `-cainjector`, `-webhook`), all three from v1.21.3 at one commit, for SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator (owner, 2026-12-02). Admission 2026-12-04: (a) by that decision, (b) Apache-2.0, (c) released 2026-10-23, (d) SCO. Not built: `startupapicheck` (SCO's values turn it off) and `acmesolver` (HTTP-01 only; SCO's issuers are DNS-01). Each image's smoke test installs upstream's chart (pinned by checksum) with upstream's images for the other two; the stack `stacks/cert-manager` runs our three together.
+- External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (⚠️ owner to confirm). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
 - First SCO Crossplane provider (ADR-005), after its open questions are answered.
 - Assess the pipeline against SLSA v1 Build L3 and record the result (ADR-007).

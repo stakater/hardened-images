@@ -1,0 +1,20 @@
+# Webhook configurations, ClusterRoles and ClusterRoleBindings our image tests
+# make, by name, for scripts/cluster-hygiene.sh (story P.2i, SA-10168): an
+# unmarked one that matches a line here, and that nothing else manages (OLM,
+# an owner, a Helm release whose namespace exists), is listed as a leftover of
+# an early run of ours, made before runs labelled what they made (#293).
+#
+# One extended regular expression per line, matched against kubectl's
+# "-o name" form (kind.group/name), then "  # " and the reason: the deploy
+# script it comes from. Reviewed like code: a line here lets the tool offer an
+# object for deletion. CRDs are not listed here: their groups come from every
+# images/*/smoke/crd-groups.txt. tests/run.sh fails a line without a reason.
+^(mutating|validating)webhookconfiguration\.admissionregistration\.k8s\.io/((kcpop-|pbc-)?cert-manager-webhook)$  # cert-manager's chart: releases cert-manager (cert-manager-*/smoke/deploy.sh), kcpop-cert-manager (kcp-operator), pbc-cert-manager (plugin-barman-cloud)
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/(kcpop-|pbc-)?cert-manager-  # the same three cert-manager releases' RBAC (cert-manager-controller-*, -cainjector, -webhook:*, -view, -edit)
+^(mutating|validating)webhookconfiguration\.admissionregistration\.k8s\.io/crossplane(-no-usages)?$  # Crossplane's init step (crossplane/smoke/deploy.sh, scripts/xpkg-smoke.sh); crossplane_remove deletes the same
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/crossplane([-:]|$)  # Crossplane's chart and its RBAC manager (crossplane, crossplane-rbac-manager, crossplane:*)
+^(mutating|validating)webhookconfiguration\.admissionregistration\.k8s\.io/cnpg-(mutating|validating)-webhook-configuration$  # CloudNativePG's release manifest (cloudnative-pg/smoke/deploy.sh, and plugin-barman-cloud's)
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/cnpg-  # CloudNativePG's release manifest RBAC (cloudnative-pg/smoke/cleanup.sh removes the same names)
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/(barman-plugin-|plugin-barman-cloud$)  # the Barman Cloud plugin's manifest (plugin-barman-cloud/smoke/cleanup.sh)
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/[^/]*etcd-druid  # etcd-druid's chart (etcd-druid/smoke/deploy.sh)
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/(group-sync-operator|kcp-operator|stunner-gateway-operator|traefik)-smoke-  # RBAC named after the test namespace by these images' deploy scripts

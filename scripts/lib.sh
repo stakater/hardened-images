@@ -31,6 +31,43 @@ crane() {
     "$CRANE_IMAGE" ${REGISTRY_INSECURE:+--insecure} "$@"
 }
 
+# run_with_limit <seconds> <cmd...>: run <cmd> and return its exit status; if
+# it has not finished after <seconds>, say so on stderr, send TERM to its whole
+# process group (so its own traps print what they know and clean up), KILL
+# what is left RUN_LIMIT_GRACE seconds later (default 120), and return 124, as
+# timeout(1) does. macOS has no timeout(1). Prow's entrypoint has the same
+# timeout and grace_period (docs/references.md section 19).
+run_with_limit() {
+  local limit=$1 pid timer rc=0 waited=0
+  shift
+  # Job control gives the command its own process group, to stop it whole.
+  set -m
+  "$@" &
+  pid=$!
+  set +m
+  # The clock is one plain process, so there is nothing of it to leave behind.
+  sleep "$limit" &
+  timer=$!
+  while kill -0 "$pid" 2>/dev/null && kill -0 "$timer" 2>/dev/null; do sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "FAIL - the test did not finish within $limit s (stopped)" >&2
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    # Let its traps print what they know and clean up, then stop what is left.
+    while kill -0 -- "-$pid" 2>/dev/null && [ "$waited" -lt "${RUN_LIMIT_GRACE:-120}" ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    rc=124
+  else
+    wait "$pid" || rc=$?
+  fi
+  kill "$timer" 2>/dev/null || true
+  wait "$timer" 2>/dev/null || true
+  return "$rc"
+}
+
 # pinned_kubectl <dir>: put kubectl from KUBECTL_IMAGE (tools.env) into <dir>,
 # for a machine that has none (the OpenShift runner) or whose own is not the
 # pinned one.
@@ -66,6 +103,12 @@ cluster_listable_kinds() {
     # same objects as RBAC's and the namespaces, under another name: listed
     # twice, and the sweep fails to delete the alias (2026-12-04).
     case "$kind" in *.authorization.openshift.io | projects.project.openshift.io) continue ;; esac
+    # A node's metrics are a reading, not an object: new on every scrape, so
+    # the before/after listing would see every node "changed" (ADR-007 rev 6).
+    [ "$kind" != nodes.metrics.k8s.io ] || continue
+    # ComponentStatus (v1, deprecated since 1.19) is a status readout, not
+    # objects a run can create; listing it only makes kubectl warn (SA-10141).
+    [ "$kind" != componentstatuses ] || continue
     awk -v kind="$kind" '
       BEGIN { group = kind; if (!sub(/^[^.]*\./, "", group)) group = "" }
       NR == 1 { next }
@@ -104,6 +147,24 @@ runner_protected() {
       (select(.roleRef.kind == "ClusterRole") | "clusterrole.rbac.authorization.k8s.io/\(.roleRef.name)")' <<<"$crbs"
 }
 
+# delete_run_objects <kinds> [<ERE>]: for an image's smoke/cleanup.sh. Deletes,
+# by name, the cluster-scoped objects of <kinds> (kubectl's comma list) that
+# this run created, and whose kubectl name matches <ERE>: smoke-test.sh labels
+# what appeared during the run stakater.com/smoke-run=$TEST_RUN_ID before the
+# cleanup runs. Never an object that was there before the run (ADR-007 rev 6,
+# rule 1). Best effort: the before/after listing fails the run on what stays.
+delete_run_objects() {
+  local obj objs
+  [ -n "${TEST_RUN_ID:-}" ] || {
+    echo "delete_run_objects: TEST_RUN_ID must be set (smoke-test.sh sets it)" >&2
+    return 1
+  }
+  objs=$(kubectl get "$1" -l "stakater.com/smoke-run=$TEST_RUN_ID" -o name 2>/dev/null | { grep -E -- "${2:-.}" || true; })
+  for obj in $objs; do
+    kubectl delete "$obj" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  done
+}
+
 # Crossplane on a cluster that outlives the test (P.2b level 2). The tests that
 # install Crossplane (images/crossplane/smoke/, scripts/xpkg-smoke.sh) own its
 # cluster-scoped objects and remove them afterwards, so they must never adopt
@@ -114,11 +175,15 @@ runner_protected() {
 # mark <namespace> as the owner. A check that cannot ask fails.
 CROSSPLANE_OWNER=crossplane-smoke-owner
 crossplane_claim() {
-  local found
-  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>&1) || {
-    echo "could not ask whether Crossplane is already installed: $found" >&2
+  local found err
+  # A kubectl warning on stderr must not read as "already installed" (SA-10141).
+  err=$(mktemp)
+  found=$(kubectl get crd providers.pkg.crossplane.io --ignore-not-found -o name 2>"$err") || {
+    echo "could not ask whether Crossplane is already installed: $(cat "$err")" >&2
+    rm -f "$err"
     return 1
   }
+  rm -f "$err"
   [ -z "$found" ] || {
     echo "Crossplane is already installed on this cluster ($found): this test installs its own, and removes it afterwards" >&2
     return 1
@@ -147,3 +212,38 @@ crossplane_remove() {
   kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name 2>/dev/null | grep '/crossplane' |
     xargs kubectl delete --ignore-not-found >/dev/null 2>&1 || true
 }
+
+# STAGE_JQ: jq definitions shared by the daily report and the daily page (story
+# N.2), so the two say the same thing. Prepend to a jq program.
+#   stage            input: a run's cases; where it failed, first that applies:
+#                    the time limit, the CRD guard, cleanup (leftovers), the
+#                    control (mutation), the second run, the functional test,
+#                    the image checks, otherwise deploy (anything before the
+#                    functional test). Only the stage, never the check's text:
+#                    that can hold cluster names and counts.
+#   platform_text    input: a record's metadata; its versions, or null
+#   issue_url($server; $repo; $image; $platform): the search for the image's
+#                    issue, as scripts/report-test.sh titles it
+# shellcheck disable=SC2016,SC2034 # jq source, not shell; used by the scripts that source this
+STAGE_JQ='
+def stage:
+  [ .[] | select(.result == "failed") | .name ] as $f
+  | if any($f[]; test("did not finish within")) then "time limit"
+    elif ($f | length) == 0 then "no failed check recorded"
+    else $f[0] as $n
+      | if ($n | test("crd-groups\\.txt")) then "CRD guard"
+        elif ($n | test("still there after its cleanup|after the run, so what it left|sweep what earlier runs left")) then "cleanup (leftovers)"
+        elif ($n | test("^smoke: (upgrade )?mutation:")) then "control"
+        elif ($n | test("does not pass a second time")) then "second run"
+        elif ($n | test("^smoke: (functional test|upgrade test)")) then "functional"
+        elif ($n | test("^test-image:")) then "image checks"
+        else "deploy" end
+    end;
+def platform_text:
+  if .platform == "openshift" then "OpenShift \(.["openshift-version"] // "version unknown") (Kubernetes \(.["kubernetes-version"] // "version unknown"))"
+  elif .platform == "kind" then "kind \(.["kind-version"] // "version unknown") (Kubernetes \(.["kubernetes-version"] // "version unknown"))"
+  else null end;
+def issue_url($server; $repo; $image; $platform):
+  $server + "/" + $repo + "/issues?q="
+  + ("is:issue is:open in:title \"Published " + $image + (if $platform == "openshift" then " fails on OpenShift" else " fails its tests" end) + "\"" | @uri);
+'

@@ -53,12 +53,20 @@
 # SMOKE_REQUIRE_SCC  fail unless OpenShift admitted every pod in the namespace
 #                    under this SCC
 # SMOKE_LEFTOVERS    the cluster is listed before the run and after its
-#                    cleanup; a cluster-scoped object that is new and not in
-#                    scripts/leftovers-allowed.txt fails the run (fail, the
-#                    default: the cluster outlives the run) or is only
-#                    reported (report: smoke-kind.sh, whose cluster is deleted
-#                    next). With fail, what earlier runs left is swept first
-#                    (scripts/smoke-sweep.sh).
+#                    cleanup; a cluster-scoped object that is new, or that was
+#                    there before and was changed or deleted (ADR-007 rev 6,
+#                    rule 1), and is not in scripts/leftovers-allowed.txt,
+#                    fails the run (fail, the default: the cluster outlives
+#                    the run) or is only reported (report: smoke-kind.sh,
+#                    whose cluster is deleted next). With fail, what earlier
+#                    runs left is swept first (scripts/smoke-sweep.sh).
+#
+# smoke/crd-groups.txt, for an image whose test installs CRDs: their API
+# groups, one per line ("<group> unserved" for one the deploy installs only
+# where the cluster serves none of it, checking that itself). A CRD of one of
+# them, or of a subgroup, already on the cluster and not from an earlier run
+# of ours fails the run before anything is deployed (ADR-007 rev 6, rule 2).
+# Every run fails if a CRD appeared of a group the file does not list.
 # SMOKE_LEFTOVER_TIMEOUT  seconds to wait for deletions to finish (default 180)
 set -euo pipefail
 
@@ -226,8 +234,10 @@ FIXED_NS=${SMOKE_NAMESPACE:-}
 NS=${FIXED_NS:-$RUN_ID}
 # Carried by the run's namespace from the start, and by every cluster-scoped
 # object the run created, before cleanup: what a crashed run leaves is found
-# again by scripts/smoke-sweep.sh.
+# again by scripts/smoke-sweep.sh. The owner label says whose test it was, on
+# a cluster other repositories test on too (scripts/cluster-hygiene.sh, P.2i).
 RUN_LABEL=stakater.com/smoke-run
+OWNER_LABEL=stakater.com/test-owner=hardened-images
 LEFTOVERS=${SMOKE_LEFTOVERS:-fail}
 case "$LEFTOVERS" in
   fail) LEFTOVER_TIMEOUT=${SMOKE_LEFTOVER_TIMEOUT:-180} ;;
@@ -247,7 +257,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SOURCE=${SMOKE_SOURCE:-$ROOT/.ctx/$NAME/src}
 test_env() { # runs a script of the image with what it may know
   TEST_NAMESPACE="$NS" TEST_IMAGE="${MUTANT:-$REF}" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
-    TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" \
+    TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" TEST_RUN_ID="$RUN_ID" \
     TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
     TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" \
     TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" \
@@ -264,14 +274,18 @@ empty_namespace() { # <wait: true|false>
     kubectl -n "$NS" delete "$cm" --ignore-not-found >/dev/null 2>&1 || true
   done
 }
-# Every cluster-scoped object of the kinds this identity can list, by kind and
-# name, sorted, without those scripts/leftovers-allowed.txt lets stay and
-# without the runner's own RBAC (runner_protected, read again each time: it
-# may be applied while a run is in progress).
+# Every cluster-scoped object of the kinds this identity can list, one per
+# line: its kubectl name (kind.group/name), a tab, and the object as compact
+# JSON with sorted keys, without what the cluster changes on its own (status,
+# resourceVersion, managed fields, generation). Sorted, without what
+# scripts/leftovers-allowed.txt lets stay and without the runner's own RBAC
+# (runner_protected, read again each time: it may be applied while a run is in
+# progress). The name says what is new or gone; the rest, what changed
+# (ADR-007 rev 6, rule 1).
 snapshot() {
-  local out patterns="$STATE/allowed"
-  out=$(kubectl get "$cluster_kinds" -o name 2>&1) || {
-    printf '%s\n' "$out" >&2
+  local patterns="$STATE/allowed" rc=0
+  kubectl get "$cluster_kinds" -o json >"$STATE/raw" 2>"$STATE/raw.err" || {
+    cat "$STATE/raw.err" >&2
     return 1
   }
   runner_protected >"$STATE/runner" || {
@@ -279,12 +293,49 @@ snapshot() {
     return 1
   }
   sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$ALLOWED" >"$patterns"
-  out=$(printf '%s\n' "$out" | { grep -v '^$' || true; } | { grep -vxFf "$STATE/runner" || true; })
-  if [ -s "$patterns" ]; then
-    printf '%s\n' "$out" | { grep -v '^$' || true; } | { grep -vEf "$patterns" || true; } | sort
-  else
-    printf '%s\n' "$out" | { grep -v '^$' || true; } | sort
-  fi
+  # Two passes: the first sorts the keys, the second keeps that order.
+  jq -S -c '.items[] | [ ((.kind | ascii_downcase)
+      + (if ((.apiVersion // "v1") | test("/")) then "." + (.apiVersion | sub("/[^/]*$"; "")) else "" end)
+      + "/" + .metadata.name),
+    del(.status, .metadata.resourceVersion, .metadata.managedFields, .metadata.generation) ]' "$STATE/raw" |
+    jq -r '"\(.[0])\t\(.[1] | tojson)"' |
+    awk -F'\t' -v runner="$STATE/runner" -v allowed="$patterns" '
+      BEGIN {
+        while ((getline l < runner) > 0) mine[l] = 1
+        while ((getline p < allowed) > 0) pat[n++] = p
+      }
+      $1 in mine { next }
+      { for (i = 0; i < n; i++) if ($1 ~ pat[i]) next; print }' | LC_ALL=C sort || rc=1
+  rm -f "$STATE/raw"
+  return "$rc"
+}
+# Rule 2 (ADR-007 rev 6): the API groups whose CRDs this image's test installs.
+CRD_GROUPS="$DIR/smoke/crd-groups.txt"
+crd_groups() { # [all]: one per line; with all, the "unserved" ones too
+  [ -f "$CRD_GROUPS" ] || return 0
+  sed 's/#.*//' "$CRD_GROUPS" | awk -v all="${1:-}" 'NF && (all != "" || $2 != "unserved") { print $1 }'
+}
+# crds_in <groups file>: of the listing lines on stdin, the CRDs of one of
+# those groups or of a subgroup (cert-manager.io: acme.cert-manager.io too).
+crds_in() {
+  awk -F'\t' -v groups="$1" '
+    BEGIN { while ((getline g < groups) > 0) want[g] = 1 }
+    $1 ~ /^customresourcedefinition\.apiextensions\.k8s\.io\// {
+      grp = $1
+      sub(/^[^\/]*\/[^.]*\./, "", grp)
+      for (g in want) if (grp == g || (length(grp) > length(g) && substr(grp, length(grp) - length(g)) == "." g)) { print; next }
+    }'
+}
+# Before anything is deployed: a CRD of the declared groups that the cluster
+# has, and that no earlier run of ours made (its run label), fails the run.
+crd_guard() {
+  local have
+  crd_groups >"$STATE/groups"
+  [ -s "$STATE/groups" ] || return 0
+  have=$(crds_in "$STATE/groups" <"$STATE/before" | cut -f2 |
+    jq -r 'select(.metadata.labels["stakater.com/smoke-run"] == null) | .metadata.name' | paste -sd' ' -)
+  [ -z "$have" ] || fail "this cluster already has $have, which $NAME's test installs (smoke/crd-groups.txt), and no earlier run of ours made it: a test never installs a CRD the cluster already has, and deleting it would delete every object of its kind (ADR-007 rev 6, rule 2). $NAME cannot be tested on this cluster and stays waived here (test.openshiftWaiver)"
+  echo "ok   - the cluster has no CRD of the groups this test installs ($(paste -sd' ' "$STATE/groups")), except from earlier runs of ours"
 }
 # Before the run: sweep what earlier runs left, then list the cluster. An
 # identity that can create no cluster-scoped object cannot leave one, and
@@ -313,41 +364,66 @@ leftover_setup() {
   fi
   cluster_kinds=$(printf '%s\n' "$kinds" | paste -sd, -)
   snapshot >"$STATE/before" || fail "could not list the cluster-scoped objects before the run"
+  cut -f1 "$STATE/before" >"$STATE/before.names"
   checking=1
   echo "ok   - listed the cluster before the run: $(grep -c . "$STATE/before" || true) cluster-scoped objects of $(printf '%s\n' "$kinds" | grep -c .) kinds, to compare after it"
+  crd_guard
 }
 # Before cleanup: label what appeared during the run with the run, so a sweep
 # finds it even if this cleanup is cut short.
 mark_new() {
   [ -n "$checking" ] || return 0
   snapshot >"$STATE/during" 2>/dev/null || return 0
-  comm -13 "$STATE/before" "$STATE/during" | while read -r obj; do
-    kubectl label "$obj" "$RUN_LABEL=$RUN_ID" --overwrite >/dev/null 2>&1 || true
-  done
+  cut -f1 "$STATE/during" | LC_ALL=C comm -13 "$STATE/before.names" - >"$STATE/new"
+  while read -r obj; do
+    kubectl label "$obj" "$RUN_LABEL=$RUN_ID" "$OWNER_LABEL" --overwrite >/dev/null 2>&1 || true
+  done <"$STATE/new"
+  # Rule 2 holds only if smoke/crd-groups.txt is complete: a CRD that
+  # appeared during the run, of a group it does not list, fails the run.
+  crd_groups all >"$STATE/groups-all"
+  { grep '^customresourcedefinition\.apiextensions\.k8s\.io/' "$STATE/new" || true; } >"$STATE/new-crds"
+  crds_in "$STATE/groups-all" <"$STATE/new-crds" >"$STATE/declared"
+  LC_ALL=C comm -23 "$STATE/new-crds" "$STATE/declared" |
+    sed 's#^customresourcedefinition\.apiextensions\.k8s\.io/##' >"$STATE/undeclared"
 }
 # After cleanup: the cluster must be as the run found it. Deletion takes a
 # moment (a namespace, a volume), so wait for it.
 check_leftovers() {
   [ -n "$checking" ] || return 0
-  local deadline left=""
+  local deadline left="" changed="" gone="" touched rc=0
   deadline=$(($(date +%s) + LEFTOVER_TIMEOUT))
   while :; do
     snapshot >"$STATE/after" || {
       echo "FAIL - could not list the cluster-scoped objects after the run, so what it left behind is unknown" >&2
       return 1
     }
-    left=$(comm -13 "$STATE/before" "$STATE/after" | paste -sd' ' -)
-    [ -n "$left" ] && [ "$(date +%s)" -lt "$deadline" ] || break
+    cut -f1 "$STATE/after" >"$STATE/after.names"
+    left=$(LC_ALL=C comm -13 "$STATE/before.names" "$STATE/after.names" | paste -sd' ' -)
+    gone=$(LC_ALL=C comm -23 "$STATE/before.names" "$STATE/after.names" | paste -sd' ' -)
+    # There before, and there after but not the same: changed.
+    changed=$(LC_ALL=C comm -23 "$STATE/before" "$STATE/after" | cut -f1 | LC_ALL=C comm -12 - "$STATE/after.names" | paste -sd' ' -)
+    [ -n "$left$gone$changed" ] && [ "$(date +%s)" -lt "$deadline" ] || break
     sleep 3
   done
-  if [ -z "$left" ]; then
-    echo "ok   - every cluster-scoped object this run created is gone: the cluster is as the run found it"
-  elif [ "$LEFTOVERS" = report ]; then
-    echo "note - cluster-scoped objects this run created are still there after its cleanup; on a long-lived cluster this run would fail: $left"
-  else
-    echo "FAIL - cluster-scoped objects this run created are still there after its cleanup: $left. The cluster outlives the run: the image's smoke/cleanup.sh or its test's teardown must delete them, or scripts/leftovers-allowed.txt must say why they may stay" >&2
-    return 1
+  if [ -z "$left$gone$changed" ]; then
+    echo "ok   - every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+    return 0
   fi
+  touched="${changed:+ changed: $changed}${gone:+${changed:+;} deleted: $gone}"
+  if [ "$LEFTOVERS" = report ]; then
+    [ -z "$left" ] || echo "note - cluster-scoped objects this run created are still there after its cleanup; on a long-lived cluster this run would fail: $left"
+    [ -z "$touched" ] || echo "note - cluster-scoped objects that were there before this run were changed or deleted during it; on a long-lived cluster this run would fail:$touched"
+    return 0
+  fi
+  if [ -n "$left" ]; then
+    echo "FAIL - cluster-scoped objects this run created are still there after its cleanup: $left. The cluster outlives the run: the image's smoke/cleanup.sh or its test's teardown must delete them, or scripts/leftovers-allowed.txt must say why they may stay" >&2
+    rc=1
+  fi
+  if [ -n "$touched" ]; then
+    echo "FAIL - cluster-scoped objects that were there before this run were changed or deleted during it:$touched. A test touches only what it created (ADR-007 rev 6, rule 1); if the cluster itself changes one of these kinds, scripts/leftovers-allowed.txt must say so" >&2
+    rc=1
+  fi
+  return "$rc"
 }
 cleanup() {
   local rc=$?
@@ -369,13 +445,20 @@ cleanup() {
   fi
   rm -rf "$EXTRAS"
   check_leftovers || rc=1
+  if [ -s "$STATE/undeclared" ]; then
+    echo "FAIL - this run installed CRDs whose API groups are not declared in $DIR/smoke/crd-groups.txt: $(paste -sd' ' "$STATE/undeclared"). Undeclared, rule 2 could not refuse a cluster that already has them (ADR-007 rev 6): add their groups" >&2
+    rc=1
+  fi
   rm -rf "$STATE"
   exit "$rc"
 }
 trap cleanup EXIT
+# Stopped from outside (a time limit, scripts/lib.sh run_with_limit; story
+# P.2f): say where it stood, then the EXIT trap cleans up as usual.
+trap 'dump; exit 143' TERM
 
-fail() {
-  echo "FAIL - $1" >&2
+# What the namespace holds: pods, events, logs. For a failure, and a stop.
+dump() {
   {
     echo "--- pods"
     kubectl -n "$NS" get pods -o wide 2>&1 || true
@@ -391,6 +474,10 @@ fail() {
       kubectl -n "$NS" logs smoke --tail=40 2>&1 || true
     fi
   } >&2
+}
+fail() {
+  echo "FAIL - $1" >&2
+  dump
   exit 1
 }
 
@@ -426,7 +513,7 @@ else
     kubectl create namespace "$NS" >/dev/null || fail "could not create the namespace $NS"
   fi
   # podSecurityLabelSync=false: on OpenShift, keep these labels as set.
-  kubectl label namespace "$NS" --overwrite "$RUN_LABEL=$RUN_ID" \
+  kubectl label namespace "$NS" --overwrite "$RUN_LABEL=$RUN_ID" "$OWNER_LABEL" \
     pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest \
     security.openshift.io/scc.podSecurityLabelSync=false >/dev/null || fail "could not label the namespace $NS"
   # A new namespace gets its default service account a moment later, and a pod
@@ -472,6 +559,25 @@ if [ "${#extras[@]}" -gt 0 ]; then
       sed -e "s/__NAMESPACE__/$NS/g" -e '/__RUN_AS_USER__/d' "$f"
     fi >"$EXTRAS/$(basename "$f")"
   done
+  # Rule 1 (ADR-007 rev 6): the extras are deleted after the run, by name, so
+  # none may name a cluster-scoped object the cluster already has.
+  if [ -n "$checking" ]; then
+    for f in "$EXTRAS"/*.yaml; do
+      cat "$f"
+      printf '\n---\n'
+    done | "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 '.' |
+      jq -r 'select(. != null and .kind != null) | (.kind | ascii_downcase)
+        + (if ((.apiVersion // "v1") | test("/")) then "." + (.apiVersion | sub("/[^/]*$"; "")) else "" end)
+        + "/" + .metadata.name' | LC_ALL=C sort -u >"$STATE/extras" || {
+      rm -f "$EXTRAS"/*.yaml
+      fail "could not read the extra manifests in $DIR/smoke/"
+    }
+    existing=$(LC_ALL=C comm -12 "$STATE/before.names" "$STATE/extras" | paste -sd' ' -)
+    if [ -n "$existing" ]; then
+      rm -f "$EXTRAS"/*.yaml # so this run's cleanup deletes none of them
+      fail "the cluster already has $existing, which $DIR/smoke/ would apply and delete after the run: a test touches only what it created (ADR-007 rev 6, rule 1)"
+    fi
+  fi
   kubectl -n "$NS" apply -f "$EXTRAS/" >/dev/null ||
     fail "could not apply the extra manifests in $DIR/smoke/${FIXED_NS:+ (in a fixed namespace they must be namespaced: no ClusterRole, ClusterRoleBinding or Namespace)}"
   # Wait for any dependency the extras deploy, so the image under test is not

@@ -53,9 +53,13 @@ test:
 # functional/test.sh then checks it scrapes, answers a query, serves its UI,
 # and still has what it stored after a clean restart and after being killed.
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component for Prometheus, created by the owner
+  # 2026-12-06. Red Hat hosts it (setup A in docs/red-hat-distribution.md): the
+  # pipeline copies the image to quay.io/redhat-isv-containers/6b1067e10851b780a9bd0015
+  # with this component's key, RH_REGISTRY_KEY in environment rh-prometheus.
+  # Customers pull: registry.connect.redhat.com/stakater/prometheus (⚠️ the
+  # repository name is set in Partner Connect; not seen until it is published)
+  componentId: "6b1067e10851b780a9bd0015"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-28 for the images added that day: a rebuild of Apache-2.0 software
 # on UBI.

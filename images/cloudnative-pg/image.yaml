@@ -42,11 +42,6 @@ build:
 #   - /licenses has upstream's LICENSE. Upstream's image also carries a
 #     go-licenses report its release generates; the SBOM covers the modules.
 test:
-  # Not run on the shared OpenShift cluster (ADR-007 rev 5, check-image rule 25):
-  # never a pass, and no OpenShift claim (ADR-010 rev 4).
-  openshiftWaiver:
-    reason: "its test needs escalate/bind, webhooks or CRD writes, which the shared OpenShift cluster does not give; https://github.com/stakater/hardened-images/issues/237"
-    until: 2027-01-03
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
   # Prints "Build: {Version:1.30.2 Commit:30cca36d3 ...}" (ADR-010, rule 22).
@@ -57,7 +52,10 @@ test:
 # (smoke/deploy.sh) from upstream's own release manifest, moved into the test
 # namespace, under restricted pod security. functional/test.sh then has it run
 # a PostgreSQL cluster on Red Hat's hardened PostgreSQL image (POSTGRESQL_IMAGE
-# in tools.env), in the same restricted namespace.
+# in tools.env), in the same restricted namespace. On OpenShift the operator
+# leaves the PostgreSQL pods' UID to the SCC, and that image runs only as its
+# own user, 999, so deploy.sh sets the namespace's UID range to 999/1 there
+# (SA-10153). A product running this pairing on OpenShift needs the same.
 
 redhat:
   # Partner Connect container component (fill after creating the component,

@@ -85,7 +85,7 @@ through a normal PR. A change to the pipeline, the rules or an ADR needs a story
 | `/fix-cve` | The CVE gate or the re-scan reports a vulnerability in an image | `.claude/skills/fix-cve/SKILL.md` |
 | Daily re-scan | Scans the newest published release of every image, keeps one issue per image, and opens a fix pull request on branch `auto/fix-<image>`. It never merges | `.github/workflows/rescan.yaml`, `scripts/auto-fix.sh` |
 | Approved list after a publish | Adds the digests a publish run released to `approved/images.yaml` on branch `auto/approved`: one rolling pull request that later runs add to, never one per run. It never merges; a person reviews (ADR-011) | `.github/workflows/publish.yaml` (job `approve`), `scripts/approved-pr.sh`, `scripts/approved-add.sh` |
-| Daily re-test | Runs the smoke test and the functional test on the newest **published** release of every image, without rebuilding, and keeps one issue per image that fails (ADR-010) | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/report-test.sh` |
+| Daily re-test | Runs the smoke test and the functional test on the newest **published** release of every image, without rebuilding, keeps one issue per image that fails (ADR-010), and ends with one Slack message for the whole run (story N.2) | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/report-test.sh`, `scripts/daily-report.sh` |
 | Verify hook | Runs `make verify` after every edit to a checked file, so an unverified change cannot be called done | `.claude/settings.json`, `scripts/verify-hook.sh` |
 
 If the hook reports a failure, fix it before doing anything else. Do not edit
@@ -141,9 +141,11 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   in `image.yaml` is the owner's decision, per image, and only for rebuilds of
   open-source software. Never add it without being asked, and never for an
   image of Stakater's own code (ADR-002).
-- **Secrets by reference only.** There is one Red Hat secret for the whole
-  repository, `RH_PYXIS_TOKEN`, plus `RH_REGISTRY_KEYS` for components Red Hat
-  hosts. No secret is named per image (ADR-002); never add one. Never read, echo or inline a secret's
+- **Secrets by reference only.** There is one Red Hat repository secret,
+  `RH_PYXIS_TOKEN`. Each component Red Hat hosts has its registry key as
+  `RH_REGISTRY_KEY` in its own GitHub environment, `rh-<image>`, made by a
+  person (ADR-002 rev 15). No repository secret is named per image, and none
+  is read by a computed name; never add one. Never read, echo or inline a secret's
   value, and never print an API response without redacting it.
 - **Human steps stay human.** Creating a Partner Connect component, submitting
   an export questionnaire, adding repository secrets, and opening a PR on an
@@ -213,6 +215,11 @@ Rules for working with it:
   mark only after checking, and record the date.
 - **Commits:** one logical change; the message says what and why and cites the
   story or ADR. Feature branch, never `main`.
+- **This repository is public.** Jira keys may be cited (they open only with a
+  Stakater login). A private repository is never named, in files, commits,
+  pull requests or issues: describe it ("SCO's charts", "MTO's operator").
+  Nor is a private repository's commit hash. `scripts/check-public.sh`
+  (in `make verify`) fails on a private repository's path. Owner, 2026-12-06.
 - **Docs move with the change.** A change that leaves the README, an ADR
   reference or this file stale is unfinished.
 - **One step, one script.** Each pipeline step is a script in `scripts/` that
@@ -221,7 +228,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor, and extraSources for a part built from a second repository), deviations, test command (and test.openshiftWaiver for an image the shared OpenShift cluster cannot test, rule 25), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch (and dropVendor, and extraSources for a part built from a second repository), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -236,6 +243,7 @@ scripts/approved-add.sh        adds a published digest to a factory entry (or a 
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
+scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources, dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step)
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
@@ -255,7 +263,9 @@ scripts/functional-lib.sh      helpers a functional test may source: restart a p
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
 scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
+scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShift test cluster, taken by every job of every repository that tests there (story P.2h)
 scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster; leftovers-allowed.txt: what may stay, and why
+scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
@@ -264,18 +274,20 @@ scripts/copy-image.sh          promotes a digest from staging to Red Hat's regis
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it
-scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: derived username, key from the shared secret
+scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: derived username, key from its environment rh-<image>; rh-login-check.yaml runs it alone
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
-scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status
+scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
+scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status; daily.json for the daily page (N.2)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings
 scripts/test-result.sh         what was tested, from the tests' own logs, as an in-toto test-result predicate; the publish step signs it and attaches it to the image
-scripts/retest-image.sh        tests the newest published release again, without rebuilding; report-test.sh keeps one issue per image that fails
+scripts/retest-image.sh        tests the newest published release again, without rebuilding, stopped after RETEST_TIMEOUT; report-test.sh keeps one issue per image that fails
+scripts/retest-openshift.sh    one image's daily re-test on OpenShift (one job per image, P.2f): the result, the waiver, the record
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge

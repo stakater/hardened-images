@@ -14,6 +14,16 @@
 # test.openshiftWaiver, only waived=<reason>. Exits 0 whether the test passes or
 # fails; it fails only if it could not look. The caller decides what a failed
 # test means.
+#
+# RETEST_TIMEOUT (seconds, default 1200): a smoke test still running then is
+# stopped (scripts/lib.sh run_with_limit), so that its own failure dump and
+# cleanup run, and the result is failed (story P.2f). When the result is not
+# passed, the last 200 lines of test.log go to stderr, so the job's log shows
+# why without opening an artifact.
+#
+# For tests/run.sh only: RETEST_REF=<repo>:<tag>@<digest> names the release,
+# skipping the registry lookup, the pull and the source fetch; RETEST_SMOKE is
+# run instead of the smoke test, with the same arguments.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -26,8 +36,8 @@ DIR=$(cd "${DIR%/}" && pwd)
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
-# test.openshiftWaiver (ADR-007 rev 5, check-image rule 25): the shared
-# OpenShift cluster cannot test this image. Say why and nothing else: no
+# test.openshiftWaiver (ADR-007 rev 6, check-image rule 25): this image
+# cannot be tested on the OpenShift cluster. Say why and nothing else: no
 # run, no record, no issue, and never a pass.
 if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
   reason=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq -r '.test.openshiftWaiver.reason // empty')
@@ -37,31 +47,37 @@ if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
   fi
 fi
 
-plan=$("$ROOT/scripts/publish-plan.sh" "$DIR")
-repo=$(printf '%s\n' "$plan" | sed -n 's/^staging_repository=//p')
-version=$(printf '%s\n' "$plan" | sed -n 's/^version=//p')
-tags=$("$ROOT/scripts/list-tags.sh" "$repo")
-tag=$(printf '%s\n' "$tags" | "$ROOT/scripts/latest-release.sh" "$version")
-if [ -z "$tag" ]; then
-  echo "published=false"
-  echo "retest-image: no release of $version is published at $repo" >&2
-  exit 0
+if [ -n "${RETEST_REF:-}" ]; then
+  ref=${RETEST_REF%@*}
+  digest=${RETEST_REF##*@}
+  tag=${ref##*:}
+else
+  plan=$("$ROOT/scripts/publish-plan.sh" "$DIR")
+  repo=$(printf '%s\n' "$plan" | sed -n 's/^staging_repository=//p')
+  version=$(printf '%s\n' "$plan" | sed -n 's/^version=//p')
+  tags=$("$ROOT/scripts/list-tags.sh" "$repo")
+  tag=$(printf '%s\n' "$tags" | "$ROOT/scripts/latest-release.sh" "$version")
+  if [ -z "$tag" ]; then
+    echo "published=false"
+    echo "retest-image: no release of $version is published at $repo" >&2
+    exit 0
+  fi
+  ref="$repo:$tag"
+
+  "$ENGINE" pull --platform linux/amd64 "$ref" >&2 || {
+    echo "retest-image: could not pull $ref" >&2
+    exit 1
+  }
+  digest=$("$ENGINE" image inspect "$ref" --format '{{ index .RepoDigests 0 }}' 2>/dev/null | sed 's/.*@//')
+
+  # Some smoke tests install upstream's own chart, taken from the pinned source.
+  # A build leaves that source behind; a re-test has no build, so fetch it. This
+  # also checks again that the upstream tag still points at the pinned commit.
+  "$ROOT/scripts/fetch-source.sh" "$DIR" "$OUT/src" >&2 || {
+    echo "retest-image: could not fetch the pinned source of $(basename "$DIR")" >&2
+    exit 1
+  }
 fi
-ref="$repo:$tag"
-
-"$ENGINE" pull --platform linux/amd64 "$ref" >&2 || {
-  echo "retest-image: could not pull $ref" >&2
-  exit 1
-}
-digest=$("$ENGINE" image inspect "$ref" --format '{{ index .RepoDigests 0 }}' 2>/dev/null | sed 's/.*@//')
-
-# Some smoke tests install upstream's own chart, taken from the pinned source.
-# A build leaves that source behind; a re-test has no build, so fetch it. This
-# also checks again that the upstream tag still points at the pinned commit.
-"$ROOT/scripts/fetch-source.sh" "$DIR" "$OUT/src" >&2 || {
-  echo "retest-image: could not fetch the pinned source of $(basename "$DIR")" >&2
-  exit 1
-}
 
 echo "published=true"
 echo "tag=$tag"
@@ -74,9 +90,12 @@ if [ "${RETEST_PLATFORM:-kind}" = openshift ]; then
 else
   smoke=("$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR")
 fi
-if SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1; then
+[ -z "${RETEST_SMOKE:-}" ] || smoke[0]=$RETEST_SMOKE
+if run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" \
+  SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1; then
   echo "result=passed"
+  tail -n 30 "$OUT/test.log" >&2
 else
   echo "result=failed"
+  tail -n 200 "$OUT/test.log" >&2
 fi
-tail -n 30 "$OUT/test.log" >&2

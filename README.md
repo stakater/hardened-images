@@ -42,7 +42,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | Pinned source → Hermeto prefetch → offline build | Runs on every PR |
 | Start-up test, SBOMs, CVE gate, preflight dry run | Runs on every PR |
 | **Smoke test as a pod** on a local cluster under restricted pod security | Runs on every PR. An approximation of OpenShift, **not OpenShift** |
-| Smoke test on a real OpenShift cluster (level 2), gating promotion to Red Hat, and daily on every published release | The runner exists, inside a cluster **shared** with other workloads and their secrets (ADR-007 rev 5), and has passed level 2 by hand in one namespace (dex, prometheus, netbird-management, 2026-12-04). A fresh project per run, the leftover check and the daily re-test need the RBAC in `deploy/openshift-runner/`; rev 5 narrows it, and the cluster's owners must re-apply it while the runner is idle. Fourteen images (Crossplane and its packages, the operators that install CRDs) cannot be tested on this cluster, and traefik is vanilla-only by design; all fifteen are tested on kind only (owner, 2026-12-04) (story P.2b, level 2) |
+| Smoke test on a real OpenShift cluster (level 2), gating promotion to Red Hat, and daily on every published release | The runner exists, inside a cluster the owner states is **dedicated** to these tests (ADR-007 rev 6), and has passed level 2 by hand in one namespace (dex, prometheus, netbird-management, 2026-12-04). From 2026-12-07 it is cluster-admin there (`deploy/openshift-runner/`, applied by the cluster's owners while the runner is idle), so every image is run on OpenShift, except traefik, which is vanilla-only by design. Three checks keep a test to its own objects: it may not change or delete a cluster-scoped object it did not create, install a CRD the cluster already has, or read a secret outside its own project (`docs/testing.md`, SA-10054). ⚠️ Not yet run with cluster-admin: the first daily re-test will show which images need changes (story P.2b, level 2) |
 | Release numbering, push, promotion by digest | Rehearsed on every PR against a throwaway local registry |
 | **Staging to GHCR**: push, cosign signature, SBOM attestations, provenance | Works. First run 2026-11-26. Provenance verified from outside CI with `gh attestation verify`; the `cosign verify` commands have not been run yet |
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
@@ -53,7 +53,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
 
-**Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded.
+**Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded. **Daily tests** (`daily.html`, story N.2): the newest daily re-test and a 30-day grid of every image by day and platform, with the failing stage; the same run posts one message to Slack. ⚠️ Not live until its pull request merges; no Slack message sent yet.
 
 **Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 35 of 37 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
@@ -73,7 +73,7 @@ Images:
 | `provider-keycloak` | crossplane-contrib/provider-keycloak, a Crossplane provider (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-keycloak`, public by declaration; nothing published yet | No component yet |
 | `provider-helm` | crossplane-contrib/provider-helm, a Crossplane provider (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-helm`, public by declaration; nothing published yet | No component yet |
 | `provider-vault` | upbound/provider-vault, a Crossplane provider for Vault and OpenBao (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-vault`, public by declaration; nothing published yet | No component yet |
-| `vector` | vectordotdev/vector (Rust, MPL-2.0; upstream's x86_64 release features; story L.1) | ⚠️ Not built yet: the prefetch needs the factory's patched Hermeto (ADR-003 decision 12, pinned by #236; #179, `docs/planning/l1-rust-images-vector.md`) | `ghcr.io/stakater/ubi/vector`, public by declaration; nothing published yet | No component yet |
+| `vector` | vectordotdev/vector (Rust, MPL-2.0; upstream's x86_64 release features; story L.1) | Yes, on its pull request (#179) with the factory's patched Hermeto (ADR-003 decision 12); upgrade test from v0.63.0-1 in #256. Passed the daily re-test on kind and on the shared OpenShift cluster on 2026-12-05; ⚠️ the re-test on kind failed on 2026-12-06 (#266) | `ghcr.io/stakater/ubi/vector`, public by declaration; `v0.63.0-1` published 2026-12-05 | No component yet |
 | `function-kcl` | crossplane-contrib/function-kcl **and** kcl-lang/kcl: the function (Go) and its KCL engine (Rust), both built here (**Crossplane package**, `kind: xpkg`; story K.1) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-kcl`, public by declaration; nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
@@ -94,6 +94,7 @@ Images:
 | `cert-manager-controller` | cert-manager/cert-manager, the controller. For SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-controller`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-cainjector` | cert-manager/cert-manager, the CA injector (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-cainjector`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-webhook` | cert-manager/cert-manager, the admission webhook (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-webhook`, public by declaration; nothing published yet | No component yet |
+| `external-secrets` | external-secrets/external-secrets: External Secrets Operator (controller, webhook and cert-controller in one image). For SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's operator (⚠️ owner to confirm) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/external-secrets`, private; nothing published yet | No component yet |
 | `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
 | `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
 | `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11). Needs the Gateway API v1.7.0 CRDs: OpenShift 4.21 serves v1.2.1 (⚠️ from release notes, not yet read from the cluster) and its Ingress Operator refuses changes, so its OpenShift run stops at deploy, naming what is missing (run 47387933236, issue #235) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
@@ -252,6 +253,33 @@ sequenceDiagram
   end
 ```
 
+### One job at a time on the OpenShift test cluster
+
+Every job that tests on the OpenShift test cluster (the `openshift` jobs of `build-certify.yaml` and `retest.yaml`, and the nightly janitor) must run alone: each run lists the cluster before and after itself and fails if something it did not make changed. Within this repository the concurrency group `openshift-smoke` (with `queue: max`) keeps them in line. Other repositories test on the same cluster, and a concurrency group does not reach across repositories, so each job also runs its cluster step through `scripts/cluster-lock.sh`: a Kubernetes Lease on the cluster itself, by one contract every repository follows (story P.2h, `docs/testing.md`).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as job A (any repository)
+  participant L as Lease openshift-test-cluster<br/>in openshift-test-lock
+  participant B as job B (any repository)
+
+  A->>L: create (or replace an expired one, with its resourceVersion)
+  L-->>A: taken, holder A
+  B->>L: read
+  L-->>B: held by A since T
+  loop every 10 s, doubling to 60 s, at most 120 min
+    B->>L: read
+  end
+  loop every 200 s while A's test runs
+    A->>L: renew (renewTime, with its resourceVersion)
+  end
+  A->>L: release: delete, only if still A, with its resourceVersion
+  B->>L: create
+  L-->>B: taken, holder B
+  Note over A,B: Two takers at once: one gets AlreadyExists or Conflict and reads again
+```
+
 ### Staying on top of vulnerabilities
 
 Every day `rescan.yaml` looks at what is actually published, not at what was true when it was built:
@@ -347,8 +375,10 @@ tests/                          # tests for the scripts and the checks
 .github/workflows/publish.yaml        # calls it with publish=true on merges to main: stage to GHCR, then Red Hat when ready
 .github/workflows/verify.yaml         # make verify on pull requests
 .github/workflows/rescan.yaml         # daily: scan published images, keep an issue per image, open a fix pull request
+.github/workflows/retest.yaml         # daily: test the newest published release of every image again, one job per image on kind and on OpenShift; an issue per image that fails
 .github/workflows/pyxis-probe.yaml    # manual: what Red Hat's API returns for a component, names only
 .github/workflows/rh-submit.yaml      # manual, OUTWARD-FACING: submit a tag already on GHCR to Red Hat (setup B)
+.github/workflows/rh-login-check.yaml # manual: log in to Red Hat's registry with one image's key, push nothing
 .github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
@@ -394,12 +424,12 @@ If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
 ### Setup and secrets
-Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, and a second only for Red Hat-hosted components. No secret is named per image:
+Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, plus one GitHub environment per Red Hat-hosted component. No repository secret is named per image:
 
 | Secret | Needed for | What |
 |---|---|---|
 | `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results and reads how a component is distributed |
-| `RH_REGISTRY_KEYS` | Only components Red Hat hosts (setup A) | One JSON object holding each such component's registry key, keyed by component ID |
+| `RH_REGISTRY_KEY`, in environment `rh-<image>` | Only components Red Hat hosts (setup A) | That component's registry key; the environment is limited to `main` (ADR-002 rev 15) |
 
 New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry key but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 

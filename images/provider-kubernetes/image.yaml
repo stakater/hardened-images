@@ -46,11 +46,6 @@ build:
 # The same: the binary's path and name, the entrypoint, the CRDs and their API
 # groups, and crossplane.yaml, byte for byte.
 test:
-  # Not run on the shared OpenShift cluster (ADR-007 rev 5, check-image rule 25):
-  # never a pass, and no OpenShift claim (ADR-010 rev 4).
-  openshiftWaiver:
-    reason: "its test needs escalate/bind, webhooks or CRD writes, which the shared OpenShift cluster does not give; https://github.com/stakater/hardened-images/issues/237"
-    until: 2027-01-03
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
   # The binary reports no version on request (ADR-010, rule 22).
