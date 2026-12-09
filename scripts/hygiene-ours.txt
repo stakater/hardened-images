@@ -17,4 +17,4 @@
 ^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/cnpg-  # CloudNativePG's release manifest RBAC (cloudnative-pg/smoke/cleanup.sh removes the same names)
 ^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/(barman-plugin-|plugin-barman-cloud$)  # the Barman Cloud plugin's manifest (plugin-barman-cloud/smoke/cleanup.sh)
 ^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/[^/]*etcd-druid  # etcd-druid's chart (etcd-druid/smoke/deploy.sh)
-^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/(group-sync-operator|kcp-operator|stunner-gateway-operator|traefik)-smoke-  # RBAC named after the test namespace by these images' deploy scripts
+^clusterrole(binding)?\.rbac\.authorization\.k8s\.io/(api-syncagent|group-sync-operator|kcp-operator|stunner-gateway-operator|traefik)-smoke-  # RBAC named after the test namespace by these images' deploy scripts
