@@ -79,9 +79,12 @@ test:
 # then backs a PostgreSQL database up to an S3 store through it and restores it.
 
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, created by the owner (ID given
+  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
+  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f205e52828435a2fd22
+  # with this component's key, RH_REGISTRY_KEY in environment rh-plugin-barman-cloud
+  # (checked with rh-login-check on 2026-12-09).
+  componentId: "6b154f205e52828435a2fd22"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-04: a rebuild of Apache-2.0 software on UBI.

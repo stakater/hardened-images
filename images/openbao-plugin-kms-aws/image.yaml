@@ -96,9 +96,12 @@ test:
 # plugin from that copy.
 
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, created by the owner (ID given
+  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
+  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154ecc41844244e6d237e7
+  # with this component's key, RH_REGISTRY_KEY in environment rh-openbao-plugin-kms-aws
+  # (checked with rh-login-check on 2026-12-09).
+  componentId: "6b154ecc41844244e6d237e7"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-05: a rebuild of open-source software (MPL-2.0) on UBI, which SCO's

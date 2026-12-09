@@ -73,9 +73,12 @@ smoke:
   # the pod's own loopback here.
   args: ["--exposed-address", "rel://127.0.0.1:8443", "--auth-secret", "smoke-test-only"]
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, created by the owner (ID given
+  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
+  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f5f1ed0a989c6519606
+  # with this component's key, RH_REGISTRY_KEY in environment rh-netbird-relay
+  # (checked with rh-login-check on 2026-12-09).
+  componentId: "6b154f5f1ed0a989c6519606"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-28 for the images added that day: a rebuild of open-source software
 # on UBI.
