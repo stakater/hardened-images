@@ -66,11 +66,11 @@ helm upgrade --install pbc-cert-manager cert-manager --repo https://charts.jetst
   --wait --timeout "$((TIMEOUT * 4))s" >/dev/null
 echo "ok   - cert-manager is up (fixture)"
 
-# 2. CloudNativePG (a fixture): our build, by the digest the approved list
-# names, from upstream's release manifest at the commit our image pins. A
-# raw.githubusercontent.com address with a commit in it cannot change.
-cnpg_image=$("$ROOT/scripts/yaml-to-json.sh" "$ROOT/approved/images.yaml" |
-  jq -r '.images[] | select(.name == "cloudnative-pg") | .repository + "@" + (.dmap | keys | if length == 1 then .[0] else error("cloudnative-pg approves \(length) digests") end)')
+# 2. CloudNativePG (a fixture): our build, at the newest digest the approved
+# list names (scripts/approved.sh newest), from upstream's release manifest at
+# the commit our image pins. A raw.githubusercontent.com address with a commit
+# in it cannot change.
+cnpg_image=$("$ROOT/scripts/approved.sh" newest cloudnative-pg)
 cnpg=$("$ROOT/scripts/yaml-to-json.sh" "$ROOT/images/cloudnative-pg/image.yaml" | jq -r '.upstream.commit + " " + (.upstream.version | ltrimstr("v"))')
 cnpg_src=$(mktemp -d)
 trap 'rm -rf "$cnpg_src"' EXIT
