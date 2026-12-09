@@ -152,7 +152,18 @@ tags-missing|image.yaml|/^tags:/d|15
 visibility-unknown|image.yaml|s/^consumers: \[\]/staging: {visibility: internal}/|16
 tags-not-slugs|image.yaml|s/^tags: .*/tags: ["Not A Slug"]/|15
 label-missing-in-containerfile|Containerfile|/org.opencontainers.image.base.digest/d|15
+base-registry-not-red-hat|Containerfile|s#^ARG BASE_REGISTRY=.*#ARG BASE_REGISTRY=docker.io#|26
+base-not-ubi|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=library/alpine#|26
+base-hardened-image-of-another-product|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/nginx#|26
+base-hardened-image-unpinned|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#; s#^ARG BASE_TAG=.*#ARG BASE_TAG=9.2.1#|10
 CASES
+
+# rule 26 (ADR-004 rev 4): a Red Hat hardened image is a runtime base only for
+# the image that is that product (hi/<name>), from Red Hat's registry, by digest.
+dir=$(mutate base-hardened-image-of-this-product Containerfile 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#')
+expect_pass "check-image: hi/<the image's name> from registry.access.redhat.com, by digest, passes rule 26" scripts/check-image.sh "$dir"
+dir=$(mutate base-ubi-application-image Containerfile 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=ubi9/nginx-126#')
+expect_pass "check-image: a UBI application image (ubi9/nginx-126) still passes rule 26" scripts/check-image.sh "$dir"
 
 dir=$(mutate from-stage-alias Containerfile 's#^COPY --from=build /out /out#COPY --from=build /out /out#')
 printf 'FROM build AS again\nFROM scratch\nCOPY --from=again /out /out\n' >>"$dir/Containerfile"
