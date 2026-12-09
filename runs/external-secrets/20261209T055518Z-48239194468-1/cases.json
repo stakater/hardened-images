@@ -1,0 +1,70 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (external-secrets.io generators.external-secrets.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-external-secrets-1796795770 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: External Secrets Operator v2.15.0 is up from upstream's chart 2.15.0; its controller, webhook and cert-controller run the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the API server accepts External Secrets resources through its webhook"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the Secret does not exist yet"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: an ExternalSecret makes a Secret with the store's value, and a value templated from it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: when the value in the store changes, the Secret follows"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a Password generator fills a Secret with a password of the asked length"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the webhook refuses an ExternalSecret with a duplicate key"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796799748,
+  "image": "prometheus",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/prometheus@sha256:113252fd2b9f2b07a0fff18ff91eb729352a39dbd082326e4f24e97924d856fc",
+  "tag": "v3.16.0-10",
+  "commit": "cc0435096bc133fd0773ca6849d07f07a1d4a055",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48239194468"
+}

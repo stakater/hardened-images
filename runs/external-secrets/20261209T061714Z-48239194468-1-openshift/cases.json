@@ -1,0 +1,18 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1626 cluster-scoped objects of 125 kinds, to compare after it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: this cluster already has acraccesstokens.generators.external-secrets.io beyondtrustworkloadcredentialsdynamicsecrets.generators.external-secrets.io cloudsmithaccesstokens.generators.external-secrets.io clusterexternalsecrets.external-secrets.io clustergenerators.generators.external-secrets.io clusterpushsecrets.external-secrets.io clustersecretstores.external-secrets.io ecrauthorizationtokens.generators.external-secrets.io externalsecrets.external-secrets.io gcraccesstokens.generators.external-secrets.io generatorstates.generators.external-secrets.io githubaccesstokens.generators.external-secrets.io gitlabdeploytokens.generators.external-secrets.io grafanas.generators.external-secrets.io mfas.generators.external-secrets.io passwords.generators.external-secrets.io pushsecrets.external-secrets.io quayaccesstokens.generators.external-secrets.io secretstores.external-secrets.io sshkeys.generators.external-secrets.io stssessiontokens.generators.external-secrets.io uuids.generators.external-secrets.io vaultdynamicsecrets.generators.external-secrets.io webhooks.generators.external-secrets.io, which external-secrets's test installs (smoke/crd-groups.txt), and no earlier run of ours made it: a test never installs a CRD the cluster already has, and deleting it would delete every object of its kind (ADR-007 rev 6, rule 2). external-secrets cannot be tested on this cluster and stays waived here (test.openshiftWaiver)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
