@@ -100,7 +100,8 @@ redhat:
   # Partner Connect container component for Dex, created by the owner
   # 2026-12-06. Red Hat hosts it (setup A in docs/red-hat-distribution.md): the
   # pipeline copies the image to quay.io/redhat-isv-containers/6b0759a053cbea53b569bc1b
-  # with this component's key from the RH_REGISTRY_KEYS secret.
+  # with this component's key, RH_REGISTRY_KEY in environment rh-dex (key
+  # checked with rh-login-check on 2026-12-08).
   # Customers pull: registry.connect.redhat.com/stakater/dex (⚠️ the
   # repository name is set in Partner Connect; not seen until it is published)
   componentId: "6b0759a053cbea53b569bc1b"
