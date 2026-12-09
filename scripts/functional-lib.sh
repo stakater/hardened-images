@@ -123,13 +123,15 @@ turn_relay() {
 # prints the pod's logs and returns 1. Uses TEST_RUN_AS_USER,
 # TEST_NO_INTERNET_INIT and TEST_TIMEOUT as deploy.sh does.
 valkey_pod() {
-  local ns=$1 pod=$2 label=$3 image=$4 init_list
+  local ns=$1 pod=$2 label=$3 image=$4 init_list args='[]'
   shift 4
   init_list=$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)
+  # The arguments as a JSON list, one per line: jq's own --args would read an
+  # argument such as --save as one of its options (seen in CI, 2026-12-09).
+  [ "$#" -eq 0 ] || args=$(printf '%s\n' "$@" | jq -R . | jq -cs .)
   jq -n --arg pod "$pod" --arg label "$label" --arg image "$image" \
-    --arg uid "${TEST_RUN_AS_USER:-}" --argjson init "$init_list" \
-    --args '$ARGS.positional as $args
-    | {
+    --arg uid "${TEST_RUN_AS_USER:-}" --argjson init "$init_list" --argjson args "$args" '
+    {
     apiVersion: "v1", kind: "Pod",
     metadata: { name: $pod, labels: { "stakater.com/functional": $label, "stakater.com/no-internet": "true" } },
     spec: {
@@ -144,7 +146,7 @@ valkey_pod() {
         securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
         readinessProbe: { exec: { command: [ "valkey-cli", "PING" ] }, periodSeconds: 2, failureThreshold: 60 }
       } + (if ($args | length) > 0 then { args: $args } else {} end)) ]
-    } }' "$@" | kubectl -n "$ns" apply -f - >/dev/null || return 1
+    } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
   if ! kubectl -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout="$((${TEST_TIMEOUT:-90} * 2))s" >/dev/null 2>&1; then
     echo "valkey_pod: $pod did not become Ready: Valkey did not start" >&2
     kubectl -n "$ns" logs "$pod" --all-containers --tail=20 >&2 || true
