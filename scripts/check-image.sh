@@ -108,6 +108,24 @@ for arg in BASE_REGISTRY BASE_IMAGE BASE_TAG; do
   grep -q "^ARG $arg=" "$CF" || err 9 "Containerfile must declare 'ARG $arg=' (ADR-004)"
 done
 
+# rule 26: where a runtime base may come from (ADR-004 rev 4): Red Hat's
+# registry, no login; a UBI image, or Red Hat's hardened image of the very
+# product this image is (hi/<name>: that product plus our additions built
+# from source). Rule 10 makes it a digest. A mirror is a build-time override,
+# never the default.
+base_registry=$(sed -n 's/^ARG BASE_REGISTRY=//p' "$CF" | head -n 1)
+base_image=$(sed -n 's/^ARG BASE_IMAGE=//p' "$CF" | head -n 1)
+if [ -n "$base_registry" ] && [ "$base_registry" != registry.access.redhat.com ]; then
+  err 26 "ARG BASE_REGISTRY must be registry.access.redhat.com (Red Hat's registry, no login), got '$base_registry' (ADR-004)"
+fi
+if [ -n "$base_image" ] && ! [[ "$base_image" =~ ^ubi[0-9]+/[a-z0-9][a-z0-9.-]*$ ]] && [ "$base_image" != "hi/$name" ]; then
+  if [[ "$base_image" == hi/* ]]; then
+    err 26 "ARG BASE_IMAGE '$base_image': a Red Hat hardened image is a base only for the image that is that product, hi/$name (ADR-004 rev 4)"
+  else
+    err 26 "ARG BASE_IMAGE must be a UBI image (ubi<N>/<name>) or hi/$name, got '$base_image' (ADR-004)"
+  fi
+fi
+
 # rule 10: every external image is pinned by digest (ADR-004). An unpinned
 # base or toolchain is an unpinned build input.
 while IFS= read -r line; do
