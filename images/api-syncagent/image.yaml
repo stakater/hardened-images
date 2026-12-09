@@ -50,3 +50,12 @@ redhat:
 # add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
 consumers:
   - stakater-cloud-orchestrator # SCO, which runs kcp; stated by the owner 2026-12-09
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: A fixable HIGH vulnerability in a Go module, not yet fixed in the pinned upstream release nor on upstream's default branch (checked 2026-12-09). Found by the CVE gate on this image's first build; made with "go get" only. Drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-84445
+      - GHSA-2v4p-qf9q-27wj
+    bumps:
+      - google.golang.org/grpc v1.83.1 -> v1.83.2
+    upstreamPR: none yet
