@@ -6,7 +6,7 @@ Hardened images of the upstream open-source software that Stakater products (MTO
 
 "Hardened" has no standard definition, so this is ours. Every image published from this repository:
 
-- is **rebuilt from source** at a pinned upstream commit, with the network off during the build, on a digest-pinned Red Hat UBI base (ADR-003, ADR-004);
+- is **rebuilt from source** at a pinned upstream commit, with the network off during the build, on a digest-pinned Red Hat UBI base, or on Red Hat's hardened image of the same product when the image is that product plus our additions (`valkey`; ADR-003, ADR-004);
 - has **no fixable critical or high vulnerability** according to two scanners, trivy and grype, or a dated, reviewed exception (ADR-008);
 - **runs as a non-root, arbitrary user** with a read-only root filesystem, no capabilities and no route to the internet, and passes its smoke test that way under restricted pod security (on kind; not yet on OpenShift);
 - passes **checks applied to every image**: a numeric user, a safe `PATH`, no password hashes, no setuid files beyond the base image's, nothing left behind by the build, the pinned version, a clean stop when asked (ADR-010);
@@ -24,7 +24,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [001](docs/adr/ADR-001-record-architecture-decisions.md) | How we record decisions: ADR format, revise or supersede, ⚠️ for unverified claims |
 | [002](docs/adr/ADR-002-certified-ubi-rebuilds.md) | Umbrella: one factory, admission, allowed deviations, versions, patch SLA, governance |
 | [003](docs/adr/ADR-003-hermetic-builds.md) | Commit-pinned source, Hermeto prefetch, `--network=none`, dependency-only patches |
-| [004](docs/adr/ADR-004-base-images.md) | `BASE_REGISTRY/BASE_IMAGE/BASE_TAG`, digest-pinned UBI and toolchain, Renovate |
+| [004](docs/adr/ADR-004-base-images.md) | `BASE_REGISTRY/BASE_IMAGE/BASE_TAG`, digest-pinned UBI (or `hi/<name>`, rev 4) and toolchain, Renovate |
 | [005](docs/adr/ADR-005-artifact-kinds-crossplane.md) | `kind: container / xpkg`; SCO Crossplane wrappers (Proposed) |
 | [006](docs/adr/ADR-006-stakater-owned-upstreams.md) | Our own repos carry `Containerfile.ubi` + call the reusable workflow (Proposed) |
 | [007](docs/adr/ADR-007-build-platform.md) | GitHub Actions; Konflux re-evaluated when a trigger fires |
@@ -63,6 +63,7 @@ Images:
 |---|---|---|---|---|
 | `openbao` | openbao/openbao (server and command line, with its web UI built from source) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/openbao`, public by declaration; nothing published yet | No component yet |
 | `openbao-plugin-kms-aws` | openbao/openbao-plugins, `kms/aws` (MPL-2.0): OpenBao 2.7's AWS KMS seal plugin, for an init container to copy into OpenBao's plugin directory (SA-9920). From `-2` its copy overwrites (`cp -f`), so a restarted init container no longer fails on the read-only copy it left (SA-10000) | Yes | `ghcr.io/stakater/ubi/openbao-plugin-kms-aws`, public by declaration; `kms-aws-v0.1.1-1` published 2026-12-05 | No component yet |
+| `valkey` | valkey-io/valkey 9.2.1 (BSD-3-Clause): Red Hat's Valkey (`hi/valkey`, the base, ADR-004 rev 4) with valkey-json 1.1.0 and valkey-search 1.3.0 built from source and loaded by default; tagged by the server's version (story L.2a). Replaces the retired `valkey-json` and `valkey-search` module images | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/valkey`, public by declaration (owner, 2026-12-09); nothing published yet | No component yet |
 | `netbird-signal` | netbirdio/netbird, signal server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-signal`, public by declaration; nothing published yet | No component yet |
 | `netbird-relay` | netbirdio/netbird, relay server (AGPL-3.0) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-relay`, public by declaration; nothing published yet | No component yet |
 | `netbird-management` | netbirdio/netbird, management server (AGPL-3.0; built with cgo) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/netbird-management`, public by declaration; nothing published yet | No component yet |
@@ -353,7 +354,7 @@ sequenceDiagram
 ## Layout
 ```
 images/<name>/image.yaml        # kind, upstream repo+tag+commit, prefetch input, deviations, test command, Partner Connect ID
-images/<name>/Containerfile     # hermetic build stage + parameterised, digest-pinned UBI runtime stage
+images/<name>/Containerfile     # hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch   # optional dependency-only patches, each listed under deviations (ADR-002 rule 2)
 images/<name>/vex.openvex.json  # optional CVE exceptions (ADR-008)
 images/<name>/smoke/*.yaml      # optional fixtures the smoke test deploys first
