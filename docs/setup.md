@@ -254,11 +254,10 @@ story P.2j), so a publish job reads only the key of the image it publishes:
 - An image whose environment has no key is not an error: the run stages it to
   GHCR, skips the Red Hat stage, and names the environment to fill.
 
-Until every hosted component has its environment, the old shared secret
-`RH_REGISTRY_KEYS` (a JSON object keyed by component ID,
-`{"<id>": {"name": "<image>", "key": "<key>"}}`) is still read when an
-environment has no key. Once every one has, delete it; it would pass GitHub's
-48 KB limit for one secret at about 40 components.
+Until 2026-12-09 every key was held in one shared secret, `RH_REGISTRY_KEYS`.
+It would have passed GitHub's 48 KB limit for one secret at about 40
+components, so it was deleted once every hosted component had its environment
+(SA-10203). Do not make it again.
 
 ### 6c. Why the registry key cannot be fetched instead
 
@@ -321,7 +320,7 @@ In GitHub → Actions → `publish`, the run's summary shows the tag
 
 | It fails at | Likely cause |
 |---|---|
-| "Log in to Red Hat's partner registry" | The key in environment `rh-<image>` is wrong (run `rh-login-check`), or, for the old fallback, the `RH_REGISTRY_KEYS` entry is wrong or not valid JSON. (No key at all skips the stage with a warning instead) |
+| "Log in to Red Hat's partner registry" | The key in environment `rh-<image>` is wrong (run `rh-login-check`). (No key at all skips the stage with a warning instead) |
 | "Promote the staged digest to Red Hat" | The robot account cannot push, the tag already exists there, or the digest changed in transit |
 | "Release number" | GHCR refused to list the staging repository's tags |
 | "Sign the digest and attest the SBOMs" | The job lacks `id-token: write`, or Sigstore was unreachable |

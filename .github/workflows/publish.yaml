@@ -85,7 +85,6 @@ jobs:
       publish: true
     secrets:
       RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-      RH_REGISTRY_KEYS: ${{ secrets.RH_REGISTRY_KEYS }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   # Adds each published release's test record to the history branch

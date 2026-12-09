@@ -48,8 +48,6 @@ on:
     secrets:
       RH_PYXIS_TOKEN:
         required: false
-      RH_REGISTRY_KEYS:
-        required: false
       # Declared so the linter knows it; no caller passes it. The to Red Hat
       # job opens environment rh-<image>, whose RH_REGISTRY_KEY GitHub uses
       # (story P.2j, ADR-002 rev 15).
@@ -581,15 +579,13 @@ jobs:
       # ---- setup A: Red Hat hosts it. Copy the same digest there, sign, submit.
 
       # The username comes from the component ID; the key is RH_REGISTRY_KEY of
-      # this job's environment, rh-<image> (ADR-002 rev 15). The old shared
-      # RH_REGISTRY_KEYS is read only when that is empty. If there is no key
-      # for this component yet, the stage is skipped, loudly.
+      # this job's environment, rh-<image> (ADR-002 rev 15). If there is no
+      # key for this component yet, the stage is skipped, loudly.
       - name: Log in to Red Hat's partner registry
         id: rhlogin
         if: ${{ steps.rhmode.outputs.hosted == 'true' }}
         env:
           RH_REGISTRY_KEY: ${{ secrets.RH_REGISTRY_KEY }}
-          RH_REGISTRY_KEYS: ${{ secrets.RH_REGISTRY_KEYS }}
           COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: |
           rc=0
