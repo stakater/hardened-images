@@ -3830,6 +3830,23 @@ expect_fail "approved: check refuses a repository not on the list" "not on the a
   env APPROVED_LIST="$APL" scripts/approved.sh check "docker.io/library/busybox@$GOOD_DIGEST"
 expect_fail "approved: check fails if any one of several references fails" "not on the approved list" \
   env APPROVED_LIST="$APL" scripts/approved.sh check "ghcr.io/stakater/ubi/pushgateway@$GOOD_DIGEST" "quay.io/x/y@$GOOD_DIGEST"
+# newest: the digest of an entry's newest approved release, for a test that
+# deploys "the approved image" of a peer. Each publish adds a digest, so an
+# entry approves several; the newest is the one with the highest tag, by
+# version and release number (-10 after -9).
+expect_pass "approved: newest gives the digest of the highest release" \
+  bash -c "[ \"\$(APPROVED_LIST='$APL' scripts/approved.sh newest pushgateway)\" = 'ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333' ]"
+APN=$(list_plus newest-numeric '  - name: numeric
+    purpose: release numbers past nine
+    source: factory
+    repository: ghcr.io/stakater/ubi/numeric
+    dmap:
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["v1.2.0-9"]
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.2.0-10"]')
+expect_pass "approved: newest compares release numbers as numbers (-10 after -9)" \
+  bash -c "[ \"\$(APPROVED_LIST='$APN' scripts/approved.sh newest numeric)\" = 'ghcr.io/stakater/ubi/numeric@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' ]"
+expect_fail "approved: newest of a name not on the list fails" "not on the approved list" \
+  env APPROVED_LIST="$APL" scripts/approved.sh newest no-such-image
 report_counts() {
   local out
   out=$(APPROVED_LIST="$APL" scripts/approved.sh report "$APU") || return 1
