@@ -238,7 +238,7 @@ images/<name>/functional/test.sh required test of what the image does (ADR-010);
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
-scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), report <in-use file>
+scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
 scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry)
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
