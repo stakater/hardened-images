@@ -1017,52 +1017,34 @@ expect_pass "pyxis-probe: shows nothing outside that short list" \
 expect_fail "pyxis-probe: refuses to run without the API key" "RH_PYXIS_TOKEN" rh scripts/pyxis-probe.sh "$CID"
 expect_fail "pyxis-probe: refuses a malformed component ID" "component" rh env RH_PYXIS_TOKEN=t scripts/pyxis-probe.sh not-an-id
 
-# rh-registry-login.sh: the old shared secret, RH_REGISTRY_KEYS, still read as a
-# fallback (story P.2j): every component's registry key, keyed by component ID.
-KEYS="{\"$CID\":\"key-LOGINSECRET\",\"ffffffffffffffffffffffff\":\"other\"}"
-login() { rh env RH_REGISTRY_KEYS="$1" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$2"; }
-expect_pass "rh-registry-login: logs in with the key held for this component" login "$KEYS" "$CID"
+# rh-registry-login.sh (story P.2j, ADR-002 rev 15): each component's key is
+# RH_REGISTRY_KEY in its own GitHub environment, rh-<image>. The old shared
+# secret, RH_REGISTRY_KEYS, was deleted on 2026-12-09 (SA-10203) and is never
+# read again.
+login() { rh env RH_REGISTRY_KEY="$1" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good; }
+expect_pass "rh-registry-login: logs in with the environment's RH_REGISTRY_KEY" login key-ENVSECRET
 expect_pass "rh-registry-login: the username is derived from the component ID" \
   bash -c "grep -q -- '-u redhat-isv-containers+$CID-robot' '$RH/log/docker.args' && grep -q 'quay.io' '$RH/log/docker.args'"
 expect_pass "rh-registry-login: the key goes to the engine on stdin, not the command line" \
-  bash -c "grep -q 'key-LOGINSECRET' '$RH/log/docker.stdin' && ! grep -q LOGINSECRET '$RH/log/docker.args'"
-login_quiet() { ! login "$KEYS" "$CID" 2>&1 | grep -q LOGINSECRET; }
+  bash -c "grep -q 'key-ENVSECRET' '$RH/log/docker.stdin' && ! grep -q ENVSECRET '$RH/log/docker.args'"
+login_quiet() { ! login key-ENVSECRET 2>&1 | grep -q ENVSECRET; }
 expect_pass "rh-registry-login: never prints the key" login_quiet
-login_rc() { # <expected exit status> <keys> <component>
-  login "$2" "$3" >/dev/null 2>&1
+login_rc() { # <expected exit status> <key>
+  login "$2" >/dev/null 2>&1
   [ "$?" = "$1" ]
 }
-# Entries may carry the image's name, so a person can read the secret. When
-# they do, the name is checked: a key filed under the wrong component is caught.
-NAMED="{\"$CID\":{\"name\":\"image-good\",\"key\":\"key-NAMEDSECRET\"}}"
-named_login() { rh env RH_REGISTRY_KEYS="$1" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" "$2"; }
-expect_pass "rh-registry-login: an entry with a name and a key logs in" named_login "$NAMED" image-good
-expect_pass "rh-registry-login: the named entry's key is the one used" bash -c "grep -q 'key-NAMEDSECRET' '$RH/log/docker.stdin'"
-expect_fail "rh-registry-login: an entry named for another image is refused" "image-good.*other-image|other-image.*image-good" named_login "$NAMED" other-image
-expect_pass "rh-registry-login: the name is optional when no image name is given" \
-  rh env RH_REGISTRY_KEYS="$NAMED" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID"
-expect_fail "rh-registry-login: a named entry without a key is an error" "key" \
-  named_login "{\"$CID\":{\"name\":\"image-good\"}}" image-good
-expect_pass "rh-registry-login: no key for this component exits 3 (skip, not failure)" login_rc 3 "$KEYS" aaaaaaaaaaaaaaaaaaaaaaaa
-expect_pass "rh-registry-login: no secret at all exits 3" login_rc 3 "" "$CID"
-expect_fail "rh-registry-login: it says which environment and secret to add the key to" "environment rh-.*RH_REGISTRY_KEY" login "" "$CID"
-expect_pass "rh-registry-login: a secret that is not JSON is an error, not a skip" login_rc 1 "not json" "$CID"
-expect_pass "rh-registry-login: a failed login is an error, not a skip" \
-  bash -c "$(declare -f rh login); RH='$RH'; STUB_DOCKER_RC=1 login '$KEYS' $CID >/dev/null 2>&1; [ \$? = 1 ]"
-
-# Story P.2j (ADR-002 rev 15): each component's key in its own GitHub
-# environment, rh-<image>, as RH_REGISTRY_KEY. RH_REGISTRY_KEYS is read only
-# when that is empty, until every hosted component has its environment.
-env_login() { rh env RH_REGISTRY_KEY="$1" RH_REGISTRY_KEYS="$2" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good; }
-expect_pass "rh-registry-login: logs in with the environment's RH_REGISTRY_KEY" env_login key-ENVSECRET ""
-expect_pass "rh-registry-login: the environment's key goes to the engine on stdin, not the command line" \
-  bash -c "grep -q 'key-ENVSECRET' '$RH/log/docker.stdin' && ! grep -q ENVSECRET '$RH/log/docker.args'"
-expect_pass "rh-registry-login: RH_REGISTRY_KEY wins over an entry in RH_REGISTRY_KEYS" \
-  bash -c "$(declare -f rh env_login); RH='$RH' CID=$CID; env_login key-ENVSECRET '$KEYS' >/dev/null 2>&1 && grep -q 'key-ENVSECRET' '$RH/log/docker.stdin'"
-env_login_quiet() { ! env_login key-ENVSECRET "" 2>&1 | grep -q ENVSECRET; }
-expect_pass "rh-registry-login: never prints the environment's key" env_login_quiet
+expect_pass "rh-registry-login: no key exits 3 (skip, not failure)" login_rc 3 ""
 expect_fail "rh-registry-login: with no key, it names the environment and the secret to make" "rh-image-good.*RH_REGISTRY_KEY|RH_REGISTRY_KEY.*rh-image-good" \
-  env_login "" ""
+  login ""
+expect_pass "rh-registry-login: a failed login is an error, not a skip" \
+  bash -c "$(declare -f rh login); RH='$RH' CID=$CID; STUB_DOCKER_RC=1 login key-ENVSECRET >/dev/null 2>&1; [ \$? = 1 ]"
+old_keys() { # the deleted shared secret is not read: alone, it is no key at all
+  rh env RH_REGISTRY_KEYS="{\"$CID\":\"key-OLDSECRET\"}" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good >/dev/null 2>&1
+  [ "$?" = 3 ] && ! grep -qs OLDSECRET "$RH/log/docker.stdin"
+}
+expect_pass "rh-registry-login: the deleted RH_REGISTRY_KEYS is not read" old_keys
+no_shared_keys() { ! grep -rn 'RH_REGISTRY_KEYS' .github/workflows scripts; }
+expect_pass "secrets: no workflow or script reads the deleted RH_REGISTRY_KEYS" no_shared_keys
 rh_env_job() { # the to Red Hat job opens rh-<image> and passes its key to the login
   local f=.github/workflows/build-certify.yaml
   awk '/^  redhat:/ { on = 1; next } on && /^  [a-z]/ { exit } on' "$f" >"$TMP/rh-job.yaml"
