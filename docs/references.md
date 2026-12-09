@@ -288,6 +288,15 @@ Checked on 2026-12-08.
 
 **What we add:** the list is generated from `image.yaml`, the same pins the build uses, and rule 20 keeps each purl and CPE at the pinned version; the gate fails an image that should carry the list and does not; `make test-gate` proves with the real scanners that a vulnerable zlib in the list fails the gate.
 
+## 24. A server with its modules, on Red Hat's hardened image (added 2026-12-09, story L.2a, ADR-004 rev 4)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Upstream's `valkey-io/valkey-bundle` (`9.2/debian/Dockerfile`, read 2026-12-07) | One image: Valkey's server with its modules in `/usr/lib/valkey/`, each loaded with `--loadmodule`; tagged by the server's version | One image, the modules loaded by default, the server's version as the tag. Not its entrypoint script (we keep Red Hat's entrypoint) |
+| Red Hat's `registry.access.redhat.com/hi/valkey:9.2.1` (inspected 2026-12-09) | `/usr/bin/valkey-server` as entrypoint, no command, UID 65532, `/data` as working directory and volume, an empty `/usr/lib64/valkey/modules/`; preflight 1.23.0 on it: `BasedOnUbi` and `HasSupportedRedHatBaseImage` pass | The runtime base, unchanged; the modules in its module directory |
+
+**What we add:** the modules built from source at pinned commits (story L.2); the build checks the modules' shared libraries and glibc version against the base itself, and that the base's server is the pinned version; `/licenses` and our labels, which the bare base lacks for certification.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
