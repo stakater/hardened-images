@@ -7,6 +7,11 @@
 #   scripts/approved.sh check <reference>...
 #       Exits 0 only if every reference is on the list at an approved digest.
 #       Says why for each one that is not.
+#   scripts/approved.sh newest <name>
+#       The entry's repository at its newest approved digest: the one whose
+#       highest tag is highest by version and release number (-10 after -9).
+#       For a test that deploys the approved build of a peer image; each
+#       publish adds a digest, so an entry approves several.
 #   scripts/approved.sh report [<in-use file>]
 #       What a product runs today, each image with its status, then counts.
 #       Report mode: exits 0 whatever the status (it fails only if the files
@@ -161,6 +166,17 @@ case "$cmd" in
       fi
     done
     exit "$bad"
+    ;;
+  newest)
+    [ $# -eq 1 ] || die "usage: approved.sh newest <name>"
+    list_json=$(to_json "$LIST")
+    repo=$(jq -r --arg n "$1" '[.images[]? | select(.name == $n)][0].repository // empty' <<<"$list_json")
+    [ -n "$repo" ] || die "$1 is not on the approved list"
+    # One line per tag, "<tag> <digest>", then the highest tag by version sort.
+    newest=$(jq -r --arg n "$1" '[.images[] | select(.name == $n)][0].dmap | to_entries[] | .key as $d | .value[] | "\(.) \($d)"' <<<"$list_json" |
+      sort -V | tail -n 1)
+    [ -n "$newest" ] || die "$1 approves no digest"
+    echo "$repo@${newest##* }"
     ;;
   report)
     file=${1:-$ROOT/approved/in-use/sco.yaml}
