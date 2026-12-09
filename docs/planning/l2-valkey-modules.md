@@ -742,6 +742,112 @@ restricted pod security", not "works on OpenShift".
 - **Partner Connect components** for both images: later, by a person; the
   `componentId` stays the placeholder until then.
 
+## One image: valkey (story L.2a, owner's decision 2026-12-09)
+
+The two init-container images above are replaced by one image, `valkey`:
+Red Hat's Valkey as the runtime base plus our two modules, loaded by
+default. The design sections above stay as the record of how the modules
+are built; the build itself moves unchanged into `images/valkey`.
+
+### Why
+
+- **One Red Hat component instead of two.** Each published image is a
+  Partner Connect component, an export questionnaire, a registry key and a
+  GitHub environment (ADR-002 rev 15). Two module images doubled all of it
+  for what a product uses as one thing.
+- **One container.** A product runs one image with no init containers and no
+  shared `emptyDir` for modules; the pod shape no longer has to be copied
+  into every chart.
+- **Upstream precedent.** Upstream ships exactly this: `valkey/valkey-bundle`
+  is the server with its modules, tagged by the server's version (read
+  2026-12-07, Prior art above).
+- **Red Hat's base passes preflight's base checks.** Preflight 1.23.0 (our
+  pin) run on `hi/valkey:9.2.1` itself, 2026-12-09: `BasedOnUbi`,
+  `HasSupportedRedHatBaseImage`, `RunAsNonRoot`, `HasRequiredLabel` pass;
+  only `HasLicense` (no `/licenses`) and `HasNoProhibitedLabels` (Red Hat's
+  `name`, `vendor`, `maintainer`) fail, and both are ours to fix in our
+  layer. `hi/valkey` is a Hummingbird image (`ID=hummingbird`,
+  `ID_LIKE="fedora rhel"`), its licence label points at the UBI EULA
+  (redistributable).
+
+### What changes
+
+- **Base:** `ARG BASE_REGISTRY=registry.access.redhat.com`,
+  `ARG BASE_IMAGE=hi/valkey`, `ARG BASE_TAG=9.2.1@sha256:f3cf0ad3…` (the
+  digest `VALKEY_IMAGE` pinned in `tools.env`, which is removed: nothing
+  else uses it). ADR-004 revision 4 allows a Red Hat hardened image (`hi/`)
+  as the runtime base when the image is that product plus our additions
+  built from source; `check-image.sh` rule 26 enforces it.
+- **`image.yaml` modelling:** `upstream` is Valkey itself
+  (`valkey-io/valkey` 9.2.1, `d1a5517…`, BSD-3-Clause), the server the image
+  is. That is the version on every label and in the tag, and
+  `test.version` checks `valkey-server --version` names it; the build also
+  fails unless the base's server is that version. The source at that commit
+  is fetched as the main source: it gives the JSON module its
+  `valkeymodule.h` (the `_sources/valkey` entry before) and `/licenses` its
+  `COPYING`. The two modules are `extraSources` entries
+  (`_sources/valkey-json`, `_sources/valkey-search`, `compiledIn: true`),
+  followed by every source they compile in, exactly as the two images had
+  them (CMake, rapidjson, gRPC and its submodules, Abseil, c-ares, zlib,
+  GoogleTest, HighwayHash), and the three security deviations. Rejected:
+  valkey-search as `upstream` (the tag would be `1.3.0-N`, and the version
+  check would test a module, not what the image runs).
+- **Containerfile:** the JSON build stage and the search `deps` and `build`
+  stages, unchanged but for their source paths; one `tools` stage for CMake.
+  The modules' shared-library checks stay in the build stages, and are
+  repeated in the runtime stage against the real base (its `libc.so.6`
+  version, and every library the modules need present in `/usr/lib64`):
+  `hi/valkey` has bash, so the check runs on the base itself.
+- **Default command:** `hi/valkey`'s entrypoint (`/usr/bin/valkey-server`),
+  user (65532), working directory and volume (`/data`) are kept. Its command
+  is empty; ours is `--loadmodule /usr/lib64/valkey/modules/libjson.so
+  --loadmodule /usr/lib64/valkey/modules/libsearch.so`, JSON first (search
+  needs it loaded to index JSON). A product that passes its own arguments
+  replaces the command and must repeat the two `--loadmodule` arguments;
+  the image's description says so. Not an entrypoint script, as upstream's
+  bundle has: it would change Red Hat's entrypoint, and `valkey-server
+  --version` (the start-up test) must stay the first argument.
+- **Labels:** `name`, `vendor`, `maintainer` and the rest are ours
+  (ADR-009, `check-labels.sh`), so `HasNoProhibitedLabels` passes.
+- **`/licenses`:** Valkey's `COPYING`, both modules' `LICENSE` (and
+  valkey-search's `THIRD_PARTY_NOTICES`), and the licence of every
+  compiled-in source.
+- **Tests:** `smoke/deploy.sh` runs the image as one pod with its own
+  default command (no arguments), an `emptyDir` at `/data`, under
+  restricted pod security with no route to the internet; Ready when
+  `valkey-cli PING` answers; `MODULE LIST` must name both modules.
+  `functional/test.bats` starts its own pod from `TEST_IMAGE` (so the smoke
+  test's mutation replaces it) and checks: `MODULE LIST` has `json` 10100
+  and `search` 66304; `JSON.SET`/`JSON.GET`/`JSON.ARRAPPEND`; `FT.CREATE ON
+  HASH` + `FT.SEARCH` in score order, a key outside the prefix not returned;
+  `FT.CREATE ON JSON` + `FT.SEARCH` in timestamp order + `JSON.GET` (the
+  stack test's case). Control inside the test: the same image started
+  without its default command (no `--loadmodule`) answers `unknown command`
+  to `JSON.SET` and `FT.CREATE`, so the commands come from our modules.
+  `scripts/functional-lib.sh`'s `valkey_pod` now starts a given Valkey image
+  with given arguments instead of copying modules in.
+- **Retired:** `images/valkey-json`, `images/valkey-search`,
+  `stacks/valkey-modules` (its case is in the functional test now), their
+  CI timeouts by name (moved to `images/valkey`). Their GHCR tags stay;
+  nothing is deleted from GHCR. Neither was on the approved list.
+
+### Trade-offs, accepted by the owner
+
+- One tag for three versions: `9.2.1-<release>` says the server's; the
+  modules' versions are in `image.yaml`, in `MODULE LIST`, and checked by
+  the functional test.
+- A JSON bump rebuilds search too: the image takes about 70 minutes to
+  build, every time.
+- The server is Red Hat's: a Valkey CVE is fixed by Red Hat's base, through
+  a Renovate digest bump, not by us. A Renovate bump of `upstream.version`
+  alone fails the build until the base moves to that version too.
+
+### Human steps
+
+- A Partner Connect component for `valkey`, then `redhat.componentId`.
+- A GitHub environment `rh-valkey` with `RH_REGISTRY_KEY`, limited to
+  `main`, then `rh-login-check` (ADR-002 rev 15, `docs/setup.md`).
+
 ## Out of scope
 
 - The Reloader chart's switch from Dragonfly to Valkey: the Reloader team's

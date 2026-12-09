@@ -573,6 +573,32 @@ v2.1; `docs/licences-tldr.md`: never build source-available).*
 - **Done:** the module image(s) published, passing on OpenShift, on the
   approved list; the gateway's repository tests pass against Red Hat's Valkey
   with our modules; the Reloader chart's switch is the Reloader team's PR.
+- **Reshaped by L.2a (owner, 2026-12-09):** one image, `valkey`, instead of
+  the two init-container images.
+
+**Story L.2a — one Valkey image: Red Hat's Valkey with our two modules loaded** 🔨 *(approved by the owner 2026-12-09; reshapes L.2's delivery; decision: ADR-004 rev 4; planning: [l2-valkey-modules](planning/l2-valkey-modules.md), section "One image: valkey"; Jira SA-10080)*
+*As the Reloader Enterprise team, I want one Valkey image that already has the
+JSON and search modules loaded, so that the gateway's store is one container
+and one Red Hat component, not a server plus two init containers.*
+- **Why:** two module images mean two Red Hat components, two export
+  questionnaires and two registry keys, and a pod of three containers whose
+  shape every product must copy. Upstream ships the same thing as one image
+  (`valkey/valkey-bundle`). Red Hat's `hi/valkey` passes preflight's base
+  checks (`BasedOnUbi`, `HasSupportedRedHatBaseImage`), so it can be the
+  runtime base, and the server stays Red Hat's build.
+- **Shape:** `images/valkey`: `FROM registry.access.redhat.com/hi/valkey`
+  by digest, plus `libjson.so` and `libsearch.so` built from source exactly
+  as L.2 built them, loaded by the image's default command. Tagged by the
+  server's version (`9.2.1-<release>`), as upstream's bundle is. Public on
+  GHCR (owner, 2026-12-09). `valkey-json` and `valkey-search` retired
+  (their GHCR tags stay).
+- **Trade-offs:** one tag carries three versions (server, JSON, search; the
+  modules' versions are in `image.yaml` and checked by the functional test);
+  a JSON bump rebuilds search too (about 70 minutes).
+- **Done:** `images/valkey` green in CI (build, start-up, labels, preflight
+  dry run, both scanners, smoke and functional tests with the mutation);
+  ADR-004 revision 4 accepted; the two module images and their stack
+  removed from the repository.
 
 **Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 👍 *(approved by the owner 2026-12-07; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
 *As the SCO team, I want a Keycloak built by the factory, so that SCO on
