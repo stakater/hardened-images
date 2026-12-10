@@ -328,6 +328,19 @@ publish_os_prepares() {
     grep -q 'SMOKE_SOURCE="$RUNNER_TEMP/openshift/src"' <<<"$job"
 }
 expect_pass "build-certify: the publish OpenShift job fetches the source and pulls the image before the test" publish_os_prepares
+# An environment's secret reaches a job of a called workflow only when the
+# caller passes "secrets: inherit": named secrets left RH_REGISTRY_KEY empty,
+# and 14 images were reported as published to Red Hat that never were (publish
+# run 48340974688, 2026-12-10). And a component with an ID but no key now fails
+# the job: a green job must mean the image went to Red Hat.
+publish_inherits() { grep -qE '^    secrets: inherit( #.*)?$' .github/workflows/publish.yaml; }
+expect_pass "publish: the pipeline is called with secrets: inherit, so the environment's key reaches the Red Hat job" publish_inherits
+no_key_fails() {
+  local step
+  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Promote the staged digest/ { exit } on' .github/workflows/build-certify.yaml)
+  grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step"
+}
+expect_pass "build-certify: a component with an ID and no registry key fails the Red Hat job, it does not skip" no_key_fails
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 dir=$(os_waived os-no-reason '' 2026-12-20)

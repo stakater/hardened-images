@@ -42,9 +42,10 @@ on:
         required: false
         type: boolean
         default: false
-    # Named, not inherited: the pipeline sees only the secrets it uses. All
-    # optional: a pull-request run has none, and a missing one is reported
-    # by the step that needs it.
+    # The secrets this pipeline uses. images.yaml (pull requests) passes
+    # none; publish.yaml passes "secrets: inherit", the only way the Red Hat
+    # job's environment secret arrives (see publish.yaml). All optional: a
+    # missing one is reported by the step that needs it.
     secrets:
       RH_PYXIS_TOKEN:
         required: false
@@ -587,8 +588,8 @@ jobs:
       # ---- setup A: Red Hat hosts it. Copy the same digest there, sign, submit.
 
       # The username comes from the component ID; the key is RH_REGISTRY_KEY of
-      # this job's environment, rh-<image> (ADR-002 rev 15). If there is no
-      # key for this component yet, the stage is skipped, loudly.
+      # this job's environment, rh-<image> (ADR-002 rev 15). If it gives no
+      # key, the job fails: a component with an ID must reach Red Hat.
       - name: Log in to Red Hat's partner registry
         id: rhlogin
         if: ${{ steps.rhmode.outputs.hosted == 'true' }}
@@ -601,12 +602,14 @@ jobs:
           if [ "$rc" = "0" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [ "$rc" = "3" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no registry key for component $COMPONENT_ID: environment rh-$(basename "$IMAGE_DIR") has no RH_REGISTRY_KEY (docs/setup.md, step 6b)"
+            # A component ID with no key is a failure, not a skip: a green job
+            # must mean the image went to Red Hat.
+            echo "::error title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no registry key for component $COMPONENT_ID: environment rh-$(basename "$IMAGE_DIR") gave no RH_REGISTRY_KEY (docs/setup.md, step 6b)"
             {
               echo "### $IMAGE_DIR: staged to GHCR, **not published to Red Hat**"
-              echo "No registry key for component \`$COMPONENT_ID\`: environment \`rh-$(basename "$IMAGE_DIR")\` has no \`RH_REGISTRY_KEY\` secret."
+              echo "No registry key for component \`$COMPONENT_ID\`: environment \`rh-$(basename "$IMAGE_DIR")\` gave no \`RH_REGISTRY_KEY\` secret."
             } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           else
             exit "$rc"
           fi
