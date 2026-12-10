@@ -1069,6 +1069,7 @@ expect_pass "check-vex: temporary prints nothing when there is no VEX file" \
 expect_fail "check-vex: temporary fails on an expired statement, it does not list it" "expired" \
   vex_temp "$(vex_image temp-expired "{$UI,$THIS,\"x-stakater-expires\":\"2026-11-30T00:00:00Z\"}")"
 # The gate sets those aside for both scanners, and says so.
+# shellcheck disable=SC2016 # literal $DIR in the script text
 gate_uses_temporary() {
   grep -q 'check-vex.sh" "$DIR" temporary' scripts/scan-image.sh &&
     grep -q -- '--ignorefile /ev/vex-temporary.trivyignore' scripts/scan-image.sh &&
