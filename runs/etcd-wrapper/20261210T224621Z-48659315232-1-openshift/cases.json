@@ -1,0 +1,102 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1296 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-etcd-wrapper-1796942798 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: container etcd is ready (ghcr.io/stakater/ubi/etcd-wrapper@sha256:cd173dc03ddfc2c038a0c4cb4c0179187c4ffc6f7097a361111608450e24d930)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: container backup-restore is ready (europe-docker.pkg.dev/gardener-project/public/gardener/etcdbrctl:v0.45.3@sha256:e33dd5c575a244819ff74a6bafdcd6022214b06833aab0eeb6e170978f00c82e)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: etcd is up (UID assigned by the cluster, read-only root filesystem, no capabilities)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: etcd answers, and the key does not exist yet"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a key written to etcd is read back with the same value"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the previous release runs etcd with its data on a persistent volume"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the key does not exist before the previous release writes it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the previous release stores a key"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: started again from this build on the same volume, etcd is up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: this build reads back the key the previous release wrote"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: this build takes a new write"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: upgrade: the previous release hands over to this build, with its data"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: upgrading to an image that does nothing fails the upgrade test"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
