@@ -695,6 +695,12 @@ mirror, so that showback works without internet access.*
   signature verification on that cluster is either demonstrated or documented
   as a limitation (ADR-008 open question 2).
 
+**Story C.1 — the upstream Helm charts a product deploys are hardened, pinned and air-gap ready** 📝 *(raised by the owner 2026-12-10; prior art: `docs/references.md` §25)*
+*As a product team shipping to air-gapped OpenShift and vanilla Kubernetes, I want each upstream chart we deploy published by the factory with our approved image digests as its defaults, tested, signed and listed with its images, so that nothing in a deployment is pulled by tag or from the internet, and an install fails in our CI, not on a customer's cluster.*
+- **Shape:** per chart, a wrapper chart with the unmodified upstream `.tgz` as its dependency and our values as its defaults (oc-mirror reads defaults only); a ledger of every override and patch; an explicit digest-only image list checked against the render and the approved list; Kyverno CLI on `helm template` output (restricted pod security, read-only root, approved digests only), fail closed; `ct` install and upgrade on kind, then OpenShift; cosign-signed OCI chart on GHCR; image lists emitted for oc-mirror, Zarf, Hauler and imgpkg. Fork only as a recorded, dated exception.
+- **Open questions for the owner:** which charts first (those whose images the factory already builds: cert-manager, CloudNativePG, Crossplane, kcp, OpenBao, external-secrets); this repository or a renamed one; Red Hat certification of charts is ruled out for charts with CRDs (operators instead).
+- **Not yet:** an ADR (chart kind, layout, gates) once approved.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
