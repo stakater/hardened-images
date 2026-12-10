@@ -273,6 +273,7 @@ images:
     dmap:
       "sha256:99d300939e520dae3f744446aedc25029a8ef432c76d0bb3297aac2becffa5ea": ["kms-aws-v0.1.1-2"]
       "sha256:c503d59e85584ffd36dba1afc7e18406b8f4dcba1790403c7b131bfbbfa21eb0": ["kms-aws-v0.1.1-3"]
+      "sha256:9ffc5fe4c861b0e89bcbba88895c3eaac214de307ab014909f9542db0c888a88": ["kms-aws-v0.1.1-5"]
   - name: netbird-dashboard
     purpose: "NetBird dashboard rebuilt from source on Red Hat UBI"
     source: factory
