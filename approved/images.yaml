@@ -236,6 +236,7 @@ images:
     dmap:
       "sha256:0eb36c9dfba61ae61829d65c92aebf8629e8d03ac9e73029fb486d24dcc20cf2": ["v0.63.0-1"]
       "sha256:33857c2c0eab705138444e2e08d8d57894d37f561d1b6fc2acec3d842edce7c5": ["v0.63.0-2"]
+      "sha256:4af113c526137c236172a5d52b7e1de55ce14a5e4a700a17d6e8ffcc058e9a80": ["v0.63.0-4"]
   - name: stunner-gateway-operator
     purpose: "STUNner gateway operator rebuilt from source on Red Hat UBI"
     source: factory
