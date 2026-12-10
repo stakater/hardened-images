@@ -8,7 +8,7 @@
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/nginx-126
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/nginx-126
-ARG BASE_TAG=latest@sha256:64d15703c6b7929fc2c46f25cb98b27f47b17daccd769ef784a729e142567952
+ARG BASE_TAG=latest@sha256:6d9f2051368b944dd1733a3c0deea826364aabe87259c6932fd315875f0d6512
 
 ########## build stage (not shipped) ##########
 # Node 24, as upstream's package.json (engines) and release workflow ask; the
