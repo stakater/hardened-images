@@ -90,6 +90,7 @@ images:
     dmap:
       "sha256:3cfb55a6814ea43fd795bc472503a485111aa7721933f418e5dc72e1d288c1b5": ["v0.8.4-7"]
       "sha256:3e5542f9d851dae9851b7f96e0f95c66210dc38af7815fd1649714a7638fdfca": ["v0.8.4-8"]
+      "sha256:cd173dc03ddfc2c038a0c4cb4c0179187c4ffc6f7097a361111608450e24d930": ["v0.8.4-10"]
   - name: etcd-backup-restore
     purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
     source: factory
