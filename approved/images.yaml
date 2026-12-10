@@ -134,6 +134,7 @@ images:
     dmap:
       "sha256:5267f42e982726ffed52c4e2586554ccac953c172db2dc97163f9ac918beec0a": ["v0.84.0-5"]
       "sha256:ef2cf997959ccfc001b665cf27e0ba2928d663a28ab8aaae3ad19b153bba72d9": ["v0.84.0-7"]
+      "sha256:80469b2fc87c2de1e171c5f3b84db529bf331aaf93dcf89e51511e17b7f7389c": ["v0.84.0-9"]
   - name: pushgateway
     purpose: Accepts metrics pushed by short-lived jobs.
     source: factory
