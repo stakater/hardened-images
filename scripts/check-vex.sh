@@ -10,18 +10,24 @@
 #   affected             } after the document timestamp, and not yet passed
 #   fixed                nothing more
 # NOW (epoch seconds) overrides the current time; tests use it.
+#
+#   scripts/check-vex.sh images/<name> temporary
+# checks the same, then prints only the unexpired temporary exceptions, one
+# per line as "<vulnerability> <expiry>", for the CVE gate to set aside: no
+# scanner honours an affected or under_investigation statement by itself.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 MAX_DAYS=30
 
-DIR=${1:?usage: check-vex.sh images/<name>}
+DIR=${1:?usage: check-vex.sh images/<name> [temporary]}
+MODE=${2:-}
 DIR=${DIR%/}
 VEX="$DIR/vex.openvex.json"
 
 [ -f "$VEX" ] || {
-  echo "$DIR: no VEX file, nothing to check"
+  [ "$MODE" = temporary ] || echo "$DIR: no VEX file, nothing to check"
   exit 0
 }
 jq -e . "$VEX" >/dev/null 2>&1 || {
@@ -66,5 +72,10 @@ problems=$(jq -r --arg version "$VERSION" --argjson now "${NOW:-$(date +%s)}" --
 if [ -n "$problems" ]; then
   printf '%s\n' "$problems" | sed "s|^|$DIR: vex: |" >&2
   exit 1
+fi
+if [ "$MODE" = temporary ]; then
+  jq -r '.statements // [] | .[] | select(.status == "under_investigation" or .status == "affected")
+    | "\(.vulnerability.name) \(.["x-stakater-expires"])"' "$VEX"
+  exit 0
 fi
 echo "$DIR: vex ok"

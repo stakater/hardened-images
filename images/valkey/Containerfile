@@ -22,7 +22,7 @@ ARG GCC_TAG=14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb5
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=hi/valkey
 # renovate: datasource=docker depName=registry.access.redhat.com/hi/valkey
-ARG BASE_TAG=9.2.1@sha256:f3cf0ad3626eb8de90481695ecfecc2d761f27c0b68cd19527d27fe26fdb4f59
+ARG BASE_TAG=9.2.1@sha256:b54361331040e6cc394e98168d2bd2c53656c8bfb6580f29481b8fc880065493
 
 ########## tools stage (not shipped): cmake, from its own source ##########
 # As Vector's: CMake's bootstrap builds it with its bundled libraries.
