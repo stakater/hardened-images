@@ -202,6 +202,7 @@ images:
     dmap:
       "sha256:81d6165f3645559260a6bc76695c2d227270c339353537459ff9ef53150fab61": ["v0.95.2-1"]
       "sha256:13c610b194c53cd30eabcf6f3115b935ce2b475166934ac3d414cb3a54aa871b": ["v0.95.2-2"]
+      "sha256:1921d468703b37655db3f0eb97eb9908cd282922e7e09cdea63e34e107247e94": ["v0.95.2-4"]
   - name: group-sync-operator
     purpose: "group-sync-operator rebuilt from source on Red Hat UBI"
     source: factory
