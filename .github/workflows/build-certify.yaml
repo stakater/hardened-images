@@ -426,7 +426,14 @@ jobs:
           PREVIOUS: ${{ needs.build.outputs.previous }}
         run: |
           mkdir -p "$RUNNER_TEMP/openshift"
-          ENGINE=docker SMOKE_PREVIOUS_IMAGE="$PREVIOUS" SMOKE_PLATFORM_OUT="$RUNNER_TEMP/openshift/platform.json" \
+          # This job has no build of its own (as the daily re-test,
+          # scripts/retest-image.sh): fetch the pinned source, which deploy
+          # scripts install upstream's chart or CRDs from, and pull the image,
+          # which the Crossplane package test saves.
+          scripts/fetch-source.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift/src"
+          docker pull --platform linux/amd64 "$REF"
+          ENGINE=docker SMOKE_SOURCE="$RUNNER_TEMP/openshift/src" SMOKE_PREVIOUS_IMAGE="$PREVIOUS" \
+            SMOKE_PLATFORM_OUT="$RUNNER_TEMP/openshift/platform.json" \
             scripts/cluster-lock.sh run -- scripts/smoke-openshift.sh "$REF" "$IMAGE_DIR" 2>&1 | tee "$RUNNER_TEMP/openshift/smoke.txt"
 
       # Into the test history next to the kind run (T.2 step 6), pass or fail.
