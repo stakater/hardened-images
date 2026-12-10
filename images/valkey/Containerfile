@@ -1,0 +1,308 @@
+# Stakater build of Valkey with the JSON and search modules: Red Hat's Valkey
+# (the runtime base, unchanged) plus both modules, rebuilt from upstream
+# source. Story L.2a (docs/planning/l2-valkey-modules.md, "One image:
+# valkey"); the module builds are story L.2's, unchanged but for their paths.
+# Hermetic (ADR-003): scripts/build-image.sh fetches Valkey's source at the
+# pinned commit into ./src, with the modules, CMake, rapidjson, gRPC and five
+# of its submodules, Abseil, c-ares, zlib, GoogleTest and HighwayHash under
+# src/_sources/, each at a pinned commit; there is nothing for Hermeto to
+# prefetch; then everything here runs with the network off.
+# Base images are parameterised and digest-pinned (ADR-004). The runtime base
+# is Red Hat's hardened Valkey, not ubi-minimal: this image is that product
+# plus our modules (ADR-004 rev 4).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# GCC 14.3 (upstream's bundle builds with Debian trixie's GCC 14;
+# valkey-search needs 12 or later); Debian 12's glibc 2.36; libssl-dev 3.0
+# for gRPC (OpenSSL keeps its ABI across 3.x). What the modules need is
+# checked against the runtime base itself, in the "checked" stage below
+# (ADR-003 decision 9).
+# renovate: datasource=docker depName=docker.io/library/gcc
+ARG GCC_TAG=14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb56843111b1d37e15
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=hi/valkey
+# renovate: datasource=docker depName=registry.access.redhat.com/hi/valkey
+ARG BASE_TAG=9.2.1@sha256:f3cf0ad3626eb8de90481695ecfecc2d761f27c0b68cd19527d27fe26fdb4f59
+
+########## tools stage (not shipped): cmake, from its own source ##########
+# As Vector's: CMake's bootstrap builds it with its bundled libraries.
+FROM docker.io/library/gcc:${GCC_TAG} AS tools
+ARG CMAKE_VERSION=3.31.12
+COPY src/_sources/cmake/ /tools-src/cmake/
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+WORKDIR /tools-src/cmake
+RUN ./bootstrap --parallel="$(nproc)" --prefix=/opt/tools -- \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_USE_OPENSSL=OFF -DBUILD_TESTING=OFF && \
+    make -j"$(nproc)" && make install && \
+    /opt/tools/bin/cmake --version | grep -qx "cmake version ${CMAKE_VERSION}"
+
+########## json stage (not shipped): the JSON module ##########
+FROM docker.io/library/gcc:${GCC_TAG} AS json
+# image.yaml, build.extraSources _sources/valkey-json.
+ARG JSON_VERSION=1.1.0
+# The server the module loads into is this image's: Valkey 9.2.1. Its module
+# header comes from the main source, Valkey at that tag.
+ARG UPSTREAM_VERSION=9.2.1
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/src/ /valkey/src/
+COPY src/_sources/valkey-json/ /json/
+COPY src/_sources/rapidjson/ /deps-src/rapidjson/
+WORKDIR /json
+ENV PATH=/opt/tools/bin:${PATH}
+# No network here. As upstream's build.sh --release (SERVER_VERSION=9.2),
+# with its two documented offline switches: VALKEY_MODULE_H_PATH (no clone of
+# Valkey) and CMake's FETCHCONTENT_SOURCE_DIR_RAPIDJSON with
+# FETCHCONTENT_FULLY_DISCONNECTED (no clone of rapidjson). Upstream's CFLAGS
+# (-g -O3 ... -march=nehalem) are kept. One addition, a linker flag:
+# libstdc++ and libgcc linked in statically, with --exclude-libs,ALL, as
+# valkey-search links itself (its src/CMakeLists.txt explains why both are
+# needed). Red Hat's Valkey has no libstdc++.so.6: without this, the checks
+# below fail, as they do on upstream's own libjson.so from valkey-bundle 9.2.0
+# ("needs libstdc++.so.6", 2026-12-07).
+#
+# Checks (ADR-003 decision 9): no shared library beyond what Red Hat's Valkey
+# has (the C library with its loader, libm, libgcc_s), and no libstdc++
+# symbol left undefined. What it needs and the newest glibc symbol version it
+# uses are written next to the module, and the "checked" stage checks them on
+# the runtime base itself.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN grep -q "project(ValkeyJSONModule VERSION ${JSON_VERSION} " CMakeLists.txt && \
+    cmake -S /json -B /json/build -DCMAKE_BUILD_TYPE=Release \
+      -DVALKEY_VERSION="${UPSTREAM_VERSION}" -DBUILD_RELEASE=ON \
+      -DENABLE_UNIT_TESTS=OFF -DENABLE_INTEGRATION_TESTS=OFF \
+      -DVALKEY_MODULE_H_PATH=/valkey/src/valkeymodule.h \
+      -DFETCHCONTENT_SOURCE_DIR_RAPIDJSON=/deps-src/rapidjson \
+      -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+      -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL" && \
+    cmake --build /json/build --target json --parallel "$(nproc)" && \
+    so=$(find /json/build -name libjson.so -type f) && [ -n "${so}" ] && \
+    needed=$(objdump -p "${so}" | awk '$1 == "NEEDED" { print $2 }' | sort | tr '\n' ' ') && \
+    echo "shared libraries needed: ${needed}" && \
+    for lib in ${needed}; do \
+      case "${lib}" in ld-linux-x86-64.so.2 | libc.so.6 | libm.so.6 | libgcc_s.so.1) ;; \
+        *) echo "needs ${lib}, which Red Hat's Valkey does not have" >&2; exit 1 ;; esac; \
+    done && \
+    cxx=$(nm -D --undefined-only "${so}" | grep -E '@(GLIBCXX|CXXABI)_' || true) && \
+    { [ -z "${cxx}" ] || { echo "libstdc++ symbols left undefined:" >&2; echo "${cxx}" | head -5 >&2; exit 1; }; } && \
+    newest=$(objdump -T "${so}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1) && \
+    echo "newest glibc symbol version needed: ${newest}" && \
+    mkdir -p /out/modules /out/needs && strip --strip-debug -o /out/modules/libjson.so "${so}" && \
+    tr ' ' '\n' <<<"${needed}" | grep . >/out/needs/libjson.so.libs && echo "${newest#GLIBC_}" >/out/needs/libjson.so.glibc && \
+    ls -l "${so}" /out/modules/libjson.so
+
+########## deps stage (not shipped): what valkey-search's package-submodules.sh builds ##########
+# Upstream's offline path: submodules/package-submodules.sh builds gRPC,
+# GoogleTest and HighwayHash into /opt/valkey-search-deps, and build.sh then
+# configures with -DWITH_SUBMODULES_SYSTEM=ON instead of cloning them. Same
+# prefix, same arguments and CXXFLAGS, from the pinned sources; plus ours for
+# gRPC: no archive downloads (an empty third-party directory fails at
+# configure time instead of trying the network) and no systemd. Make, not
+# Ninja (the gcc image has neither; CMake drives either). zlib is v1.4 from
+# its own pinned source, not gRPC's v1.3 submodule (a security bump,
+# image.yaml deviations), through gRPC's own switch ZLIB_ROOT_DIR; zlib's
+# tests, shared library and install are off, as SKIP_INSTALL_ALL kept them
+# off for v1.3. Abseil 20250127.2 and c-ares 1.34.9 the same way, through
+# ABSL_ROOT_DIR and CARES_ROOT_DIR (security bumps too); each version is
+# checked from its own header first.
+FROM docker.io/library/gcc:${GCC_TAG} AS deps
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/_sources/grpc/ /deps-src/grpc/
+COPY src/_sources/zlib/ /deps-src/zlib/
+COPY src/_sources/abseil-cpp/ /deps-src/abseil-cpp/
+COPY src/_sources/c-ares/ /deps-src/c-ares/
+COPY src/_sources/googletest/ /deps-src/googletest/
+COPY src/_sources/highwayhash/ /deps-src/highwayhash/
+ENV PATH=/opt/tools/bin:${PATH} \
+    CXXFLAGS="-Wno-missing-requires -Wno-attributes -Wno-deprecated -Wno-return-type -Wno-stringop-overflow -Wno-deprecated-declarations"
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN grep -q '#define ZLIB_VERSION "1.4"' /deps-src/zlib/zlib.h && \
+    grep -q '#define ABSL_LTS_RELEASE_VERSION 20250127' /deps-src/abseil-cpp/absl/base/config.h && \
+    grep -q '#define ARES_VERSION_STR *"1.34.9"' /deps-src/c-ares/include/ares_version.h && \
+    deps=/opt/valkey-search-deps && \
+    common=(-Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON "-DCMAKE_INSTALL_PREFIX=${deps}" -DCMAKE_CXX_STANDARD=20 -DCMAKE_POLICY_VERSION_MINIMUM=3.5) && \
+    start=$(date +%s) && \
+    cmake -S /deps-src/grpc -B /tmp/b/grpc "${common[@]}" \
+      -DSKIP_INSTALL_ALL=ON -DgRPC_INSTALL=ON -DgRPC_BUILD_TESTS=OFF -DgRPC_SSL_PROVIDER=package \
+      -DgRPC_DOWNLOAD_ARCHIVES=OFF -DgRPC_USE_SYSTEMD=OFF \
+      -DZLIB_ROOT_DIR=/deps-src/zlib -DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_SHARED=OFF -DZLIB_INSTALL=OFF \
+      -DABSL_ROOT_DIR=/deps-src/abseil-cpp -DCARES_ROOT_DIR=/deps-src/c-ares && \
+    cmake --build /tmp/b/grpc --target install --parallel "$(nproc)" && \
+    echo "gRPC built in $(( $(date +%s) - start ))s" && \
+    cmake -S /deps-src/googletest -B /tmp/b/googletest "${common[@]}" && \
+    cmake --build /tmp/b/googletest --target install --parallel "$(nproc)" && \
+    cmake -S /deps-src/highwayhash -B /tmp/b/highwayhash "${common[@]}" && \
+    cmake --build /tmp/b/highwayhash --target highwayhash --parallel "$(nproc)" && \
+    cp /tmp/b/highwayhash/libhighwayhash.a "${deps}/lib/" && \
+    cp -R /deps-src/highwayhash/highwayhash "${deps}/include/" && \
+    test -x "${deps}/bin/grpc_cpp_plugin" && test -x "${deps}/bin/protoc" && \
+    rm -rf /tmp/b && \
+    echo "dependencies built in $(( $(date +%s) - start ))s"
+
+########## search stage (not shipped): the search module ##########
+FROM docker.io/library/gcc:${GCC_TAG} AS search
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY --from=deps /opt/valkey-search-deps/ /opt/valkey-search-deps/
+COPY src/_sources/valkey-search/ /search/
+ENV PATH=/opt/valkey-search-deps/bin:/opt/tools/bin:${PATH} \
+    CMAKE_POLICY_VERSION_MINIMUM=3.5
+# No network here. As upstream's build.sh (release): ICU from its own tree
+# with build.sh's exact configure flags, into the build directory where
+# third_party/icu/CMakeLists.txt looks; then cmake with the prefix path
+# build.sh sets for /opt/valkey-search-deps, and the module's target.
+# BUILD_UNIT_TESTS=OFF: build.sh builds the tests too; nothing of them is
+# shipped, and without them Google Benchmark is not needed (it is needed only
+# when SAN_BUILD=no is in the environment, which build.sh exports and we do
+# not). Upstream's own post-build check (ci/check_module_allocators.sh:
+# static-init deferral, allocator, no libstdc++ symbol left undefined) runs as
+# part of the target.
+#
+# Checks (ADR-003 decision 9): no shared library beyond what Red Hat's Valkey
+# has (the C library with its loader, libm, libgcc_s, OpenSSL 3), and no
+# libstdc++ symbol left undefined; what it needs and its newest glibc symbol
+# version are checked on the runtime base in the "checked" stage.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+WORKDIR /search/.build-release/icu
+RUN start=$(date +%s) && \
+    if ! { /search/third_party/icu/source/configure --enable-static --disable-shared \
+             --with-data-packaging=static --disable-extras --disable-icuio --disable-layout \
+             --disable-tests --disable-samples --enable-tools \
+             --prefix=/search/.build-release/icu/install CFLAGS="-O2 -fPIC" CXXFLAGS="-O2 -fPIC" && \
+           make PKGDATA_MODE=static -j"$(nproc)" && make install PKGDATA_MODE=static; } >/tmp/icu.log 2>&1; then \
+      tail -50 /tmp/icu.log >&2; exit 1; \
+    fi && \
+    echo "ICU $(cat /search/third_party/icu/VERSION) built in $(( $(date +%s) - start ))s"
+WORKDIR /search
+RUN start=$(date +%s) && \
+    deps=/opt/valkey-search-deps && cm=${deps}/lib/cmake && \
+    export CMAKE_PREFIX_PATH="${cm}/protobuf:${cm}/absl:${cm}/grpc:${cm}/GTest:${cm}/utf8_range:${deps}" && \
+    cmake -S /search -B /search/.build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DBUILD_UNIT_TESTS=OFF -Wno-dev -DWITH_SUBMODULES_SYSTEM=ON && \
+    cmake --build /search/.build-release --target libsearch --parallel "$(nproc)" && \
+    echo "module built in $(( $(date +%s) - start ))s" && \
+    so=/search/.build-release/libsearch.so && [ -f "${so}" ] && \
+    needed=$(objdump -p "${so}" | awk '$1 == "NEEDED" { print $2 }' | sort | tr '\n' ' ') && \
+    echo "shared libraries needed: ${needed}" && \
+    for lib in ${needed}; do \
+      case "${lib}" in ld-linux-x86-64.so.2 | libc.so.6 | libm.so.6 | libgcc_s.so.1 | libssl.so.3 | libcrypto.so.3) ;; \
+        *) echo "needs ${lib}, which Red Hat's Valkey does not have" >&2; exit 1 ;; esac; \
+    done && \
+    cxx=$(nm -D --undefined-only "${so}" | grep -E '@(GLIBCXX|CXXABI)_' || true) && \
+    { [ -z "${cxx}" ] || { echo "libstdc++ symbols left undefined:" >&2; echo "${cxx}" | head -5 >&2; exit 1; }; } && \
+    newest=$(objdump -T "${so}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1) && \
+    echo "newest glibc symbol version needed: ${newest}" && \
+    mkdir -p /out/modules /out/needs && strip --strip-debug -o /out/modules/libsearch.so "${so}" && \
+    tr ' ' '\n' <<<"${needed}" | grep . >/out/needs/libsearch.so.libs && echo "${newest#GLIBC_}" >/out/needs/libsearch.so.glibc && \
+    ls -l "${so}" /out/modules/libsearch.so
+
+########## checked stage (not shipped): the modules on the runtime base ##########
+# The base itself answers what the build stages could only assume (ADR-003
+# decision 9): its server is the pinned Valkey (a Renovate bump of
+# upstream.version alone fails here until the base moves too), every shared
+# library a module needs is in it, and its glibc is at least the newest
+# version a module's symbols need. Red Hat's Valkey has bash (/bin is /usr/bin), sort, sed and grep.
+# The runtime stage copies the modules from here, so this stage always runs.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS checked
+ARG UPSTREAM_VERSION=9.2.1
+COPY --from=json /out/ /checks/
+COPY --from=search /out/ /checks/
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN server=$(valkey-server --version) && echo "base: ${server}" && \
+    grep -q "^Valkey server v=${UPSTREAM_VERSION} " <<<"${server}" || \
+      { echo "the base's server is not Valkey ${UPSTREAM_VERSION}: move BASE_TAG and upstream.version together" >&2; exit 1; } && \
+    glibc=$(/usr/lib64/libc.so.6 | head -n 1 | sed -n 's/.* version \([0-9][0-9.]*[0-9]\)\.*$/\1/p') && \
+    [ -n "${glibc}" ] && echo "base: glibc ${glibc}" && \
+    for so in libjson.so libsearch.so; do \
+      [ -f "/checks/modules/${so}" ] || { echo "${so} missing" >&2; exit 1; }; \
+      while read -r lib; do \
+        [ -e "/usr/lib64/${lib}" ] || { echo "${so} needs ${lib}, which the base does not have" >&2; exit 1; }; \
+      done <"/checks/needs/${so}.libs"; \
+      need=$(cat "/checks/needs/${so}.glibc") && \
+      [ "$(printf '%s\n' "${need}" "${glibc}" | sort -V | tail -n 1)" = "${glibc}" ] || \
+        { echo "${so} needs glibc ${need}, the base has ${glibc}" >&2; exit 1; }; \
+      echo "ok: ${so} needs $(tr '\n' ' ' <"/checks/needs/${so}.libs")and glibc ${need}; the base has them"; \
+    done
+
+# Everything this image adds to Red Hat's, gathered here and copied into the
+# runtime stage as ONE layer: the base already has 32, and Red Hat's
+# certification allows fewer than 40 (preflight LayerCountAcceptable). The
+# modules are the ones checked above on this base (same build stages).
+COPY src/COPYING /rootfs/licenses/valkey/COPYING
+COPY src/_sources/valkey-json/LICENSE /rootfs/licenses/valkey-json/LICENSE
+COPY src/_sources/rapidjson/license.txt /rootfs/licenses/rapidjson/license.txt
+COPY src/_sources/valkey-search/LICENSE /rootfs/licenses/valkey-search/LICENSE
+COPY src/_sources/valkey-search/THIRD_PARTY_NOTICES /rootfs/licenses/valkey-search/THIRD_PARTY_NOTICES
+COPY src/_sources/grpc/LICENSE /rootfs/licenses/grpc/LICENSE
+COPY src/_sources/abseil-cpp/LICENSE /rootfs/licenses/abseil-cpp/LICENSE
+COPY src/_sources/grpc/third_party/protobuf/LICENSE /rootfs/licenses/protobuf/LICENSE
+COPY src/_sources/grpc/third_party/re2/LICENSE /rootfs/licenses/re2/LICENSE
+COPY src/_sources/c-ares/LICENSE.md /rootfs/licenses/c-ares/LICENSE.md
+COPY src/_sources/zlib/LICENSE /rootfs/licenses/zlib/LICENSE
+COPY src/_sources/googletest/LICENSE /rootfs/licenses/googletest/LICENSE
+COPY src/_sources/highwayhash/LICENSE /rootfs/licenses/highwayhash/LICENSE
+COPY sources.spdx.json /rootfs/usr/share/valkey/sources.spdx.json
+COPY --from=json --chmod=0555 /out/modules/ /rootfs/usr/lib64/valkey/modules/
+COPY --from=search --chmod=0555 /out/modules/ /rootfs/usr/lib64/valkey/modules/
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=valkey-io/valkey
+ARG UPSTREAM_VERSION=9.2.1
+ARG UPSTREAM_COMMIT=d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. They replace the base's name, vendor and maintainer, which
+# are Red Hat's (preflight HasNoProhibitedLabels).
+LABEL name="stakater/valkey" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Red Hat's Valkey with the JSON and search modules, built from source and loaded by default" \
+      description="Valkey, Red Hat's build (registry.access.redhat.com/hi/valkey), with Valkey's JSON module (JSON.SET, JSON.GET and the rest) and search module (FT.CREATE, FT.SEARCH and the rest, over hashes and JSON documents) built by Stakater from the upstream source and loaded by the default command. Arguments given to the container replace that command: add --loadmodule /usr/lib64/valkey/modules/libjson.so --loadmodule /usr/lib64/valkey/modules/libsearch.so to them, in that order, to keep the modules. The search module is built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later)." \
+      io.k8s.display-name="Stakater build of Valkey with JSON and search" \
+      io.k8s.description="Valkey, Red Hat's build (registry.access.redhat.com/hi/valkey), with Valkey's JSON module (JSON.SET, JSON.GET and the rest) and search module (FT.CREATE, FT.SEARCH and the rest, over hashes and JSON documents) built by Stakater from the upstream source and loaded by the default command. Arguments given to the container replace that command: add --loadmodule /usr/lib64/valkey/modules/libjson.so --loadmodule /usr/lib64/valkey/modules/libsearch.so to them, in that order, to keep the modules. The search module is built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later)." \
+      io.openshift.tags="valkey,json,search,redis,database" \
+      org.opencontainers.image.title="Stakater build of Valkey with JSON and search" \
+      org.opencontainers.image.description="Valkey, Red Hat's build (registry.access.redhat.com/hi/valkey), with Valkey's JSON module (JSON.SET, JSON.GET and the rest) and search module (FT.CREATE, FT.SEARCH and the rest, over hashes and JSON documents) built by Stakater from the upstream source and loaded by the default command. Arguments given to the container replace that command: add --loadmodule /usr/lib64/valkey/modules/libjson.so --loadmodule /usr/lib64/valkey/modules/libsearch.so to them, in that order, to keep the modules. The search module is built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later)." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/valkey" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/valkey" \
+      com.stakater.upstream.repo="https://github.com/valkey-io/valkey" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network, and the
+# base's files are not changed (preflight HasModifiedFiles). OS and server
+# fixes arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Licences, the compiled-in sources list (for the CVE gate, ADR-008 rev 4)
+# and the two modules, read-only and owned by root, in one layer.
+COPY --from=checked /rootfs/ /
+
+# Red Hat's user, entrypoint, working directory and /data volume are kept.
+USER 65532
+ENTRYPOINT ["/usr/bin/valkey-server"]
+# The base has no command; ours loads the modules, JSON first (search indexes
+# JSON documents only when JSON is loaded before it). Arguments given to the
+# container replace this, so a product that passes its own repeats these.
+CMD ["--loadmodule", "/usr/lib64/valkey/modules/libjson.so", "--loadmodule", "/usr/lib64/valkey/modules/libsearch.so"]

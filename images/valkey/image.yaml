@@ -1,35 +1,43 @@
 # One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
 #
-# Story L.2, step 0 (docs/planning/l2-valkey-modules.md, Jira SA-10080): C++
-# whose dependencies upstream clones from git at build time. Each is a pinned
-# source here, gRPC's own submodules included (submoduleOf), and nothing is
-# left for Hermeto to prefetch.
+# Story L.2a (docs/planning/l2-valkey-modules.md, "One image: valkey"; Jira
+# SA-10080): Red Hat's Valkey (registry.access.redhat.com/hi/valkey, the
+# runtime base, ADR-004 rev 4) with Valkey's JSON and search modules, built
+# from source exactly as story L.2 built them, loaded by default. As
+# upstream's valkey/valkey-bundle, one image, tagged by the server's version.
 #
-# Admission (ADR-002 rule 1), checked 2026-12-07 (the planning doc has the
-# detail):
-#   (a) no Red Hat image: Red Hat's Valkey (registry.access.redhat.com/hi/valkey
-#       9.2.1) ships no modules, and Fedora packages none;
-#   (b) BSD-3-Clause (LICENSE at the tag). Compiled in: Apache-2.0, BSD-3 and
-#       MIT sources; ⚠️ ICU (Unicode-3.0), zlib's licence and HdrHistogram_c's
-#       (CC0-1.0/BSD-2) are not on docs/licences-tldr.md's lists: a person
-#       classifies them (the planning doc's Human steps);
-#   (c) maintained: 1.3.0 released 2026-11-18;
-#   (d) Reloader Enterprise's gateway needs search over JSON (SA-10080).
+# Modelling: upstream is Valkey, the server the image is: its version is the
+# image's version and tag, and test.version checks the server reports it; the
+# build fails unless the base's server is that version too. Its source at that
+# commit is the main source: the JSON module's valkeymodule.h, and COPYING for
+# /licenses. The two modules and everything they compile in are extraSources.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-07 for the modules (the planning
+# doc has the detail):
+#   (a) Red Hat's Valkey ships no modules, and Fedora packages none; the
+#       server itself is Red Hat's, unchanged;
+#   (b) Valkey and both modules are BSD-3-Clause. Compiled in: Apache-2.0,
+#       BSD-3 and MIT sources, and ICU (Unicode-3.0), zlib's licence and
+#       HdrHistogram_c's (CC0-1.0/BSD-2), classified permissive by the owner
+#       on 2026-12-09 (docs/licences-tldr.md);
+#   (c) maintained: Valkey 9.2.1, valkey-search 1.3.0 (2026-11-18),
+#       valkey-json 1.1.0 (2026-11-13);
+#   (d) Reloader Enterprise's gateway needs JSON with search (SA-10080).
 kind: container
-name: valkey-search
-displayName: Stakater build of Valkey Search
-summary: "Valkey's search module, rebuilt from source on Red Hat UBI, for an init container to copy into Red Hat's Valkey"
+name: valkey
+displayName: Stakater build of Valkey with JSON and search
+summary: "Red Hat's Valkey with the JSON and search modules, built from source and loaded by default"
 description: >-
-  The search module for Valkey (FT.CREATE, FT.SEARCH, FT.INFO and the rest of the FT commands), over hashes and, with the JSON module loaded first, JSON documents. The image holds the module at /usr/lib64/valkey/modules/libsearch.so; run as an init container, it copies the module into a volume that Red Hat's Valkey (registry.access.redhat.com/hi/valkey) loads with --loadmodule. Built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later). Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+  Valkey, Red Hat's build (registry.access.redhat.com/hi/valkey), with Valkey's JSON module (JSON.SET, JSON.GET and the rest) and search module (FT.CREATE, FT.SEARCH and the rest, over hashes and JSON documents) built by Stakater from the upstream source and loaded by the default command. Arguments given to the container replace that command: add --loadmodule /usr/lib64/valkey/modules/libjson.so --loadmodule /usr/lib64/valkey/modules/libsearch.so to them, in that order, to keep the modules. The search module is built as upstream builds it for x86_64, which needs an x86-64-v3 CPU (AVX2, Haswell or later).
 
 # io.openshift.tags (ADR-009): what people search the catalog for.
-tags: [valkey, search, module, redis]
+tags: [valkey, json, search, redis, database]
 
 upstream:
-  repo: https://github.com/valkey-io/valkey-search
-  # renovate: datasource=github-tags depName=valkey-io/valkey-search
-  version: 1.3.0
-  commit: e2f980371afd0b3cb68aab5beefcf714f8c744f4   # lightweight tag, must point at this (ADR-003)
+  repo: https://github.com/valkey-io/valkey
+  # renovate: datasource=github-tags depName=valkey-io/valkey
+  version: 9.2.1
+  commit: d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef   # must be the base's server version too (Containerfile)
   license: BSD-3-Clause
 
 build:
@@ -37,16 +45,51 @@ build:
   # pinned source. scripts/prefetch.sh does not run Hermeto for '[]'.
   prefetch: '[]'
   # In this order: a parent comes before its submodules. No renovate comment
-  # on the dependencies on purpose: each follows what upstream's
-  # submodules/CMakeLists.txt clones at this version, and gRPC's submodules
-  # follow gRPC (fetch-source.sh fails when gRPC's gitlink moves).
+  # on these on purpose: a module bump is made by a person, who moves its
+  # ARG in the Containerfile (each build checks the module's version from its
+  # own source) and its dependencies with it. Each dependency follows what
+  # its module's build fetches at this version, and gRPC's submodules follow
+  # gRPC (fetch-source.sh fails when gRPC's gitlink moves).
   extraSources:
     # Build tool, not shipped (ADR-003 decision 13 (b)): the gcc image has no
-    # cmake. Vector's pin. valkey-search and gRPC need CMake >= 3.16.
+    # cmake. Vector's pin. valkey-json needs CMake >= 3.17, valkey-search and
+    # gRPC >= 3.16.
     - path: _sources/cmake
       repo: https://github.com/Kitware/CMake
       version: v3.31.12
       commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+
+    # ---- the JSON module ----
+    - path: _sources/valkey-json
+      repo: https://github.com/valkey-io/valkey-json
+      version: 1.1.0
+      commit: b6644b78a8ae7fa62f70d4c8f750a388c0c2ca83   # lightweight tag
+      compiledIn: true
+      # No purl or CPE: neither Conan nor NVD lists valkey-json (2026-12-07).
+      # Listed in the sources SBOM by its GitHub purl at this tag.
+    # Upstream's FetchContent GIT_TAG in CMakeLists.txt at 1.1.0, pointed at
+    # this copy with FETCHCONTENT_SOURCE_DIR_RAPIDJSON.
+    - path: _sources/rapidjson
+      repo: https://github.com/Tencent/rapidjson
+      commit: ebd87cb468fb4cb060b37e579718c4a4125416c1
+      untagged: >-
+        valkey-json 1.1.0's CMakeLists.txt pins this commit (2024-12-02,
+        "Increase CMake minimum version to 3.5"); rapidjson's last tag, v1.1.0,
+        is from 2016
+      compiledIn: true
+      # No purl or CPE a database can match: untagged, and Conan's and NVD's
+      # rapidjson versions are releases (1.1.0) or Conan's own dates. Listed
+      # in the sources SBOM by its GitHub purl at this commit.
+
+    # ---- the search module ----
+    - path: _sources/valkey-search
+      repo: https://github.com/valkey-io/valkey-search
+      version: 1.3.0
+      commit: e2f980371afd0b3cb68aab5beefcf714f8c744f4   # lightweight tag
+      compiledIn: true
+      # No purl or CPE: neither Conan nor NVD lists valkey-search
+      # (2026-12-07). ⚠️ What it vendors in its own tree (ICU, hnswlib,
+      # SimSIMD, Snowball, HdrHistogram_c) is not listed yet (SA-10170).
     # gRPC: upstream's submodules/CMakeLists.txt clones this tag, with every
     # submodule. Only the five gRPC's CMakeLists.txt builds as "module"
     # providers are fetched; SSL is the system's OpenSSL ("package").
@@ -130,7 +173,8 @@ build:
       # in the sources SBOM by its GitHub purl, which no database matches.
 
 # Security deviations (ADR-002 rule 2, ADR-003 decision 6): a dependency
-# bump that fixes a vulnerability, offered upstream.
+# bump that fixes a vulnerability, offered upstream. All three are in the
+# search module's gRPC.
 deviations:
   - source: _sources/zlib
     reason: >-
@@ -170,27 +214,35 @@ deviations:
 
 # Differences from upstream's image (valkey/valkey-bundle 9.2.0, Debian), on
 # purpose:
-#   - the server is Red Hat's Valkey 9.2.1, unchanged; this image carries only
-#     the module, for an init container;
+#   - the server is Red Hat's Valkey 9.2.1 (the base, unchanged), not
+#     Debian's; its entrypoint, user (65532) and /data are kept, and the
+#     modules are loaded by the default command, not an entrypoint script;
+#   - the JSON module links libstdc++ and libgcc statically, with
+#     --exclude-libs,ALL, as valkey-search links itself: Red Hat's Valkey has
+#     no libstdc++.so.6, so upstream's libjson.so does not load into it
+#     (checked 2026-12-07); its module header comes from the 9.2.1 tag, not
+#     the 9.2 branch;
 #   - GoogleTest and HighwayHash pinned by commit (upstream floats branches);
-#   - unit tests not built (BUILD_UNIT_TESTS=OFF; nothing of them is shipped),
-#     so Google Benchmark is not needed;
-#   - gRPC built without systemd (upstream's builder has libsystemd-dev, so
-#     its module needs libsystemd.so.0) and without archive downloads;
-#   - debug information is stripped (upstream's is 243 MB with DWARF 5).
+#   - search's unit tests not built (BUILD_UNIT_TESTS=OFF; nothing of them is
+#     shipped), so Google Benchmark is not needed;
+#   - gRPC built without systemd and without archive downloads;
+#   - debug information is stripped from both modules;
+#   - valkey-bloom and valkey-ldap are not included (nothing needs them).
 
 test:
-  # Start-up test: the image must exit 0 with these arguments. They are the
-  # copy's destination: the module is copied to /tmp.
-  command: ["/tmp/"]
+  # Start-up test: the image must exit 0 with these arguments (they replace
+  # the default command; the entrypoint is valkey-server).
+  command: ["--version"]
   version:
-    none: >-
-      A module has no command line. The functional test checks that MODULE
-      LIST reports the module's version (66304 for 1.3.0).
+    # The server's version; the modules' are checked by the functional test
+    # (MODULE LIST: json 10100, search 66304).
+    command: ["--version"]
+  badConfig:
+    command: ["--no-such-directive", "yes"]
+    message: "FATAL CONFIG FILE ERROR"
 
-# Smoke test: smoke/deploy.sh runs Red Hat's Valkey (VALKEY_IMAGE in
-# tools.env) as a pod under restricted pod security, with this image as its
-# init container, and loads the module.
+# Smoke test: smoke/deploy.sh runs the image as one pod with its default
+# command under restricted pod security, with an emptyDir for /data.
 
 redhat:
   # Partner Connect container component (fill after creating the component:
@@ -198,9 +250,10 @@ redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
 # Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
-# owner on 2026-12-09: a rebuild of BSD-3-Clause software, with permissive
-# compiled-in sources (docs/licences-tldr.md), which Reloader Enterprise's
-# customers pull. Images of Stakater's own code must stay private.
+# owner on 2026-12-09: a rebuild of BSD-3-Clause software with permissive
+# compiled-in sources (docs/licences-tldr.md), on Red Hat's redistributable
+# base, which Reloader Enterprise's customers pull. Images of Stakater's own
+# code must stay private.
 staging:
   visibility: public
 

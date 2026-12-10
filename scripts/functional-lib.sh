@@ -112,46 +112,43 @@ turn_relay() {
   [ "$phase" = Succeeded ]
 }
 
-# valkey_pod <namespace> <pod> <label> <module.so,...|""> [init image...]
-# Start Red Hat's Valkey (VALKEY_IMAGE, tools.env) as a pod under restricted
-# pod security, with no route to the internet, each init image (with its own
-# entrypoint and arguments) copying its module into /usr/lib64/valkey/modules,
-# an emptyDir, and --loadmodule for each named .so (story L.2). Valkey exits if
-# a module does not load, so the pod is Ready only when every one loaded. With
-# no module and no init image it is the control: a plain Valkey. Waits until
-# Ready; on failure prints the pod's state and returns 1. Uses
-# TEST_RUN_AS_USER, TEST_NO_INTERNET_INIT and TEST_TIMEOUT as deploy.sh does.
+# valkey_pod <namespace> <pod> <label> <image> [arguments...]
+# Start a Valkey image as a pod under restricted pod security (an arbitrary
+# UID in group 0 when TEST_RUN_AS_USER is set, read-only root filesystem, no
+# capabilities), with no route to the internet and an emptyDir at /data, the
+# image's working directory (story L.2a). With no arguments the image runs
+# its own default command; arguments replace that command, as they would in
+# a product's pod spec. Ready when valkey-cli PING answers: a server that
+# exits (a module that does not load) never is. Waits until Ready; on failure
+# prints the pod's logs and returns 1. Uses TEST_RUN_AS_USER,
+# TEST_NO_INTERNET_INIT and TEST_TIMEOUT as deploy.sh does.
 valkey_pod() {
-  local ns=$1 pod=$2 label=$3 modules=$4 init_list
+  local ns=$1 pod=$2 label=$3 image=$4 init_list args='[]'
   shift 4
   init_list=$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)
-  jq -n --arg pod "$pod" --arg label "$label" --arg valkey "${VALKEY_IMAGE:?VALKEY_IMAGE must be set (tools.env)}" \
-    --arg uid "${TEST_RUN_AS_USER:-}" --arg modules "$modules" --argjson init "$init_list" \
-    --args '$ARGS.positional as $images
-    | { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } as $restricted
-    | {
+  # The arguments as a JSON list, one per line: jq's own --args would read an
+  # argument such as --save as one of its options (seen in CI, 2026-12-09).
+  [ "$#" -eq 0 ] || args=$(printf '%s\n' "$@" | jq -R . | jq -cs .)
+  jq -n --arg pod "$pod" --arg label "$label" --arg image "$image" \
+    --arg uid "${TEST_RUN_AS_USER:-}" --argjson init "$init_list" --argjson args "$args" '
+    {
     apiVersion: "v1", kind: "Pod",
     metadata: { name: $pod, labels: { "stakater.com/functional": $label, "stakater.com/no-internet": "true" } },
     spec: {
       restartPolicy: "Never", automountServiceAccountToken: false, terminationGracePeriodSeconds: 2,
       securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)),
-      volumes: [ { name: "modules", emptyDir: {} }, { name: "data", emptyDir: {} } ],
-      initContainers: ($init + [ $images | to_entries[] | {
-        name: ("module-" + (.key | tostring)), image: .value, imagePullPolicy: "IfNotPresent",
-        volumeMounts: [ { name: "modules", mountPath: "/modules" } ], securityContext: $restricted } ]),
-      containers: [ {
-        name: "valkey", image: $valkey, imagePullPolicy: "IfNotPresent",
-        args: ([ "--bind", "127.0.0.1", "--dir", "/data", "--save", "", "--appendonly", "no" ]
-          + [ $modules | split(",")[] | select(. != "") | "--loadmodule", ("/usr/lib64/valkey/modules/" + .) ]),
-        volumeMounts: [ { name: "modules", mountPath: "/usr/lib64/valkey/modules", readOnly: true },
-                        { name: "data", mountPath: "/data" } ],
-        securityContext: $restricted,
+      volumes: [ { name: "data", emptyDir: {} } ],
+      initContainers: $init,
+      containers: [ ({
+        name: "valkey", image: $image, imagePullPolicy: "IfNotPresent",
+        volumeMounts: [ { name: "data", mountPath: "/data" } ],
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
         readinessProbe: { exec: { command: [ "valkey-cli", "PING" ] }, periodSeconds: 2, failureThreshold: 60 }
-      } ]
-    } }' "$@" | kubectl -n "$ns" apply -f - >/dev/null || return 1
+      } + (if ($args | length) > 0 then { args: $args } else {} end)) ]
+    } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
   if ! kubectl -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout="$((${TEST_TIMEOUT:-90} * 2))s" >/dev/null 2>&1; then
-    echo "valkey_pod: $pod did not become Ready: Valkey did not start with its modules" >&2
+    echo "valkey_pod: $pod did not become Ready: Valkey did not start" >&2
     kubectl -n "$ns" logs "$pod" --all-containers --tail=20 >&2 || true
     return 1
   fi

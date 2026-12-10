@@ -66,12 +66,13 @@ jobs:
   build:
     name: ${{ inputs.image-dir }}
     runs-on: ubuntu-24.04
-    # 45 minutes for every image but vector and valkey-search: a Rust release
+    # 45 minutes for every image but vector and valkey: a Rust release
     # build with upstream's profile (fat LTO, one codegen unit) takes far
-    # longer on a 4-core runner (story L.1), and so do gRPC, ICU and
-    # valkey-search's link-time-optimised link, all from source (story L.2).
-    # Raised for those images only, by name, on purpose (ADR-003 decision 13 (d)).
-    timeout-minutes: ${{ (inputs.image-dir == 'images/vector' || inputs.image-dir == 'images/valkey-search') && 240 || 45 }}
+    # longer on a 4-core runner (story L.1), and so do gRPC, ICU and the
+    # search module's link-time-optimised link, all from source (stories L.2,
+    # L.2a). Raised for those images only, by name, on purpose (ADR-003
+    # decision 13 (d)).
+    timeout-minutes: ${{ (inputs.image-dir == 'images/vector' || inputs.image-dir == 'images/valkey') && 240 || 45 }}
     # Two publishes of one image must not race for the same release number.
     concurrency:
       group: ${{ inputs.publish && 'publish' || github.ref }}-${{ inputs.image-dir }}
