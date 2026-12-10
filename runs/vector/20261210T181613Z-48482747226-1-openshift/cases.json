@@ -1,0 +1,74 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1298 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-vector-1796926618 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the S3 store is up, with the bucket 'audit' (docker.io/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Vector is up (ghcr.io/stakater/ubi/vector@sha256:8444dcb04b59348de7a5608823c45cd31990ec9cada2eb0030c699c2f8fd7e60; UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the bucket holds nothing of this run before events are sent"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Vector accepts JSON audit events over HTTP"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the kept events arrive in the S3 bucket, transformed by the remap"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the events the filter drops never arrive"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Vector exposes its own metrics for Prometheus, counting what the S3 sink sent"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

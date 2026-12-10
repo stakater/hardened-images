@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796882350,
+  "image": "provider-vault",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-vault@sha256:b23d35230e358e210aa5ebc4534e003c8bedef20aee82669171742fc4dc97834",
+  "tag": "v4.1.1-7",
+  "commit": "174dcc1a9e8ec08d7316a6b30a9b50e0231729ac",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48482747226"
+}

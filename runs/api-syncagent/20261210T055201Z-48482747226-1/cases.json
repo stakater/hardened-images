@@ -1,0 +1,78 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (syncagent.kcp.io api-syncagent.smoke.stakater.com), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-api-syncagent-1796881983 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kcp answers /readyz (fixture: ghcr.io/stakater/ubi/kcp:v0.33.6-6@sha256:2dfe6b6819ff81e97a2c2118b99a46f62206b8aab0ac2ab0aa18754b7763cdcc)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kcp workspace root:provider holds the empty APIExport syncagent-smoke and its endpoint slice"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the agent is ready and has taken the APIExport syncagent-smoke in kcp (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: kcp has no schema for this run's resource before it is published"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a PublishedResource makes the agent publish the API: an APIResourceSchema in kcp, listed in the APIExport"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a workspace that binds the APIExport serves the published API"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: an object created in kcp is synced to the service cluster, with its spec"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: an object the PublishedResource's filter leaves out is not synced"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: status written on the service cluster is synced up to the object in kcp"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the object in kcp deletes its copy on the service cluster"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

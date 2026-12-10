@@ -1,0 +1,10 @@
+[
+  {
+    "result": "failed",
+    "name": "smoke: could not list the cluster-scoped objects before the run"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
