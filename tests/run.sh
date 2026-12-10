@@ -312,6 +312,22 @@ rt_os_fail() {
     GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
 }
 expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+# The publish run's OpenShift job has no build of its own, like the daily
+# re-test: it must fetch the pinned source (deploy scripts install upstream's
+# chart or CRDs from it) and pull the image (the Crossplane package test saves
+# it) before the test, and hand the source on. Seen 2026-12-10: crossplane,
+# etcd-druid, group-sync-operator, stunner-gateway-operator and the seven
+# Crossplane packages failed level 2 in publish run 48340974688 for want of
+# them, so none reached Red Hat.
+# shellcheck disable=SC2016 # literal $IMAGE_DIR, $REF and $RUNNER_TEMP in the workflow text
+publish_os_prepares() {
+  local job
+  job=$(awk '/^  openshift:/ { on = 1; next } on && /^  [a-z]/ { exit } on' .github/workflows/build-certify.yaml)
+  grep -q 'scripts/fetch-source.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift/src"' <<<"$job" &&
+    grep -q 'docker pull .*"$REF"' <<<"$job" &&
+    grep -q 'SMOKE_SOURCE="$RUNNER_TEMP/openshift/src"' <<<"$job"
+}
+expect_pass "build-certify: the publish OpenShift job fetches the source and pulls the image before the test" publish_os_prepares
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 dir=$(os_waived os-no-reason '' 2026-12-20)
