@@ -93,3 +93,7 @@ audit data first. stakater/actions' harden-runner supports `audit` only (`block`
   is a repository setting; a workflow cannot set it.
 - **Code scanning** must be on for Scorecard's upload to show (it is free on a
   public repository).
+
+## One inherited-secrets exception (2026-12-10)
+
+`publish.yaml` calls `build-certify.yaml` with `secrets: inherit` (zizmor's `secrets-inherit`, ignored on that line with the reason). An environment's secret reaches a job of a called workflow only that way: with named secrets, `RH_REGISTRY_KEY` of environment `rh-<image>` arrived empty and the Red Hat stage was skipped while the job stayed green (publish run 48340974688). The repository holds two other secrets, `RH_PYXIS_TOKEN` and `SLACK_WEBHOOK_URL`, both already given to that pipeline. ⚠️ Not yet proven by a publishing run; and whether the OpenShift job on the self-hosted runner, which references no secret, is sent any is not verified. `images.yaml` (pull requests) still passes none.
