@@ -304,6 +304,7 @@ images:
     repository: ghcr.io/stakater/ubi/function-auto-ready
     dmap:
       "sha256:354ad92dc1e73f49d6fc03fa1121e9b3b570df2e6ba1e037ed0e2fb71c31f484": ["v0.7.5-6"]
+      "sha256:1f56a9b9f62370eda8f1eceb52fb60f3887c3ac069845044f1a9fd941d4fc169": ["v0.7.5-8"]
   - name: function-environment-configs
     purpose: "Crossplane function-environment-configs rebuilt from source on Red Hat UBI"
     source: factory
