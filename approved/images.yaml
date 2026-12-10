@@ -241,6 +241,7 @@ images:
     dmap:
       "sha256:4125b8d3598d12998bff7d3fb25e13cab30a42c985443a791385a8d72cc8ebd2": ["v2.0.2-1"]
       "sha256:f26a8c30640deaa657382d3bcc1127e56ee08453ad7d8bf160049b5b0e5edeb9": ["v2.0.2-2"]
+      "sha256:8d07f125823759e9ff74ed374cad11b96a52c20eeac6a7705a15167b2592219a": ["v2.0.2-4"]
   - name: stunnerd
     purpose: "stunnerd, the STUNner TURN media gateway, rebuilt from source on Red Hat UBI"
     source: factory
