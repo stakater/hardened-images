@@ -1,0 +1,30 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1292 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (gardener.cloud), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-etcd-druid-1796915098 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: images/etcd-druid/smoke/deploy.sh failed: the image could not be deployed and brought up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

@@ -1,0 +1,114 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--help)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports no version, as image.yaml says: Upstream's build compiles no version into the binary and it has no version flag (looked at v0.1.3, 2026-12-04)."
+  },
+  {
+    "result": "passed",
+    "name": "test-image: given a configuration that cannot work, it exits non-zero and says why ('--kubeconfig=/no/such/kubeconfig')"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (redhatcop.redhat.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-group-sync-operator-1796832066 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator is ready (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: Keycloak has this run's two groups, and no Group exists for them before the GroupSync"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator synced Keycloak's groups into Groups, with their members, marked as its own"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: on its schedule it followed Keycloak: a member added to admins, the deleted viewers group pruned"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the GroupSync left its Group in place, no longer marked as its own"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

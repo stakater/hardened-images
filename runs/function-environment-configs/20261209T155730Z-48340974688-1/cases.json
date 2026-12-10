@@ -1,0 +1,118 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: package.yaml: one Function, 1 CustomResourceDefinition(s), no dependency outside stakater/"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--help)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports no version, as image.yaml says: Upstream's Dockerfile compiles no version in (go build -o /function .), and the binary has no version flag."
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (crossplane.io smoke.stakater.com), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-function-environment-configs-1796831963 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Crossplane 2.5.0 is up (ghcr.io/stakater/ubi/crossplane:v2.5.0-2@sha256:508e4f027ae10a821dec33b03560a9bab77b0492e2d317352db06f6b4d1c9d80)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image under test is in the cluster's registry as 10.96.131.194:5000/stakater/function-environment-configs:v0.9.3"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Crossplane installed the package: Installed and Healthy, 0 CRD(s) of its own"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: its pod runs the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: without the function, the next step finds nothing in the environment"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the function selected the EnvironmentConfig and handed its data on to the next step"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

@@ -1,0 +1,62 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1292 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-openbao-plugin-kms-aws-1796912854 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: as an init container, the image copied the plugin into OpenBao's plugin volume (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: without the plugin copied in, OpenBao finds no awskms plugin to start"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: OpenBao starts the plugin this image copied, pinned by its sha256sum, and the plugin's AWS KMS code runs with the seal's settings"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: run again into the same volume (an init container restart), the copy replaces the read-only one and OpenBao starts it, pinned by its sha256sum"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: pinned to another sha256sum, OpenBao refuses to start the plugin"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
