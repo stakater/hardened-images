@@ -340,6 +340,7 @@ images:
     repository: ghcr.io/stakater/ubi/provider-vault
     dmap:
       "sha256:a35c87a5ddf253f11a15d80da55614b06560db758a1bf8a5e904b57e5974a204": ["v4.1.1-6"]
+      "sha256:d6fe9ecf4aec56aa39a22c7e2c49dd4e6bc1e58192cda85b6462fd088142d57c": ["v4.1.1-8"]
   - name: api-syncagent
     purpose: "kcp API sync agent rebuilt from source on Red Hat UBI"
     source: factory
