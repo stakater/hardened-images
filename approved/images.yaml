@@ -318,18 +318,6 @@ images:
     repository: ghcr.io/stakater/ubi/provider-vault
     dmap:
       "sha256:a35c87a5ddf253f11a15d80da55614b06560db758a1bf8a5e904b57e5974a204": ["v4.1.1-6"]
-  - name: valkey-search
-    purpose: "Valkey's search module, rebuilt from source on Red Hat UBI, for an init container to copy into Red Hat's Valkey"
-    source: factory
-    repository: ghcr.io/stakater/ubi/valkey-search
-    dmap:
-      "sha256:b2636d2a4759a4e9a8afb21ce02f7ac7ae9735e3c95ab36f9fa317990ef24911": ["1.3.0-1"]
-  - name: valkey-json
-    purpose: "Valkey's JSON module, rebuilt from source on Red Hat UBI, for an init container to copy into Red Hat's Valkey"
-    source: factory
-    repository: ghcr.io/stakater/ubi/valkey-json
-    dmap:
-      "sha256:81613d3a2d0247bd099482def931ec47467d3e85c8795b88cd9d5faaf9018583": ["1.1.0-1"]
   - name: api-syncagent
     purpose: "kcp API sync agent rebuilt from source on Red Hat UBI"
     source: factory
