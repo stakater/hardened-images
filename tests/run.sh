@@ -1056,6 +1056,26 @@ expect_pass "check-vex: not_affected for the current upstream version passes" \
   env NOW=$VEX_NOW scripts/check-vex.sh "$(vex_image na-ok "$stmt_na")"
 expect_pass "check-vex: under_investigation with a future expiry passes" \
   env NOW=$VEX_NOW scripts/check-vex.sh "$(vex_image ui-ok "$stmt_ui")"
+# "temporary" lists the unexpired temporary exceptions, one CVE per line, for
+# the gate to set aside: neither scanner honours an affected or
+# under_investigation statement by itself (seen 2026-12-10 with grype
+# v0.122.1: the gate still failed). A not_affected statement is not listed:
+# the scanners apply those.
+vex_temp() { env NOW=$VEX_NOW scripts/check-vex.sh "$1" temporary; }
+expect_pass "check-vex: temporary lists an unexpired under_investigation statement, and only that" \
+  bash -c "$(declare -f vex_temp); VEX_NOW=$VEX_NOW; [ \"\$(vex_temp '$(vex_image temp-both "$stmt_na,$stmt_ui")')\" = 'CVE-0000-00002 2026-12-20T00:00:00Z' ]"
+expect_pass "check-vex: temporary prints nothing when there is no VEX file" \
+  bash -c "$(declare -f vex_temp); VEX_NOW=$VEX_NOW; [ -z \"\$(vex_temp '$(vex_image temp-none '')')\" ]"
+expect_fail "check-vex: temporary fails on an expired statement, it does not list it" "expired" \
+  vex_temp "$(vex_image temp-expired "{$UI,$THIS,\"x-stakater-expires\":\"2026-11-30T00:00:00Z\"}")"
+# The gate sets those aside for both scanners, and says so.
+gate_uses_temporary() {
+  grep -q 'check-vex.sh" "$DIR" temporary' scripts/scan-image.sh &&
+    grep -q -- '--ignorefile /ev/vex-temporary.trivyignore' scripts/scan-image.sh &&
+    grep -q -- '-c /ev/vex-temporary.grype.yaml' scripts/scan-image.sh &&
+    grep -q 'set aside until' scripts/scan-image.sh
+}
+expect_pass "scan-image: unexpired temporary exceptions are set aside for trivy and grype, and named in the log" gate_uses_temporary
 
 while IFS='|' read -r name stmt pattern; do
   [ -z "$name" ] && continue
