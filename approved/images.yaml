@@ -327,6 +327,7 @@ images:
     repository: ghcr.io/stakater/ubi/provider-keycloak
     dmap:
       "sha256:9963808e9dd7c3962a46cc38fdb8ebb0452be7db6ab903ae6c2f77fec2fae749": ["v3.3.0-6"]
+      "sha256:d0a6ee99986e31fe31c42772ce92a8ffe410565249245b5d7409fc7b20fd24ac": ["v3.3.0-8"]
   - name: provider-kubernetes
     purpose: "Crossplane provider-kubernetes rebuilt from source on Red Hat UBI"
     source: factory
