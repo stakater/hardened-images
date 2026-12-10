@@ -139,6 +139,7 @@ images:
     dmap:
       "sha256:5913fed4a6abcfd2caba813eedb879921a99b1843ca3bc91a83ea53b40ac0313": ["v1.11.4-1"]
       "sha256:5e50ab090d77f081bd719ea09efc4ce99cb3522996741b1230100e6cf473a578": ["v1.11.4-3"]
+      "sha256:74c20f6f4bac44fdc2de16705a50f19127cf47df295055002a1a7b6aafe9e4e8": ["v1.11.4-5"]
 
   - name: kubectl
     purpose: kubectl with bash, grep, sed and awk, for jobs and hooks that script against the Kubernetes API. The one image for what used oc (SA-9806); pulls without a login.
