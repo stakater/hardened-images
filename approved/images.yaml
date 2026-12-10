@@ -123,6 +123,7 @@ images:
     dmap:
       "sha256:8075724a8739f4cc2a2a22f91303c70ecf87b9acccd46d94da74606f41a72c5f": ["v0.84.0-7"]
       "sha256:9e92df5dfccbbe5584e9f1d102fd74d9e20b490ec0d65f202d5b967be59c47ad": ["v0.84.0-8"]
+      "sha256:85d1511bb579c5c825361fd76a463830f531da3505a0c0ee1516c1d5355e7597": ["v0.84.0-10"]
   - name: netbird-signal
     purpose: NetBird signal server, which introduces peers to each other.
     source: factory
