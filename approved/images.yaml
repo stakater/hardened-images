@@ -239,6 +239,7 @@ images:
     dmap:
       "sha256:64912ab285267b1b6b50f06a696b044c6f0de2dae6f753eb8647265daef67e24": ["v2.0.2-1"]
       "sha256:1b39b455acbe096f8127e2080f4a4ecb311b8258821b38dc79ff07e161dfef9e": ["v2.0.2-2"]
+      "sha256:a737b559365eaf6484020519860bf6cbccee0b5d66e3f8a1da4cfc5c584a2905": ["v2.0.2-4"]
   - name: traefik
     purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
     source: factory
