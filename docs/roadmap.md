@@ -452,7 +452,10 @@ cluster is our build and not upstream's.*
 - **Asked for:** providers `provider-kubernetes`, `provider-helm`,
   `provider-keycloak`, `provider-vault`; functions `function-kcl`,
   `function-auto-ready`, `function-environment-configs`. Each is admitted on
-  its own.
+  its own. Added on the owner's decision of 2026-12-10, because SCO's
+  compositions reference them: functions `function-go-templating`,
+  `function-patch-and-transform`, `function-extra-resources`, each with a
+  functional test.
 - **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
   certified operator (ADR-005 question 2).
 
