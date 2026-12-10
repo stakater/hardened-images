@@ -1,0 +1,13 @@
+{
+  "timestamp": 1796933916,
+  "passed": true,
+  "result": "SUCCESS",
+  "metadata": {
+    "platform": "openshift",
+    "kubernetes-version": "v1.34.9",
+    "arch": "amd64",
+    "node-os": "Red Hat Enterprise Linux CoreOS 9.6.20260901-0 (Plow)",
+    "openshift-version": "4.21.32",
+    "runner": "ubuntu24"
+  }
+}

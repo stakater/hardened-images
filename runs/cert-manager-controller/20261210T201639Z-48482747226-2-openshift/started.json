@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796933799,
+  "image": "cert-manager-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/cert-manager-controller@sha256:910d36ed35b8ff31fd87115c542aadc9d8e691674189eaea3758035e69346ec0",
+  "tag": "v1.21.3-3",
+  "commit": "174dcc1a9e8ec08d7316a6b30a9b50e0231729ac",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48482747226"
+}
