@@ -60,6 +60,7 @@ images:
     dmap:
       "sha256:d11f5cfc734b9efc5c8a40c90c0e984d6d00feebd0255db1f49a65bdfad4970b": ["v2.5.0-5"]
       "sha256:8d4cca0cfc4b5ae89115d5b88d86db6828205fb4efd9f2ad39401cda9a858afc": ["v2.5.0-6"]
+      "sha256:a0d7b5c0f99da021eb0116683deb750dc31bc963bd58f713fc7fdd837411ac8d": ["v2.5.0-8"]
   - name: kcp
     purpose: kcp, the control plane SCO's workspaces run on. Started by kcp-operator, not by a chart.
     source: factory
