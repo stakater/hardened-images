@@ -312,6 +312,7 @@ images:
     repository: ghcr.io/stakater/ubi/function-environment-configs
     dmap:
       "sha256:5bedb293eaf99fdf3d37e8341a5b771819e85182aa01095b878f8a0d3d72d72e": ["v0.9.3-6"]
+      "sha256:33cefc063709edbdc1798e26d2fb9896c954e8a9c09b62156bfb977c9571130a": ["v0.9.3-8"]
   - name: provider-helm
     purpose: "Crossplane provider-helm rebuilt from source on Red Hat UBI"
     source: factory
