@@ -67,6 +67,7 @@ images:
     dmap:
       "sha256:2dfe6b6819ff81e97a2c2118b99a46f62206b8aab0ac2ab0aa18754b7763cdcc": ["v0.33.6-6"]
       "sha256:2991b184e3f776d35fd96a9a69aa907dfc9f7e5e49c16e1a70490f8641b6f52e": ["v0.33.6-7"]
+      "sha256:34f72b106e32fc9cab05b13f80479648e8bd7d66f096d5c6dcfeec460679bf9f": ["v0.33.6-9"]
   - name: kcp-operator
     purpose: Deploys and runs kcp from RootShard and Shard resources.
     source: factory
