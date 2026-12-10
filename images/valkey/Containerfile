@@ -222,6 +222,27 @@ RUN server=$(valkey-server --version) && echo "base: ${server}" && \
       echo "ok: ${so} needs $(tr '\n' ' ' <"/checks/needs/${so}.libs")and glibc ${need}; the base has them"; \
     done
 
+# Everything this image adds to Red Hat's, gathered here and copied into the
+# runtime stage as ONE layer: the base already has 32, and Red Hat's
+# certification allows fewer than 40 (preflight LayerCountAcceptable). The
+# modules are the ones checked above on this base (same build stages).
+COPY src/COPYING /rootfs/licenses/valkey/COPYING
+COPY src/_sources/valkey-json/LICENSE /rootfs/licenses/valkey-json/LICENSE
+COPY src/_sources/rapidjson/license.txt /rootfs/licenses/rapidjson/license.txt
+COPY src/_sources/valkey-search/LICENSE /rootfs/licenses/valkey-search/LICENSE
+COPY src/_sources/valkey-search/THIRD_PARTY_NOTICES /rootfs/licenses/valkey-search/THIRD_PARTY_NOTICES
+COPY src/_sources/grpc/LICENSE /rootfs/licenses/grpc/LICENSE
+COPY src/_sources/abseil-cpp/LICENSE /rootfs/licenses/abseil-cpp/LICENSE
+COPY src/_sources/grpc/third_party/protobuf/LICENSE /rootfs/licenses/protobuf/LICENSE
+COPY src/_sources/grpc/third_party/re2/LICENSE /rootfs/licenses/re2/LICENSE
+COPY src/_sources/c-ares/LICENSE.md /rootfs/licenses/c-ares/LICENSE.md
+COPY src/_sources/zlib/LICENSE /rootfs/licenses/zlib/LICENSE
+COPY src/_sources/googletest/LICENSE /rootfs/licenses/googletest/LICENSE
+COPY src/_sources/highwayhash/LICENSE /rootfs/licenses/highwayhash/LICENSE
+COPY sources.spdx.json /rootfs/usr/share/valkey/sources.spdx.json
+COPY --from=json --chmod=0555 /out/modules/ /rootfs/usr/lib64/valkey/modules/
+COPY --from=search --chmod=0555 /out/modules/ /rootfs/usr/lib64/valkey/modules/
+
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
@@ -274,31 +295,9 @@ LABEL name="stakater/valkey" \
 # base's files are not changed (preflight HasModifiedFiles). OS and server
 # fixes arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
 
-# Red Hat certification: /licenses (HasLicense; the base has none). Valkey's
-# licence, both modules' (with valkey-search's notices for what it vendors),
-# and the licence of every pinned source compiled into them.
-COPY src/COPYING /licenses/valkey/COPYING
-COPY src/_sources/valkey-json/LICENSE /licenses/valkey-json/LICENSE
-COPY src/_sources/rapidjson/license.txt /licenses/rapidjson/license.txt
-COPY src/_sources/valkey-search/LICENSE /licenses/valkey-search/LICENSE
-COPY src/_sources/valkey-search/THIRD_PARTY_NOTICES /licenses/valkey-search/THIRD_PARTY_NOTICES
-COPY src/_sources/grpc/LICENSE /licenses/grpc/LICENSE
-COPY src/_sources/abseil-cpp/LICENSE /licenses/abseil-cpp/LICENSE
-COPY src/_sources/grpc/third_party/protobuf/LICENSE /licenses/protobuf/LICENSE
-COPY src/_sources/grpc/third_party/re2/LICENSE /licenses/re2/LICENSE
-COPY src/_sources/c-ares/LICENSE.md /licenses/c-ares/LICENSE.md
-COPY src/_sources/zlib/LICENSE /licenses/zlib/LICENSE
-COPY src/_sources/googletest/LICENSE /licenses/googletest/LICENSE
-COPY src/_sources/highwayhash/LICENSE /licenses/highwayhash/LICENSE
-
-# The sources compiled into the modules, for the CVE gate: no scanner reads
-# them out of a shared object (ADR-008 rev 4; scripts/sources-sbom.sh, run
-# by scripts/build-image.sh). The server is seen in the base's RPM database.
-COPY sources.spdx.json /usr/share/valkey/sources.spdx.json
-
-# Into the directory Red Hat's image has for modules (empty in the base),
-# from the stage that checked them on this base. Read-only, owned by root.
-COPY --from=checked --chmod=0555 /checks/modules/ /usr/lib64/valkey/modules/
+# Licences, the compiled-in sources list (for the CVE gate, ADR-008 rev 4)
+# and the two modules, read-only and owned by root, in one layer.
+COPY --from=checked /rootfs/ /
 
 # Red Hat's user, entrypoint, working directory and /data volume are kept.
 USER 65532
