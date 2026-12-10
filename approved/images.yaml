@@ -333,6 +333,7 @@ images:
     repository: ghcr.io/stakater/ubi/provider-kubernetes
     dmap:
       "sha256:12533e58c7e4793967970488ac59bb37ec65bd902b19e3e0535e7f5172da265e": ["v1.4.1-5"]
+      "sha256:4097fe51ec1ff9d6809417bb46797b08ac319fc1e0b2086c2e94d213e630b7a8": ["v1.4.1-7"]
   - name: provider-vault
     purpose: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
     source: factory
