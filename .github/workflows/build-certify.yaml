@@ -66,12 +66,13 @@ jobs:
   build:
     name: ${{ inputs.image-dir }}
     runs-on: ubuntu-24.04
-    # 45 minutes for every image but vector and valkey-search: a Rust release
+    # 45 minutes for every image but vector and valkey: a Rust release
     # build with upstream's profile (fat LTO, one codegen unit) takes far
-    # longer on a 4-core runner (story L.1), and so do gRPC, ICU and
-    # valkey-search's link-time-optimised link, all from source (story L.2).
-    # Raised for those images only, by name, on purpose (ADR-003 decision 13 (d)).
-    timeout-minutes: ${{ (inputs.image-dir == 'images/vector' || inputs.image-dir == 'images/valkey-search') && 240 || 45 }}
+    # longer on a 4-core runner (story L.1), and so do gRPC, ICU and the
+    # search module's link-time-optimised link, all from source (stories L.2,
+    # L.2a). Raised for those images only, by name, on purpose (ADR-003
+    # decision 13 (d)).
+    timeout-minutes: ${{ (inputs.image-dir == 'images/vector' || inputs.image-dir == 'images/valkey') && 240 || 45 }}
     # Two publishes of one image must not race for the same release number.
     concurrency:
       group: ${{ inputs.publish && 'publish' || github.ref }}-${{ inputs.image-dir }}
@@ -425,7 +426,14 @@ jobs:
           PREVIOUS: ${{ needs.build.outputs.previous }}
         run: |
           mkdir -p "$RUNNER_TEMP/openshift"
-          ENGINE=docker SMOKE_PREVIOUS_IMAGE="$PREVIOUS" SMOKE_PLATFORM_OUT="$RUNNER_TEMP/openshift/platform.json" \
+          # This job has no build of its own (as the daily re-test,
+          # scripts/retest-image.sh): fetch the pinned source, which deploy
+          # scripts install upstream's chart or CRDs from, and pull the image,
+          # which the Crossplane package test saves.
+          scripts/fetch-source.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift/src"
+          docker pull --platform linux/amd64 "$REF"
+          ENGINE=docker SMOKE_SOURCE="$RUNNER_TEMP/openshift/src" SMOKE_PREVIOUS_IMAGE="$PREVIOUS" \
+            SMOKE_PLATFORM_OUT="$RUNNER_TEMP/openshift/platform.json" \
             scripts/cluster-lock.sh run -- scripts/smoke-openshift.sh "$REF" "$IMAGE_DIR" 2>&1 | tee "$RUNNER_TEMP/openshift/smoke.txt"
 
       # Into the test history next to the kind run (T.2 step 6), pass or fail.

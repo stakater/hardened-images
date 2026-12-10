@@ -1,4 +1,0 @@
-# Valkey's modules, as Reloader Enterprise's gateway uses them: JSON documents,
-# indexed and searched. They only work together for that (story L.2).
-valkey-json
-valkey-search

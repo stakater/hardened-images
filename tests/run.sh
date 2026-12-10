@@ -152,7 +152,18 @@ tags-missing|image.yaml|/^tags:/d|15
 visibility-unknown|image.yaml|s/^consumers: \[\]/staging: {visibility: internal}/|16
 tags-not-slugs|image.yaml|s/^tags: .*/tags: ["Not A Slug"]/|15
 label-missing-in-containerfile|Containerfile|/org.opencontainers.image.base.digest/d|15
+base-registry-not-red-hat|Containerfile|s#^ARG BASE_REGISTRY=.*#ARG BASE_REGISTRY=docker.io#|26
+base-not-ubi|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=library/alpine#|26
+base-hardened-image-of-another-product|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/nginx#|26
+base-hardened-image-unpinned|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#; s#^ARG BASE_TAG=.*#ARG BASE_TAG=9.2.1#|10
 CASES
+
+# rule 26 (ADR-004 rev 4): a Red Hat hardened image is a runtime base only for
+# the image that is that product (hi/<name>), from Red Hat's registry, by digest.
+dir=$(mutate base-hardened-image-of-this-product Containerfile 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#')
+expect_pass "check-image: hi/<the image's name> from registry.access.redhat.com, by digest, passes rule 26" scripts/check-image.sh "$dir"
+dir=$(mutate base-ubi-application-image Containerfile 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=ubi9/nginx-126#')
+expect_pass "check-image: a UBI application image (ubi9/nginx-126) still passes rule 26" scripts/check-image.sh "$dir"
 
 dir=$(mutate from-stage-alias Containerfile 's#^COPY --from=build /out /out#COPY --from=build /out /out#')
 printf 'FROM build AS again\nFROM scratch\nCOPY --from=again /out /out\n' >>"$dir/Containerfile"
@@ -301,6 +312,22 @@ rt_os_fail() {
     GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
 }
 expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+# The publish run's OpenShift job has no build of its own, like the daily
+# re-test: it must fetch the pinned source (deploy scripts install upstream's
+# chart or CRDs from it) and pull the image (the Crossplane package test saves
+# it) before the test, and hand the source on. Seen 2026-12-10: crossplane,
+# etcd-druid, group-sync-operator, stunner-gateway-operator and the seven
+# Crossplane packages failed level 2 in publish run 48340974688 for want of
+# them, so none reached Red Hat.
+# shellcheck disable=SC2016 # literal $IMAGE_DIR, $REF and $RUNNER_TEMP in the workflow text
+publish_os_prepares() {
+  local job
+  job=$(awk '/^  openshift:/ { on = 1; next } on && /^  [a-z]/ { exit } on' .github/workflows/build-certify.yaml)
+  grep -q 'scripts/fetch-source.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift/src"' <<<"$job" &&
+    grep -q 'docker pull .*"$REF"' <<<"$job" &&
+    grep -q 'SMOKE_SOURCE="$RUNNER_TEMP/openshift/src"' <<<"$job"
+}
+expect_pass "build-certify: the publish OpenShift job fetches the source and pulls the image before the test" publish_os_prepares
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 dir=$(os_waived os-no-reason '' 2026-12-20)

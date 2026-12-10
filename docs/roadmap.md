@@ -573,6 +573,32 @@ v2.1; `docs/licences-tldr.md`: never build source-available).*
 - **Done:** the module image(s) published, passing on OpenShift, on the
   approved list; the gateway's repository tests pass against Red Hat's Valkey
   with our modules; the Reloader chart's switch is the Reloader team's PR.
+- **Reshaped by L.2a (owner, 2026-12-09):** one image, `valkey`, instead of
+  the two init-container images.
+
+**Story L.2a — one Valkey image: Red Hat's Valkey with our two modules loaded** 🔨 *(approved by the owner 2026-12-09; reshapes L.2's delivery; decision: ADR-004 rev 4; planning: [l2-valkey-modules](planning/l2-valkey-modules.md), section "One image: valkey"; Jira SA-10080)*
+*As the Reloader Enterprise team, I want one Valkey image that already has the
+JSON and search modules loaded, so that the gateway's store is one container
+and one Red Hat component, not a server plus two init containers.*
+- **Why:** two module images mean two Red Hat components, two export
+  questionnaires and two registry keys, and a pod of three containers whose
+  shape every product must copy. Upstream ships the same thing as one image
+  (`valkey/valkey-bundle`). Red Hat's `hi/valkey` passes preflight's base
+  checks (`BasedOnUbi`, `HasSupportedRedHatBaseImage`), so it can be the
+  runtime base, and the server stays Red Hat's build.
+- **Shape:** `images/valkey`: `FROM registry.access.redhat.com/hi/valkey`
+  by digest, plus `libjson.so` and `libsearch.so` built from source exactly
+  as L.2 built them, loaded by the image's default command. Tagged by the
+  server's version (`9.2.1-<release>`), as upstream's bundle is. Public on
+  GHCR (owner, 2026-12-09). `valkey-json` and `valkey-search` retired
+  (their GHCR tags stay).
+- **Trade-offs:** one tag carries three versions (server, JSON, search; the
+  modules' versions are in `image.yaml` and checked by the functional test);
+  a JSON bump rebuilds search too (about 70 minutes).
+- **Done:** `images/valkey` green in CI (build, start-up, labels, preflight
+  dry run, both scanners, smoke and functional tests with the mutation);
+  ADR-004 revision 4 accepted; the two module images and their stack
+  removed from the repository.
 
 **Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 👍 *(approved by the owner 2026-12-07; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
 *As the SCO team, I want a Keycloak built by the factory, so that SCO on
@@ -715,6 +741,7 @@ mirror, so that showback works without internet access.*
 - Report the three findings to Red Hat's Hummingbird project (its source is public). A human step.
 - ⚠️ To decide: does MTO have to run on AKS and EKS? Then pulls without a login matter: Red Hat's hardened images allow them, our certified images on Red Hat's partner registry do not, and our GHCR address is not one customers may use today (ADR-002).
 - kcp (`images/kcp`) is added; first built by the pull request that adds it. Admission (a) to (c) checked 2026-11-28: no Red Hat image or operator in the catalog, Apache-2.0, last release 2026-11-04. Admission (d): SCO deploys it (stated by the owner, 2026-11-28). ⚠️ Our image leaves out the `kubectl` binary upstream downloads into its image; whether a chart or the kcp-operator relies on it has not been checked.
+- The kcp API sync agent (`images/api-syncagent`) is added from v0.9.0; first built by the pull request that adds it. Admission (a) to (c) checked 2026-12-09: no Red Hat image in the catalog, Apache-2.0, released 2026-12-03. Admission (d): SCO, which runs kcp. Its functional test runs it against our own `kcp` (v0.33.6); upstream's own e2e tests use kcp 0.34.0. ⚠️ Not yet run on OpenShift.
 - Add `hi/kube-state-metrics`, `hi/prometheus` and `hi/dex` to a comparison on the site, scanned with grype like `hi/postgresql`, so it is visible when Red Hat's builds pass the line and ours could be retired. Not started.
 - OpenBao (`images/openbao`) is added, **without its web UI**. Admission 2026-11-28: no Red Hat image (a partner, secretz, has a certified one); MPL-2.0, approved by the owner; released 2026-11-19. ⚠️ The consuming product was not stated. ⚠️ To add the UI: it is built with pnpm 10, and there is no pnpm 10 that can be pinned by digest and run offline (pnpm's own images start at 11; pnpm 11 refuses the project's settings). Needs a pinned source for pnpm itself. 2026-12-05 (Jira SA-9947, SA-9948): pnpm 10.34.4 now comes from a lockfile of our own, prefetched by Hermeto's npm fetcher; upstream names it by version only, so it is checked against the npm registry's integrity under ADR-003 rev 10's temporary exception, until upstream pins the checksum (an upstream pull request is optional, owner's decision 2026-12-05). The UI is built offline with Node 20 (⚠️ end of life) and compiled in.
 - OpenBao's AWS KMS plugin (`images/openbao-plugin-kms-aws`, Jira SA-9920) is added: OpenBao 2.7 removed its built-in awskms seal, and SCO's hubs downloaded upstream's plugin from github.com at every start. The image is an init container that copies the plugin into OpenBao's plugin directory. Admission 2026-12-05: no Red Hat image; MPL-2.0, same project as OpenBao, on the owner's decision; released 2026-10-26; SCO. ⚠️ Its functional test shows OpenBao starts the plugin and the plugin's AWS KMS code runs; a seal round trip against AWS KMS is not tested (no AWS, no internet). ⚠️ The chart and SCO's GitOps overrides still download the plugin until they move to this image. Fixed 2026-12-05 (Jira SA-10000): the entrypoint was `cp` without `-f`, so an init container run again in the same pod failed on the read-only copy it had left; it is now `cp -f`, and the functional test copies twice into one volume.

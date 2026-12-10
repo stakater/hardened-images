@@ -41,9 +41,12 @@ test:
 # functional/test.sh then creates an Etcd and expects the operator to create
 # its StatefulSet.
 redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, created by the owner (ID given
+  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
+  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154ed66b8d9d05b85a4e13
+  # with this component's key, RH_REGISTRY_KEY in environment rh-etcd-druid
+  # (checked with rh-login-check on 2026-12-09).
+  componentId: "6b154ed66b8d9d05b85a4e13"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-28: a rebuild of Apache-2.0 software on UBI.
 staging:
