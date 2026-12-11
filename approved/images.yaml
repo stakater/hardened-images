@@ -177,6 +177,7 @@ images:
       "sha256:692e5962d048be748b08b565f80256daba97fd6b1639fca8ba6b0adcf071a8d2": ["v2.46.1-9"]
       "sha256:78c736c99fcf5f63a9e6ea3086dd09d3aea0ab36b97cd22e22c09db6abff4a25": ["v2.46.1-8"]
       "sha256:1fcfbb31dfea6c9f00b9a3097aefc440530d35106ce086c3f91d00ce2f272e6b": ["v2.46.1-10"]
+      "sha256:283f51f7e8bc6d6985741947f08b639f713c76a001b95b393f39948c674940b8": ["v2.46.1-11"]
   - name: kube-state-metrics
     purpose: Exposes Prometheus metrics about Kubernetes objects. MTO runs it as a subchart of its Prometheus.
     source: factory
