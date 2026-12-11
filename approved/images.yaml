@@ -279,6 +279,7 @@ images:
     dmap:
       "sha256:f3c745da53a9fb0dc78e41fdba6664b79e681a8ba3001cd6527490d6bec13dd1": ["v1.21.3-1"]
       "sha256:85979342bafb806c55fd78ba3a3616211e9139d9c543b6e03e52806816a81396": ["v1.21.3-2"]
+      "sha256:a0126efa742ca2d25f4f269438abb414e2c47f777e74f994f628a7288002dfca": ["v1.21.3-5"]
   - name: cert-manager-webhook
     purpose: "cert-manager webhook rebuilt from source on Red Hat UBI"
     source: factory
