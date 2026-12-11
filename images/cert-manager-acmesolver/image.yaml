@@ -1,0 +1,93 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# cert-manager's ACME HTTP-01 solver, built from the same cert-manager commit
+# as cert-manager-controller, cert-manager-cainjector and cert-manager-webhook
+# (issue #119). No chart deploys it: cert-manager's chart hands its reference
+# to the controller as --acme-http01-solver-image, which cannot be turned off,
+# and the controller starts a pod from it for each HTTP-01 challenge. Without
+# this image an HTTP-01 issuer pulls upstream's image by tag. Built on the
+# owner's decision of 2026-12-11 (ADR-012, story C.1).
+#
+# Admission (ADR-002 rule 1), the siblings' evidence, restated 2026-12-11:
+# (a) on vanilla Kubernetes no Red Hat image we may ship (on OpenShift SCO uses
+# Red Hat's cert-manager Operator; owner, 2026-12-02); (b) Apache-2.0;
+# (c) v1.21.3 was released 2026-10-23; (d) SCO. cmd/acmesolver commits its
+# own go.sum.
+kind: container
+name: cert-manager-acmesolver
+displayName: Stakater build of the cert-manager ACME HTTP-01 solver
+summary: "cert-manager ACME HTTP-01 solver rebuilt from source on Red Hat UBI"
+description: >-
+  cert-manager issues and renews TLS certificates in Kubernetes. This is its ACME HTTP-01 solver: the controller starts it as a pod for each HTTP-01 challenge, and it serves the challenge key to the ACME server. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [cert-manager, certificates, tls, acme, http-01, kubernetes]
+
+upstream:
+  repo: https://github.com/cert-manager/cert-manager
+  # renovate: datasource=github-tags depName=cert-manager/cert-manager
+  version: v1.21.3
+  commit: 925c22283de556172d48d96a165dc2fa27f7a6ff   # tag must dereference to this (ADR-003)
+  # LICENSE at the tag is Apache-2.0, and cmd/acmesolver has no licence of its
+  # own (checked 2026-12-11).
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. The binary is its
+  # own Go module (cmd/acmesolver/go.mod, with its own go.sum), which replaces
+  # the root module with ../../.
+  prefetch: '{"type": "gomod", "path": "cmd/acmesolver"}'
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net v0.60.0, found by the
+      CVE gate on this image's first build (2026-12-11); the same finding and
+      the same fix as its three siblings. A dependency-only patch to
+      cmd/acmesolver/go.mod raises it to v0.62.0, with the golang.org/x
+      modules it requires. Upstream's release-1.21 branch already carries
+      a fixed version (v0.64.0): drop this at v1.21.4.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.62.0
+      - golang.org/x/sys v0.48.0 -> v0.49.0
+      - golang.org/x/text v0.42.0 -> v0.43.0
+    upstreamPR: none needed; cert-manager release-1.21 already has golang.org/x/net v0.64.0 in cmd/acmesolver/go.mod (checked 2026-12-11), not yet released
+
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The solver has no version flag and logs no version on start-up
+      (cmd/acmesolver/main.go and app/app.go at the pinned commit, read
+      2026-12-11): its only flags are --listen-port, --domain, --token and
+      --key. The build passes upstream's version flags all the same.
+  # No test.badConfig: the solver takes no configuration file.
+
+# Smoke test: the solver as one bare pod, started the way the controller
+# starts it (pkg/issuer/acme/http/pod.go): a port, a domain, a token and a
+# key. /healthz is the solver's own health answer. functional/test.bats then
+# proves its job with these three values.
+smoke:
+  port: 8089
+  path: /healthz
+  args:
+    - --listen-port=8089
+    - --domain=acme.functional.test
+    - --token=functional-test-token
+    - --key=functional-test-token.functional-test-thumbprint
+
+redhat:
+  # Partner Connect container component ID. Created by a person (see
+  # .claude/skills/add-image/SKILL.md, step 6); until then nothing goes to Red Hat.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-11: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO on vanilla Kubernetes, through cert-manager's chart (owner, 2026-12-11; ADR-012)
