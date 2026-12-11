@@ -50,7 +50,28 @@
         "labels": {
           "stakater.com/smoke-run": "smoke-x-1",
           "stakater.com/test-owner": "hardened-images"
-        }
+        },
+        "deletionTimestamp": "2026-12-10T17:26:00Z"
+      },
+      "spec": {
+        "finalizers": [
+          "kubernetes"
+        ]
+      },
+      "status": {
+        "phase": "Terminating",
+        "conditions": [
+          {
+            "type": "NamespaceFinalizersRemaining",
+            "status": "True",
+            "message": "Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances"
+          },
+          {
+            "type": "NamespaceContentRemaining",
+            "status": "False",
+            "message": "All content successfully removed"
+          }
+        ]
       }
     }
   ]
