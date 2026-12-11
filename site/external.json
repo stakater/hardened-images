@@ -5,7 +5,7 @@
     "tag": "latest",
     "publisher": "Red Hat Hardened Images",
     "usedBy": ["multi-tenant-operator"],
-    "note": "Used from Red Hat, pinned by digest, instead of a build of ours (ADR-002 rule 1). It is scanned here with grype, because the scanner of our build gate, trivy, cannot read its packages. Tried on 2026-11-28: it runs under restricted pod security with a read-only root filesystem as its own user (UID 999); as an arbitrary UID it also needs a passwd entry for that UID.",
+    "note": "Used from Red Hat, pinned by digest, instead of a build of ours (ADR-002 rule 1). It is scanned here with both scanners of our build gate; one of them, trivy, cannot read its packages, so the result is grype's. Tried on 2026-11-28: it runs under restricted pod security with a read-only root filesystem as its own user (UID 999); as an arbitrary UID it also needs a passwd entry for that UID.",
     "more": "https://github.com/stakater/hardened-images/blob/main/docs/roadmap.md"
   }
 ]
