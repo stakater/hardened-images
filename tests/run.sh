@@ -3896,16 +3896,29 @@ expect_pass "site-data: large values reach jq through files, not the command lin
 # reads no OS packages of a Red Hat Hardened Images base, and nothing read the
 # VEX file. A stub engine stands in for crane, trivy and grype; cosign fails
 # (nothing is signed here), and a stub gh keeps GitHub out of it.
-# Three images: plain (trivy reads its OS), hum (trivy does not, grype does,
-# and it has a VEX file), nobody (neither scanner reads it).
+# Both scanners (Jira SA-10230, owner 2026-12-11): the build gate fails on a
+# fixable critical or high by EITHER trivy or grype, and the site scanned with
+# trivy alone, so it said "No fixable critical or high" for images the gate was
+# refusing to rebuild (two openssl-libs CVEs grype called fixable and trivy did
+# not). Now every image is scanned with both and the results are merged the way
+# the gate decides.
+# Four images: plain (both scanners read its OS, and they disagree), hum (trivy
+# does not read it, grype does; it has a VEX file and a compiled-in sources
+# list), nobody (neither scanner reads it), half (trivy reads it, grype does
+# not run, and its sources list cannot be read). One image used from elsewhere.
 SX="$TMP/site-scan"
-mkdir -p "$SX/images/plain" "$SX/images/hum" "$SX/images/nobody" "$SX/stacks" "$SX/history" "$SX/bin" "$SX/out"
-for sx_name in plain hum nobody; do
+mkdir -p "$SX/images/plain" "$SX/images/hum" "$SX/images/nobody" "$SX/images/half" "$SX/stacks" "$SX/history" "$SX/bin" "$SX/out" "$SX/src/usr/share/hum"
+for sx_name in plain hum nobody half; do
   sed "s/^name: image-good/name: $sx_name/" "$FIX/image-good/image.yaml" >"$SX/images/$sx_name/image.yaml"
   printf 'staging:\n  visibility: public\n' >>"$SX/images/$sx_name/image.yaml"
   cp "$FIX/image-good/Containerfile" "$SX/images/$sx_name/Containerfile"
 done
-echo '[]' >"$SX/external.json"
+for sx_name in hum half; do
+  awk '{ print } /^build:$/ { print "  extraSources: [{path: _sources/lz4, compiledIn: true}]" }' "$SX/images/$sx_name/image.yaml" >"$SX/image.yaml" && mv "$SX/image.yaml" "$SX/images/$sx_name/image.yaml"
+done
+echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SX/src/usr/share/hum/sources.spdx.json"
+tar -cf "$SX/hum.tar" -C "$SX/src" usr
+echo '[{"name":"external-db","address":"example.com/ext/db","tag":"latest"}]' >"$SX/external.json"
 cat >"$SX/images/hum/vex.openvex.json" <<'VEX'
 { "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://example.com/vex", "author": "a", "timestamp": "2026-12-10T00:00:00Z", "version": 1,
   "statements": [
@@ -3917,12 +3930,31 @@ cat >"$SX/images/hum/vex.openvex.json" <<'VEX'
     { "vulnerability": { "name": "CVE-2026-0004" }, "products": [ { "@id": "pkg:oci/hum" } ], "status": "fixed", "x-stakater-owner": "owner@example.com" }
   ] }
 VEX
-echo '{"SchemaVersion":2,"Metadata":{"OS":{"Family":"redhat","Name":"9.7"}},"Results":[{"Target":"plain (redhat 9.7)","Class":"os-pkgs","Type":"redhat","Vulnerabilities":[{"VulnerabilityID":"CVE-2026-0009","Severity":"LOW","PkgName":"zlib","InstalledVersion":"1"}]}]}' >"$SX/trivy-os.json"
+# plain, by trivy: 0010 is high with no fix (what trivy said of openssl-libs on 2026-12-11).
+echo '{"SchemaVersion":2,"Metadata":{"OS":{"Family":"redhat","Name":"9.7"}},"Results":[{"Target":"plain (redhat 9.7)","Class":"os-pkgs","Type":"redhat","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-0009","Severity":"LOW","PkgName":"zlib","InstalledVersion":"1","Title":"zlib flaw"},
+  {"VulnerabilityID":"CVE-2026-0010","Severity":"HIGH","PkgName":"openssl-libs","InstalledVersion":"3.5.9"},
+  {"VulnerabilityID":"CVE-2026-0013","Severity":"LOW","PkgName":"bash","InstalledVersion":"5"}]},
+  {"Target":"app","Class":"lang-pkgs","Type":"gobinary","Vulnerabilities":[
+  {"VulnerabilityID":"CVE-2026-0011","Severity":"MEDIUM","PkgName":"golang.org/x/net","InstalledVersion":"v0.1.0","FixedVersion":"0.2.0"}]}]}' >"$SX/trivy-os.json"
+# plain, by grype: 0010 is fixable; 0009 is one severity higher; 0011 goes by its
+# GHSA id with the CVE as a related id; 0012 only grype finds; 0010 is also in
+# another package.
+echo '{"descriptor":{"version":"0.0.1"},"distro":{"name":"rhel","version":"9.7"},"matches":[
+  {"vulnerability":{"id":"CVE-2026-0009","severity":"Medium","fix":{"versions":[],"state":"not-fixed"}},"artifact":{"name":"zlib","version":"1","type":"rpm"}},
+  {"vulnerability":{"id":"CVE-2026-0010","severity":"High","fix":{"versions":["3.5.10"],"state":"fixed"}},"artifact":{"name":"openssl-libs","version":"3.5.9","type":"rpm"}},
+  {"vulnerability":{"id":"CVE-2026-0010","severity":"High","fix":{"versions":[],"state":"not-fixed"}},"artifact":{"name":"openssl","version":"3.5.9","type":"rpm"}},
+  {"vulnerability":{"id":"GHSA-aaaa-bbbb-cccc","severity":"Medium","fix":{"versions":["0.2.0"],"state":"fixed"}},"relatedVulnerabilities":[{"id":"CVE-2026-0011"}],"artifact":{"name":"golang.org/x/net","version":"v0.1.0","type":"go-module"}},
+  {"vulnerability":{"id":"CVE-2026-0012","severity":"Critical","fix":{"versions":["3.6.1"],"state":"fixed"}},"artifact":{"name":"go.etcd.io/etcd/v3","version":"v3.6.0","type":"go-module"}}]}' >"$SX/grype-plain.json"
 # The shape trivy 0.76.2 printed for valkey 9.2.1-1 on 2026-12-11: no os-pkgs result.
 echo '{"SchemaVersion":2,"Metadata":{"OS":{"Family":"none","Name":""}},"Results":[{"Target":"usr/share/x/sources.spdx.json","Class":"lang-pkgs","Type":"conan","Vulnerabilities":[{"VulnerabilityID":"CVE-2026-0008","Severity":"MEDIUM","PkgName":"lz4","InstalledVersion":"1"}]}]}' >"$SX/trivy-none.json"
 echo '{"descriptor":{"version":"0.0.1"},"distro":{"name":"hummingbird","version":"1"},"matches":[
   {"vulnerability":{"id":"CVE-2026-0002","severity":"High","description":"glibc flaw","fix":{"versions":["2.43-9.6"],"state":"fixed"}},"artifact":{"name":"glibc","version":"2.43-9.5","type":"rpm"}},
   {"vulnerability":{"id":"CVE-2026-0007","severity":"Negligible","fix":{"versions":[],"state":""}},"artifact":{"name":"bash","version":"5","type":"rpm"}}]}' >"$SX/grype-os.json"
+# grype on hum's compiled-in sources list: what trivy read there, one severity higher, and one more.
+echo '{"descriptor":{"version":"0.0.1"},"distro":null,"matches":[
+  {"vulnerability":{"id":"CVE-2026-0008","severity":"High","fix":{"versions":["2"],"state":"fixed"}},"artifact":{"name":"lz4","version":"1","type":"UnknownPackage"}},
+  {"vulnerability":{"id":"CVE-2026-0014","severity":"Low","fix":{"versions":[],"state":""}},"artifact":{"name":"zlib","version":"1.3","type":"UnknownPackage"}}]}' >"$SX/grype-src.json"
 echo '{"descriptor":{"version":"0.0.1"},"distro":null,"matches":[]}' >"$SX/grype-none.json"
 cat >"$SX/engine" <<'STUB'
 #!/usr/bin/env bash
@@ -3931,13 +3963,21 @@ here=$(dirname "$0")
 case "$*" in
   *"/crane:"*" ls "*) echo v1.2.3-1 ;;
   *"/crane:"*" digest "*) echo "sha256:$(printf '%064d' 0)" ;;
+  *"/crane:"*" export "*) case "$*" in *"ubi/hum@"*) cat "$here/hum.tar" ;; *) exit 1 ;; esac ;;
   *"/trivy:"*)
     echo "trivy $*" >>"$here/calls"
-    case "$*" in *"ubi/plain@"*) cat "$here/trivy-os.json" ;; *) cat "$here/trivy-none.json" ;; esac
+    case "$*" in *"ubi/plain@"* | *"ubi/half@"*) cat "$here/trivy-os.json" ;; *) cat "$here/trivy-none.json" ;; esac
     ;;
   *"/grype:"*)
     echo "grype $*" >>"$here/calls"
-    case "$*" in *"ubi/hum@"*) cat "$here/grype-os.json" ;; *) cat "$here/grype-none.json" ;; esac
+    case "$*" in
+      *" db update"*) ;;
+      *" sbom:"*) cat "$here/grype-src.json" ;;
+      *"ubi/plain@"*) cat "$here/grype-plain.json" ;;
+      *"ubi/hum@"* | *"ext/db@"*) cat "$here/grype-os.json" ;;
+      *"ubi/half@"*) exit 1 ;;
+      *) cat "$here/grype-none.json" ;;
+    esac
     ;;
   *"/yq:"*) exec "$SX_REAL_ENGINE" "$@" ;; # image.yaml is read with the real yq
   *) exit 1 ;;
@@ -3952,22 +3992,50 @@ sx_data() {
 }
 sxq() { jq -e "$1" "$SX/out/catalog.json" >/dev/null; }    # the catalogue
 sxd() { jq -e "$2" "$SX/out/details/$1.json" >/dev/null; } # sxd <image> <filter>
+# sxf <id> <package> <filter>: plain has exactly one finding with that id in that package, and the filter holds for it
+sxf() { sxd plain ".scan.findings | map(select(.id == \"$1\" and .pkg == \"$2\")) | length == 1 and (.[0] | $3)"; }
 expect_pass "site-data scan: writes catalog.json with a stub engine" sx_data
-expect_pass "site-data scan: an image whose OS packages trivy reads is scanned with trivy, and says so" \
-  sxd plain '.scan.status == "scanned" and (.scan.scanner | test("^trivy ")) and .scan.total == 1'
-expect_pass "site-data scan: such an image is not sent to grype" bash -c "! grep -q '^grype .*ubi/plain@' '$SX/calls'"
-expect_pass "site-data scan: an image whose OS packages trivy cannot read is scanned with grype, not reported as zero" \
-  sxd hum '.scan.status == "scanned" and (.scan.scanner | test("^grype 0.0.1")) and .scan.fixableCriticalHigh == 1 and .scan.bySeverity.HIGH == 1'
-expect_pass "site-data scan: grype's findings have the shape of trivy's" \
-  sxd hum '.scan.findings | any(. == {id: "CVE-2026-0002", severity: "HIGH", pkg: "glibc", installed: "2.43-9.5", fixed: "2.43-9.6", title: "glibc flaw", kind: "rpm"})'
-expect_pass "site-data scan: what trivy did read there (the compiled-in sources) is kept, and the scanner names both" \
-  sxd hum '(.scan.findings | any(.id == "CVE-2026-0008")) and (.scan.scanner | test("trivy")) and .scan.total == 3'
-expect_pass "site-data scan: the catalogue carries the same numbers and scanner, without the findings" \
-  sxq '.images[] | select(.name == "hum") | .scan.fixableCriticalHigh == 1 and (.scan.scanner | test("^grype")) and (.scan | has("findings") | not)'
+expect_pass "site-data scan: an image both scanners read is scanned with both, and says so with their versions" \
+  sxd plain '.scan.status == "scanned" and (.scan.scanners | map(.name + ":" + .state) == ["trivy:read", "grype:read"]) and (.scan.scanners | all(.version | test("^[0-9]+\\."))) and (.scan.scanner | test("^trivy [0-9.]+ and grype [0-9.]+$"))'
+expect_pass "site-data scan: every image is sent to both scanners" \
+  bash -c "for i in plain hum nobody half; do grep -q \"^trivy .*ubi/\$i@\" '$SX/calls' && grep -q \"^grype .*ubi/\$i@\" '$SX/calls' || exit 1; done"
+expect_pass "site-data scan: grype's database is fetched once in a generation, and no scan fetches it again" \
+  bash -c "[ \"\$(grep -c '^grype .* db update' '$SX/calls')\" = 1 ] && ! grep '^grype ' '$SX/calls' | grep -v ' db update' | grep -qv 'GRYPE_DB_AUTO_UPDATE=false'"
+# The merge: what the gate would decide (either scanner fails it).
+expect_pass "site-data merge: a finding is fixable if either scanner says a fix exists, and says which scanner does" \
+  sxf CVE-2026-0010 openssl-libs '.fixed == "3.5.10" and .by == ["grype", "trivy"] and .fixableBy == ["grype"] and .severity == "HIGH"'
+expect_pass "site-data merge: fixable critical or high counts what either scanner calls fixable" \
+  sxd plain '.scan.fixableCriticalHigh == 2'
+expect_pass "site-data merge: the severity is the higher of the two" sxf CVE-2026-0009 zlib '.severity == "MEDIUM" and .by == ["grype", "trivy"] and .fixableBy == []'
+expect_pass "site-data merge: one finding per vulnerability and package: the same vulnerability in another package is another finding" \
+  sxd plain '.scan.total == 6 and (.scan.findings | length == 6) and (.scan.findings | map(select(.id == "CVE-2026-0010")) | length == 2)'
+expect_pass "site-data merge: a GHSA id grype relates to a CVE is the finding trivy reports under that CVE, and the other id is kept" \
+  sxf CVE-2026-0011 golang.org/x/net '.by == ["grype", "trivy"] and .aliases == ["GHSA-aaaa-bbbb-cccc"] and .fixableBy == ["grype", "trivy"]'
+expect_pass "site-data merge: no finding is left under the GHSA id" sxd plain '.scan.findings | all(.id | startswith("CVE-"))'
+expect_pass "site-data merge: a finding only one scanner reports names that scanner" \
+  bash -c "jq -e '.scan.findings | (map(select(.id == \"CVE-2026-0012\"))[0].by == [\"grype\"]) and (map(select(.id == \"CVE-2026-0013\"))[0].by == [\"trivy\"])' '$SX/out/details/plain.json' >/dev/null"
+expect_pass "site-data merge: a finding has the same shape whichever scanner reported it" \
+  sxd hum '.scan.findings | any(. == {id: "CVE-2026-0002", severity: "HIGH", pkg: "glibc", installed: "2.43-9.5", fixed: "2.43-9.6", title: "glibc flaw", kind: "rpm", by: ["grype"], fixableBy: ["grype"]})'
+expect_pass "site-data merge: the catalogue says what each scanner counted alone, so a disagreement shows" \
+  sxq '.images[] | select(.name == "plain") | .scan.byScanner == {trivy: {total: 4, fixableCriticalHigh: 0}, grype: {total: 5, fixableCriticalHigh: 2}} and (.scan | has("findings") | not)'
+expect_pass "site-data scan: an image whose OS packages trivy cannot read is assessed from grype, and says trivy could not read it" \
+  sxd hum '.scan.status == "scanned" and (.scan.scanners | map(.name + ":" + .state) == ["trivy:no-os", "grype:read"]) and (.scan.scanner | test("^grype [0-9.]+ \\(trivy [0-9.]+ could not read its operating system packages\\)$")) and .scan.fixableCriticalHigh == 2 and .scan.bySeverity.HIGH == 2'
+expect_pass "site-data scan: grype is given the compiled-in sources list the image carries, as the gate gives it" \
+  bash -c "grep -q '^grype .* sbom:' '$SX/calls' && jq -e '.scan.grypeSources == true and .scan.total == 4 and (.scan.findings | any(.id == \"CVE-2026-0014\" and .by == [\"grype\"]))' '$SX/out/details/hum.json' >/dev/null"
+expect_pass "site-data scan: what trivy read in that list and grype found in it are one finding, at the higher severity" \
+  sxd hum '.scan.findings | map(select(.id == "CVE-2026-0008")) | length == 1 and (.[0] | .severity == "HIGH" and .by == ["grype", "trivy"] and .fixableBy == ["grype"])'
+expect_pass "site-data scan: an image without compiled-in sources says nothing about a sources list" sxd plain '.scan | has("grypeSources") | not'
+expect_pass "site-data scan: a scanner that did not run is said not to have run; the other's result is shown, not called complete" \
+  sxd half '.scan.status == "scanned" and (.scan.scanners | map(.name + ":" + .state) == ["trivy:read", "grype:failed"]) and (.scan.scanner | test("^trivy [0-9.]+ \\(grype [0-9.]+ did not run\\)$")) and (.scan.byScanner | has("grype") | not) and (.scan.findings | all(.by == ["trivy"]))'
+expect_pass "site-data scan: a sources list that could not be read from the image is said not to have been given to grype" sxd half '.scan.grypeSources == false'
+expect_pass "site-data scan: the catalogue carries the same numbers and scanners, without the findings" \
+  sxq '.images[] | select(.name == "hum") | .scan.fixableCriticalHigh == 2 and (.scan.scanner | test("^grype")) and (.scan.scanners | length == 2) and (.scan | has("findings") | not)'
 expect_pass "site-data scan: when no scanner reads the OS packages it is not assessed, with no counts, never zero" \
   sxd nobody '.scan.status == "not-assessed" and (.scan | has("total") | not) and (.scan | has("fixableCriticalHigh") | not) and .scan.findings == null'
 expect_pass "site-data scan: and the catalogue says not assessed too" \
   sxq '.images[] | select(.name == "nobody") | .scan.status == "not-assessed" and (.scan | has("total") | not)'
+expect_pass "site-data scan: an image used from elsewhere is scanned with both scanners too, and says which one read it" \
+  sxq '.external[0].scan | .status == "scanned" and (.scanners | map(.name + ":" + .state) == ["trivy:no-os", "grype:read"]) and .tag == "latest" and (.digest | startswith("sha256:")) and .fixableCriticalHigh == 1 and (has("findings") | not)'
 # Exceptions: from the image's VEX file, in the details and in the catalogue.
 expect_pass "site-data exceptions: a temporary exception is listed with its expiry, severity (from the scan) and statement" \
   sxd hum '.exceptions[0] | .vulnerability == "CVE-2026-0002" and .status == "affected" and .temporary == true and .expires == "2099-01-08T00:00:00Z" and .severity == "HIGH" and (.statement | test("No fixed base yet"))'
@@ -3999,6 +4067,22 @@ printf 'const clean = 1;\n["CVE gate", "No fixable critical or high vulnerabilit
 expect_fail "site: an unguarded claim is caught" "CVE gate" site_clean_claims_guarded "$SX/unguarded.js"
 expect_pass "site: the pages show exceptions and a scan that was not assessed" \
   bash -c "grep -q 'under a temporary exception' site/app.js && grep -q 'not-assessed' site/app.js"
+# Both scanners on the pages (Jira SA-10230). clean() must also ask allRan():
+# zero findings from one scanner while the other did not run, or was not given
+# the compiled-in sources list, is not agreement.
+site_clean_asks_both() {
+  grep -qE 'const clean = .*fixableCriticalHigh === 0 && allRan\(scan\)' "${1:-site/app.js}" &&
+    grep -qE 'const allRan = .*state !== "failed".*grypeSources !== false' "${1:-site/app.js}"
+}
+expect_pass "site: clean() also needs every scanner to have run, and grype to have had the sources list" site_clean_asks_both
+printf 'const allRan = 1;\nconst clean = (scan, image) => scan.fixableCriticalHigh === 0 && temporary(image || {}).length === 0;\n' >"$SX/one-scanner.js"
+expect_fail "site: a clean() that does not ask whether both scanners ran is caught" "" site_clean_asks_both "$SX/one-scanner.js"
+expect_pass "site: the findings table says which scanner found each finding, in a column with a header" \
+  bash -c "grep -q '\"Fixed in\", \"Found by\", \"About\"' site/app.js && grep -q 'foundBy(f)' site/app.js"
+expect_pass "site: 'Scan it yourself' gives both of the gate's commands" \
+  bash -c "grep -q 'trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 2 ' site/app.js && grep -q ' --only-fixed --fail-on high' site/app.js && grep -q '\"grype registry:\"' site/app.js"
+expect_pass "site: the pages say how the two scanners' results are put together" \
+  bash -c "grep -q 'if either scanner says a fix exists' site/app.js && grep -q 'the higher of the two severities' site/app.js"
 
 # ------------------------------------------------- platform-info.sh
 # What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
