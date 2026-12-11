@@ -1,0 +1,70 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane function, built as a Crossplane package (story X.1, ADR-005):
+# Crossplane reads /package.yaml from the image and runs the image as the pod.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-12-10:
+#   (a) no Red Hat image of it: Red Hat's catalog API lists no repository
+#       whose name contains "function-go-templating" or "crossplane" (2026-12-10);
+#   (b) Apache-2.0 (LICENSE at the tag);
+#   (c) maintained: v0.13.3 released 2026-11-24;
+#   (d) SCO deploys it: its compositions reference it (owner, 2026-12-10).
+kind: xpkg
+name: function-go-templating
+displayName: Stakater build of Crossplane function-go-templating
+summary: "Crossplane function-go-templating rebuilt from source on Red Hat UBI"
+description: >-
+  function-go-templating is a Crossplane composition function that renders the resources of a composition from Go templates. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the function's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, function, composition, function-go-templating]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/function-go-templating
+  # renovate: datasource=github-tags depName=crossplane-contrib/function-go-templating
+  version: v0.13.3
+  commit: 451e2a21fafc5ae7de2031bc3050cc11e1e51f31   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+# What kind of Crossplane package this is (scripts/check-package.sh,
+# scripts/xpkg-smoke.sh).
+package:
+  type: function
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of upstream's.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both.
+# The same: the binary's path, the entrypoint, the CRDs and their API groups,
+# and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream's Dockerfile compiles no version in (go build -o /function .), and the binary has no version flag.
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security.
+# functional/test.sh then runs a composition whose only step is this function:
+# a Go template must render a ConfigMap from each composite resource's own
+# field, and nothing for the one the template leaves out.
+
+redhat:
+  # Partner Connect container component (fill after creating the component,
+  # as Red Hat-hosted: ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-10: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-12-10)

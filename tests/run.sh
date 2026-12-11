@@ -312,6 +312,35 @@ rt_os_fail() {
     GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
 }
 expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+# The publish run's OpenShift job has no build of its own, like the daily
+# re-test: it must fetch the pinned source (deploy scripts install upstream's
+# chart or CRDs from it) and pull the image (the Crossplane package test saves
+# it) before the test, and hand the source on. Seen 2026-12-10: crossplane,
+# etcd-druid, group-sync-operator, stunner-gateway-operator and the seven
+# Crossplane packages failed level 2 in publish run 48340974688 for want of
+# them, so none reached Red Hat.
+# shellcheck disable=SC2016 # literal $IMAGE_DIR, $REF and $RUNNER_TEMP in the workflow text
+publish_os_prepares() {
+  local job
+  job=$(awk '/^  openshift:/ { on = 1; next } on && /^  [a-z]/ { exit } on' .github/workflows/build-certify.yaml)
+  grep -q 'scripts/fetch-source.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift/src"' <<<"$job" &&
+    grep -q 'docker pull .*"$REF"' <<<"$job" &&
+    grep -q 'SMOKE_SOURCE="$RUNNER_TEMP/openshift/src"' <<<"$job"
+}
+expect_pass "build-certify: the publish OpenShift job fetches the source and pulls the image before the test" publish_os_prepares
+# An environment's secret reaches a job of a called workflow only when the
+# caller passes "secrets: inherit": named secrets left RH_REGISTRY_KEY empty,
+# and 14 images were reported as published to Red Hat that never were (publish
+# run 48340974688, 2026-12-10). And a component with an ID but no key now fails
+# the job: a green job must mean the image went to Red Hat.
+publish_inherits() { grep -qE '^    secrets: inherit( #.*)?$' .github/workflows/publish.yaml; }
+expect_pass "publish: the pipeline is called with secrets: inherit, so the environment's key reaches the Red Hat job" publish_inherits
+no_key_fails() {
+  local step
+  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Promote the staged digest/ { exit } on' .github/workflows/build-certify.yaml)
+  grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step"
+}
+expect_pass "build-certify: a component with an ID and no registry key fails the Red Hat job, it does not skip" no_key_fails
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 dir=$(os_waived os-no-reason '' 2026-12-20)
@@ -1056,6 +1085,27 @@ expect_pass "check-vex: not_affected for the current upstream version passes" \
   env NOW=$VEX_NOW scripts/check-vex.sh "$(vex_image na-ok "$stmt_na")"
 expect_pass "check-vex: under_investigation with a future expiry passes" \
   env NOW=$VEX_NOW scripts/check-vex.sh "$(vex_image ui-ok "$stmt_ui")"
+# "temporary" lists the unexpired temporary exceptions, one CVE per line, for
+# the gate to set aside: neither scanner honours an affected or
+# under_investigation statement by itself (seen 2026-12-10 with grype
+# v0.122.1: the gate still failed). A not_affected statement is not listed:
+# the scanners apply those.
+vex_temp() { env NOW=$VEX_NOW scripts/check-vex.sh "$1" temporary; }
+expect_pass "check-vex: temporary lists an unexpired under_investigation statement, and only that" \
+  bash -c "$(declare -f vex_temp); VEX_NOW=$VEX_NOW; [ \"\$(vex_temp '$(vex_image temp-both "$stmt_na,$stmt_ui")')\" = 'CVE-0000-00002 2026-12-20T00:00:00Z' ]"
+expect_pass "check-vex: temporary prints nothing when there is no VEX file" \
+  bash -c "$(declare -f vex_temp); VEX_NOW=$VEX_NOW; [ -z \"\$(vex_temp '$(vex_image temp-none '')')\" ]"
+expect_fail "check-vex: temporary fails on an expired statement, it does not list it" "expired" \
+  vex_temp "$(vex_image temp-expired "{$UI,$THIS,\"x-stakater-expires\":\"2026-11-30T00:00:00Z\"}")"
+# The gate sets those aside for both scanners, and says so.
+# shellcheck disable=SC2016 # literal $DIR in the script text
+gate_uses_temporary() {
+  grep -q 'check-vex.sh" "$DIR" temporary' scripts/scan-image.sh &&
+    grep -q -- '--ignorefile /ev/vex-temporary.trivyignore' scripts/scan-image.sh &&
+    grep -q -- '-c /ev/vex-temporary.grype.yaml' scripts/scan-image.sh &&
+    grep -q 'set aside until' scripts/scan-image.sh
+}
+expect_pass "scan-image: unexpired temporary exceptions are set aside for trivy and grype, and named in the log" gate_uses_temporary
 
 while IFS='|' read -r name stmt pattern; do
   [ -z "$name" ] && continue
