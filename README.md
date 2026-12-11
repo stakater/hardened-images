@@ -250,7 +250,7 @@ sequenceDiagram
   else ready for Red Hat
     Note over WF,CAT: Stage 2, the same digest
     WF->>Q: Log in with the image's registry secrets
-    WF->>Q: copy-image.sh copies the staged digest
+    WF->>Q: promote-image.sh copies the staged digest, or resumes if the tag already holds it
     Q-->>WF: Same digest, or the step fails
     WF->>SIG: cosign sign that reference
     WF->>Q: Attest both SBOMs and the build provenance

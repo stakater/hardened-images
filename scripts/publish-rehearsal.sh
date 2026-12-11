@@ -64,7 +64,7 @@ for expected in 1 2; do
 
   # Promote the staged digest to a second repository, as the Red Hat stage does.
   promoted=$(REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-    "$ROOT/scripts/copy-image.sh" "$REG:5000/rehearsal/$NAME@${digest##*@}" \
+    "$ROOT/scripts/promote-image.sh" "$REG:5000/rehearsal/$NAME@${digest##*@}" \
     "$REG:5000/rehearsal-promoted/$NAME" "$VERSION-$release" 2>/dev/null)
   [ "${promoted##*@}" = "${digest##*@}" ] || {
     echo "FAIL - promoted digest ${promoted##*@} differs from staged ${digest##*@}" >&2
@@ -72,6 +72,35 @@ for expected in 1 2; do
   }
   echo "ok   - release $release promoted to a second repository with the same digest"
 done
+# A promotion that already happened is resumed (a re-run after signing failed);
+# another digest is never written over the tag.
+promote() {
+  REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
+    "$ROOT/scripts/promote-image.sh" "$REG:5000/rehearsal/$NAME@$1" "$REG:5000/rehearsal-promoted/$NAME" "$VERSION-2" 2>&1
+}
+again=$(promote "${digest##*@}") || again="failed: $again"
+printf '%s\n' "$again" | grep -q 'already promoted: resuming' || {
+  echo "FAIL - promoting the same digest to its own tag again was not resumed: $again" >&2
+  exit 1
+}
+echo "ok   - promoting the same digest again resumes, and copies nothing"
+# Both releases are the same local image, so they share a digest. A different
+# one: the same image with one more label, made in the registry.
+other=$(REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
+  crane mutate --label rehearsal=other -t "$REG:5000/rehearsal/$NAME:other" "$REG:5000/rehearsal/$NAME@${digest##*@}" 2>/dev/null)
+[[ "$other" =~ @sha256:[a-f0-9]{64}$ ]] && [ "${other##*@}" != "${digest##*@}" ] || {
+  echo "FAIL - could not make a second digest to try overwriting with (got '$other')" >&2
+  exit 1
+}
+if refused=$(promote "${other##*@}"); then
+  echo "FAIL - another digest was promoted over an existing tag" >&2
+  exit 1
+fi
+printf '%s\n' "$refused" | grep -q 'Refusing to overwrite' || {
+  echo "FAIL - promoting another digest over an existing tag failed, but not as a refusal: $refused" >&2
+  exit 1
+}
+echo "ok   - another digest is never promoted over an existing tag"
 # The tag just pushed must now be refused.
 if REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
   "$ROOT/scripts/assert-tag-free.sh" "$REG:5000/rehearsal/$NAME" "$VERSION-2" 2>/dev/null; then
@@ -79,4 +108,4 @@ if REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
   exit 1
 fi
 echo "ok   - an existing tag is refused"
-echo "publish-rehearsal: release numbering, push and promotion by digest work (signing and submission not rehearsed)"
+echo "publish-rehearsal: release numbering, push, promotion by digest and its resumption work (signing and submission not rehearsed)"
