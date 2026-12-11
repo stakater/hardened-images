@@ -1,0 +1,82 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1296 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (cnpg.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-cloudnative-pg-1796971634 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator is available (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator made its own webhook certificate and registered it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: OpenShift: the namespace's UID range is 999/1, the user of Red Hat's PostgreSQL image, for the PostgreSQL pods"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: no PostgreSQL pod before the Cluster"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the webhook refuses a Cluster that sets a parameter the operator owns, and nothing is created"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: two instances on Red Hat's PostgreSQL: a primary and a standby, both bootstrapped by the image under test; pg-rw points at the primary"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a row written on the primary reaches the standby"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: failover: deleting the primary's pod promotes the standby, moves pg-rw to it, it takes a write, and the old primary rejoins as its standby"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the Cluster removes its pods"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
