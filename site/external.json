@@ -7,5 +7,14 @@
     "usedBy": ["multi-tenant-operator"],
     "note": "Used from Red Hat, pinned by digest, instead of a build of ours (ADR-002 rule 1). It is scanned here with grype, because the scanner of our build gate, trivy, cannot read its packages. Tried on 2026-11-28: it runs under restricted pod security with a read-only root filesystem as its own user (UID 999); as an arbitrary UID it also needs a passwd entry for that UID.",
     "more": "https://github.com/stakater/hardened-images/blob/main/docs/roadmap.md"
+  },
+  {
+    "name": "PgBouncer",
+    "address": "registry.access.redhat.com/hi/pgbouncer",
+    "tag": "1.26.1",
+    "publisher": "Red Hat Hardened Images",
+    "usedBy": ["stakater-cloud-orchestrator"],
+    "note": "Used from Red Hat, pinned by digest, instead of a build of ours (ADR-002 rule 1). CloudNativePG starts it for every Pooler. It is scanned here with grype. Tried on 2026-12-11 with our CloudNativePG build on a kind cluster under restricted pod security: a Pooler became active, a query through it worked and a wrong password was refused. Not yet run on OpenShift.",
+    "more": "https://github.com/stakater/hardened-images/blob/main/docs/planning/c1-hardened-charts.md"
   }
 ]
