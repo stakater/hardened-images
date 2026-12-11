@@ -348,6 +348,18 @@ images:
     repository: ghcr.io/stakater/public/finops-gateway
     dmap:
       "sha256:3b8bbefea9f9b249ec6a9b0f49919e9ced470f8e11f73f235e2b43ba8d1004e6": ["v0.1.7"]
+  - name: finops-invoicing
+    purpose: Stakater's invoicing jobs for SCO, beside the FinOps operator. They close each settled billing period into one invoice per organization from the operator's charges, and report drift afterwards.
+    source: stakater
+    repository: ghcr.io/stakater/finops-invoicing
+    dmap:
+      "sha256:d21d945aa69231de56a730f887edf992c874a948541ad6f554e5eaa14cd9beab": ["v0.1.1"]
+  - name: api-translation
+    purpose: Stakater's API Translation Service, which turns SCO's provider-neutral billing and support calls into Stripe and Jira calls, and the invoicing jobs' calls into Stripe writes.
+    source: stakater
+    repository: ghcr.io/stakater/api-translation
+    dmap:
+      "sha256:d1de4c24139c54011fcc1426823febccf5bd9667a80ff87a0e134e5290e8a8da": ["v0.9.1"]
   - name: template-operator-v2
     purpose: Stakater's Template Operator, which stamps out resources across namespaces. MTO and SCO deploy it.
     source: stakater

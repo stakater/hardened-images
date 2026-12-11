@@ -65,6 +65,26 @@ render it in the browser.
     `details/<name>.json` and `sbom/<name>.<kind>.spdx.json`. The scan shown is
     wider than the build gate, which refuses fixable critical and high only:
     the site shows every finding, fixable or not, and says which is which.
+  - which scanner (changed 2026-12-11, Jira SA-10230): trivy, and where
+    trivy's output has no operating-system package result (a Red Hat Hardened
+    Images base such as `hi/valkey`: trivy logs "Unsupported os" and reports
+    nothing), grype scans the image, as it does the ones in
+    `site/external.json`; what trivy did read (the compiled-in sources list)
+    is kept, and the scan names the scanners. The test is what trivy says it
+    read, not the base's name. If neither scanner reads the packages the scan
+    is `not-assessed`, with no numbers.
+  - `images/<name>/vex.openvex.json`, at the commit the site is generated
+    from (added 2026-12-11, ADR-008 decision 6): the image's exceptions, in
+    `catalog.json` and `details/<name>.json`: vulnerability, status, whether
+    it is temporary, its expiry, the statement, and the severity the current
+    scan gives it. The owner's address is not published, only that one is
+    named: the file is public in the repository, and the site links to it,
+    but does not spread an address further. A release with a temporary
+    exception says "Ships with N known vulnerabilities under a temporary
+    exception until <date>" on the index, in the page's header, on the
+    Overview and on the CVEs tab, and is never shown as "No fixable critical
+    or high"; nor is one whose current scan finds a fixable critical or high.
+    A file that cannot be read fails the script.
   - `site/external.json`, kept by hand: images used from Red Hat, with how far
     we could check them.
   - `SITE_OFFLINE=1` skips every network source (releases empty, statuses
@@ -96,6 +116,13 @@ render it in the browser.
 - offline, an image's scan, SBOM and signature are "unknown" with no counts and
   no package list: an unread scan must never look like a clean one;
 - a malformed `image.yaml` fails the script; it does not skip the image.
+- with a stub engine for crane, trivy and grype (2026-12-11): an image whose
+  OS packages trivy reads is scanned with trivy alone; one it cannot read is
+  scanned with grype and is not zero; one neither reads is `not-assessed` with
+  no counts; an image with a VEX file has its exceptions, without the owner's
+  address, one without has none, and an unreadable file fails;
+- in `site/app.js`, every line that says "No fixable critical or high" asks
+  `clean()`, which is false with a temporary exception or a fixable finding.
 - The pages are static; `make verify` lints the workflow and the script. The
   pages themselves are checked by hand against the generated data, stated in
   the pull request.
