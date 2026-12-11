@@ -76,6 +76,7 @@ images:
     dmap:
       "sha256:7fce24ba6c97bc3a0cf1bd8a2e459c48e8146dbcf7c4ab6622dcf7e6df2f657e": ["v0.10.3-2"]
       "sha256:7deec150569bf59aee35840e1efba1df0d0de425c673e8959dbc7aa8a51bf70c": ["v0.10.3-3"]
+      "sha256:c3c1e259a61ab1558d9160bcd5ef5d15bf4fefed07c0d2e6a5fd2cf8d70dd8fa": ["v0.10.3-6"]
   - name: etcd-druid
     purpose: Runs the etcd clusters kcp stores its data in.
     source: factory
