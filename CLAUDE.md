@@ -275,7 +275,9 @@ deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/push-image.sh          pushes and prints the digest reference; assert-tag-free.sh refuses an existing tag
-scripts/copy-image.sh          promotes a digest from staging to Red Hat's registry, unchanged
+scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged
+scripts/promote-image.sh       the promotion: copy-image.sh to a free tag; a tag that already holds the staged digest is resumed (a re-run); any other digest is refused
+scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or the registry does not answer; a refusal fails at once
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it

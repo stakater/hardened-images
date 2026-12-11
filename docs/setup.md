@@ -75,7 +75,7 @@ No secrets are needed: the workflow uses its own token.
 |---|---|
 | "Stage to GHCR" or "Staged package is not more open than declared", saying the package is PUBLIC | The package is public but its `image.yaml` does not declare that. Make it private as in step 3, or declare it public in a reviewed PR, then re-run |
 | "Stage to GHCR", with a permission error | The organisation does not let workflows create packages, or the package already exists and is not linked to this repository. An org admin grants this repository write access in the package's settings |
-| "Sign and attest the staged image" | The job lacks `id-token: write`, or Sigstore was unreachable |
+| "Sign and attest the staged image" | The job lacks `id-token: write`, or Sigstore did not answer four times in a row (`scripts/cosign-retry.sh` retries a network error or a 5xx answer, and says "after 4 attempts"). The pushed tag stays, unsigned; re-running the job builds the next release number |
 
 To pull a private staged image into a cluster, the cluster needs a pull secret
 for `ghcr.io` with `read:packages`. A public one needs none. Staged images are for testing; nothing shipped
@@ -321,13 +321,37 @@ In GitHub → Actions → `publish`, the run's summary shows the tag
 | It fails at | Likely cause |
 |---|---|
 | "Log in to Red Hat's partner registry" | The key in environment `rh-<image>` is wrong (run `rh-login-check`). (No key at all skips the stage with a warning instead) |
-| "Promote the staged digest to Red Hat" | The robot account cannot push, the tag already exists there, or the digest changed in transit |
+| "Promote the staged digest to Red Hat" | The robot account cannot push, the tag already exists there **with another digest** (never overwritten), Red Hat's registry could not be read, or the digest changed in transit. A tag that already holds the staged digest is not a failure: the step says "already promoted: resuming" |
 | "Release number" | GHCR refused to list the staging repository's tags |
-| "Sign the digest and attest the SBOMs" | The job lacks `id-token: write`, or Sigstore was unreachable |
+| "Sign and attest the Red Hat image" | The job lacks `id-token: write`, or Sigstore did not answer four times in a row. Re-run the failed job: it resumes |
 | "Submit to Red Hat for certification" | `RH_PYXIS_TOKEN` is missing, revoked or wrong, the component ID is wrong, or the image failed a certification check (the log names it) |
 
-A failed run can be re-run. A re-run after a successful push takes the next
-release number.
+A failed run can be re-run. What a re-run does depends on the job:
+
+- **The build job** ("images/<name>") after a successful push to GHCR takes
+  the next release number. The tag the failed attempt pushed stays on GHCR,
+  unsigned; nothing refers to it, and it is never deleted.
+- **The "to Red Hat" job** resumes the same release. It gets the tag and the
+  staged digest from the build job, which is not run again. If the tag is
+  already at Red Hat with that digest, `scripts/promote-image.sh` carries on
+  to signing and submission; if it holds any other digest the job fails and
+  writes nothing. Signing and attesting again adds a second signature and a
+  second copy of each attestation to the digest, which changes nothing a
+  consumer verifies. Submitting again is what preflight is written for: it
+  finds the image Red Hat already has and adds test results to it.
+  ⚠️ Read in preflight 1.23.0's source (`internal/pyxis/submit.go`), not
+  yet seen on a real second submission.
+
+Resume within 14 days: after that the build job's evidence artifact, which
+the "to Red Hat" job attests, has expired.
+
+GitHub re-runs a job with **the workflow and the scripts of the run's own
+commit**, not `main`'s. A run of a commit that has no `promote-image.sh`
+(before the fix of 2026-12-11) cannot resume: its "to Red Hat" job stops at
+"the tag already exists". Finish such a release with a new one: Actions →
+`publish` → Run workflow, with the image, which builds the next release
+number. The tag left at Red Hat stays, unsigned and not submitted. It is
+never deleted.
 
 Then in Partner Connect: the component's Images tab should show the image, its
 certification test results, and a health grade. Publish it there if it is not

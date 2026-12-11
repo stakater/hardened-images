@@ -258,10 +258,10 @@ jobs:
           REF: ${{ steps.stage.outputs.ref }}
         run: |
           evidence=".ctx/$(basename "$IMAGE_DIR")/evidence"
-          cosign sign --yes "$REF"
-          cosign attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
-          cosign attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
-          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
+          scripts/cosign-retry.sh sign --yes "$REF"
+          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
+          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
+          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
 
       # T.2 step 6: a published release's test run goes into the test history
       # (branch test-history; publish.yaml's record job pushes it).
@@ -537,7 +537,7 @@ jobs:
         run: |
           cp ".ctx/$(basename "$IMAGE_DIR")/evidence/test-image.txt" .ctx-openshift/
           scripts/test-result.sh "$IMAGE_DIR" .ctx-openshift "$RUN_URL"
-          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
+          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
 
       # ---------------------------------------------- stage 2: Red Hat
       # Outward-facing: submits for certification, and for a Red Hat-hosted
@@ -622,9 +622,11 @@ jobs:
           REPOSITORY: ${{ needs.build.outputs.repository }}
           TAG: ${{ needs.build.outputs.tag }}
         run: |
-          scripts/assert-tag-free.sh "$REPOSITORY" "$TAG"
           # Copy by digest: what was staged and tested is what gets certified.
-          ref=$(scripts/copy-image.sh "$STAGED" "$REPOSITORY" "$TAG")
+          # A free tag is copied to. A tag that already holds this digest is a
+          # re-run of this job after a later step failed: it carries on. A tag
+          # holding anything else is never overwritten (ADR-002 rule 3).
+          ref=$(scripts/promote-image.sh "$STAGED" "$REPOSITORY" "$TAG")
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
 
@@ -634,11 +636,11 @@ jobs:
           REF: ${{ steps.redhat.outputs.ref }}
         run: |
           evidence=".ctx/$(basename "$IMAGE_DIR")/evidence"
-          cosign sign --yes "$REF"
-          cosign attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
-          cosign attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
-          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
-          cosign attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
+          scripts/cosign-retry.sh sign --yes "$REF"
+          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
+          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
+          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
+          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
 
       - name: Attest build provenance (Red Hat image)
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}

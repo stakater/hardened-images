@@ -1829,6 +1829,148 @@ expect_fail "copy-image: a digest that changed in transit fails" "digest" copy_i
 expect_fail "copy-image: a failed copy fails" "" copy_image 1 "connection refused" "src.example/repo@$D1"
 expect_fail "copy-image: a source without a digest is refused" "digest" copy_image 0 "$D1" "src.example/repo:v1.2.3-1"
 
+# --------------------------------------------------------- promote-image.sh
+# Promotion to Red Hat can be resumed (run 48767719087, 2026-12-11: the copy
+# succeeded, Sigstore then did not answer, and the re-run was refused because
+# the tag existed). A tag that already holds the staged digest is that same
+# promotion; a tag holding anything else is never overwritten (ADR-002 rule 3).
+# The stub answers crane by subcommand and records every copy.
+PROMOTE_ENGINE="$TMP/promote-engine"
+cat >"$PROMOTE_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" ls "*)
+    printf '%s\n' "$STUB_TAGS"
+    exit "${STUB_LS_RC:-0}"
+    ;;
+  *" copy "*) echo copy >>"$STUB_LOG" ;;
+  *" digest "*)
+    printf '%s\n' "$STUB_DIGEST"
+    exit "${STUB_DIGEST_RC:-0}"
+    ;;
+esac
+STUB
+chmod +x "$PROMOTE_ENGINE"
+promote() { # <tags at the destination> <digest the destination tag holds> [VAR=value...]
+  local tags=$1 digest=$2
+  shift 2
+  rm -f "$TMP/promote.log"
+  env STUB_TAGS="$tags" STUB_DIGEST="$digest" STUB_LOG="$TMP/promote.log" ENGINE="$PROMOTE_ENGINE" \
+    REGISTRY_AUTH_FILE=/nonexistent "$@" scripts/promote-image.sh "src.example/repo@$D1" dst.example/repo v1.2.3-1
+}
+promote_prints() { # <copies expected> <tags> <digest>
+  local want=$1 out copies=0
+  shift
+  out=$(promote "$@" 2>/dev/null) || return 1
+  [ -f "$TMP/promote.log" ] && copies=$(grep -c . "$TMP/promote.log")
+  [ "$out" = "dst.example/repo@$D1" ] && [ "$copies" = "$want" ] || {
+    echo "printed '$out' after $copies copies, expected dst.example/repo@$D1 after $want"
+    return 1
+  }
+}
+promote_refuses() { # <pattern> <promote arguments...>: fails with the pattern, and copies nothing
+  local pattern=$1 out
+  shift
+  if out=$(promote "$@" 2>&1); then
+    echo "expected failure, but it passed"
+    return 1
+  fi
+  printf '%s' "$out" | grep -Eq -- "$pattern" || {
+    echo "failed, but not with /$pattern/: $out"
+    return 1
+  }
+  [ ! -s "$TMP/promote.log" ] || {
+    echo "it copied over the destination"
+    return 1
+  }
+}
+expect_pass "promote-image: a free tag is copied to, and the destination reference printed" \
+  promote_prints 1 'v1.2.3-10' "$D1"
+expect_pass "promote-image: a tag that already holds the staged digest is resumed, with no second copy" \
+  promote_prints 0 'v1.2.3-1' "$D1"
+promote_says_resuming() { promote 'v1.2.3-1' "$D1" 2>&1 >/dev/null | grep -q 'already promoted: resuming'; }
+expect_pass "promote-image: and says it is resuming" promote_says_resuming
+expect_pass "promote-image: a tag that holds another digest is refused, and never overwritten" \
+  promote_refuses 'Refusing to overwrite' 'v1.2.3-1' "$D2"
+expect_pass "promote-image: if the tags cannot be listed it fails, and the tag is never treated as free" \
+  promote_refuses 'could not list tags' 'connection refused' "$D1" STUB_LS_RC=1
+expect_pass "promote-image: an existing tag whose digest cannot be read is refused" \
+  promote_refuses 'could not read the digest' 'v1.2.3-1' 'connection refused' STUB_DIGEST_RC=1
+expect_pass "promote-image: an existing tag whose digest is not a digest is refused" \
+  promote_refuses 'Refusing to overwrite' 'v1.2.3-1' ''
+promote_in_workflow() { # the Red Hat stage promotes through the script, and nothing else copies
+  local f=.github/workflows/build-certify.yaml
+  # shellcheck disable=SC2016 # literal text of the workflow
+  grep -q 'scripts/promote-image.sh "$STAGED" "$REPOSITORY" "$TAG"' "$f" &&
+    ! grep -n 'copy-image.sh' "$f"
+}
+expect_pass "workflows: the Red Hat stage promotes with promote-image.sh" promote_in_workflow
+
+# ---------------------------------------------------------- cosign-retry.sh
+# Sigstore not answering is retried; a refusal is not. The stub cosign fails
+# STUB_FAILS times with STUB_ERR, then succeeds, and counts its calls.
+COSIGN_BIN="$TMP/cosign-bin"
+mkdir -p "$COSIGN_BIN"
+cat >"$COSIGN_BIN/cosign" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$STUB_COUNT" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" >"$STUB_COUNT"
+echo "$*" >"$STUB_COUNT.args"
+[ "$n" -gt "$STUB_FAILS" ] && exit 0
+echo "$STUB_ERR" >&2
+exit 1
+STUB
+chmod +x "$COSIGN_BIN/cosign"
+REKOR_DOWN='Error: signing dst.example/repo@sha256:11: creating bundle: signing bundle: error signing bundle: Post "https://rekor.sigstore.dev/api/v1/log/entries": context deadline exceeded'
+cosign_retry() { # <failures before success> <error text>
+  rm -f "$TMP/cosign.count" "$TMP/cosign.count.args"
+  STUB_FAILS=$1 STUB_ERR=$2 STUB_COUNT="$TMP/cosign.count" COSIGN_RETRY_SECONDS=0 PATH="$COSIGN_BIN:$PATH" \
+    scripts/cosign-retry.sh sign --yes "dst.example/repo@$D1"
+}
+cosign_calls() { # <calls expected> <expected exit: 0 or 1> <failures> <error text>
+  local want=$1 want_rc=$2 rc=0 got
+  shift 2
+  cosign_retry "$@" >/dev/null 2>&1 || rc=1
+  got=$(cat "$TMP/cosign.count" 2>/dev/null || echo 0)
+  [ "$rc" = "$want_rc" ] && [ "$got" = "$want" ] || {
+    echo "exit $rc after $got calls, expected exit $want_rc after $want"
+    return 1
+  }
+}
+expect_pass "cosign-retry: a first success is one call" cosign_calls 1 0 0 ""
+cosign_args() { cosign_retry 0 "" >/dev/null 2>&1 && [ "$(cat "$TMP/cosign.count.args")" = "sign --yes dst.example/repo@$D1" ]; }
+expect_pass "cosign-retry: cosign gets exactly the arguments" cosign_args
+expect_pass "cosign-retry: Rekor not answering twice, then answering, passes on the third call" \
+  cosign_calls 3 0 2 "$REKOR_DOWN"
+expect_pass "cosign-retry: Rekor never answering fails after four calls" cosign_calls 4 1 99 "$REKOR_DOWN"
+expect_fail "cosign-retry: and says how often it tried" 'after 4 attempts' cosign_retry 99 "$REKOR_DOWN"
+expect_fail "cosign-retry: cosign's own error is shown" 'rekor.sigstore.dev' cosign_retry 99 "$REKOR_DOWN"
+while IFS='|' read -r name err; do
+  expect_pass "cosign-retry: $name is retried" cosign_calls 2 0 1 "$err"
+done <<'CASES'
+a 503 from Fulcio|Error: signing x: getting signer: getting key from Fulcio: retrieving cert: POST https://fulcio.sigstore.dev/api/v2/signingCert returned 503 Service Unavailable
+a 502 from the registry|Error: signing x: PUT https://quay.io/v2/x/manifests/sha256-11.sig: unexpected status code 502 Bad Gateway
+a reset connection|Error: signing x: read tcp 10.1.0.4:44321->104.16.1.1:443: read: connection reset by peer
+a timeout|Error: signing x: net/http: TLS handshake timeout
+CASES
+while IFS='|' read -r name err; do
+  expect_pass "cosign-retry: $name fails at once, with one call" cosign_calls 1 1 99 "$err"
+done <<'CASES'
+a registry that refuses the push|Error: signing x: PUT https://quay.io/v2/x/manifests/sha256-11.sig: UNAUTHORIZED: access to the requested resource is not authorized
+a job without an identity token|Error: signing x: getting signer: getting key from Fulcio: retrieving cert: POST https://fulcio.sigstore.dev/api/v2/signingCert returned 401 Unauthorized
+a predicate file that is missing|Error: predicate: open .ctx/x/evidence/sbom.image.spdx.json: no such file or directory
+an error nobody has seen before|Error: something else entirely
+CASES
+expect_fail "cosign-retry: no cosign on the PATH is an error, not a skip" "cosign" \
+  env PATH=/usr/bin:/bin scripts/cosign-retry.sh sign --yes "dst.example/repo@$D1"
+cosign_in_workflows() { # every signature and attestation a workflow makes goes through the retry
+  ! grep -nE '(^|[^/a-z-])cosign (sign|attest)' .github/workflows/*.yaml &&
+    [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 10 ] &&
+    grep -q 'scripts/cosign-retry.sh sign' .github/workflows/tools.yaml
+}
+expect_pass "workflows: every cosign sign and attest goes through cosign-retry.sh" cosign_in_workflows
+
 dir=$(mutate component-id-malformed image.yaml 's/componentId: .*/componentId: "not-an-id"/')
 expect_fail "check-image: a malformed component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
 dir=$(mutate component-id-real image.yaml 's/componentId: .*/componentId: "0123456789abcdef01234567"/')
