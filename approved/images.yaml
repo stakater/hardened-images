@@ -335,6 +335,7 @@ images:
     dmap:
       "sha256:e75978d0c6b6082eda4f1a30981ec678d5a54e876bad928f8b3afb9811cd48ce": ["v1.5.0-5"]
       "sha256:8f8328f2b422edf1a28561a3b37aa30cd1eb4cec47d070972f3171c0d39abdb9": ["v1.5.0-7"]
+      "sha256:66c08fd49a8003b286e2cfbb0aead198701621800cc10f78d9dcc8fa0b5b9c8b": ["v1.5.0-8"]
   - name: provider-keycloak
     purpose: "Crossplane provider-keycloak rebuilt from source on Red Hat UBI"
     source: factory
@@ -342,6 +343,7 @@ images:
     dmap:
       "sha256:9963808e9dd7c3962a46cc38fdb8ebb0452be7db6ab903ae6c2f77fec2fae749": ["v3.3.0-6"]
       "sha256:d0a6ee99986e31fe31c42772ce92a8ffe410565249245b5d7409fc7b20fd24ac": ["v3.3.0-8"]
+      "sha256:3e2a6f6ee7122a832f2f2905809ac4c7321c412801f918a5a35015a88299b9e4": ["v3.3.0-9"]
   - name: provider-kubernetes
     purpose: "Crossplane provider-kubernetes rebuilt from source on Red Hat UBI"
     source: factory
@@ -349,6 +351,7 @@ images:
     dmap:
       "sha256:12533e58c7e4793967970488ac59bb37ec65bd902b19e3e0535e7f5172da265e": ["v1.4.1-5"]
       "sha256:4097fe51ec1ff9d6809417bb46797b08ac319fc1e0b2086c2e94d213e630b7a8": ["v1.4.1-7"]
+      "sha256:5ed4f2ddde848dc0a0885ec9e1e79f4be0bcae186aaf1abc97661f836e7e6543": ["v1.4.1-8"]
   - name: provider-vault
     purpose: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
     source: factory
@@ -356,6 +359,7 @@ images:
     dmap:
       "sha256:a35c87a5ddf253f11a15d80da55614b06560db758a1bf8a5e904b57e5974a204": ["v4.1.1-6"]
       "sha256:d6fe9ecf4aec56aa39a22c7e2c49dd4e6bc1e58192cda85b6462fd088142d57c": ["v4.1.1-8"]
+      "sha256:eefb8922b445024811dcb6c70ea58772faa0ec127037eb82dddaded199a92dd1": ["v4.1.1-9"]
   - name: api-syncagent
     purpose: "kcp API sync agent rebuilt from source on Red Hat UBI"
     source: factory
