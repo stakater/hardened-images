@@ -536,6 +536,34 @@ images we publish without anyone copying digests by hand.*
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
 
+**Story A.3 — the approved list moves to one private repository, and lists upstream charts** 📝 *(raised by the owner 2026-12-11; the owner approves it by reviewing the pull request that adds it; planning: [a3-private-approved-artifacts](planning/a3-private-approved-artifacts.md); decision: ADR-011 revision 2, proposed. Nothing is built and nothing has moved)*
+*As the owner of Stakater's products, I want the approved list, and the record
+of what each product runs, in one private repository that every check reads,
+so that a product's composition and gaps are not published, and there is
+still exactly one list.*
+- **Done:** the private `approved-artifacts` repository holds the list, the
+  in-use files, `approved.sh` and its tests, with its own CI green; the
+  product's chart repository and the compositions repository check against a
+  pinned commit of it; one factory release reached it through a workflow
+  there that read GHCR and verified the signature, with no step of this
+  repository involved; this repository has no `approved/`, no `approve` job
+  and no reader of the list, and `make verify` is green; the docs and
+  ADR-012 no longer point at a list here.
+- **Why this exists:** the public list names Stakater's own images and
+  publishes what each product runs and where it does not comply; the owner
+  does not want two lists kept in step (2026-12-11).
+- **Also in it:** entries get a `kind` (image, Crossplane package, upstream
+  Helm chart pinned by its archive's SHA-256, with its licence), which
+  closes two gaps the product's chart-hardening standard found.
+- **For the owner to decide** (ADR-011 rev 2, rule 8 and open questions):
+  how Stakater's own artifacts are approved (every digest listed; by
+  repository and signer, recommended; or by repository alone); which read
+  credential consumers use; how often the list is updated from the registry.
+- **Human steps:** creating the private repository and its protection, the
+  read credential, access, and every merge.
+- **Not undone by it:** what was public stays in this repository's history;
+  rewriting history is not proposed.
+
 **Story L.1 — Rust as an image's main language, starting with Vector** ✅ *(done 2026-12-06: `vector:v0.63.0-1` published, on the approved list, SCO's entry moved (#265); re-test failure #266 open; PR #179; the Hermeto defect is worked around by the factory's patched Hermeto, ADR-003 decision 12 (#225, pin #236); approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
 *As the SCO team, I want Vector built from source by the factory, so that the
 collector of SCO's audit logs is hardened, scanned and proven like every
