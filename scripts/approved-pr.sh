@@ -7,8 +7,8 @@
 # <published-dir> holds one file per image the run published, each one line:
 # "<name> <digest> <tag>". Each is added with approved-add.sh on branch
 # APPROVED_BRANCH (default auto/approved):
-#   - while a pull request from that branch is open, on top of it, and the
-#     run's table is added to it as a comment;
+#   - while a pull request from that branch is open, on top of it with main
+#     merged in, and the run's table is added to it as a comment;
 #   - otherwise from main, and the pull request is opened. A branch left from
 #     a merged or closed pull request is replaced; a branch that no pull
 #     request has yet is another run's, a moment ahead, and is built on.
@@ -59,6 +59,12 @@ for attempt in 1 2 3 4 5; do
     base=$tip
   fi
   git -C "$work" checkout -q -f -B "$BRANCH" "$base"
+  # A reused branch takes in main: an image admitted since the branch was cut
+  # must be there, or the list's lint fails on the branch (run 48782274469).
+  if [ "$base" != "$main" ] && ! git -C "$work" merge -q --no-edit "$main" 2>/dev/null; then
+    git -C "$work" merge --abort
+    echo "::warning title=main not merged::$BRANCH conflicts with main; a person must resolve it on the pull request"
+  fi
   : >"$rows"
   names=""
   for f in "$PUBLISHED"/*; do
