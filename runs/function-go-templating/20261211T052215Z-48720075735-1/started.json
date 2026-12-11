@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796966535,
+  "image": "function-go-templating",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/function-go-templating@sha256:8f5b9e1c4d66f3bdfbbc61df85c03f5ac7e1265c08e21558465a4f512aaaa475",
+  "tag": "v0.13.3-1",
+  "commit": "b6cbcb618abb3bd02ae21808b7263b5dcdbae91d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48720075735"
+}
