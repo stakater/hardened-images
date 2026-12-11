@@ -38,6 +38,22 @@ build:
   # the root module with ../../.
   prefetch: '{"type": "gomod", "path": "cmd/acmesolver"}'
 
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net v0.60.0, found by the
+      CVE gate on this image's first build (2026-12-11); the same finding and
+      the same fix as its three siblings. A dependency-only patch to
+      cmd/acmesolver/go.mod raises it to v0.62.0, with the golang.org/x
+      modules it requires. Upstream's release-1.21 branch already carries
+      a fixed version (v0.64.0): drop this at v1.21.4.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.62.0
+      - golang.org/x/sys v0.48.0 -> v0.49.0
+      - golang.org/x/text v0.42.0 -> v0.43.0
+    upstreamPR: none needed; cert-manager release-1.21 already has golang.org/x/net v0.64.0 in cmd/acmesolver/go.mod (checked 2026-12-11), not yet released
+
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
