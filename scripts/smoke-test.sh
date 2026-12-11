@@ -66,6 +66,8 @@
 # where the cluster serves none of it, checking that itself). A CRD of one of
 # them, or of a subgroup, already on the cluster and not from an earlier run
 # of ours fails the run before anything is deployed (ADR-007 rev 6, rule 2).
+# So does one an earlier run of ours left that is still being deleted after
+# the sweep: a finalizer holds it, and a person must clear it.
 # Every run fails if a CRD appeared of a group the file does not list.
 # SMOKE_LEFTOVER_TIMEOUT  seconds to wait for deletions to finish (default 180)
 set -euo pipefail
@@ -335,6 +337,13 @@ crd_guard() {
   have=$(crds_in "$STATE/groups" <"$STATE/before" | cut -f2 |
     jq -r 'select(.metadata.labels["stakater.com/smoke-run"] == null) | .metadata.name' | paste -sd' ' -)
   [ -z "$have" ] || fail "this cluster already has $have, which $NAME's test installs (smoke/crd-groups.txt), and no earlier run of ours made it: a test never installs a CRD the cluster already has, and deleting it would delete every object of its kind (ADR-007 rev 6, rule 2). $NAME cannot be tested on this cluster and stays waived here (test.openshiftWaiver)"
+  # One of ours that the sweep could not remove: installing over a CRD that
+  # is being deleted tests nothing, and the software under test writes it
+  # again without our label (2026-12-10: provider-helm's, after which the
+  # check above failed every Crossplane image).
+  have=$(crds_in "$STATE/groups" <"$STATE/before" | cut -f2 |
+    jq -r "$HELD_JQ"'select(.metadata.deletionTimestamp != null) | "\(.metadata.name) (\(held))"' | paste -sd' ' -)
+  [ -z "$have" ] || fail "an earlier run of ours left a CRD that is still being deleted after the sweep: $have. $NAME's test installs CRDs of its group (smoke/crd-groups.txt), and a test never installs over a CRD that is going away: a finalizer holds it, and a person must clear it (scripts/cluster-hygiene.sh lists it; docs/testing.md, \"When a leftover is stuck deleting\")"
   echo "ok   - the cluster has no CRD of the groups this test installs ($(paste -sd' ' "$STATE/groups")), except from earlier runs of ours"
 }
 # Before the run: sweep what earlier runs left, then list the cluster. An
@@ -696,6 +705,15 @@ if [ -d "$DIR/functional" ]; then
     # it builds that deployment from the DeploymentRuntimeConfig the package
     # smoke test made (scripts/xpkg-smoke.sh). The stand-in goes there, with
     # Recreate, and Crossplane rolls the package pod itself.
+    # First, while the package still runs: delete what the functional test
+    # made of its kinds, so the package releases its finalizers. The stand-in
+    # never will (2026-12-10: a ProviderConfig left that way held its CRD and
+    # its namespace on OpenShift). The test makes them again below.
+    if held=$(crossplane_delete_resources "$NS" "$TIMEOUT"); then
+      echo "ok   - what the functional test made of the package's kinds was deleted while the package still ran, so it released its finalizers"
+    else
+      echo "note - the package did not release these within ${TIMEOUT}s of their deletion; the cleanup removes their finalizers: $held"
+    fi
     drc=$(kubectl get deploymentruntimeconfig.pkg.crossplane.io "xpkg-smoke-$NAME" -o json 2>/dev/null) ||
       fail "mutation: no DeploymentRuntimeConfig xpkg-smoke-$NAME to give the stand-in to"
     jq --arg ref "$REF" --arg mutant "$MUTANT" '

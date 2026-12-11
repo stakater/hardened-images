@@ -18,13 +18,19 @@
 #       scripts/hygiene-ours.txt; only if nothing else manages it (no OLM
 #       label, no ownerReferences, no Helm release whose namespace still
 #       exists). Named as ours but still serving or binding outside a smoke-*
-#       namespace, or a CRD whose group a live webhook checks: a person.
+#       namespace, or a CRD whose group a live webhook checks: a person. A
+#       CRD of such a group that something does manage is never removable,
+#       but it is listed, for a person, with who manages it: it fails the CRD
+#       guard of every image that installs its group (scripts/smoke-test.sh).
 #   (c) webhook configurations every webhook of which calls a Service that
 #       does not exist (the API server waits for it until it times out),
 #       whatever their name; partly dead, or managed by something: a person.
 # A CRD that would be removed is listed only after its custom resources are
 # counted: any outside a smoke-* namespace, any unmarked cluster-scoped one,
 # or a list that fails makes it "in use": a person.
+# A listed object that is being deleted and is still there says since when,
+# and which finalizers hold it: --apply cannot remove it if the controller
+# that would release them is gone (docs/testing.md).
 #
 # Never listed: the runner's own RBAC (runner_protected, lib.sh), what
 # scripts/leftovers-allowed.txt names, OpenShift's own objects (a name
@@ -105,8 +111,9 @@ jq -r -n \
   --slurpfile crd "$W/crd.json" --slurpfile mwc "$W/mwc.json" --slurpfile vwc "$W/vwc.json" \
   --slurpfile cr "$W/cr.json" --slurpfile crb "$W/crb.json" \
   --slurpfile groups "$W/groups.json" --slurpfile ours "$W/ours.json" --slurpfile allowed "$W/allowed.json" \
-  --slurpfile runner "$W/runner.json" --slurpfile ns "$W/ns.json" --slurpfile svc "$W/svc.json" '
+  --slurpfile runner "$W/runner.json" --slurpfile ns "$W/ns.json" --slurpfile svc "$W/svc.json" "$HELD_JQ"'
 def has($a; $x): any($a[]; . == $x);
+def stuck: if .metadata.deletionTimestamp then "; stuck deleting since \(.metadata.deletionTimestamp) (\(held))" else "" end;
 def kname: ((.kind // "") | ascii_downcase)
   + (if ((.apiVersion // "v1") | test("/")) then "." + (.apiVersion | sub("/[^/]*$"; "")) else "" end)
   + "/" + .metadata.name;
@@ -129,7 +136,7 @@ def pattern: kname as $n | first($ours[0][] | select(.re as $re | $n | test($re)
 def order: kname | if test("^(mutating|validating)webhookconfiguration\\.") then 1
   elif test("^customresourcedefinition\\.") then 2
   elif test("^clusterrole(binding)?\\.") then 3 else 4 end;
-def line($status; $why; $crd): [order, $status, kname, $why, $crd] | @tsv;
+def line($status; $why; $crd): [order, $status, kname, $why + stuck, $crd] | @tsv;
 
 # (a) labelled as a test of ours.
 ([$labelled[0].items[], $owned[0].items[]] | unique_by(kname)
@@ -162,9 +169,10 @@ def line($status; $why; $crd): [order, $status, kname, $why, $crd] | @tsv;
 | ($crd[0].items | map(select(never | not)) | map(. as $c
     | (.metadata.name | sub("^[^.]*\\."; "")) as $g
     | if has($minenames; kname) then { c: $c, s: "remove", why: by_run, crd: "crd" }
-      elif foreign or manager then empty
+      elif foreign then empty
       else ([$groups[0][] | . as $e | select($e.group == $g or ($g | endswith("." + $e.group))) | .image] | unique) as $imgs
         | if ($imgs | length) == 0 then empty
+          elif manager then { c: $c, s: "person", why: "an unmarked CRD of a group the tests of \($imgs | join(", ")) install (smoke/crd-groups.txt), which fails their CRD guard, but \(manager): not removed, needs a person", crd: "" }
           elif has($livegroups; $g) then { c: $c, s: "person", why: "an unmarked CRD of a group our tests install, but the live webhook configuration \([$livehooks[] | select(has(.g; $g)) | .n] | join(", ")) checks its group: needs a person", crd: "" }
           else { c: $c, s: "remove", why: "an unmarked CRD of a group the tests of \($imgs | join(", ")) install (smoke/crd-groups.txt); nothing else manages it", crd: "crd" } end
       end)) as $crdv

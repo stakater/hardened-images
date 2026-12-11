@@ -2167,16 +2167,29 @@ case "$*" in
     [ -z "${STUB_SWEEP_WARN:-}" ] || echo 'Warning: v1 ComponentStatus is deprecated in v1.19+' >&2
     printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
+  # One object the sweep deleted: itself if it is still there (STUB_STUCK, a
+  # List of what is stuck deleting), nothing if it is gone; STUB_KIND_GONE: an
+  # object whose kind went with its CRD.
+  'get '*' --ignore-not-found -o json')
+    case "$2" in "${STUB_KIND_GONE:-none}"/*)
+      echo "error: the server doesn't have a resource type \"${2%%/*}\"" >&2
+      exit 1
+      ;;
+    esac
+    [ -z "${STUB_STUCK:-}" ] || jq --arg n "${2#*/}" '.items[] | select(.metadata.name == $n)' <<<"$STUB_STUCK"
+    ;;
   'get namespaces,'*' -o json')
     # The first listing is before the run, every later one after it. One
-    # object per line: its kubectl name, then its labels as key=value. Its
+    # object per line: its kubectl name, then its labels as key=value, and
+    # "@deleting" for one that is being deleted and held by a finalizer. Its
     # resourceVersion and status differ on every listing, as on a cluster.
     if [ -e "$KLOG.listed" ]; then objs=${STUB_AFTER:-}; else objs=${STUB_BEFORE:-}; fi
     touch "$KLOG.listed"
     printf '%s\n' "$objs" | jq -R 'select(. != "") | split(" ") as $f | ($f[0] | split("/")) as [$k, $n] | ($k | index(".")) as $i
       | { apiVersion: (if $i then $k[$i + 1:] + "/v1" else "v1" end), kind: (if $i then $k[:$i] else $k end),
           metadata: ({ name: $n, uid: "uid-\($f[0])", resourceVersion: "\(now)" }
-            + if ($f | length) > 1 then { labels: ($f[1:] | map(split("=") | { key: .[0], value: .[1] }) | from_entries) } else {} end),
+            + (if ($f | index("@deleting")) then { deletionTimestamp: "2026-12-10T17:26:00Z", finalizers: ["customresourcecleanup.apiextensions.k8s.io"] } else {} end)
+            + (($f[1:] | map(select(. != "@deleting"))) as $l | if ($l | length) > 0 then { labels: ($l | map(split("=") | { key: .[0], value: .[1] }) | from_entries) } else {} end)),
           status: { observed: now } }' | jq -s '{ apiVersion: "v1", kind: "List", items: . }'
     ;;
   *' -l stakater.com/smoke-run='*' -o name'*) printf '%s' "${STUB_RUN_OBJS:-}" ;;
@@ -2316,6 +2329,37 @@ sweep_ignores_warnings() {
     ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
 }
 expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
+# 2026-12-10: a CRD and two namespaces held by a finalizer whose controller was
+# gone were printed as "swept" by every run for a day (retest run 48482747226,
+# janitor run 48706173524) and never went. The sweep waits for its deletes
+# (SMOKE_SWEEP_TIMEOUT) and says what is still there, with its finalizers.
+HELM_CRD=customresourcedefinition.apiextensions.k8s.io/providerconfigs.helm.m.crossplane.io
+STUCK_CRD='{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"providerconfigs.helm.m.crossplane.io","deletionTimestamp":"2026-12-10T17:26:00Z","finalizers":["customresourcecleanup.apiextensions.k8s.io"]},"status":{"conditions":[{"type":"Terminating","status":"True","message":"could not confirm zero CustomResources remaining: timed out waiting for the condition"}]}}'
+STUCK_NS='{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"smoke-provider-helm-1","deletionTimestamp":"2026-12-10T17:26:00Z"},"spec":{"finalizers":["kubernetes"]},"status":{"conditions":[{"type":"NamespaceFinalizersRemaining","status":"True","message":"Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances"},{"type":"NamespaceDeletionDiscoveryFailure","status":"False","message":"All resources successfully discovered"}]}}'
+sweep_stuck() {
+  local out
+  : >"$FN/sweep-stuck.log"
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-stuck.log" SMOKE_SWEEP_TIMEOUT=0 \
+    STUB_SWEEP="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-old' "$HELM_CRD")" STUB_NAMESPACES='namespace/smoke-provider-helm-1' \
+    STUB_STUCK="{\"apiVersion\":\"v1\",\"kind\":\"List\",\"items\":[$STUCK_CRD,$STUCK_NS]}" scripts/smoke-sweep.sh 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  printf '%s\n' "$out" # shown only if the case fails
+  grep -qF "still terminating - $HELM_CRD (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining" <<<"$out" &&
+    grep -qF 'still terminating - namespace/smoke-provider-helm-1 (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' <<<"$out" &&
+    grep -qxF 'swept - clusterrole.rbac.authorization.k8s.io/smoke-old' <<<"$out" &&
+    ! grep -qE '^swept - .*(providerconfigs|smoke-provider-helm)' <<<"$out" &&
+    grep -qxF 'smoke-sweep: 1 object(s) left by earlier runs removed, 2 still terminating (a finalizer holds each: a person must clear them)' <<<"$out"
+}
+expect_pass "smoke-sweep: an object still there after its delete is 'still terminating', with its finalizers, not 'swept'" sweep_stuck
+sweep_kind_gone() { # a labelled custom resource whose CRD the same sweep removed
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-kind.log" SMOKE_SWEEP_TIMEOUT=0 STUB_KIND_GONE=provider.pkg.crossplane.io \
+    STUB_SWEEP='provider.pkg.crossplane.io/provider-helm' scripts/smoke-sweep.sh 2>&1) || return 1
+  grep -qxF 'swept - provider.pkg.crossplane.io/provider-helm' <<<"$out"
+}
+expect_pass "smoke-sweep: an object whose kind went with its CRD is gone, not an error" sweep_kind_gone
 expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
 # The allow-list: every line says why.
@@ -2347,6 +2391,8 @@ echo "kubectl $*" >>"$XLOG"
 case "$*" in
   "get crd providers.pkg.crossplane.io"*) [ "${XP_FORBIDDEN:-}" ] && { echo forbidden; exit 1; }; [ "${XP_CRD:-}" ] && echo customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io ;;
   *"get configmap"*) [ "${XP_OWNED:-}" ] || exit 1 ;;
+  "get crd -o json") [ "${XP_PKG_CRD:-}" ] && printf '%s' '{"items":[{"metadata":{"name":"providerconfigs.helm.m.crossplane.io","ownerReferences":[{"kind":"ProviderRevision","name":"provider-helm-abc"}]}},{"metadata":{"name":"providers.pkg.crossplane.io"}}]}' ;;
+  "get providerconfigs.helm.m.crossplane.io -A -o json") printf '%s' '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1","finalizers":["in-use.crossplane.io"]}}]}' ;;
   "get crd -o name") printf 'customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io\ncustomresourcedefinition.apiextensions.k8s.io/other.example.com\n' ;;
   "get validatingwebhookconfigurations"*) printf 'validatingwebhookconfiguration.admissionregistration.k8s.io/crossplane-no-usages\nvalidatingwebhookconfiguration.admissionregistration.k8s.io/other\n' ;;
 esac
@@ -2367,6 +2413,36 @@ xp_removes_own() {
     ! grep -q 'other' "$XP/log"
 }
 expect_pass "crossplane_remove: removes the packages, then its own CRDs and webhook configuration, nothing else" xp_removes_own
+# 2026-12-10 (retest run 48482747226, provider-helm and provider-keycloak): a
+# provider's functional test leaves a ProviderConfig, which carries the
+# provider's finalizer; by cleanup the provider no longer runs (the mutation
+# check replaced it), so the ProviderConfig, its CRD and the namespace stayed
+# "Terminating" for good. The packages' custom resources go first, and a
+# finalizer nobody is left to release is removed.
+xp_custom_resources_first() {
+  xp XP_OWNED=1 XP_PKG_CRD=1 >/dev/null 2>&1 || return 1
+  local del patch pkgs
+  del=$(grep -n 'kubectl delete providerconfigs.helm.m.crossplane.io --all -A' "$XP/log" | cut -d: -f1)
+  patch=$(grep -n 'kubectl patch providerconfig.helm.m.crossplane.io/in-cluster -n smoke-1 --type=merge -p {"metadata":{"finalizers":null}}' "$XP/log" | cut -d: -f1)
+  pkgs=$(grep -n 'kubectl delete .*providers.pkg.crossplane.io.* --all' "$XP/log" | cut -d: -f1)
+  [ -n "$del" ] && [ -n "$patch" ] && [ -n "$pkgs" ] && [ "$del" -lt "$patch" ] && [ "$patch" -lt "$pkgs" ] || {
+    cat "$XP/log"
+    return 1
+  }
+}
+expect_pass "crossplane_remove: the packages' custom resources are deleted first, and a finalizer nobody is left to release is removed, before the packages go" xp_custom_resources_first
+xp_revisions_before_uninstall() {
+  xp XP_OWNED=1 >/dev/null 2>&1 || return 1
+  local pkgs revs helm
+  pkgs=$(grep -n 'kubectl delete .*providers.pkg.crossplane.io.* --all' "$XP/log" | head -n 1 | cut -d: -f1)
+  revs=$(grep -n 'kubectl delete providerrevisions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io,configurationrevisions.pkg.crossplane.io --all' "$XP/log" | cut -d: -f1)
+  helm=$(grep -n '^helm uninstall' "$XP/log" | cut -d: -f1)
+  cat "$XP/log" # shown only if the case fails
+  [ -n "$pkgs" ] && [ -n "$revs" ] && [ -n "$helm" ] && [ "$pkgs" -lt "$revs" ] && [ "$revs" -lt "$helm" ]
+}
+expect_pass "crossplane_remove: the packages' revisions are deleted, and waited for, before Crossplane is uninstalled" xp_revisions_before_uninstall
+xp_no_package_crds() { xp XP_OWNED=1 >/dev/null 2>&1 && ! grep -q 'patch' "$XP/log"; }
+expect_pass "crossplane_remove: with no package CRDs, nothing is patched" xp_no_package_crds
 xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'helm uninstall rel' "$XP/log"; }
 expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
 expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
@@ -2513,6 +2589,15 @@ r2_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-have.log"; }
 expect_pass "rule 2: ... and nothing is deployed" r2_nothing_deployed
 expect_pass "rule 2: a CRD of a declared group from an earlier run of ours (its label) is not refused" \
   crd_smoke "$FN/r2-ours.log" STUB_BEFORE="$CM_CRD stakater.com/smoke-run=smoke-old-1" STUB_AFTER="$CM_CRD stakater.com/smoke-run=smoke-old-1"
+# 2026-12-10 (retest run 48482747226, attempt 2): provider-helm's CRD from the
+# run before was held by a finalizer; the next provider-helm run was let
+# through (the CRD carried our label), Crossplane wrote the CRD again without
+# the label, and from then on every Crossplane image failed the guard above.
+expect_fail "rule 2: a CRD of a declared group that an earlier run of ours left and that is still being deleted fails the run, with its finalizers" \
+  "still being deleted.*challenges.acme.cert-manager.io \(finalizers: customresourcecleanup.apiextensions.k8s.io\).*crd-groups.txt" \
+  crd_smoke "$FN/r2-stuck.log" STUB_BEFORE="$CM_CRD stakater.com/smoke-run=smoke-old-1 @deleting" STUB_AFTER="$CM_CRD stakater.com/smoke-run=smoke-old-1 @deleting"
+r2_stuck_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-stuck.log"; }
+expect_pass "rule 2: ... and nothing is deployed" r2_stuck_nothing_deployed
 expect_pass "rule 2: a group the deploy installs only where unserved is not refused when present" \
   crd_smoke "$FN/r2-unserved.log" STUB_BEFORE='customresourcedefinition.apiextensions.k8s.io/gateways.gateway.networking.k8s.io' \
   STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/gateways.gateway.networking.k8s.io'
@@ -2666,12 +2751,23 @@ CRB_=clusterrolebinding.rbac.authorization.k8s.io
 expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
 hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
 expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
-hy_olm() { hygiene && hy_absent "$CRD_/certificates.cert-manager.io"; }
-expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is left alone" hy_olm
+# 2026-12-10 (cluster-hygiene run 48642401235): a CRD of a group our tests
+# install that something manages was left out of the list without a word,
+# while it failed every Crossplane image's CRD guard. It is never removable,
+# but it is listed, for a person, with who manages it.
+hy_olm() { hygiene && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
+expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is never removable: listed for a person, with the reason" hy_olm
 hy_other_managers() {
-  hygiene && hy_absent "$CRD_/providers.pkg.crossplane.io" && hy_absent "$CRD_/compositions.apiextensions.crossplane.io"
+  hygiene && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
+    hy_line person "$CRD_/compositions.apiextensions.crossplane.io" && grep -q 'compositions.apiextensions.crossplane.io: .*Helm release crossplane in namespace crossplane-system' "$HY/out"
 }
-expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is left alone" hy_other_managers
+expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is never removable: listed for a person, with the reason" hy_other_managers
+hy_stuck_deleting() {
+  hygiene && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
+    grep -q 'providerconfigs.helm.m.crossplane.io: .*owned by ProviderRevision provider-helm-abc: not removed.*stuck deleting since 2026-12-10T17:26:00Z (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining' "$HY/out" &&
+    grep -q 'namespace/smoke-x-1: .*stuck deleting since 2026-12-10T17:26:00Z (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' "$HY/out"
+}
+expect_pass "cluster-hygiene: an object that is being deleted and still there says since when, and which finalizers hold it" hy_stuck_deleting
 hy_not_ours() {
   hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
     hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
@@ -3383,7 +3479,12 @@ FT="$TMP/functional"
 mkdir -p "$FT/bin"
 cat >"$FT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${STUB_KLOG:-}" ] || echo "$*" >>"$STUB_KLOG"
 case "$*" in
+  # A Crossplane package's CRD, and (STUB_PKG_HELD) a custom resource of it
+  # that is still there after its delete.
+  'get crd -o json') [ -z "${STUB_PKG_CRD:-}" ] || printf '{"items":[{"metadata":{"name":"providerconfigs.helm.m.crossplane.io","ownerReferences":[{"kind":"ProviderRevision","name":"provider-helm-abc"}]}}]}' ;;
+  'get providerconfigs.helm.m.crossplane.io -A -o json') [ -z "${STUB_PKG_HELD:-}" ] || printf '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1"}}]}' ;;
   'auth can-i create '*)
     echo no
     exit 1
@@ -3408,7 +3509,9 @@ case "$*" in
 esac
 exit 0
 STUB
-chmod +x "$FT/bin/kubectl"
+# Never a real helm: the cleanup of a Crossplane package uninstalls a release.
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FT/bin/helm"
+chmod +x "$FT/bin/kubectl" "$FT/bin/helm"
 # ft_image <case> [test.sh body]: the good fixture, optionally with a functional test
 ft_image() {
   local dir="$FT/$1/image-good"
@@ -3585,6 +3688,30 @@ xpkg_replaced() {
     jq -e '.spec.deploymentTemplate.spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .spec.deploymentTemplate.spec.strategy == {"type":"Recreate"}' "$FT/xpkg-replaced.json" >/dev/null
 }
 expect_pass "mutation: for a Crossplane package the stand-in goes into its DeploymentRuntimeConfig, with Recreate" xpkg_replaced "$d"
+# 2026-12-10, confirmed by the cluster's admin on 2026-12-11: each provider's
+# test left a ProviderConfig with the finalizer in-use.crossplane.io, which
+# only the running provider releases; the stand-in, and then the cleanup,
+# removed the provider first. What the test made goes while the package runs.
+xpkg_resources_first() {
+  local out del swap
+  : >"$FT/xpkg-order.log"
+  out=$(STUB_PKG_CRD=1 STUB_KLOG="$FT/xpkg-order.log" xsmoke "$1" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  del=$(grep -n '^delete providerconfigs.helm.m.crossplane.io --all -A' "$FT/xpkg-order.log" | head -n 1 | cut -d: -f1)
+  swap=$(grep -n '^replace -f -' "$FT/xpkg-order.log" | head -n 1 | cut -d: -f1)
+  printf '%s\n' "$out" "delete at line ${del:-none}, stand-in at line ${swap:-none}" # shown only if the case fails
+  [ -n "$del" ] && [ -n "$swap" ] && [ "$del" -lt "$swap" ] && ! grep -q '^patch ' "$FT/xpkg-order.log" &&
+    grep -q "^ok   - what the functional test made of the package's kinds was deleted while the package still ran" <<<"$out"
+}
+expect_pass "mutation: for a Crossplane package, what the test made of its kinds is deleted while the package still runs, before the stand-in; no finalizer is removed" xpkg_resources_first "$d"
+xpkg_resources_held() {
+  local out
+  out=$(STUB_PKG_CRD=1 STUB_PKG_HELD=1 xsmoke "$1" 2>&1) || return 1
+  grep -q '^note - the package did not release these .*providerconfig.helm.m.crossplane.io/in-cluster' <<<"$out"
+}
+expect_pass "mutation: ... and what the package does not release is named" xpkg_resources_held "$d"
 expect_fail "mutation: a Crossplane package with no DeploymentRuntimeConfig to change fails, it is not skipped" "no DeploymentRuntimeConfig" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f xsmoke); FT='$FT'; xsmoke '$d'"
 d=$(ft_deploy deploy-cleanup 'exit 0') && printf '#!/usr/bin/env bash\necho cleaned > "%s/cleanup-ran"\n' "$FT" >"$d/smoke/cleanup.sh" && chmod +x "$d/smoke/cleanup.sh" && rm -f "$FT/cleanup-ran"
