@@ -48,6 +48,7 @@ status, image names or version numbers here; they go stale.
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
+| How an upstream Helm chart is hardened (`kind: chart`), and how far that is built | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
@@ -56,7 +57,7 @@ status, image names or version numbers here; they go stale.
 2. `docs/method.md` — how we work: story → plan → red → green → verify → audit.
 3. `docs/roadmap.md` — the stories and their lifecycle state.
 4. `docs/adr/` — the decisions. ADR-001 is how we record them; ADR-002 is the
-   umbrella; 003–011 are its parts. Check each ADR's status line.
+   umbrella; 003–012 are its parts. Check each ADR's status line.
 5. `docs/references.md` — the prior art each decision copies.
 
 ## Workflow (the short form of `docs/method.md`)
