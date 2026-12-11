@@ -31,6 +31,20 @@
       "status": "under_investigation",
       "x-stakater-expires": "2026-12-25T00:00:00Z",
       "x-stakater-owner": "name@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-0000-00003"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/EXAMPLE?tag=v1.2.3-1"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "What is affected and what fixes it; why it cannot be fixed today; what to do when the fix exists. Accepted by the owner on <date> (<ticket>). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 \u00a76).",
+      "x-stakater-expires": "2026-12-25T00:00:00Z",
+      "x-stakater-owner": "name@stakater.com"
     }
   ]
 }

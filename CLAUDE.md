@@ -110,9 +110,12 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    commitment; all four admission conditions must hold (ADR-002 rule 1).
 6. **No invention.** A new pattern needs a reference in `docs/references.md`, or
    an ADR that names the missing reference as a risk (ADR-002 rule 7).
-7. **CVE exceptions are OpenVEX statements**, never scanner ignore files.
-   Temporary ones expire within 30 days; `not_affected` ones are re-validated
-   on every upstream bump (ADR-008).
+7. **CVE exceptions are OpenVEX statements**, never committed scanner ignore
+   files. `not_affected` ones are re-validated on every upstream bump.
+   Temporary ones (`affected`, `under_investigation`) ship a known
+   vulnerability: the owner named in the statement accepts it, it expires
+   within 30 days, and the gate sets it aside itself, per run, and names it
+   (ADR-008 §6).
 8. **Claims match evidence.** Do not claim SLSA L3, FIPS, "certified" or
    "verified" for anything the pipeline has not actually produced (ADR-007,
    ADR-008).
@@ -251,7 +254,7 @@ scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
 scripts/check-hygiene.sh       checks every image must pass: numeric user, entrypoint, safe PATH, no password hashes, no setuid files beyond the base's, no build leftovers
 scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
-scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions
+scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network

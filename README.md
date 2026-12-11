@@ -7,7 +7,7 @@ Hardened images of the upstream open-source software that Stakater products (MTO
 "Hardened" has no standard definition, so this is ours. Every image published from this repository:
 
 - is **rebuilt from source** at a pinned upstream commit, with the network off during the build, on a digest-pinned Red Hat UBI base, or on Red Hat's hardened image of the same product when the image is that product plus our additions (`valkey`; ADR-003, ADR-004);
-- has **no fixable critical or high vulnerability** according to two scanners, trivy and grype, or a dated, reviewed exception (ADR-008);
+- has **no fixable critical or high vulnerability** according to two scanners, trivy and grype, or a dated exception that its named owner accepted and that runs out within 30 days; such an image ships a known vulnerability until then (ADR-008 §6);
 - **runs as a non-root, arbitrary user** with a read-only root filesystem, no capabilities and no route to the internet, and passes its smoke test that way under restricted pod security (on kind; not yet on OpenShift);
 - passes **checks applied to every image**: a numeric user, a safe `PATH`, no password hashes, no setuid files beyond the base image's, nothing left behind by the build, the pinned version, a clean stop when asked (ADR-010);
 - **does its job**: a functional test of what it is for, with a control, or a dated waiver that runs out within 30 days (ADR-010);
@@ -398,7 +398,7 @@ On a pull request, per image:
 4. **Build** with `--network=none`, for `linux/amd64`.
 5. **Test** the image: labels follow the label policy (ADR-009) and match `image.yaml`, `/licenses` is populated, non-root, starts as an arbitrary UID.
 6. **Smoke test**: run it as a pod on a throwaway local cluster that enforces restricted pod security, with an arbitrary UID, a read-only root filesystem and no capabilities. It must become Ready, answer on its declared port and path, and not restart. If the image ships a **functional test** (`images/<name>/functional/test.sh`), that runs next, against the running image: it tests what the image does, not just that it starts.
-7. **Scan**: syft SBOM of the image, Hermeto SBOM of the inputs, trivy gate on fixable CRITICAL and HIGH.
+7. **Scan**: syft SBOM of the image, Hermeto SBOM of the inputs, trivy and grype gate on fixable CRITICAL and HIGH. An unexpired temporary exception in the image's VEX file is set aside by the gate itself and named in its log (ADR-008 §6).
 8. **Preflight dry run**: Red Hat's certification checks against a throwaway local registry. Nothing is submitted.
 
 Three separate jobs prove the checks can fail: a build step cannot reach the network (`make test-hermetic`), the smoke test rejects an image that writes to its root filesystem or never serves (`make test-smoke`), and the CVE gate fails an image whose compiled-in sources list holds a vulnerable zlib (`make test-gate`, ADR-008 rev 4).
@@ -511,6 +511,7 @@ Still unverified:
 - [ ] That OpenCost does its job. It has no functional test: producing cost data needs real metrics, which is story P.3. Reloader has one (a ConfigMap change rolls the workload, an unrelated one does not), so far run only on a local cluster, not on OpenShift.
 - [ ] That a Red Hat-hosted image pulls from `registry.connect.redhat.com` once published. The pipeline's part ran on 2026-11-27 (login, copy by digest, signing, submission); publication waits on export approval.
 - [x] `cosign verify` and `cosign verify-attestation` against published images from outside CI (2026-11-28, cosign 3.1.5): pass for seven images; cosign 2.6.1 cannot see the signatures.
-- [ ] trivy applies an OpenVEX file passed with `--vex` (marked experimental in trivy 0.76). No image has a VEX file yet, so this path has not run.
+- [ ] trivy applies an OpenVEX file passed with `--vex` (marked experimental in trivy 0.76). `valkey` has had a VEX file since 2026-12-10, and trivy 0.76.2 and grype v0.122.1 ran with it without rejecting it, but it holds only an `affected` statement, which no scanner applies: the gate sets it aside itself (ADR-008 rev 5). A `not_affected` statement applied by a scanner on a real image has not run.
+- [ ] That a temporary CVE exception is visible wherever the image is shown. Today it is in the VEX file and the build log only: the catalogue site, the daily re-scan and the signed evidence do not show it, and its expiry is checked only when the image is built (ADR-008 §6, known limits).
 - [ ] Renovate keeps current: the UBI and toolchain digests, the upstream tag and commit (in `image.yaml` and the Containerfile together), and the tool images in `tools.env`. The config validates, but the Renovate app has not run on this repo.
 - [ ] OpenCost's outbound TLS to cloud pricing APIs works in a cluster. The CA bundle is present; no request has been made.
