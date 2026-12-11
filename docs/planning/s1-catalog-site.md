@@ -61,18 +61,49 @@ render it in the browser.
     after the owner asked for more detail, with Red Hat's image pages as the
     model): its container configuration and size (crane); whether its signature
     verifies and its two signed SBOMs, verified and unpacked (cosign, now
-    pinned in `tools.env`); and a scan of every severity (trivy). These go to
+    pinned in `tools.env`); and a scan of every severity (trivy and grype,
+    below). These go to
     `details/<name>.json` and `sbom/<name>.<kind>.spdx.json`. The scan shown is
     wider than the build gate, which refuses fixable critical and high only:
     the site shows every finding, fixable or not, and says which is which.
-  - which scanner (changed 2026-12-11, Jira SA-10230): trivy, and where
-    trivy's output has no operating-system package result (a Red Hat Hardened
-    Images base such as `hi/valkey`: trivy logs "Unsupported os" and reports
-    nothing), grype scans the image, as it does the ones in
-    `site/external.json`; what trivy did read (the compiled-in sources list)
-    is kept, and the scan names the scanners. The test is what trivy says it
-    read, not the base's name. If neither scanner reads the packages the scan
-    is `not-assessed`, with no numbers.
+  - which scanner (changed twice on 2026-12-11, Jira SA-10230; the second
+    time on the owner's word, "scan all images with both scanners"): **both
+    of the build gate's scanners, trivy and grype, for every image**, and for
+    the images in `site/external.json`. Before, the site used trivy and fell
+    back to grype only where trivy read no operating-system packages, so it
+    said "No fixable critical or high" for releases the gate was refusing to
+    rebuild (grype called two openssl-libs CVEs in the UBI base fixable,
+    trivy did not). The two results are merged the way the gate decides
+    (ADR-008 decision 4: either scanner fails it):
+    - one finding per vulnerability and package (the name without regard to
+      case). The vulnerability is the scanner's own id; an id that is not a
+      CVE (a GHSA) becomes the CVE grype relates it to, and the other ids are
+      kept as `aliases`. trivy lists no aliases. Not merged: one vulnerability
+      under two ids neither scanner relates, and one package under two names;
+      those show as two findings, which can only over-count;
+    - `fixed`: fixable if **either** scanner says a fix exists; `fixableBy`
+      says which;
+    - `severity`: the higher of the two;
+    - `by`: which scanner reported it;
+    - `scanners`: each with its version and a state: `read` (it read the
+      operating-system packages: trivy has an `os-pkgs` result, grype names a
+      distribution), `no-os` (it ran and did not: trivy on a Red Hat Hardened
+      Images base such as `hi/valkey`, where it logs "Unsupported os"),
+      `failed` (it gave no result). The test is what the scanner says it
+      read, not the base's name. Read by neither: `not-assessed`, no numbers.
+      No result from either: `unknown`;
+    - `byScanner`: what each scanner counted alone, at its own severities, so
+      a disagreement shows in `catalog.json`;
+    - `grypeSources`, only for an image with compiled-in sources (ADR-008 rev
+      4): whether grype was given the list the image carries at
+      `/usr/share/<name>/sources.spdx.json`, as the gate gives it. It is taken
+      out of the published image with `crane export`; nothing is rebuilt.
+    grype's database is fetched once per generation and the two scanners run
+    side by side for each image. The pages say "No fixable critical or high"
+    only when `fixableCriticalHigh` is 0, no scanner is `failed`,
+    `grypeSources` is not false, and there is no temporary exception.
+    ⚠️ The scan does not use the image's VEX file: a `not_affected` finding is
+    counted on the page, and listed beside it as an exception.
   - `images/<name>/vex.openvex.json`, at the commit the site is generated
     from (added 2026-12-11, ADR-008 decision 6): the image's exceptions, in
     `catalog.json` and `details/<name>.json`: vulnerability, status, whether
@@ -116,13 +147,21 @@ render it in the browser.
 - offline, an image's scan, SBOM and signature are "unknown" with no counts and
   no package list: an unread scan must never look like a clean one;
 - a malformed `image.yaml` fails the script; it does not skip the image.
-- with a stub engine for crane, trivy and grype (2026-12-11): an image whose
-  OS packages trivy reads is scanned with trivy alone; one it cannot read is
-  scanned with grype and is not zero; one neither reads is `not-assessed` with
+- with a stub engine for crane, trivy and grype (2026-12-11): every image is
+  sent to both scanners and grype's database is fetched once; a finding is
+  fixable if either scanner says so, has the higher severity, is one finding
+  per vulnerability and package, and names who found it; a GHSA id grype
+  relates to a CVE is trivy's finding under that CVE; grype is given the
+  compiled-in sources list, and it is said when it could not be; a scanner
+  that did not run is named and the result is not complete; an image trivy
+  cannot read is assessed from grype and says so; one neither reads is `not-assessed` with
   no counts; an image with a VEX file has its exceptions, without the owner's
   address, one without has none, and an unreadable file fails;
 - in `site/app.js`, every line that says "No fixable critical or high" asks
-  `clean()`, which is false with a temporary exception or a fixable finding.
+  `clean()`, which is false with a temporary exception or a fixable finding,
+  and (text test) asks `allRan()`: no scanner failed and grype had the
+  sources list; the findings table has a "Found by" column; "Scan it
+  yourself" gives both of the gate's commands.
 - The pages are static; `make verify` lints the workflow and the script. The
   pages themselves are checked by hand against the generated data, stated in
   the pull request.
