@@ -191,8 +191,58 @@ crossplane_claim() {
   kubectl -n "$1" create configmap "$CROSSPLANE_OWNER" >/dev/null
 }
 
+# HELD_JQ: jq definition shared by the sweep, the CRD guard and
+# cluster-hygiene. held: input an object that is being deleted and is still
+# there; what holds it: its finalizers, and what the cluster says it is
+# waiting for (a namespace names the finalizers of its content, a CRD says
+# its custom resources are not gone). Names and counts only.
+# shellcheck disable=SC2016,SC2034 # jq source, not shell; used by the scripts that source this
+HELD_JQ='
+def held:
+  "finalizers: " + (([.metadata.finalizers[]?, .spec.finalizers[]?] | join(", ")) as $f | if $f == "" then "none" else $f end)
+  + ([.status.conditions[]? | select(.status == "True" and (.type | test("Terminating|Remaining|Failure"))) | .message // empty]
+     | if length > 0 then "; " + join("; ") else "" end);
+'
+
+# crossplane_delete_resources <namespace> <seconds> [force]: if <namespace>
+# owns Crossplane, delete every custom resource of the CRDs its packages
+# installed (a provider's ProviderConfigs and managed resources, the
+# namespaced ".m." kinds too) and wait up to <seconds> for them to go. A
+# provider puts its finalizer on them (in-use.crossplane.io on a
+# ProviderConfig) and only the running provider releases it: removed first,
+# the provider left a ProviderConfig that held its CRD and its namespace
+# "Terminating" for good (2026-12-10, provider-helm and provider-keycloak on
+# OpenShift; the cluster's admin removed the finalizers by hand). So
+# scripts/smoke-test.sh calls this while the package still runs, before the
+# mutation check replaces it. Prints what is still there and returns 1; with
+# force (the cleanup, when nothing is left to release them: the run failed
+# early, or the stand-in runs) their finalizers are removed instead. They are
+# this run's own objects, of CRDs this run's Crossplane installed.
+crossplane_delete_resources() {
+  local crds left obj objns
+  kubectl -n "$1" get configmap "$CROSSPLANE_OWNER" >/dev/null 2>&1 || return 0
+  crds=$(kubectl get crd -o json 2>/dev/null | jq -r '[.items[]
+    | select(any(.metadata.ownerReferences[]?; .kind | test("^(Provider|Function|Configuration)Revision$")))
+    | .metadata.name] | join(",")' 2>/dev/null || true)
+  [ -n "$crds" ] || return 0
+  kubectl delete "$crds" --all -A --ignore-not-found --timeout="${2}s" >/dev/null 2>&1 || true
+  left=$(kubectl get "$crds" -A -o json 2>/dev/null |
+    jq -r '.items[] | [((.kind | ascii_downcase) + "." + (.apiVersion | sub("/[^/]*$"; "")) + "/" + .metadata.name), (.metadata.namespace // "")] | @tsv' 2>/dev/null || true)
+  [ -n "$left" ] || return 0
+  if [ "${3:-}" != force ]; then
+    printf '%s\n' "$left" | cut -f1 | paste -sd' ' -
+    return 1
+  fi
+  while IFS=$'\t' read -r obj objns; do
+    # shellcheck disable=SC2086 # -n <namespace>, or nothing for a cluster-scoped one
+    kubectl patch "$obj" ${objns:+-n "$objns"} --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null 2>&1 || true
+  done <<<"$left"
+}
+
 # crossplane_remove <namespace> <helm release> <timeout seconds>: uninstall the
-# release. If <namespace> owns Crossplane, first delete every package and
+# release. If <namespace> owns Crossplane, first delete what is left of the
+# packages' custom resources (crossplane_delete_resources, with force), then
+# every package and
 # composite definition while Crossplane still runs (their finalizers are its
 # to release, and their CRDs go with them); after the uninstall, delete
 # Crossplane's own CRDs (their objects go with them) and the webhook
@@ -202,6 +252,7 @@ crossplane_remove() {
   local ns=$1 release=$2 timeout=$3 owned=""
   kubectl -n "$ns" get configmap "$CROSSPLANE_OWNER" >/dev/null 2>&1 && owned=1
   if [ -n "$owned" ]; then
+    crossplane_delete_resources "$ns" 20 force
     kubectl delete compositeresourcedefinitions.apiextensions.crossplane.io,providers.pkg.crossplane.io,functions.pkg.crossplane.io,configurations.pkg.crossplane.io \
       --all --timeout="$((timeout * 2))s" >/dev/null 2>&1 || true
   fi

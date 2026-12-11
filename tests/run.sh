@@ -2167,8 +2167,17 @@ case "$*" in
     [ -z "${STUB_SWEEP_WARN:-}" ] || echo 'Warning: v1 ComponentStatus is deprecated in v1.19+' >&2
     printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
-  # What the sweep deleted and is still there (stuck deleting), as JSON.
-  'get '*' --ignore-not-found -o json') printf '%s' "${STUB_STUCK:-}" ;;
+  # One object the sweep deleted: itself if it is still there (STUB_STUCK, a
+  # List of what is stuck deleting), nothing if it is gone; STUB_KIND_GONE: an
+  # object whose kind went with its CRD.
+  'get '*' --ignore-not-found -o json')
+    case "$2" in "${STUB_KIND_GONE:-none}"/*)
+      echo "error: the server doesn't have a resource type \"${2%%/*}\"" >&2
+      exit 1
+      ;;
+    esac
+    [ -z "${STUB_STUCK:-}" ] || jq --arg n "${2#*/}" '.items[] | select(.metadata.name == $n)' <<<"$STUB_STUCK"
+    ;;
   'get namespaces,'*' -o json')
     # The first listing is before the run, every later one after it. One
     # object per line: its kubectl name, then its labels as key=value, and
@@ -2336,21 +2345,21 @@ sweep_stuck() {
     printf '%s\n' "$out"
     return 1
   }
+  printf '%s\n' "$out" # shown only if the case fails
   grep -qF "still terminating - $HELM_CRD (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining" <<<"$out" &&
     grep -qF 'still terminating - namespace/smoke-provider-helm-1 (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' <<<"$out" &&
     grep -qxF 'swept - clusterrole.rbac.authorization.k8s.io/smoke-old' <<<"$out" &&
     ! grep -qE '^swept - .*(providerconfigs|smoke-provider-helm)' <<<"$out" &&
-    grep -qxF 'smoke-sweep: 1 object(s) left by earlier runs removed, 2 still terminating (a finalizer holds each: a person must clear them)' <<<"$out" || {
-    printf '%s\n' "$out"
-    return 1
-  }
+    grep -qxF 'smoke-sweep: 1 object(s) left by earlier runs removed, 2 still terminating (a finalizer holds each: a person must clear them)' <<<"$out"
 }
 expect_pass "smoke-sweep: an object still there after its delete is 'still terminating', with its finalizers, not 'swept'" sweep_stuck
-sweep_one_stuck() { # kubectl prints one object as itself, not as a List
-  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-stuck1.log" SMOKE_SWEEP_TIMEOUT=0 STUB_SWEEP="$HELM_CRD" STUB_STUCK="$STUCK_CRD" scripts/smoke-sweep.sh 2>&1 |
-    grep -qF "still terminating - $HELM_CRD (finalizers: customresourcecleanup"
+sweep_kind_gone() { # a labelled custom resource whose CRD the same sweep removed
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-kind.log" SMOKE_SWEEP_TIMEOUT=0 STUB_KIND_GONE=provider.pkg.crossplane.io \
+    STUB_SWEEP='provider.pkg.crossplane.io/provider-helm' scripts/smoke-sweep.sh 2>&1) || return 1
+  grep -qxF 'swept - provider.pkg.crossplane.io/provider-helm' <<<"$out"
 }
-expect_pass "smoke-sweep: ... also when only one object is left" sweep_one_stuck
+expect_pass "smoke-sweep: an object whose kind went with its CRD is gone, not an error" sweep_kind_gone
 expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
 # The allow-list: every line says why.
@@ -3460,7 +3469,12 @@ FT="$TMP/functional"
 mkdir -p "$FT/bin"
 cat >"$FT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${STUB_KLOG:-}" ] || echo "$*" >>"$STUB_KLOG"
 case "$*" in
+  # A Crossplane package's CRD, and (STUB_PKG_HELD) a custom resource of it
+  # that is still there after its delete.
+  'get crd -o json') [ -z "${STUB_PKG_CRD:-}" ] || printf '{"items":[{"metadata":{"name":"providerconfigs.helm.m.crossplane.io","ownerReferences":[{"kind":"ProviderRevision","name":"provider-helm-abc"}]}}]}' ;;
+  'get providerconfigs.helm.m.crossplane.io -A -o json') [ -z "${STUB_PKG_HELD:-}" ] || printf '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1"}}]}' ;;
   'auth can-i create '*)
     echo no
     exit 1
@@ -3485,7 +3499,9 @@ case "$*" in
 esac
 exit 0
 STUB
-chmod +x "$FT/bin/kubectl"
+# Never a real helm: the cleanup of a Crossplane package uninstalls a release.
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FT/bin/helm"
+chmod +x "$FT/bin/kubectl" "$FT/bin/helm"
 # ft_image <case> [test.sh body]: the good fixture, optionally with a functional test
 ft_image() {
   local dir="$FT/$1/image-good"
@@ -3662,6 +3678,30 @@ xpkg_replaced() {
     jq -e '.spec.deploymentTemplate.spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .spec.deploymentTemplate.spec.strategy == {"type":"Recreate"}' "$FT/xpkg-replaced.json" >/dev/null
 }
 expect_pass "mutation: for a Crossplane package the stand-in goes into its DeploymentRuntimeConfig, with Recreate" xpkg_replaced "$d"
+# 2026-12-10, confirmed by the cluster's admin on 2026-12-11: each provider's
+# test left a ProviderConfig with the finalizer in-use.crossplane.io, which
+# only the running provider releases; the stand-in, and then the cleanup,
+# removed the provider first. What the test made goes while the package runs.
+xpkg_resources_first() {
+  local out del swap
+  : >"$FT/xpkg-order.log"
+  out=$(STUB_PKG_CRD=1 STUB_KLOG="$FT/xpkg-order.log" xsmoke "$1" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  del=$(grep -n '^delete providerconfigs.helm.m.crossplane.io --all -A' "$FT/xpkg-order.log" | head -n 1 | cut -d: -f1)
+  swap=$(grep -n '^replace -f -' "$FT/xpkg-order.log" | head -n 1 | cut -d: -f1)
+  printf '%s\n' "$out" "delete at line ${del:-none}, stand-in at line ${swap:-none}" # shown only if the case fails
+  [ -n "$del" ] && [ -n "$swap" ] && [ "$del" -lt "$swap" ] && ! grep -q '^patch ' "$FT/xpkg-order.log" &&
+    grep -q "^ok   - what the functional test made of the package's kinds was deleted while the package still ran" <<<"$out"
+}
+expect_pass "mutation: for a Crossplane package, what the test made of its kinds is deleted while the package still runs, before the stand-in; no finalizer is removed" xpkg_resources_first "$d"
+xpkg_resources_held() {
+  local out
+  out=$(STUB_PKG_CRD=1 STUB_PKG_HELD=1 xsmoke "$1" 2>&1) || return 1
+  grep -q '^note - the package did not release these .*providerconfig.helm.m.crossplane.io/in-cluster' <<<"$out"
+}
+expect_pass "mutation: ... and what the package does not release is named" xpkg_resources_held "$d"
 expect_fail "mutation: a Crossplane package with no DeploymentRuntimeConfig to change fails, it is not skipped" "no DeploymentRuntimeConfig" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f xsmoke); FT='$FT'; xsmoke '$d'"
 d=$(ft_deploy deploy-cleanup 'exit 0') && printf '#!/usr/bin/env bash\necho cleaned > "%s/cleanup-ran"\n' "$FT" >"$d/smoke/cleanup.sh" && chmod +x "$d/smoke/cleanup.sh" && rm -f "$FT/cleanup-ran"
