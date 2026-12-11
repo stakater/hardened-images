@@ -32,7 +32,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [008](docs/adr/ADR-008-supply-chain-evidence.md) | SBOMs, cosign, provenance, CVE gate + daily re-scan, OpenVEX exceptions |
 | [010](docs/adr/ADR-010-proving-an-image-works.md) | How an image is proven to work: functional tests, checks for every image, daily re-test (Proposed) |
 | [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
-| [012](docs/adr/ADR-012-hardened-helm-charts.md) | `kind: chart`: an upstream Helm chart wrapped unmodified, our approved digests as its defaults, policy gate, tests, signed OCI chart (Proposed; nothing built) |
+| [012](docs/adr/ADR-012-hardened-helm-charts.md) | Hardened Helm charts: the hardening goes into the product's own wrapper charts, one pull request per chart; the factory supplies the images, the approved list and the checks, and publishes no charts (Proposed revision 2) |
 
 ## Status
 **Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**

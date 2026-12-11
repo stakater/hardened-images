@@ -336,7 +336,7 @@ Read by three research passes on 2026-12-10. ✅ read; ⚠️ inferred or unreac
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
-- Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, the do-nothing-image control run through a chart value, and running the policy gate on both the plain and the patched render. Big Bang declares and enforces; none of the references checks these.
+- Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, and the do-nothing-image control run through a chart value. Big Bang declares and enforces; none of the references checks these. (Revision 2 of ADR-012 applies them in the product's own wrapper charts; the factory publishes none.)
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
