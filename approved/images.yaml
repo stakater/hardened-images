@@ -265,6 +265,7 @@ images:
     dmap:
       "sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4": ["v3.8.0-1"]
       "sha256:1ca941c35b99ad952867f1549fe88e04e461297b46ecd7a6258fbef4767b17ec": ["v3.8.0-2"]
+      "sha256:9e95df46a479c2a2fc8f86457f8c4208f2f6d26296958c58eb7bba9d97b7d48e": ["v3.8.0-5"]
   - name: cert-manager-cainjector
     purpose: "cert-manager CA injector rebuilt from source on Red Hat UBI"
     source: factory
