@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796970196,
+  "image": "etcd-wrapper",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/etcd-wrapper@sha256:cd173dc03ddfc2c038a0c4cb4c0179187c4ffc6f7097a361111608450e24d930",
+  "tag": "v0.8.4-10",
+  "commit": "b6cbcb618abb3bd02ae21808b7263b5dcdbae91d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48723721276"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796976286,
+  "image": "provider-helm",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-helm@sha256:8f8328f2b422edf1a28561a3b37aa30cd1eb4cec47d070972f3171c0d39abdb9",
+  "tag": "v1.5.0-7",
+  "commit": "b6cbcb618abb3bd02ae21808b7263b5dcdbae91d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48723721276"
+}

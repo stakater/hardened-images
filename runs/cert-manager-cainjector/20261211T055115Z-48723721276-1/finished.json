@@ -1,0 +1,14 @@
+{
+  "timestamp": 1796968397,
+  "passed": true,
+  "result": "SUCCESS",
+  "metadata": {
+    "platform": "kind",
+    "kubernetes-version": "v1.36.4",
+    "arch": "amd64",
+    "node-os": "Debian GNU/Linux 13 (trixie)",
+    "kind-version": "v0.33.0",
+    "node-image": "docker.io/kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed",
+    "runner": "ubuntu24 20261129.29.1"
+  }
+}

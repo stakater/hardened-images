@@ -1,0 +1,34 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1296 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-netbird-signal-1796973234 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod is Ready (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: the test did not finish within 1200 s (stopped)"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: could not list the cluster-scoped objects after the run, so what it left behind is unknown"
+  }
+]

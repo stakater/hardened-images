@@ -1,0 +1,18 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1296 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: this cluster already has providerconfigs.helm.m.crossplane.io, which function-go-templating's test installs (smoke/crd-groups.txt), and no earlier run of ours made it: a test never installs a CRD the cluster already has, and deleting it would delete every object of its kind (ADR-007 rev 6, rule 2). function-go-templating cannot be tested on this cluster and stays waived here (test.openshiftWaiver)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

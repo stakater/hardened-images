@@ -1,0 +1,62 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-kube-rbac-proxy-1796968327 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: extra manifests applied and their deployments are available"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kube-rbac-proxy is Ready in front of its upstream (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the upstream serves metrics in its pod, and outside the pod only the proxy reaches it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no token, or one Kubernetes does not know, is refused with 401"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a valid token without RBAC permission for /metrics is refused with 403"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a token RBAC allows to GET /metrics gets the upstream's metrics through the proxy"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the same token is refused with 403 on a path RBAC does not grant it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

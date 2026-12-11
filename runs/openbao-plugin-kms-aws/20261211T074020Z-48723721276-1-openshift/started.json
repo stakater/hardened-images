@@ -1,0 +1,9 @@
+{
+  "timestamp": 1796974820,
+  "image": "openbao-plugin-kms-aws",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/openbao-plugin-kms-aws@sha256:9ffc5fe4c861b0e89bcbba88895c3eaac214de307ab014909f9542db0c888a88",
+  "tag": "kms-aws-v0.1.1-5",
+  "commit": "b6cbcb618abb3bd02ae21808b7263b5dcdbae91d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48723721276"
+}
