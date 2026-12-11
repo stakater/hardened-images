@@ -169,6 +169,7 @@ images:
       "sha256:10e70372175d4d01733b7120d8b81bc5fdbaa55f34ea0988b233e19e4c2a7025": ["v0.13.3-1"]
       "sha256:592142eafd1add9a79a20a687d5040a9262c66f128401f82e7cab8df1273a1cd": ["v0.13.3-2"]
       "sha256:cb21e0fada94a1d8536ca4947a8871278f9720c02b4091cda9916ac00016b0fb": ["v0.13.3-4"]
+      "sha256:d406b4ac89ab87474f2851e9bf5908cd6bf906eb80b2e306c20809792ea47ebc": ["v0.13.3-6"]
 
   - name: dex
     purpose: OpenID Connect provider that federates other identity providers. The payload tests log in through it; MTO's own themed Dex is to be built on it.
