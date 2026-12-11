@@ -4480,6 +4480,21 @@ ar_open() {
     grep -q '^pr comment 7 ' "$AR/log" && ! grep -q '^pr create' "$AR/log"
 }
 expect_pass "approved-pr: while its pull request is open, the next publish adds on top and comments, and opens none" ar_open
+# Run 48782274469 (2026-12-11): three images merged to main after the branch
+# was cut, their digests were then added to it, and the list's lint failed on
+# the branch: "a factory entry needs images/<name> in this repository".
+ar_main() {
+  local r tip
+  r=$(ar_remote main)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") || return 1
+  mkdir -p "$AR/main.seed/images/newer" && echo x >"$AR/main.seed/images/newer/image.yaml"
+  git -C "$AR/main.seed" add . && git -C "$AR/main.seed" -c user.name=t -c user.email=t@example.com commit -q -m newer &&
+    git -C "$AR/main.seed" push -q "$r" main || return 1
+  ar_run "$r" "$AR/two" "[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$tip\"}]" >/dev/null || return 1
+  ar_has "$r" "$D1" && ar_has "$r" "$D2" && git --git-dir="$r" cat-file -e auto/approved:images/newer/image.yaml &&
+    git --git-dir="$r" merge-base --is-ancestor "$tip" auto/approved
+}
+expect_pass "approved-pr: the rolling branch takes in main, so an image admitted since is there for the list's lint" ar_main
 ar_stale() {
   local r tip
   r=$(ar_remote stale)
