@@ -355,6 +355,24 @@ images:
     repository: ghcr.io/stakater/ubi/valkey
     dmap:
       "sha256:33eedc9399ce22ae059e1e9262228f11c13e1acd513da4a19afaa6ce9eb0b79f": ["9.2.1-1"]
+  - name: function-extra-resources
+    purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-extra-resources
+    dmap:
+      "sha256:97ddf39cff405bb487eddbe85878cc4c3974b6644bb7f38c652caba6fb65b28e": ["v0.4.1-1"]
+  - name: function-go-templating
+    purpose: "Crossplane function-go-templating rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-go-templating
+    dmap:
+      "sha256:8f5b9e1c4d66f3bdfbbc61df85c03f5ac7e1265c08e21558465a4f512aaaa475": ["v0.13.3-1"]
+  - name: function-patch-and-transform
+    purpose: "Crossplane function-patch-and-transform rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-patch-and-transform
+    dmap:
+      "sha256:c9eadb02bb0dfb3aecdf918ce07f607f9f364485742ef197b11c912ae488afba": ["v0.11.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
