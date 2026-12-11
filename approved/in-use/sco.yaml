@@ -26,7 +26,7 @@
 # the rest at admission.
 product: stakater-cloud-orchestrator
 images:
-  # ------------------------------------------------ Stakater's own (18)
+  # ------------------------------------------------ Stakater's own (20)
   - reference: ghcr.io/stakater/cloud-orchestrator-console:v0.70.0
     usedBy: cloud-orchestrator-portal chart (SCO's web console)
     group: stakater
@@ -119,6 +119,18 @@ images:
     group: stakater
     decision: keep as the one UptimeGuardian address; add to the list once its digest is read
     tracking: SA-9834
+  - reference: ghcr.io/stakater/finops-invoicing:v0.1.1
+    usedBy: finops-invoicing chart (the invoicing jobs beside the FinOps operator)
+    group: stakater
+    target: finops-invoicing
+    decision: keep; on the list at this digest
+    tracking: SA-9183
+  - reference: ghcr.io/stakater/api-translation:v0.9.1
+    usedBy: stripe-invoicing-translation chart (the Stripe write instance the invoicing jobs call); the billing and support charts run older tags of the same image
+    group: stakater
+    target: api-translation
+    decision: keep; on the list at this digest
+    tracking: SA-9183
 
   # ------------------------------------- third-party components (23)
   - reference: xpkg.crossplane.io/crossplane/crossplane:v2.4.3
