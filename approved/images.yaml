@@ -349,6 +349,12 @@ images:
     repository: ghcr.io/stakater/ubi/api-syncagent
     dmap:
       "sha256:0487754883826bde808e86bf9230cf1e1e7222f9a0a27ebcb09420609c013735": ["v0.9.0-1"]
+  - name: valkey
+    purpose: "Red Hat's Valkey with the JSON and search modules, built from source and loaded by default"
+    source: factory
+    repository: ghcr.io/stakater/ubi/valkey
+    dmap:
+      "sha256:33eedc9399ce22ae059e1e9262228f11c13e1acd513da4a19afaa6ce9eb0b79f": ["9.2.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
