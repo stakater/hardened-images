@@ -176,6 +176,7 @@ images:
       "sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675": ["v2.46.1-7"]
       "sha256:692e5962d048be748b08b565f80256daba97fd6b1639fca8ba6b0adcf071a8d2": ["v2.46.1-9"]
       "sha256:78c736c99fcf5f63a9e6ea3086dd09d3aea0ab36b97cd22e22c09db6abff4a25": ["v2.46.1-8"]
+      "sha256:1fcfbb31dfea6c9f00b9a3097aefc440530d35106ce086c3f91d00ce2f272e6b": ["v2.46.1-10"]
   - name: kube-state-metrics
     purpose: Exposes Prometheus metrics about Kubernetes objects. MTO runs it as a subchart of its Prometheus.
     source: factory
@@ -268,6 +269,7 @@ images:
     dmap:
       "sha256:988582a6a21e8d7ff8abee866acf5e64b40d00192e711a4576367ddd37b9067e": ["v1.21.3-1"]
       "sha256:3947ebb1aad7f59012da0b29eca89228fe0724f56a2daa1169e2262c49824452": ["v1.21.3-2"]
+      "sha256:a88a618c0e7dd98bfee03f4febfd15e7a13c32fad7f4f45692eb5cb1b482e9dc": ["v1.21.3-4"]
   - name: cert-manager-controller
     purpose: "cert-manager controller rebuilt from source on Red Hat UBI"
     source: factory
