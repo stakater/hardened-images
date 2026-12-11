@@ -226,6 +226,7 @@ images:
     dmap:
       "sha256:e43956d252fe8fbea0df6a72a421c211993a13a3aed1412c53d633ead47e3549": ["v0.16.0-1"]
       "sha256:90992b16f9de90daf3bb377afe09962e3a1366d311d9792cb6e71b5603f3f909": ["v0.16.0-2"]
+      "sha256:2a1e62c71c0f3a49920a4d3bfb7307ba711c734820956cbc864619a489786f7d": ["v0.16.0-5"]
   - name: kube-rbac-proxy
     purpose: "kube-rbac-proxy rebuilt from source on Red Hat UBI"
     source: factory
