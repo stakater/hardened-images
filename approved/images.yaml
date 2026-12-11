@@ -315,6 +315,7 @@ images:
     dmap:
       "sha256:354ad92dc1e73f49d6fc03fa1121e9b3b570df2e6ba1e037ed0e2fb71c31f484": ["v0.7.5-6"]
       "sha256:1f56a9b9f62370eda8f1eceb52fb60f3887c3ac069845044f1a9fd941d4fc169": ["v0.7.5-8"]
+      "sha256:92fbee0a1ca3e7b9ca59916b1ba8a28f4f76fabb267cc92efa5427a5b2b6a0e2": ["v0.7.5-10"]
   - name: function-environment-configs
     purpose: "Crossplane function-environment-configs rebuilt from source on Red Hat UBI"
     source: factory
