@@ -1,0 +1,98 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1290 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (cnpg.io cert-manager.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-plugin-barman-cloud-1797030800 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: cert-manager is up (fixture)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator is available (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet), no restarts (CloudNativePG, fixture)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator made its own webhook certificate and registered it (CloudNativePG, fixture)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: OpenShift: the namespace's UID range is 999/1, the user of Red Hat's PostgreSQL image, for the PostgreSQL pods (CloudNativePG, fixture)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: CloudNativePG is up (fixture: ghcr.io/stakater/ubi/cloudnative-pg@sha256:4cd674e0f9f9920f90fc1bb3d081db7ec2a4e93869e20ad603c9978b8a3bf11e)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the S3 store answers /health (fixture: docker.io/rustfs/rustfs:1.0.4-glibc@sha256:a9b705b9256be756802a60f3498abdc543918b5b5a4437a57a541e89e733c74d)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the plugin is available (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a cluster that names the plugin starts on Red Hat's PostgreSQL with the plugin's sidecar, and archives its WAL through it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator talks to the plugin under test: the Cluster reports the plugin's version"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: before the backup, the bucket holds no base backup of the cluster"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a Backup through the plugin completes and puts a base backup in the bucket"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a row written after the backup reaches the bucket in the WAL archive"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a new cluster restored from the bucket has every row: the base backup's and the archived WAL's"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
