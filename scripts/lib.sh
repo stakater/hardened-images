@@ -244,7 +244,8 @@ crossplane_delete_resources() {
 # packages' custom resources (crossplane_delete_resources, with force), then
 # every package and
 # composite definition while Crossplane still runs (their finalizers are its
-# to release, and their CRDs go with them); after the uninstall, delete
+# to release, and their CRDs go with them), and the packages' revisions,
+# which outlive them for a moment; after the uninstall, delete
 # Crossplane's own CRDs (their objects go with them) and the webhook
 # configurations its init step made. Best effort: the smoke test's
 # before/after listing fails the run on anything left.
@@ -255,6 +256,13 @@ crossplane_remove() {
     crossplane_delete_resources "$ns" 20 force
     kubectl delete compositeresourcedefinitions.apiextensions.crossplane.io,providers.pkg.crossplane.io,functions.pkg.crossplane.io,configurations.pkg.crossplane.io \
       --all --timeout="$((timeout * 2))s" >/dev/null 2>&1 || true
+    # A package is gone before its revision is: Crossplane still has the
+    # revision's finalizer to release, which takes a provider with hundreds
+    # of CRDs a while. Uninstalled before that, it left the revision, its
+    # CRDs and its ClusterRoles (2026-12-10, provider-keycloak on OpenShift;
+    # provider-vault on kind). So wait for the revisions too.
+    kubectl delete providerrevisions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io,configurationrevisions.pkg.crossplane.io \
+      --all --ignore-not-found --timeout="$((timeout * 2))s" >/dev/null 2>&1 || true
   fi
   helm uninstall "$release" --namespace "$ns" --wait --timeout "$((timeout * 2))s" >/dev/null 2>&1 || true
   [ -n "$owned" ] || return 0

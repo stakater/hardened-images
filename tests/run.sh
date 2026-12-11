@@ -2431,6 +2431,16 @@ xp_custom_resources_first() {
   }
 }
 expect_pass "crossplane_remove: the packages' custom resources are deleted first, and a finalizer nobody is left to release is removed, before the packages go" xp_custom_resources_first
+xp_revisions_before_uninstall() {
+  xp XP_OWNED=1 >/dev/null 2>&1 || return 1
+  local pkgs revs helm
+  pkgs=$(grep -n 'kubectl delete .*providers.pkg.crossplane.io.* --all' "$XP/log" | head -n 1 | cut -d: -f1)
+  revs=$(grep -n 'kubectl delete providerrevisions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io,configurationrevisions.pkg.crossplane.io --all' "$XP/log" | cut -d: -f1)
+  helm=$(grep -n '^helm uninstall' "$XP/log" | cut -d: -f1)
+  cat "$XP/log" # shown only if the case fails
+  [ -n "$pkgs" ] && [ -n "$revs" ] && [ -n "$helm" ] && [ "$pkgs" -lt "$revs" ] && [ "$revs" -lt "$helm" ]
+}
+expect_pass "crossplane_remove: the packages' revisions are deleted, and waited for, before Crossplane is uninstalled" xp_revisions_before_uninstall
 xp_no_package_crds() { xp XP_OWNED=1 >/dev/null 2>&1 && ! grep -q 'patch' "$XP/log"; }
 expect_pass "crossplane_remove: with no package CRDs, nothing is patched" xp_no_package_crds
 xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'helm uninstall rel' "$XP/log"; }
