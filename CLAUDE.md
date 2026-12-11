@@ -287,7 +287,7 @@ scripts/changed-images.sh      which images a merge touched
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
-scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status; daily.json for the daily page (N.2)
+scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings
