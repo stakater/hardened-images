@@ -3548,6 +3548,11 @@ d=$(ft_deploy deploy-then-functional 'exit 0' 'echo "functional test ran"; exit 
 expect_fail "smoke deploy: the functional test still runs afterwards and decides" "functional test failed" smoke "$d"
 d=$(ft_deploy deploy-notexec 'exit 0') && chmod -x "$d/smoke/deploy.sh"
 expect_fail "smoke deploy: a deploy.sh that is not executable fails, it is not skipped" "not executable" smoke "$d"
+# A deploy that fails must say why. Without the pinned source, CloudNativePG's
+# died on a failed pipeline before its own message (publish run 48340974688).
+expect_fail "smoke deploy: cloudnative-pg's deploy.sh without its source says so" "no release manifest" \
+  env PATH="$FT/bin:$PATH" TEST_NAMESPACE=ns TEST_IMAGE=registry.example/img@sha256:abc TEST_SOURCE="$FT/no-source" \
+  images/cloudnative-pg/smoke/deploy.sh
 d=$(ft_deploy deploy-useless 'exit 0' 'exit 0')
 expect_fail "mutation: an image that deploys itself, with a test that passes whatever runs, fails" \
   "passes even when the image does nothing" smoke "$d"
