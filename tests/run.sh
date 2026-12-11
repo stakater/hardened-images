@@ -3945,8 +3945,9 @@ esac
 STUB
 printf '#!/bin/sh\nexit 1\n' >"$SX/bin/gh"
 chmod +x "$SX/engine" "$SX/bin/gh"
+sx_real=${ENGINE:-docker}
 sx_data() {
-  PATH="$SX/bin:$PATH" SX_REAL_ENGINE="${ENGINE:-docker}" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
+  PATH="$SX/bin:$PATH" SX_REAL_ENGINE="$sx_real" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
     SITE_IMAGES_DIR="$SX/images" SITE_STACKS_DIR="$SX/stacks" SITE_EXTERNAL="$SX/external.json" scripts/site-data.sh "$SX/out"
 }
 sxq() { jq -e "$1" "$SX/out/catalog.json" >/dev/null; }    # the catalogue
