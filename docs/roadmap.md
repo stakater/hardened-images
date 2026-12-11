@@ -603,7 +603,7 @@ and one Red Hat component, not a server plus two init containers.*
   ADR-004 revision 4 accepted; the two module images and their stack
   removed from the repository.
 
-**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 👍 *(approved by the owner 2026-12-07; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
+**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 🔨 *(approved by the owner 2026-12-07; in progress since 2026-12-07, step 0 (the spike) stopped at the lockfile, see the planning doc's spike results; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
 *As the SCO team, I want a Keycloak built by the factory, so that SCO on
 vanilla Kubernetes has a hardened, scanned and patched Keycloak it can pull
 without a Red Hat login.*

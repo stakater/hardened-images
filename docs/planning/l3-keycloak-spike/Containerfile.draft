@@ -1,0 +1,147 @@
+# Stakater build of Keycloak: rebuilt from upstream source on Red Hat UBI.
+# Story L.3, step 0 (the spike): can Keycloak build offline here?
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
+# applies our lockfiles (Maven lockfile.json per module from maven-lockfile, and
+# pnpm itself in _tools/pnpm), Hermeto-prefetches the Maven artifacts (x-maven),
+# the UI's pnpm packages and pnpm into ./hermeto-output, then builds with the
+# network off. Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# Red Hat's OpenJDK 21 and Maven 3.9.9 (upstream's wrapper names 3.9.16; the
+# wrapper downloads Maven, so it is never run here).
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/openjdk-21
+ARG JDK_TAG=latest@sha256:a82382ed4e50681fd21f55be3da408fbd0c4264c0495b59634384c6cf168bbd0
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/openjdk-21-runtime
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/openjdk-21-runtime
+ARG BASE_TAG=latest@sha256:1b6aaa0c6a87d0edf75abdb4f57f52d49b3cd2a82bc23578323bec3c51aac1fe
+
+########## web UI stage (not shipped) ##########
+# The admin console, account console and theme vendor bundle (ADR-003
+# decisions 8 and 11). Upstream's js/pom.xml installs Node v24.9.0 and pnpm
+# 11.1.1 with frontend-maven-plugin, which downloads them; here they come from
+# this image and our pnpm lockfile, and Maven skips that plugin.
+FROM docker.io/library/node:24.23.0-bookworm@sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc AS ui
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# pnpm, offline, from our lockfile, checked against js/package.json
+# packageManager (ADR-003 rev 10 exception, as for OpenBao).
+WORKDIR /src/_tools/pnpm
+RUN npm ci --offline --ignore-scripts --no-audit --no-fund && \
+    pm=$(node -p "require('/src/js/package.json').packageManager") && \
+    case "$pm" in *+*) echo "upstream now pins pnpm's checksum ($pm): the ADR-003 rev 10 exception ends; check it with sha512sum (decision 11) and set the deviation's checksum to js/package.json packageManager" >&2; exit 1 ;; esac && \
+    if [ "$pm" != "pnpm@$(node -p "require('./node_modules/pnpm/package.json').version")" ]; then echo "js/package.json packageManager ($pm) is not the pnpm our lockfile gives: regenerate patches/0002-add-pnpm-tool-lockfile.patch" >&2; exit 1; fi
+ENV PATH=/src/_tools/pnpm/node_modules/.bin:$PATH
+WORKDIR /src/js
+# Upstream's two commands (js/pom.xml), offline. Vite and rollup write into
+# each module's target/classes, which Maven's jars pick up.
+RUN . /tmp/hermeto.env && \
+    test "$(pnpm --version)" = 11.1.1 && \
+    pnpm install --frozen-lockfile --ignore-scripts && \
+    pnpm build && \
+    test -d apps/admin-ui/target/classes/theme/keycloak.v2/admin/resources && \
+    test -d apps/account-ui/target/classes/theme/keycloak.v3/account/resources && \
+    test -d themes-vendor/target/classes/theme/keycloak/common/resources/vendor
+
+########## build stage (not shipped) ##########
+FROM ${BASE_REGISTRY}/ubi9/openjdk-21:${JDK_TAG} AS build
+# renovate: datasource=github-tags depName=keycloak/keycloak
+ARG UPSTREAM_VERSION=26.8.2
+# The image's own user (185) builds: Maven writes target/ and installs into
+# the prefetched local repository, so both belong to it.
+COPY --chown=185:0 src/ /src/
+COPY --chown=185:0 hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+COPY --from=ui --chown=185:0 /src/js/apps/admin-ui/target/ /src/js/apps/admin-ui/target/
+COPY --from=ui --chown=185:0 /src/js/apps/account-ui/target/ /src/js/apps/account-ui/target/
+COPY --from=ui --chown=185:0 /src/js/themes-vendor/target/ /src/js/themes-vendor/target/
+WORKDIR /src
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Upstream's server build (docs/building.md), without "clean" (it would delete
+# the UI built above). System mvn, never ./mvnw. MAVEN_ARGS from hermeto.env
+# points at Hermeto's offline settings.xml (local repository = the prefetch).
+# The frontend plugin's downloads are skipped by property; the proto-lock
+# check is skipped as upstream advises; the build cache extension is off so
+# nothing is restored from a cache.
+# maven-lockfile records Keycloak's own modules too, so Hermeto fetches
+# upstream's released org.keycloak jars from Maven Central. They are deleted
+# first: every Keycloak jar in the image must come from this reactor
+# (invariant 1), and if the build needed one it did not build, it fails here.
+RUN rm -rf /tmp/hermeto-output/deps/maven/org/keycloak && \
+    . /tmp/hermeto.env && \
+    mvn -B -pl quarkus/deployment,quarkus/dist -am -DskipTests -DskipProtoLock=true \
+      -Dskip.installnodepnpm=true -Dskip.pnpm=true -Dmaven.build.cache.enabled=false install && \
+    mkdir -p /tmp/dist && \
+    tar -xzf "quarkus/dist/target/keycloak-${UPSTREAM_VERSION}.tar.gz" -C /tmp/dist && \
+    mv "/tmp/dist/keycloak-${UPSTREAM_VERSION}" /tmp/keycloak && \
+    mkdir -p /tmp/keycloak/data && \
+    chmod -R g+rwX /tmp/keycloak
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=keycloak/keycloak
+ARG UPSTREAM_VERSION=26.8.2
+ARG UPSTREAM_COMMIT=e514445f9dcdabc5bdcf67cab56c1e49655de067
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009).
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). They also override the base image's (usage, s2i).
+LABEL name="stakater/keycloak" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Keycloak identity and access management, rebuilt from source on Red Hat UBI" \
+      description="Keycloak is an identity and access management server: single sign-on with OpenID Connect and SAML, user federation and an admin console. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of keycloak" \
+      io.k8s.description="Keycloak is an identity and access management server: single sign-on with OpenID Connect and SAML, user federation and an admin console. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="keycloak,identity,sso,oidc,saml" \
+      org.opencontainers.image.title="Stakater build of keycloak" \
+      org.opencontainers.image.description="Keycloak is an identity and access management server: single sign-on with OpenID Connect and SAML, user federation and an admin console. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/keycloak" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/keycloak" \
+      usage="See https://github.com/stakater/hardened-images/tree/main/images/keycloak" \
+      io.openshift.s2i.scripts-url="" \
+      io.s2i.scripts-url="" \
+      com.stakater.upstream.repo="https://github.com/keycloak/keycloak" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS and JVM
+# fixes arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Red Hat certification: /licenses (HasLicense).
+COPY --from=build /src/LICENSE.txt /licenses/LICENSE.txt
+
+# Upstream's layout (quarkus/container/Dockerfile): /opt/keycloak owned by
+# 1000:0, group-writable, so it also runs as any UID in group 0.
+COPY --from=build --chown=1000:0 /tmp/keycloak /opt/keycloak
+
+ENV LANG=en_US.UTF-8 \
+    KC_RUN_IN_CONTAINER=true
+
+EXPOSE 8080 8443 9000
+
+USER 1000
+
+# As upstream's image: kc.sh is the entrypoint, no default command.
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
