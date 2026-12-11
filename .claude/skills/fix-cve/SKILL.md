@@ -1,6 +1,6 @@
 ---
 name: fix-cve
-description: Resolve a vulnerability reported for a hardened-images image by the CVE gate (trivy) or the scheduled re-scan. Use when a build fails the CVE gate, when asked to fix or triage a CVE in an image, or when a VEX exception is about to expire.
+description: Resolve a vulnerability reported for a hardened-images image by the CVE gate (trivy and grype) or the scheduled re-scan. Use when a build fails the CVE gate, when asked to fix or triage a CVE in an image, or when a VEX exception is about to expire.
 ---
 
 # Fix a vulnerability in an image
@@ -15,7 +15,7 @@ and an issue titled "Vulnerabilities in <image>" either way. If that pull
 request exists, review it instead of redoing the work. To produce the same fix
 by hand: `scripts/auto-fix.sh images/<name> <findings.jsonl>`.
 
-Start from the scan report: `.ctx/<name>/evidence/trivy.txt` locally, or the
+Start from the scan reports: `.ctx/<name>/evidence/trivy.txt` and `grype.txt` locally, or the
 `evidence-<name>` artifact of the CI run. For each finding, note the package,
 the installed version, the fixed version, and whether it is an OS package
 (from UBI) or a language module (from upstream).
@@ -78,15 +78,65 @@ human step; write `none yet` and say so in the PR description.
 ## 5. No fix can be applied in time — an exception (ADR-008 §6)
 
 Only when options 1 to 4 do not apply. Add a statement to
-`images/<name>/vex.openvex.json` (shape in `docs/vex-example.openvex.json`):
+`images/<name>/vex.openvex.json` (shape in `docs/vex-example.openvex.json`).
+Every statement needs `x-stakater-owner`. Never write or commit a scanner
+ignore file or scanner configuration: the VEX file is the only place an
+exception lives.
 
-- `not_affected`: needs a `justification` and an `impact_statement` with
-  evidence (call graph, build flag, configuration). It must name the current
-  upstream version in `products`. A person must agree with the reasoning.
-- `under_investigation` or `affected`: needs `x-stakater-expires`, at most 30
-  days after the document timestamp.
+**The finding does not apply to this image: `not_affected`.** Needs a
+`justification` and an `impact_statement` with evidence (call graph, build
+flag, configuration). It must name the current upstream version in
+`products`. A person must agree with the reasoning. The scanners apply it
+(`--vex`).
 
-Every statement needs `x-stakater-owner`. Never use a scanner ignore file.
+**The finding applies and cannot be fixed yet: a temporary exception**
+(`affected`, or `under_investigation` while you find out). The image then
+ships a known vulnerability until a date, so:
+
+1. **Ask the owner first.** Only the person who will be named in
+   `x-stakater-owner` can accept it. Say what the vulnerability is, why
+   options 1 to 4 do not apply, and what will end the exception. Do not write
+   the statement before they have agreed; an agent never accepts one itself.
+2. Write the statement: `status`, `x-stakater-owner`, and
+   `x-stakater-expires`, at most 30 days after the document's `timestamp`
+   (set the timestamp to today). In `action_statement` say what is affected,
+   what fixes it, what to do when the fix exists, and who accepted it, when
+   and under which ticket:
+
+   ```json
+   {
+     "vulnerability": { "name": "CVE-2026-136270" },
+     "products": [{ "@id": "pkg:oci/valkey?tag=9.2.1-1" }],
+     "status": "affected",
+     "action_statement": "glibc 2.43-9.5.hum1 in Red Hat's hi/valkey base (fixed in 2.43-9.6.hum1). No fixed base on 2026-12-10. Bump BASE_TAG when Red Hat rebuilds hi/valkey, then remove this statement. Accepted by the owner 2026-12-10 (Jira SA-10222).",
+     "x-stakater-expires": "2027-01-08T00:00:00Z",
+     "x-stakater-owner": "name@stakater.com"
+   }
+   ```
+
+3. Check it: `scripts/check-vex.sh images/<name>` must print `vex ok`, and
+   `scripts/check-vex.sh images/<name> temporary` must list your
+   vulnerability with its date. `make verify` does not check an image's VEX
+   file; the gate does.
+
+What the gate does with it (`scripts/scan-image.sh`): no scanner honours
+`affected` or `under_investigation`, so the gate sets exactly the listed
+vulnerabilities aside for trivy and grype, for that run, with files it
+generates from the VEX file into the evidence directory. Its log must show
+`scan-image: <CVE> is set aside until <date> by a temporary exception in
+<file>`; confirm that line in the CI run. The statement covers that
+vulnerability identifier in the whole image, whatever `products` says.
+
+When the date passes, the gate fails and the image cannot be built or
+published. Then fix it (options 1 to 4, and remove the statement), or ask the
+owner again: a renewal is a new decision, with a new timestamp and date, in
+its own pull request. Remove the statement as soon as the fix is in.
+
+In the pull request, name every temporary exception: the vulnerability, the
+owner, the expiry and the ticket. Do not describe the image as having no
+fixable critical or high vulnerability. Not everything shows an exception yet
+(the daily re-scan and the catalogue site do not): the ⚠️ limits are in
+ADR-008 §6.
 
 ## Then
 

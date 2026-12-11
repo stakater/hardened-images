@@ -6,6 +6,10 @@
 #   sbom.image.spdx.json   syft scan of the final image (OS packages + binary)
 #   sbom.deps.spdx.json    Hermeto's SBOM of the build inputs (from prefetch)
 #   trivy.txt, grype.txt   the two scan reports
+#   vex-temporary.trivyignore, vex-temporary.grype.yaml
+#                          only when the VEX file has unexpired temporary
+#                          exceptions: generated from it for this run, never
+#                          committed (ADR-008 rev 5)
 #   sources.spdx.json, grype-sources.txt
 #                          for an image with compiled-in sources (ADR-008
 #                          rev 4, story L.2): the list the image carries at
