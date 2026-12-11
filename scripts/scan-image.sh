@@ -102,14 +102,33 @@ scan() {
   done
 }
 
+# Temporary exceptions (ADR-008 section 6: affected or under_investigation,
+# with an owner and an expiry at most 30 days out, checked above). No scanner
+# honours those statuses by itself, so the gate sets exactly those
+# vulnerabilities aside for both, from the VEX file, and says so. Once one
+# expires, check-vex.sh fails the gate.
+trivy_temp=() grype_temp=()
+temporary=$("$ROOT/scripts/check-vex.sh" "$DIR" temporary)
+if [ -n "$temporary" ]; then
+  : >"$EV/vex-temporary.trivyignore"
+  echo "ignore:" >"$EV/vex-temporary.grype.yaml"
+  while read -r id until; do
+    echo "scan-image: $id is set aside until $until by a temporary exception in $DIR/vex.openvex.json"
+    echo "$id" >>"$EV/vex-temporary.trivyignore"
+    echo "  - vulnerability: $id" >>"$EV/vex-temporary.grype.yaml"
+  done <<<"$temporary"
+  trivy_temp=(--ignorefile /ev/vex-temporary.trivyignore)
+  grype_temp=(-c /ev/vex-temporary.grype.yaml)
+fi
+
 trivy_rc=0
 scan "$EV/trivy.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.trivy-cache:/root/.cache/trivy" ${vex[@]+"${vex[@]}"} "$TRIVY_IMAGE" \
   image --input /ev/image.tar --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH \
-  --exit-code 2 --no-progress ${vex_flag[@]+"${vex_flag[@]}"} || trivy_rc=$?
+  --exit-code 2 --no-progress ${vex_flag[@]+"${vex_flag[@]}"} ${trivy_temp[@]+"${trivy_temp[@]}"} || trivy_rc=$?
 # grype: fixable findings only, failing from high upwards (high and critical).
 grype_rc=0
 scan "$EV/grype.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
-  docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} || grype_rc=$?
+  docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} ${grype_temp[@]+"${grype_temp[@]}"} || grype_rc=$?
 # grype again, on the compiled-in sources list: syft's image catalogers do not
 # read an SBOM file inside the image, so grype is given it (matched by CPE).
 results="trivy:$trivy_rc:trivy
@@ -117,7 +136,7 @@ grype:$grype_rc:grype"
 if [ "$sources" = 1 ]; then
   sources_rc=0
   scan "$EV/grype-sources.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
-    sbom:/ev/sources.spdx.json --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} || sources_rc=$?
+    sbom:/ev/sources.spdx.json --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} ${grype_temp[@]+"${grype_temp[@]}"} || sources_rc=$?
   results="$results
 grype-sources:$sources_rc:grype (compiled-in sources)"
 fi
