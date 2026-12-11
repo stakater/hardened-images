@@ -1,0 +1,37 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/netbird-dashboard/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-11T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-107494"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/netbird-dashboard?tag=v2.100.0-3"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "openssl and openssl-libs 3.5.9-1.el9_9 in Red Hat's ubi9/nginx-126 base (fixed in 3.5.10-1.el9_9). No fixed base on 2026-12-11 (newest: sha256:b1ab059f). Bump BASE_TAG when Red Hat rebuilds ubi9/nginx-126, then remove this statement. Accepted by the owner 2026-12-11 (Jira SA-10258).",
+      "x-stakater-expires": "2027-01-10T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124709"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/netbird-dashboard?tag=v2.100.0-3"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "openssl and openssl-libs 3.5.9-1.el9_9 in Red Hat's ubi9/nginx-126 base (fixed in 3.5.10-1.el9_9). No fixed base on 2026-12-11 (newest: sha256:b1ab059f). Bump BASE_TAG when Red Hat rebuilds ubi9/nginx-126, then remove this statement. Accepted by the owner 2026-12-11 (Jira SA-10258).",
+      "x-stakater-expires": "2027-01-10T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
