@@ -36,7 +36,7 @@ flowchart LR
 | Mutation | The functional test passes a second time on the image (it does not depend on a clean namespace), then **fails** when the image is replaced by one that does nothing | `scripts/smoke-test.sh` | Ours: mutation testing, and Kubernetes' rule that e2e tests are re-runnable |
 | Upgrade | The newest published release runs with its data on a persistent volume, then this build takes over the same volume: the data and the API still work. Upgrading to an image that does nothing must fail | `images/<name>/functional/upgrade.bats`, run by `scripts/smoke-test.sh` (etcd-wrapper, openbao, dex, prometheus, netbird-management, vector) | OpenShift CI upgrade jobs |
 | Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
-| CVE gate | No fixable critical or high vulnerability by **either** of two scanners; for C/C++ compiled into a shared object, in the sources list the image carries, by the sources a database knows (ADR-008 rev 4; `make test-gate` proves it fails on zlib v1.3) | `scripts/scan-image.sh`, `scripts/sources-sbom.sh`, `scripts/test-gate.sh` | Iron Bank, Chainguard, Bitnami |
+| CVE gate | No fixable critical or high vulnerability by **either** of two scanners; for C/C++ compiled into a shared object, in the sources list the image carries, by the sources a database knows (ADR-008 rev 4; `make test-gate` proves it fails on zlib v1.3). A temporary exception in the image's VEX file (`affected`, `under_investigation`: owner, expiry within 30 days) is set aside by the gate itself and named in its log, so a release that has one passed the gate with a known vulnerability; an expired one fails the gate (ADR-008 rev 5, with its ⚠️ limits) | `scripts/scan-image.sh`, `scripts/sources-sbom.sh`, `scripts/test-gate.sh` | Iron Bank, Chainguard, Bitnami |
 | Evidence | What passed and on which platform, signed and attached to the published digest (in-toto `test-result`) | `scripts/test-result.sh` | Docker Hardened Images |
 | History | Every publish and every daily re-test, kept with its platform (kind and its version, or OpenShift and its version; Kubernetes version; architecture) and each case passed or failed, on the branch `test-history`; the site shows when each image was last tested, its runs, and a grid of checks by run, with each run's platform, time and trigger, and why a check has no result in a run | `scripts/platform-info.sh`, `test-record.sh`, `history-push.sh`, `site-data.sh` | Kubernetes Prow and TestGrid |
 | Re-test | Every day, the newest published release is tested again without rebuilding, one job per image on kind and one job per image on OpenShift (one at a time, story P.2f); a test still running after 20 minutes is stopped, prints the namespace's pods, events and logs, and fails; a failure opens an issue | `.github/workflows/retest.yaml`, `scripts/retest-image.sh`, `scripts/retest-openshift.sh` | Konflux periodic tests, Hummingbird `IMAGE_URL=` |
@@ -191,6 +191,48 @@ every rule once and checks that it fails (`make verify`, 476 checks).
   `cluster-hygiene`, dispatched by hand, a dry run unless asked) and removed
   only once a person has read the list. Runs label what they make
   `stakater.com/smoke-run=<run>` and `stakater.com/test-owner=hardened-images`.
+
+  **When a leftover is stuck deleting.** A delete is only a request: an
+  object with a finalizer stays, "Terminating", until the controller that
+  owns the finalizer releases it, and if that controller is gone it stays
+  for good. Seen 2026-12-10: a provider's `ProviderConfig` kept its
+  finalizer after the provider was removed, and held its CRD and its
+  namespace; every run printed them as swept, and a day later the CRD
+  failed the CRD guard of every Crossplane image (the finalizer was
+  `in-use.crossplane.io`; the cluster's admin removed it by hand on
+  2026-12-11). Since then the smoke test deletes what the functional test
+  made of a package's kinds while the package still runs, before the
+  mutation check replaces it, and the cleanup removes a finalizer only when
+  nothing is left to release it (`crossplane_delete_resources`,
+  `scripts/lib.sh`); the sweep waits for its deletes and prints
+  `still terminating - <object> (finalizers: ...)` for what stays; the CRD
+  guard fails a run whose test would install over such a CRD; and
+  `cluster-hygiene` lists it with the finalizers, and lists a CRD of a
+  group our tests install that something else manages as `person`, never
+  as removable. No tool of ours removes a finalizer from an object left by
+  an earlier run: a person with cluster-admin does, after reading what
+  holds it:
+
+  ```bash
+  # 1. Read only: what is being deleted, and what holds it.
+  kubectl get namespaces,customresourcedefinitions -o json | jq -r '.items[]
+    | select(.metadata.deletionTimestamp != null)
+    | "\(.kind)/\(.metadata.name)  since \(.metadata.deletionTimestamp)  "
+      + ([.status.conditions[]? | select(.status == "True") | .message] | join("; "))'
+  # 2. Read only: the custom resources of a stuck CRD, and their finalizers.
+  #    Continue only if every one is in a smoke-* namespace.
+  kubectl get <crd name> -A -o json | jq -r '.items[]
+    | "\(.metadata.namespace // "-")/\(.metadata.name)  \(.metadata.finalizers // [] | join(","))"'
+  # 3. Release each of them; its CRD and its namespace then finish on their own.
+  kubectl -n <smoke-namespace> patch <crd name>/<name> --type=merge -p '{"metadata":{"finalizers":null}}'
+  # 4. Read only: nothing is left (no output).
+  kubectl get namespaces,customresourcedefinitions -o json | jq -r '.items[]
+    | select(.metadata.deletionTimestamp != null) | .metadata.name'
+  ```
+
+  Never remove the finalizer of the CRD itself or of the namespace
+  (`customresourcecleanup.apiextensions.k8s.io`, `kubernetes`): that leaves
+  their content in etcd with nothing to serve it.
 - **Pull-request runs are not in the history.** Only publish runs and
   daily re-tests of published releases are kept.
 - **One architecture.** amd64 only.

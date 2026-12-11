@@ -7,7 +7,7 @@ Hardened images of the upstream open-source software that Stakater products (MTO
 "Hardened" has no standard definition, so this is ours. Every image published from this repository:
 
 - is **rebuilt from source** at a pinned upstream commit, with the network off during the build, on a digest-pinned Red Hat UBI base, or on Red Hat's hardened image of the same product when the image is that product plus our additions (`valkey`; ADR-003, ADR-004);
-- has **no fixable critical or high vulnerability** according to two scanners, trivy and grype, or a dated, reviewed exception (ADR-008);
+- has **no fixable critical or high vulnerability** according to two scanners, trivy and grype, or a dated exception that its named owner accepted and that runs out within 30 days; such an image ships a known vulnerability until then (ADR-008 §6);
 - **runs as a non-root, arbitrary user** with a read-only root filesystem, no capabilities and no route to the internet, and passes its smoke test that way under restricted pod security (on kind; not yet on OpenShift);
 - passes **checks applied to every image**: a numeric user, a safe `PATH`, no password hashes, no setuid files beyond the base image's, nothing left behind by the build, the pinned version, a clean stop when asked (ADR-010);
 - **does its job**: a functional test of what it is for, with a control, or a dated waiver that runs out within 30 days (ADR-010);
@@ -32,6 +32,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [008](docs/adr/ADR-008-supply-chain-evidence.md) | SBOMs, cosign, provenance, CVE gate + daily re-scan, OpenVEX exceptions |
 | [010](docs/adr/ADR-010-proving-an-image-works.md) | How an image is proven to work: functional tests, checks for every image, daily re-test (Proposed) |
 | [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
+| [012](docs/adr/ADR-012-hardened-helm-charts.md) | `kind: chart`: an upstream Helm chart wrapped unmodified, our approved digests as its defaults, policy gate, tests, signed OCI chart (Proposed; nothing built) |
 
 ## Status
 **Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
@@ -53,7 +54,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
 
-**Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands and a full vulnerability scan. ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded. **Daily tests** (`daily.html`, story N.2): the newest daily re-test and a 30-day grid of every image by day and platform, with the failing stage; the same run posts one message to Slack. ⚠️ Not live until its pull request merges; no Slack message sent yet.
+**Catalogue site:** https://stakater.github.io/hardened-images/ lists every public image with its releases, evidence and Red Hat status, generated from this repository (story S.1). Live since 2026-11-28; each image has a page with its container details, releases, signed SBOM, verify commands, a full vulnerability scan and the image's CVE exceptions (since 2026-12-11: a release that ships a vulnerability under a temporary exception says so, with its date; an image trivy cannot read is scanned with grype, and one no scanner can read is "not assessed"). ⚠️ Test history (when each image was last tested and on which platform, every run since): built in T.2 step 6, shown once the first runs after its merge are recorded. **Daily tests** (`daily.html`, story N.2): the newest daily re-test and a 30-day grid of every image by day and platform, with the failing stage; the same run posts one message to Slack. ⚠️ Not live until its pull request merges; no Slack message sent yet.
 
 **Tested:** every image has a functional test of what it does, run before it is published, or a dated waiver (ADR-010). On 2026-12-05: 35 of 37 have one; `netbird-signal` and `netbird-relay` are waived until 2026-12-29. "Passes checks" below means: starts, runs under restricted pod security, does the jobs its test names, and has no fixable critical or high vulnerability by two scanners. It does not mean it ran on OpenShift.
 
@@ -76,6 +77,9 @@ Images:
 | `provider-vault` | upbound/provider-vault, a Crossplane provider for Vault and OpenBao (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/provider-vault`, public by declaration; nothing published yet | No component yet |
 | `vector` | vectordotdev/vector (Rust, MPL-2.0; upstream's x86_64 release features; story L.1) | Yes, on its pull request (#179) with the factory's patched Hermeto (ADR-003 decision 12); upgrade test from v0.63.0-1 in #256. Passed the daily re-test on kind and on the shared OpenShift cluster on 2026-12-05; ⚠️ the re-test on kind failed on 2026-12-06 (#266) | `ghcr.io/stakater/ubi/vector`, public by declaration; `v0.63.0-1` published 2026-12-05 | No component yet |
 | `function-kcl` | crossplane-contrib/function-kcl **and** kcl-lang/kcl: the function (Go) and its KCL engine (Rust), both built here (**Crossplane package**, `kind: xpkg`; story K.1) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-kcl`, public by declaration; nothing published yet | No component yet |
+| `function-go-templating` | crossplane-contrib/function-go-templating, a Crossplane function (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-go-templating`, public by declaration; nothing published yet | No component yet |
+| `function-patch-and-transform` | crossplane-contrib/function-patch-and-transform, a Crossplane function (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-patch-and-transform`, public by declaration; nothing published yet | No component yet |
+| `function-extra-resources` | crossplane-contrib/function-extra-resources, a Crossplane function (**Crossplane package**, `kind: xpkg`). Tested next to our own `function-kcl` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-extra-resources`, public by declaration; nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
 | `opencost` | opencost/opencost | Yes | `ghcr.io/stakater/ubi/opencost`, public by declaration | Submitted 2026-11-27: `v1.121.5-6` is on Red Hat's registry, signed, certification in progress. Not published until export approval; then `registry.connect.redhat.com/stakater/opencost` |
@@ -96,6 +100,7 @@ Images:
 | `cert-manager-controller` | cert-manager/cert-manager, the controller. For SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-controller`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-cainjector` | cert-manager/cert-manager, the CA injector (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-cainjector`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-webhook` | cert-manager/cert-manager, the admission webhook (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-webhook`, public by declaration; nothing published yet | No component yet |
+| `cert-manager-acmesolver` | cert-manager/cert-manager, the ACME HTTP-01 solver (same commit as the controller). The chart hands its reference to the controller, which starts it as a pod for each HTTP-01 challenge | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-acmesolver`, public by declaration; nothing published yet | No component yet |
 | `external-secrets` | external-secrets/external-secrets: External Secrets Operator (controller, webhook and cert-controller in one image). For SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's operator (⚠️ owner to confirm) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/external-secrets`, private; nothing published yet | No component yet |
 | `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
 | `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
@@ -246,7 +251,7 @@ sequenceDiagram
   else ready for Red Hat
     Note over WF,CAT: Stage 2, the same digest
     WF->>Q: Log in with the image's registry secrets
-    WF->>Q: copy-image.sh copies the staged digest
+    WF->>Q: promote-image.sh copies the staged digest, or resumes if the tag already holds it
     Q-->>WF: Same digest, or the step fails
     WF->>SIG: cosign sign that reference
     WF->>Q: Attest both SBOMs and the build provenance
@@ -395,7 +400,7 @@ On a pull request, per image:
 4. **Build** with `--network=none`, for `linux/amd64`.
 5. **Test** the image: labels follow the label policy (ADR-009) and match `image.yaml`, `/licenses` is populated, non-root, starts as an arbitrary UID.
 6. **Smoke test**: run it as a pod on a throwaway local cluster that enforces restricted pod security, with an arbitrary UID, a read-only root filesystem and no capabilities. It must become Ready, answer on its declared port and path, and not restart. If the image ships a **functional test** (`images/<name>/functional/test.sh`), that runs next, against the running image: it tests what the image does, not just that it starts.
-7. **Scan**: syft SBOM of the image, Hermeto SBOM of the inputs, trivy gate on fixable CRITICAL and HIGH.
+7. **Scan**: syft SBOM of the image, Hermeto SBOM of the inputs, trivy and grype gate on fixable CRITICAL and HIGH. An unexpired temporary exception in the image's VEX file is set aside by the gate itself and named in its log (ADR-008 §6).
 8. **Preflight dry run**: Red Hat's certification checks against a throwaway local registry. Nothing is submitted.
 
 Three separate jobs prove the checks can fail: a build step cannot reach the network (`make test-hermetic`), the smoke test rejects an image that writes to its root filesystem or never serves (`make test-smoke`), and the CVE gate fails an image whose compiled-in sources list holds a vulnerable zlib (`make test-gate`, ADR-008 rev 4).
@@ -421,7 +426,7 @@ On a merge to `main` that touches an image (`publish.yaml`), the same job contin
 
 If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the run says what is missing and stops after stage 1.
 
-**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh`, through `scripts/approved-pr.sh`: one rolling pull request on `auto/approved`, which later runs add to (each as a comment) until it is merged, never one per run. It starts `verify` on the branch, which reports as the status `verify (dispatched)`. A person reviews and merges it (ADR-011, story A.2, SA-9930).
+**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh`, through `scripts/approved-pr.sh`: one rolling pull request on `auto/approved`, which later runs add to (each as a comment) until it is merged, never one per run. Each run merges `main` into the branch first, so an image admitted since the branch was cut is there for the list's lint. It starts `verify` on the branch, which reports as the status `verify (dispatched)`. A person reviews and merges it (ADR-011, story A.2, SA-9930).
 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
@@ -508,6 +513,7 @@ Still unverified:
 - [ ] That OpenCost does its job. It has no functional test: producing cost data needs real metrics, which is story P.3. Reloader has one (a ConfigMap change rolls the workload, an unrelated one does not), so far run only on a local cluster, not on OpenShift.
 - [ ] That a Red Hat-hosted image pulls from `registry.connect.redhat.com` once published. The pipeline's part ran on 2026-11-27 (login, copy by digest, signing, submission); publication waits on export approval.
 - [x] `cosign verify` and `cosign verify-attestation` against published images from outside CI (2026-11-28, cosign 3.1.5): pass for seven images; cosign 2.6.1 cannot see the signatures.
-- [ ] trivy applies an OpenVEX file passed with `--vex` (marked experimental in trivy 0.76). No image has a VEX file yet, so this path has not run.
+- [ ] trivy applies an OpenVEX file passed with `--vex` (marked experimental in trivy 0.76). `valkey` has had a VEX file since 2026-12-10, and trivy 0.76.2 and grype v0.122.1 ran with it without rejecting it, but it holds only an `affected` statement, which no scanner applies: the gate sets it aside itself (ADR-008 rev 5). A `not_affected` statement applied by a scanner on a real image has not run.
+- [ ] That a temporary CVE exception is visible wherever the image is shown. The catalogue site shows it (2026-12-11, generated data checked by hand for `valkey`; ⚠️ the live page is to be looked at after the first generation on `main`). The daily re-scan and the signed evidence do not show it, and its expiry is checked only when the image is built (ADR-008 §6, known limits).
 - [ ] Renovate keeps current: the UBI and toolchain digests, the upstream tag and commit (in `image.yaml` and the Containerfile together), and the tool images in `tools.env`. The config validates, but the Renovate app has not run on this repo.
 - [ ] OpenCost's outbound TLS to cloud pricing APIs works in a cluster. The CA bundle is present; no request has been made.

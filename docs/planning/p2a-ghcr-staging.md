@@ -56,6 +56,9 @@ On a merge to `main` that touches an image, for every such image:
    log in to `quay.io` → assert the tag is free there → **copy** the staged
    digest to Red Hat's repository (`scripts/copy-image.sh`, which fails unless
    the digest arrives unchanged) → sign and attest that reference → submit.
+   Since 2026-12-11 the first two are `scripts/promote-image.sh`, and a tag
+   that already holds the staged digest is resumed: see "Resuming a
+   promotion" below.
    If the component ID is set but a secret is missing, the stage is skipped
    with a warning naming what is missing. The run is green: the image is staged.
 
@@ -136,3 +139,66 @@ A merge that touches an image stages it to `ghcr.io/stakater/ubi/<name>` with a
 the README's verify commands succeed against that reference from outside CI;
 the package is confirmed not public; ADR-002 rev 5 is merged; README, CLAUDE.md
 and `docs/setup.md` describe the two registries. `make verify` green.
+
+## Resuming a promotion (2026-12-11)
+
+**What happened.** Publish run 48767719087: for dex and
+cert-manager-cainjector, "Promote the staged digest to Red Hat" succeeded and
+the next step, "Sign and attest the Red Hat image", failed because Sigstore's
+transparency log did not answer. The tag was then at Red Hat with the right
+digest, unsigned and not submitted, and a re-run of the job stopped at
+`assert-tag-free`: the tag existed. A short outage of an outside service left
+a release that could only be finished by hand or abandoned.
+
+**Two changes.**
+
+1. `scripts/promote-image.sh <staged@digest> <repository> <tag>` decides:
+
+   | The tag at Red Hat | What it does |
+   |---|---|
+   | is free | copies, as before (`copy-image.sh`) |
+   | holds the staged digest | "already promoted: resuming", copies nothing, the job goes on to sign and submit |
+   | holds any other digest, or one that cannot be read | fails and writes nothing (ADR-002 rule 3, unchanged) |
+   | cannot be listed | fails; never read as "free" (`list-tags.sh`) |
+
+   Rule 3 says a release tag is never overwritten, and it still is not: the
+   resumed case writes nothing to the registry.
+2. `scripts/cosign-retry.sh` runs every `cosign sign` and `cosign attest` of
+   the workflows. A network error or a 5xx or 429 answer (Fulcio, Rekor or
+   the registry) is tried four times, pausing 30, 60 and 90 seconds, as
+   `scan-image.sh` does for a scanner that could not run. Anything else fails
+   at once, including an error it does not recognise. cosign exits 1 for
+   everything, so the error text decides. ⚠️ Only the Rekor message of the run
+   above was seen; the other patterns are the usual wording of Go's HTTP
+   client and of the registry library, not observed failures. The GitHub
+   provenance step (`stakater/actions/attest`) is an action and is not retried
+   by this.
+
+**Signing twice.** A resumed job, and a retry after cosign uploaded but failed
+later, sign and attest a digest that may already carry them. cosign adds; it
+does not replace. The digest then has two signatures, or two copies of an
+attestation, each with its own transparency-log entry. `cosign verify` and
+`verify-attestation` pass when one is valid, and `site-data.sh` keeps one SBOM
+per kind. So duplicates are accepted and not prevented. `--replace` was not
+used: it replaces by predicate type, and an image carries two attestations of
+the same type (two SBOMs, two test results), so it would delete one of them.
+
+**Submitting twice.** Unchanged. preflight creates the image at Red Hat or,
+when Red Hat answers that it exists, reads it and adds results to it
+(`internal/pyxis/submit.go` in preflight 1.23.0, the version pinned in
+`tools.env`). ⚠️ Read in the source; a second submission of one tag has not
+been made yet.
+
+**Staging to GHCR has no such hole.** A re-run of the build job computes its
+release number from GHCR's tags, so after a successful push it builds the
+next release instead of meeting its own tag. The cost is an unsigned tag left
+on GHCR and one release number skipped. It cannot resume: the rebuilt image
+is not the one that was pushed. The retry makes this rarer; nothing else was
+changed there.
+
+**Checks.** `tests/run.sh`: the four rows of the table above, each also
+checked to copy nothing when it refuses; cosign failing twice then passing,
+always failing, and four kinds of refusal that must not be retried; and that
+no workflow calls `cosign sign` or `cosign attest` directly. The publish
+rehearsal promotes through `promote-image.sh` against a real registry, then
+promotes the same digest again (resumed) and a different one (refused).

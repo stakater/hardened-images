@@ -14,7 +14,11 @@
 #     with grype, which reads Red Hat Hardened Images where trivy cannot
 #   - the newest release itself: its container configuration and size (crane),
 #     its signature and its signed SBOMs (cosign), and a scan of it for
-#     vulnerabilities of every severity (trivy), all with the pinned tools
+#     vulnerabilities of every severity (trivy; grype where trivy reads no
+#     operating-system packages), all with the pinned tools
+#   - images/<name>/vex.openvex.json, if any: the image's CVE exceptions
+#     (ADR-008 decision 6), so a release that ships an accepted vulnerability
+#     says so
 #
 #   - the test history (branch test-history, T.2 step 6): every recorded
 #     publish and re-test run, with its platform and cases
@@ -171,7 +175,7 @@ cosign() { "$ENGINE" run --rm "$COSIGN_IMAGE" "$@" --certificate-identity-regexp
 # for the catalogue. Whatever cannot be read stays "unknown" with no numbers:
 # an unread scan must never look like a clean one.
 details() {
-  local name=$1 repo=$2 digest=$3 ref n total kind tool count files
+  local name=$1 repo=$2 digest=$3 ref n total kind tool count files scanner assessed
   local container=null signature=unknown
   local sbom='{"status":"unknown","packages":null,"files":[]}'
   local scan='{"status":"unknown","findings":null}'
@@ -228,21 +232,50 @@ details() {
 
     # A scan of the newest release, every severity, fixable or not. The CVE
     # gate at build time is narrower: fixable critical and high only.
-    mkdir -p "$TRIVY_CACHE"
+    # trivy first. Where it read no operating-system packages (its output has
+    # no "os-pkgs" result: it logs "Unsupported os" for a Red Hat Hardened
+    # Images base, seen on valkey 2026-12-11), grype scans the image, as it
+    # does the ones in site/external.json, and what trivy did read (the
+    # compiled-in sources list) is kept. The test is what trivy says it read,
+    # not the base's name, so a base nobody thought of is caught too. Where
+    # neither scanner read them the release is "not-assessed", with no
+    # numbers: zero findings from a scanner that read nothing is not a result.
+    mkdir -p "$TRIVY_CACHE" "$GRYPE_CACHE"
     if "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" "$TRIVY_IMAGE" image --platform linux/amd64 \
       --scanners vuln --no-progress --format json "$ref" >"$work/scan.json" 2>/dev/null &&
       jq -e '.SchemaVersion' "$work/scan.json" >/dev/null 2>&1; then
-      scan=$(jq -c --arg scanner "trivy $(printf '%s' "${TRIVY_IMAGE%@*}" | sed 's/.*://')" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-        def rank: {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3} [.] // 4;
-        ([ .Results[]? | .Type as $type | .Vulnerabilities[]?
-           | { id: .VulnerabilityID, severity: .Severity, pkg: .PkgName, installed: .InstalledVersion,
-               fixed: (.FixedVersion // ""), title: (.Title // ""), kind: $type } ]
-         | unique_by([.id, .pkg]) | sort_by([(.severity | rank), .pkg, .id])) as $f
-        | { status: "scanned", scanner: $scanner, scannedAt: $at, total: ($f | length),
-            bySeverity: ($f | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
-            fixableCriticalHigh: ([$f[] | select((.severity == "CRITICAL" or .severity == "HIGH") and .fixed != "")] | length),
-            findings: $f }' "$work/scan.json")
-      summary=$(printf '%s' "$scan" | jq -c 'del(.findings)')
+      scanner="trivy $(printf '%s' "${TRIVY_IMAGE%@*}" | sed 's/.*://')"
+      assessed=true
+      jq -c '[ .Results[]? | .Type as $type | .Vulnerabilities[]?
+               | { id: .VulnerabilityID, severity: .Severity, pkg: .PkgName, installed: .InstalledVersion,
+                   fixed: (.FixedVersion // ""), title: (.Title // ""), kind: $type } ]' "$work/scan.json" >"$work/found.json"
+      if ! jq -e 'any(.Results[]?; .Class == "os-pkgs")' "$work/scan.json" >/dev/null 2>&1; then
+        assessed=false
+        if "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" "registry:$ref" -o json >"$work/grype.json" 2>/dev/null &&
+          jq -e '.matches and ((.distro.name // "") != "")' "$work/grype.json" >/dev/null 2>&1; then
+          assessed=true
+          scanner="grype $(jq -r '.descriptor.version // ""' "$work/grype.json") (operating system packages) and $scanner"
+          jq -c --slurpfile trivy "$work/found.json" '
+            [ .matches[] | .vulnerability as $v
+              | { id: $v.id, severity: (($v.severity // "unknown") | ascii_upcase), pkg: .artifact.name, installed: .artifact.version,
+                  fixed: (if ($v.fix.state // "") == "fixed" then (($v.fix.versions // []) | join(", ") | if . == "" then "yes" else . end) else "" end),
+                  title: (($v.description // "") | .[0:200]), kind: .artifact.type } ] + $trivy[0]' "$work/grype.json" >"$work/found-all.json"
+          mv "$work/found-all.json" "$work/found.json"
+        fi
+      fi
+      if [ "$assessed" = true ]; then
+        scan=$(jq -c --arg scanner "$scanner" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+          def rank: {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3} [.] // 4;
+          (unique_by([.id, .pkg]) | sort_by([(.severity | rank), .pkg, .id])) as $f
+          | { status: "scanned", scanner: $scanner, scannedAt: $at, total: ($f | length),
+              bySeverity: ($f | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
+              fixableCriticalHigh: ([$f[] | select((.severity == "CRITICAL" or .severity == "HIGH") and .fixed != "")] | length),
+              findings: $f }' "$work/found.json")
+        summary=$(printf '%s' "$scan" | jq -c 'del(.findings)')
+      else
+        scan='{"status":"not-assessed","findings":null}'
+        summary='{"status":"not-assessed"}'
+      fi
     fi
   fi
   # Large values go through files, not the command line (ARG_MAX: a big scan failed with "Argument list too long").
@@ -250,6 +283,33 @@ details() {
   jq -n --slurpfile container "$work/d-container.json" --arg signature "$signature" --slurpfile sbom "$work/d-sbom.json" --slurpfile scan "$work/d-scan.json" \
     '{container: $container[0], signature: $signature, sbom: $sbom[0], scan: $scan[0]}' >"$OUT/details/$name.json"
   printf '%s\n' "$summary"
+}
+
+# exceptions <image dir> <name>: the image's CVE exceptions (ADR-008 decision
+# 6) as a JSON array, from its VEX file in this checkout; [] without one. A
+# "fixed" statement is not an exception. The severity is the current scan's,
+# null when the scan does not hold the vulnerability. The owner's address is
+# not published: the site says only that one is named (the file itself is
+# public, in the repository; the site does not spread an address further), and
+# anything shaped like an address is taken out of the statement too.
+exceptions() {
+  local vex="$1/vex.openvex.json"
+  if [ ! -f "$vex" ]; then
+    echo '[]'
+    return
+  fi
+  jq -c --slurpfile d "$OUT/details/$2.json" '
+    ($d[0].scan.findings // []) as $found
+    | [ .statements[] | select(.status != "fixed") | .vulnerability.name as $id
+        | { vulnerability: $id, status,
+            temporary: (.status == "affected" or .status == "under_investigation"),
+            expires: (.["x-stakater-expires"] // null),
+            ownerNamed: ((.["x-stakater-owner"] // "") != ""),
+            statement: ((.action_statement // .impact_statement // .status_notes // .justification // "")
+                        | gsub("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"; "(address removed)")),
+            products: [ .products[]? | .["@id"] ],
+            severity: ([ $found[] | select(.id == $id) | .severity ][0] // null) } ]' "$vex" 2>/dev/null ||
+    die "could not read $vex; fix it, the image is not shown without its exceptions"
 }
 
 # The test history (T.2 step 6): the branch test-history, as written by
@@ -369,10 +429,12 @@ for dir in "$IMAGES"/*/; do
   scan=$(details "$name" "$repo" "$(printf '%s' "$rels" | jq -r '.[0].digest // ""')")
   container=$(jq -c '.container | if . == null then null else {architecture, size, created} end' "$OUT/details/$name.json")
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
+  excepted=$(exceptions "$dir" "$name")
   hist=$(history_of "$name")
   printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json" &&
   printf '%s' "$hist" | jq -c .grid >"$work/d-grid.json" &&
-  jq --slurpfile runs "$work/d-runs.json" --slurpfile grid "$work/d-grid.json" '. + {history: $runs[0], historyGrid: $grid[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
+  jq --slurpfile runs "$work/d-runs.json" --slurpfile grid "$work/d-grid.json" --argjson exceptions "$excepted" \
+    '. + {exceptions: $exceptions, history: $runs[0], historyGrid: $grid[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
     mv "$work/details.json" "$OUT/details/$name.json"
   printf '%s' "$json" | jq -c \
     --arg repo "$repo" \
@@ -380,7 +442,7 @@ for dir in "$IMAGES"/*/; do
     --arg go "${go_tag%@*}" --arg smoke "$smoke" \
     --arg functional "$(functional_text "$dir")" \
     --argjson stacks "$stacks" --argjson redhat "$redhat" \
-    --argjson releases "$rels" --argjson findings "$found" \
+    --argjson releases "$rels" --argjson findings "$found" --argjson exceptions "$excepted" \
     --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" \
     --argjson tests "$(printf '%s' "$hist" | jq -c .summary)" '
     { name, displayName, summary, description,
@@ -393,7 +455,7 @@ for dir in "$IMAGES"/*/; do
       toolchain: (if $go == "" then null else ("Go " + $go) end),
       checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end) },
       stacks: $stacks, redhat: $redhat, releases: $releases, findings: $findings,
-      scan: $scan, container: $container, signature: $signature, tests: $tests }' >>"$work/images.jsonl"
+      scan: $scan, exceptions: $exceptions, container: $container, signature: $signature, tests: $tests }' >>"$work/images.jsonl"
 done
 [ -s "$work/images.jsonl" ] || die "no image under $IMAGES is declared public; the site would be empty"
 

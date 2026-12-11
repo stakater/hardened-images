@@ -31,7 +31,9 @@ for tool in kubectl jq; do
     exit 1
   }
 done
-version=$(sed -n 's/^[[:space:]]*Version = "\(.*\)"$/\1/p' "$SRC/pkg/versions/versions.go" 2>/dev/null | head -n 1)
+# "|| true": without the source this pipeline fails, and under set -e the
+# script would end here, before the message below.
+version=$(sed -n 's/^[[:space:]]*Version = "\(.*\)"$/\1/p' "$SRC/pkg/versions/versions.go" 2>/dev/null | head -n 1) || true
 manifest="$SRC/releases/cnpg-$version.yaml"
 [ -n "$version" ] && [ -f "$manifest" ] || {
   echo "deploy: no release manifest for version '${version:-unknown}' under $SRC/releases (was the image built here, so that its source is in .ctx/?)" >&2

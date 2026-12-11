@@ -48,6 +48,7 @@ status, image names or version numbers here; they go stale.
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
+| How an upstream Helm chart is hardened (`kind: chart`), and how far that is built | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
@@ -56,7 +57,7 @@ status, image names or version numbers here; they go stale.
 2. `docs/method.md` — how we work: story → plan → red → green → verify → audit.
 3. `docs/roadmap.md` — the stories and their lifecycle state.
 4. `docs/adr/` — the decisions. ADR-001 is how we record them; ADR-002 is the
-   umbrella; 003–011 are its parts. Check each ADR's status line.
+   umbrella; 003–012 are its parts. Check each ADR's status line.
 5. `docs/references.md` — the prior art each decision copies.
 
 ## Workflow (the short form of `docs/method.md`)
@@ -110,9 +111,12 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    commitment; all four admission conditions must hold (ADR-002 rule 1).
 6. **No invention.** A new pattern needs a reference in `docs/references.md`, or
    an ADR that names the missing reference as a risk (ADR-002 rule 7).
-7. **CVE exceptions are OpenVEX statements**, never scanner ignore files.
-   Temporary ones expire within 30 days; `not_affected` ones are re-validated
-   on every upstream bump (ADR-008).
+7. **CVE exceptions are OpenVEX statements**, never committed scanner ignore
+   files. `not_affected` ones are re-validated on every upstream bump.
+   Temporary ones (`affected`, `under_investigation`) ship a known
+   vulnerability: the owner named in the statement accepts it, it expires
+   within 30 days, and the gate sets it aside itself, per run, and names it
+   (ADR-008 §6).
 8. **Claims match evidence.** Do not claim SLSA L3, FIPS, "certified" or
    "verified" for anything the pipeline has not actually produced (ADR-007,
    ADR-008).
@@ -251,7 +255,7 @@ scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
 scripts/check-hygiene.sh       checks every image must pass: numeric user, entrypoint, safe PATH, no password hashes, no setuid files beyond the base's, no build leftovers
 scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
-scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions
+scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network
@@ -265,13 +269,15 @@ scripts/functional-helper-function.sh  installs one of our published Crossplane 
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
 scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
 scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShift test cluster, taken by every job of every repository that tests there (story P.2h)
-scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster; leftovers-allowed.txt: what may stay, and why
+scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster, and says what a finalizer still holds ("still terminating"); leftovers-allowed.txt: what may stay, and why
 scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/push-image.sh          pushes and prints the digest reference; assert-tag-free.sh refuses an existing tag
-scripts/copy-image.sh          promotes a digest from staging to Red Hat's registry, unchanged
+scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged
+scripts/promote-image.sh       the promotion: copy-image.sh to a free tag; a tag that already holds the staged digest is resumed (a re-run); any other digest is refused
+scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or the registry does not answer; a refusal fails at once
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it
@@ -282,7 +288,7 @@ scripts/changed-images.sh      which images a merge touched
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
-scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence and Red Hat status; daily.json for the daily page (N.2)
+scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings

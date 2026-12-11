@@ -83,9 +83,12 @@ jobs:
     with:
       image-dir: ${{ matrix.dir }}
       publish: true
-    secrets:
-      RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    # Inherited, not named: the Red Hat job opens environment rh-<image>, and
+    # an environment's secret (RH_REGISTRY_KEY) reaches a job of a called
+    # workflow only this way. With named secrets it arrived empty and the Red
+    # Hat stage was skipped (publish run 48340974688). The repository's other
+    # secrets are the two this pipeline was already given.
+    secrets: inherit # zizmor: ignore[secrets-inherit] the only way an environment secret reaches the called workflow; see above
 
   # Adds each published release's test record to the history branch
   # (T.2 step 6). The one job that may write: it runs no image and no test,

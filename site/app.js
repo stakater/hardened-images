@@ -5,7 +5,7 @@
 
 const PRODUCTS = { "multi-tenant-operator": "MTO", "stakater-cloud-orchestrator": "SCO", "reloader-enterprise": "Reloader", reloader: "Reloader" };
 const SIGNER = "stakater/hardened-images/.github/workflows/build-certify.yaml";
-const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NEGLIGIBLE", "UNKNOWN"];
 // Licences that let anyone use, change and ship the software as long as the
 // licence file and credits are kept. Anything else carries a duty to share
 // source and was approved by a person (docs/licences-tldr.md).
@@ -49,6 +49,32 @@ const day = (iso) => (iso || "").slice(0, 10);
 const when = (iso) => (iso || "").slice(0, 16).replace("T", " ") + " UTC";
 const megabytes = (bytes) => (bytes ? Math.round(bytes / 1048576) + " MB" : "–");
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+
+// Exceptions (ADR-008 decision 6), from the image's VEX file. A temporary one
+// means the release ships that vulnerability until its date; one that has run
+// out is still shown, as run out. The date is compared when the page is read.
+const temporary = (image) => (image.exceptions || []).filter((x) => x.temporary);
+const inForce = (image) => temporary(image).filter((x) => x.expires && x.expires > new Date().toISOString());
+const ranOut = (image) => temporary(image).filter((x) => !inForce(image).includes(x));
+// The only result that may be called clean: scanned, nothing fixable critical
+// or high, and no temporary exception. tests/run.sh holds every such claim to it.
+const clean = (scan, image) => scan.fixableCriticalHigh === 0 && temporary(image || {}).length === 0;
+const severityText = (x) => (x.severity ? " (" + x.severity[0] + x.severity.slice(1).toLowerCase() + ")" : "");
+// What a page says about an image's temporary exceptions: nothing, or one line each for those in force and those run out.
+function exceptionNotes(image) {
+  const held = inForce(image), over = ranOut(image);
+  const dates = [...new Set(held.map((x) => day(x.expires)))];
+  const one = dates.length === 1;
+  return [
+    held.length ? "Ships with " + plural(held.length, "known vulnerability", "known vulnerabilities") + " under a temporary exception" + (one ? " until " + dates[0] : "") + ": "
+      + held.map((x) => x.vulnerability + severityText(x) + (one ? "" : " until " + day(x.expires))).join(", ") : null,
+    over.length ? plural(over.length, "temporary exception has", "temporary exceptions have") + " run out: "
+      + over.map((x) => x.vulnerability + severityText(x) + (x.expires ? " on " + day(x.expires) : ", which has no date")).join(", ") : null,
+  ].filter(Boolean);
+}
+const notScannedText = (scan) => (scan && scan.status === "not-assessed"
+  ? "No scanner could read the operating system packages of the newest release when this page was generated, so it is not assessed. That is not a clean result."
+  : "The newest release could not be scanned when this page was generated. That is not a clean result.");
 
 function ok(text) { return el("span", { class: "ok" }, tick(), text); }
 function para(text, ...more) { return el("p", { class: "soft" }, text, ...more); }
@@ -163,9 +189,10 @@ function renderCatalog(data, root, foot) {
         el("td", {}, licenceCell(i)),
         el("td", {},
           scan
-            ? [scan.fixableCriticalHigh === 0 ? ok("No fixable critical or high") : el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high"),
+            ? [clean(scan, i) ? ok("No fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
               el("div", { class: "sub" }, el("a", { href: href + "#cves" }, scan.total + " detected in all"))]
-            : el("span", { class: "quiet" }, "Scan could not be read"),
+            : el("span", { class: "quiet" }, i.scan && i.scan.status === "not-assessed" ? "Not assessed: no scanner could read it" : "Scan could not be read"),
+          exceptionNotes(i).map((note) => el("div", { class: "bad" }, note)),
           i.findings.status === "open" ? el("div", {}, el("a", { class: "bad", href: i.findings.url }, "Open re-scan finding")) : null),
         el("td", {}, n > 0 ? el("span", { class: "pill blue" }, plural(n, "module", "modules")) : el("span", { class: "quiet" }, "Not needed")),
         el("td", {}, i.signature === "verified" && rel && rel.provenance === "verified" ? ok("Signed, provenance verified")
@@ -182,7 +209,7 @@ function renderCatalog(data, root, foot) {
       el("thead", {}, el("tr", {}, ["Image", "Latest release", "Used by", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
     empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release, made when this page was generated. \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
+    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release, made when this page was generated. \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -198,7 +225,7 @@ function renderCatalog(data, root, foot) {
       const scan = x.scan && x.scan.status === "scanned" ? x.scan : null;
       return el("div", { class: "inner" },
       el("div", { class: "row" }, el("strong", { class: "big" }, x.name + (scan && scan.version ? " " + scan.version : "")),
-        scan ? (scan.fixableCriticalHigh === 0 ? ok("No fixable critical or high") : el("span", { class: "pill warn" }, scan.fixableCriticalHigh + " fixable critical or high"))
+        scan ? (clean(scan) ? ok("No fixable critical or high") : el("span", { class: "pill warn" }, scan.fixableCriticalHigh + " fixable critical or high"))
           : el("span", { class: "pill warn" }, "Could not be scanned")),
       el("div", { class: "mono wrap-any soft" }, scan ? x.address + "@" + scan.digest : x.address),
       scan ? el("div", { class: "small" }, scan.total + " detected in all (" + SEVERITIES.filter((sev) => scan.bySeverity[sev]).map((sev) => scan.bySeverity[sev] + " " + sev.toLowerCase()).join(", ") + ") · " + scan.scanner + " · scanned " + when(scan.scannedAt))
@@ -215,6 +242,13 @@ function renderCatalog(data, root, foot) {
 // ---------------------------------------------------------------- one image
 function overviewTab(image, rel) {
   const os = image.tests && image.tests.openshift; // newest passing OpenShift run, from the test history
+  const scan = image.scan && image.scan.status === "scanned" ? image.scan : null;
+  // What the newest release is known to ship: its temporary exceptions, and what the current scan counts.
+  const known = [
+    ...exceptionNotes(image).map((note) => note + ". The reason is on the CVEs tab."),
+    scan && scan.fixableCriticalHigh > 0 ? "The current scan counts " + plural(scan.fixableCriticalHigh, "fixable critical or high finding", "fixable critical or high findings")
+      + " in the newest release, one per affected package" + (inForce(image).length ? ", the excepted ones included." : ". They were published after the release was built, or the build gate's scanners did not report them then.") : null,
+  ].filter(Boolean);
   const checks = [
     ["Built from the pinned source, with the network off", "Upstream " + image.upstream.version + " at commit " + image.upstream.commit.slice(0, 12) + ". Dependencies were fetched and hash-checked first; the build itself could not download anything."],
     ["Image test", "Labels, licence files, a non-root user, and it starts as an arbitrary user in group 0."],
@@ -224,7 +258,8 @@ function overviewTab(image, rel) {
         : "Arbitrary UID, read-only root filesystem, no capabilities; it becomes ready, answers its health endpoint and does not restart."],
     image.checks.functional ? ["Does its job", image.checks.functional] : null,
     image.stacks.length ? ["Works with the images it is deployed with", "Part of the " + image.stacks.join(", ") + " stack: built from the same commit as the others and run together with them."] : null,
-    ["CVE gate", "No fixable critical or high vulnerability when the release was built."],
+    !temporary(image).length && (!scan || clean(scan, image)) ? ["CVE gate", "No fixable critical or high vulnerability when the release was built."]
+      : temporary(image).length ? ["CVE gate, with an exception", "The gate refuses a fixable critical or high vulnerability unless a named owner accepted it, with a date, in the image's VEX file. This release was published with such an exception; it is listed below."] : null,
     ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
     os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned. See the Tests tab."] : null,
   ].filter(Boolean);
@@ -239,6 +274,9 @@ function overviewTab(image, rel) {
       el("h2", {}, "What every release of this image is put through"),
       el("ul", { class: "plain" }, checks.map(([title, detail]) => el("li", {}, tick(20),
         el("div", { class: "grow" }, el("div", { class: "strong" }, title), el("div", { class: "pre-line soft", style: "font-size:14px" }, detail)))))),
+    known.length ? el("section", { class: "card warn" },
+      el("h2", {}, "Known vulnerabilities in the newest release"),
+      el("ul", { class: "dots" }, known.map((k) => el("li", {}, k)))) : null,
     // Only when there is a gap: an empty warning box reads as a broken page.
     gaps.length ? el("section", { class: "card warn" },
       el("h2", {}, "What was not checked"),
@@ -389,15 +427,29 @@ function cveTab(image, details, data, ref) {
   }
   if (scanned) draw();
   const n = fixes(image).length;
+  const exceptions = image.exceptions || [];
+  const vex = data.source + "/blob/" + (/^[0-9a-f]{40}$/.test(data.commit) ? data.commit : "main") + "/images/" + encodeURIComponent(image.name) + "/vex.openvex.json";
+  const status = { affected: "Affected: temporary exception", under_investigation: "Under investigation: temporary exception", not_affected: "Not affected" };
   return [
     el("section", { class: "card" },
       el("h2", {}, "Current scan"),
       scanned ? [
         para("Scanned with " + scan.scanner + " on " + when(scan.scannedAt) + ". This counts every severity, including vulnerabilities in the base image that have no fix available yet."),
         el("div", { class: "chips" }, SEVERITIES.filter((s) => scan.bySeverity[s]).map((s) => el("span", { class: "sev big sev-" + s.toLowerCase() }, scan.bySeverity[s] + " " + s.toLowerCase()))),
-        para("Fixable, critical or high: ", el("strong", {}, String(scan.fixableCriticalHigh)), ". That is the line the build gate holds: a release with one of those is not published. The daily re-scan opens an issue when a published release crosses it."),
-      ] : para("The newest release could not be scanned when this page was generated. That is not a clean result."),
+        para("Fixable, critical or high: ", el("strong", {}, String(scan.fixableCriticalHigh)), ". That is the line the build gate holds: a release with one of those is not published" + (temporary(image).length ? ", unless a named owner accepted it with a date (the exceptions below)" : "") + ". The daily re-scan opens an issue when a published release crosses it."),
+      ] : para(notScannedText(scan)),
       image.findings.status === "open" ? para("The daily re-scan has an open finding: ", el("a", { href: image.findings.url }, "see the issue"), ".") : null),
+    exceptions.length ? el("section", { class: "card" + (temporary(image).length ? " warn" : "") },
+      el("h2", {}, "Exceptions"),
+      exceptionNotes(image).map((note) => el("p", { class: "strong" }, note + ".")),
+      para("An exception is a statement in ", el("a", { href: vex }, "this image's VEX file"), ". A temporary one is a vulnerability the release ships with: a named owner accepted it until the date shown, and the image cannot be built again once that date has passed. \"Not affected\" means the vulnerable code is not in the image or cannot be reached in it."),
+      table(["Vulnerability", "Severity", "Status", "Until", "Owner", "Reason, or what is being done"], exceptions.map((x) => el("tr", {},
+        el("td", { class: "mono nowrap" }, x.vulnerability),
+        el("td", {}, x.severity ? el("span", { class: "sev sev-" + x.severity.toLowerCase() }, x.severity.toLowerCase()) : el("span", { class: "quiet" }, "not in the current scan")),
+        el("td", {}, status[x.status] || x.status),
+        el("td", { class: "nowrap" }, x.temporary ? (x.expires ? day(x.expires) : "no date") + (ranOut(image).includes(x) ? " (run out)" : "") : "–"),
+        el("td", {}, x.ownerNamed ? "Named in the VEX file" : el("span", { class: "bad" }, "Not named")),
+        el("td", { class: "wrap-any", style: "font-size:13px" }, x.statement || "–"))), "wide")) : null,
     el("section", { class: "card" },
       el("h2", {}, "Patched ahead of upstream"),
       image.deviations.length === 0
@@ -419,7 +471,8 @@ function cveTab(image, details, data, ref) {
       el("div", { class: "table-box" }, el("table", { class: "wide" }, el("thead", {}, el("tr", {}, ["Finding", "Severity", "Package", "Installed", "Fixed in", "About"].map((h) => el("th", { scope: "col" }, h)))), tbody))) : null,
     el("section", { class: "card" },
       el("h2", {}, "Scan it yourself, or report a problem"),
-      ref ? el("pre", {}, "trivy image " + ref) : null,
+      // The command that reads this image: trivy reads no OS packages of a Red Hat Hardened Images base.
+      ref ? el("pre", {}, (scanned && scan.scanner.startsWith("grype") ? "grype " : "trivy image ") + ref) : null,
       para("Found something we missed? ", el("a", { href: data.source + "/security/advisories/new" }, "Report a vulnerability privately"), " or ", el("a", { href: data.source + "/issues/new" }, "open an issue"), ".")),
   ];
 }
@@ -556,12 +609,15 @@ function renderImage(data, details, name, root, foot, crumb) {
   }
   const fromHash = () => (location.hash || "#overview").slice(1);
 
-  const cveCard = el("a", { class: "cve-card" + (scan && scan.fixableCriticalHigh > 0 ? " alert" : ""), href: "#cves" },
+  const cveCard = el("a", { class: "cve-card" + ((scan && scan.fixableCriticalHigh > 0) || temporary(image).length ? " alert" : ""), href: "#cves" },
     scan
       ? [el("div", { class: "cve-count" }, plural(scan.total, "CVE detected", "CVEs detected")),
-        el("div", { class: "strong" }, scan.fixableCriticalHigh === 0 ? "None is a fixable critical or high" : scan.fixableCriticalHigh + " fixable critical or high"),
+        clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("div", { class: "strong" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
+        exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, scan.scanner + " · last scanned " + when(scan.scannedAt))]
-      : [el("div", { class: "cve-count" }, "Not scanned"), el("div", { class: "small" }, "The newest release could not be scanned when this page was generated. That is not a clean result.")]);
+      : [el("div", { class: "cve-count" }, image.scan && image.scan.status === "not-assessed" ? "Not assessed" : "Not scanned"),
+        exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
+        el("div", { class: "small" }, notScannedText(image.scan))]);
 
   const head = el("section", { class: "stack" },
     el("div", { class: "title" },
