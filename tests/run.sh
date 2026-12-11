@@ -3891,6 +3891,114 @@ site_large_values_by_file() {
 }
 expect_pass "site-data: large values reach jq through files, not the command line" site_large_values_by_file
 
+# Exceptions and the scanner (ADR-008 decision 6, Jira SA-10230). On 2026-12-11
+# the site showed valkey as clean while it shipped an excepted glibc CVE: trivy
+# reads no OS packages of a Red Hat Hardened Images base, and nothing read the
+# VEX file. A stub engine stands in for crane, trivy and grype; cosign fails
+# (nothing is signed here), and a stub gh keeps GitHub out of it.
+# Three images: plain (trivy reads its OS), hum (trivy does not, grype does,
+# and it has a VEX file), nobody (neither scanner reads it).
+SX="$TMP/site-scan"
+mkdir -p "$SX/images/plain" "$SX/images/hum" "$SX/images/nobody" "$SX/stacks" "$SX/history" "$SX/bin" "$SX/out"
+for sx_name in plain hum nobody; do
+  sed "s/^name: image-good/name: $sx_name/" "$FIX/image-good/image.yaml" >"$SX/images/$sx_name/image.yaml"
+  printf 'staging:\n  visibility: public\n' >>"$SX/images/$sx_name/image.yaml"
+  cp "$FIX/image-good/Containerfile" "$SX/images/$sx_name/Containerfile"
+done
+echo '[]' >"$SX/external.json"
+cat >"$SX/images/hum/vex.openvex.json" <<'VEX'
+{ "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://example.com/vex", "author": "a", "timestamp": "2026-12-10T00:00:00Z", "version": 1,
+  "statements": [
+    { "vulnerability": { "name": "CVE-2026-0002" }, "products": [ { "@id": "pkg:oci/hum?tag=v1.2.3-1" } ], "status": "affected",
+      "action_statement": "No fixed base yet. Ask owner@example.com. Bump the base, then remove this.",
+      "x-stakater-expires": "2099-01-08T00:00:00Z", "x-stakater-owner": "owner@example.com" },
+    { "vulnerability": { "name": "CVE-2026-0003" }, "products": [ { "@id": "pkg:oci/hum" } ], "status": "not_affected",
+      "justification": "vulnerable_code_not_present", "impact_statement": "The module is not compiled in.", "x-stakater-owner": "owner@example.com" },
+    { "vulnerability": { "name": "CVE-2026-0004" }, "products": [ { "@id": "pkg:oci/hum" } ], "status": "fixed", "x-stakater-owner": "owner@example.com" }
+  ] }
+VEX
+echo '{"SchemaVersion":2,"Metadata":{"OS":{"Family":"redhat","Name":"9.7"}},"Results":[{"Target":"plain (redhat 9.7)","Class":"os-pkgs","Type":"redhat","Vulnerabilities":[{"VulnerabilityID":"CVE-2026-0009","Severity":"LOW","PkgName":"zlib","InstalledVersion":"1"}]}]}' >"$SX/trivy-os.json"
+# The shape trivy 0.76.2 printed for valkey 9.2.1-1 on 2026-12-11: no os-pkgs result.
+echo '{"SchemaVersion":2,"Metadata":{"OS":{"Family":"none","Name":""}},"Results":[{"Target":"usr/share/x/sources.spdx.json","Class":"lang-pkgs","Type":"conan","Vulnerabilities":[{"VulnerabilityID":"CVE-2026-0008","Severity":"MEDIUM","PkgName":"lz4","InstalledVersion":"1"}]}]}' >"$SX/trivy-none.json"
+echo '{"descriptor":{"version":"0.0.1"},"distro":{"name":"hummingbird","version":"1"},"matches":[
+  {"vulnerability":{"id":"CVE-2026-0002","severity":"High","description":"glibc flaw","fix":{"versions":["2.43-9.6"],"state":"fixed"}},"artifact":{"name":"glibc","version":"2.43-9.5","type":"rpm"}},
+  {"vulnerability":{"id":"CVE-2026-0007","severity":"Negligible","fix":{"versions":[],"state":""}},"artifact":{"name":"bash","version":"5","type":"rpm"}}]}' >"$SX/grype-os.json"
+echo '{"descriptor":{"version":"0.0.1"},"distro":null,"matches":[]}' >"$SX/grype-none.json"
+cat >"$SX/engine" <<'STUB'
+#!/usr/bin/env bash
+# run --rm [options] <tool image> <arguments>: answers for crane, trivy and grype.
+here=$(dirname "$0")
+case "$*" in
+  *"/crane:"*" ls "*) echo v1.2.3-1 ;;
+  *"/crane:"*" digest "*) echo "sha256:$(printf '%064d' 0)" ;;
+  *"/trivy:"*)
+    echo "trivy $*" >>"$here/calls"
+    case "$*" in *"ubi/plain@"*) cat "$here/trivy-os.json" ;; *) cat "$here/trivy-none.json" ;; esac
+    ;;
+  *"/grype:"*)
+    echo "grype $*" >>"$here/calls"
+    case "$*" in *"ubi/hum@"*) cat "$here/grype-os.json" ;; *) cat "$here/grype-none.json" ;; esac
+    ;;
+  *"/yq:"*) exec "$SX_REAL_ENGINE" "$@" ;; # image.yaml is read with the real yq
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 1\n' >"$SX/bin/gh"
+chmod +x "$SX/engine" "$SX/bin/gh"
+sx_data() {
+  PATH="$SX/bin:$PATH" SX_REAL_ENGINE="${ENGINE:-docker}" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
+    SITE_IMAGES_DIR="$SX/images" SITE_STACKS_DIR="$SX/stacks" SITE_EXTERNAL="$SX/external.json" scripts/site-data.sh "$SX/out"
+}
+sxq() { jq -e "$1" "$SX/out/catalog.json" >/dev/null; }    # the catalogue
+sxd() { jq -e "$2" "$SX/out/details/$1.json" >/dev/null; } # sxd <image> <filter>
+expect_pass "site-data scan: writes catalog.json with a stub engine" sx_data
+expect_pass "site-data scan: an image whose OS packages trivy reads is scanned with trivy, and says so" \
+  sxd plain '.scan.status == "scanned" and (.scan.scanner | test("^trivy ")) and .scan.total == 1'
+expect_pass "site-data scan: such an image is not sent to grype" bash -c "! grep -q '^grype .*ubi/plain@' '$SX/calls'"
+expect_pass "site-data scan: an image whose OS packages trivy cannot read is scanned with grype, not reported as zero" \
+  sxd hum '.scan.status == "scanned" and (.scan.scanner | test("^grype 0.0.1")) and .scan.fixableCriticalHigh == 1 and .scan.bySeverity.HIGH == 1'
+expect_pass "site-data scan: grype's findings have the shape of trivy's" \
+  sxd hum '.scan.findings | any(. == {id: "CVE-2026-0002", severity: "HIGH", pkg: "glibc", installed: "2.43-9.5", fixed: "2.43-9.6", title: "glibc flaw", kind: "rpm"})'
+expect_pass "site-data scan: what trivy did read there (the compiled-in sources) is kept, and the scanner names both" \
+  sxd hum '(.scan.findings | any(.id == "CVE-2026-0008")) and (.scan.scanner | test("trivy")) and .scan.total == 3'
+expect_pass "site-data scan: the catalogue carries the same numbers and scanner, without the findings" \
+  sxq '.images[] | select(.name == "hum") | .scan.fixableCriticalHigh == 1 and (.scan.scanner | test("^grype")) and (.scan | has("findings") | not)'
+expect_pass "site-data scan: when no scanner reads the OS packages it is not assessed, with no counts, never zero" \
+  sxd nobody '.scan.status == "not-assessed" and (.scan | has("total") | not) and (.scan | has("fixableCriticalHigh") | not) and .scan.findings == null'
+expect_pass "site-data scan: and the catalogue says not assessed too" \
+  sxq '.images[] | select(.name == "nobody") | .scan.status == "not-assessed" and (.scan | has("total") | not)'
+# Exceptions: from the image's VEX file, in the details and in the catalogue.
+expect_pass "site-data exceptions: a temporary exception is listed with its expiry, severity (from the scan) and statement" \
+  sxd hum '.exceptions[0] | .vulnerability == "CVE-2026-0002" and .status == "affected" and .temporary == true and .expires == "2099-01-08T00:00:00Z" and .severity == "HIGH" and (.statement | test("No fixed base yet"))'
+expect_pass "site-data exceptions: a not_affected statement is listed as not temporary, with its reason; a fixed one is not an exception" \
+  sxd hum '(.exceptions | length == 2) and (.exceptions[1] | .status == "not_affected" and .temporary == false and .expires == null and .statement == "The module is not compiled in." and .severity == null)'
+expect_pass "site-data exceptions: the owner is said to be named; no address is published, not even from the statement" \
+  bash -c "jq -e '.exceptions | all(.ownerNamed == true)' '$SX/out/details/hum.json' >/dev/null && ! grep -rq 'owner@example.com' '$SX/out'"
+expect_pass "site-data exceptions: the catalogue carries them too (the index needs them)" \
+  sxq '.images[] | select(.name == "hum") | .exceptions | length == 2 and .[0].vulnerability == "CVE-2026-0002"'
+expect_pass "site-data exceptions: an image without a VEX file has none" \
+  bash -c "jq -e '.exceptions == []' '$SX/out/details/plain.json' >/dev/null && jq -e '.images[] | select(.name == \"plain\") | .exceptions == []' '$SX/out/catalog.json' >/dev/null"
+expect_pass "site-data exceptions: offline they are still read (the file is in the checkout), without a severity" \
+  bash -c "mkdir -p '$SX/out-off' && SITE_OFFLINE=1 SITE_IMAGES_DIR='$SX/images' SITE_STACKS_DIR='$SX/stacks' SITE_EXTERNAL='$SX/external.json' scripts/site-data.sh '$SX/out-off' 2>/dev/null && jq -e '.exceptions[0].vulnerability == \"CVE-2026-0002\" and .exceptions[0].severity == null' '$SX/out-off/details/hum.json' >/dev/null"
+mkdir -p "$SX/bad/images/hum" "$SX/bad/out" && cp "$SX/images/hum/image.yaml" "$SX/images/hum/Containerfile" "$SX/bad/images/hum/" && echo '{"statements": [' >"$SX/bad/images/hum/vex.openvex.json"
+expect_fail "site-data exceptions: a VEX file that cannot be read fails; the image is not shown without its exceptions" "vex.openvex.json" \
+  env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SX/bad/images" SITE_STACKS_DIR="$SX/stacks" SITE_EXTERNAL="$SX/external.json" scripts/site-data.sh "$SX/bad/out"
+# The pages: static JavaScript with no test runner, so the rule is on its text.
+# "No fixable critical or high" may only be said on a line that asks clean(),
+# which is false for a release with a temporary exception or a fixable finding.
+site_clean_claims_guarded() {
+  grep -q 'const clean = ' "${1:-site/app.js}" || {
+    echo "no clean() in ${1:-site/app.js}"
+    return 1
+  }
+  ! grep -nE 'No fixable critical or high|None is a fixable critical or high' "${1:-site/app.js}" | grep -v 'clean('
+}
+expect_pass "site: no page says 'No fixable critical or high' without asking clean()" site_clean_claims_guarded
+printf 'const clean = 1;\n["CVE gate", "No fixable critical or high vulnerability when the release was built."],\n' >"$SX/unguarded.js"
+expect_fail "site: an unguarded claim is caught" "CVE gate" site_clean_claims_guarded "$SX/unguarded.js"
+expect_pass "site: the pages show exceptions and a scan that was not assessed" \
+  bash -c "grep -q 'under a temporary exception' site/app.js && grep -q 'not-assessed' site/app.js"
+
 # ------------------------------------------------- platform-info.sh
 # What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
 PI="$TMP/platform"
