@@ -309,7 +309,10 @@ redhat:
   componentId: "<the 24-hex component ID>"
 ```
 
-`make verify` checks the format. The PR's CI run still publishes nothing. When
+`make verify` checks the format. An image that will never go to Red Hat
+carries `none: "<reason>"` under `redhat:` instead of a component ID (traefik:
+it cannot pass the OpenShift run that promotion needs); it is published to
+GHCR only. The PR's CI run still publishes nothing. When
 the PR is merged, the `publish` workflow runs for that image: it stages to
 GHCR, and if the secrets from step 6 exist it also publishes to Red Hat.
 
