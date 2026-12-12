@@ -33,6 +33,21 @@ upstream:
 build:
   prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
 
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.61.0 in v0.24.0 has a high vulnerability in
+      golang.org/x/net/html, fixed in v0.62.0 (trivy, first CI run of this
+      image, 2026-12-12). Bumped to v0.62.0 in go.mod; nothing else moves.
+      Upstream's default branch already requires v0.65.0 (2026-12-12), so
+      drop this when the next release carries it.
+    fixes: [CVE-2026-78661]
+    bumps:
+      - golang.org/x/net v0.61.0 -> v0.62.0
+    upstreamPR: none yet   # fixed on upstream's default branch, not yet released
+
 # Differences from upstream's image (built with ko on distroless), on purpose:
 #   - UBI minimal, USER 1001 in place of 65532, the binary at /bin/external-dns
 #     in place of /ko-app/external-dns. The entrypoint is the binary in both,
