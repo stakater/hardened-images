@@ -10,8 +10,7 @@
 #   (b) Apache-2.0: LICENSE.md at v0.24.0, the only licence file in the tree,
 #       one Go module (the root);
 #   (c) maintained: v0.24.0 released 2026-10-23;
-#   (d) ⚠️ assumed SCO: the owner asked for the image (2026-12-12) without
-#       naming the product. Confirm which product deploys it.
+#   (d) consumer: SCO (owner, 2026-12-12).
 # Upstream commits go.sum (ADR-003) and no vendor/ directory.
 kind: container
 name: external-dns
@@ -91,7 +90,10 @@ smoke:
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-# Staged to ghcr.io/stakater/ubi/external-dns, private by default. To make it public,
-# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-12: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
 consumers:
-  - stakater-cloud-orchestrator   # ⚠️ assumed; the owner asked for the image on 2026-12-12 without naming the product
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-12-12)
