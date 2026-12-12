@@ -86,6 +86,7 @@ images:
       "sha256:283572403d12f420b90a1d1e290e3489d230e1c1bca8a311454e14fdf529eeeb": ["v0.39.2-6"]
       "sha256:0bce73e68d17a9ac918ded8c3736a4fbe982552d9e4282a3550a24e715413079": ["v0.39.2-7"]
       "sha256:6d0e3f827fd1c6434ebcf06078d1a982cea106740e64d4fcdb9653392e288cdf": ["v0.39.2-10"]
+      "sha256:4592a528039d6c9290fc11db038f7fdb535ab1da61b8449aae95be2444e6d1b0": ["v0.39.2-12"]
   - name: etcd-wrapper
     purpose: The etcd member etcd-druid runs. Started by etcd-druid, not by a chart.
     source: factory
