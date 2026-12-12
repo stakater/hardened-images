@@ -247,7 +247,7 @@ test:
 redhat:
   # Partner Connect container component (fill after creating the component:
   # ADR-002). Not set by the implementer.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b187d16b70f87eb88f3f7f4"
 
 # Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
 # owner on 2026-12-09: a rebuild of BSD-3-Clause software with permissive
