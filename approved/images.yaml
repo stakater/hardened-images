@@ -217,6 +217,7 @@ images:
     dmap:
       "sha256:c08c378469e7c1a10712ef17e7a7b5aea00e2200415631f04ad22426cbba5e45": ["v1.121.5-11"]
       "sha256:83b3d6b5bc53aa458a9d07b97d41de53623087c5e1fe7ac237299490f2343e2e": ["v1.121.5-12"]
+      "sha256:9672344151c547ceca0f12cad125f0f7a1ef5c76cae3f7fd6efa311eed3e85f2": ["v1.121.5-14"]
   - name: prometheus-config-reloader
     purpose: "prometheus-config-reloader rebuilt from source on Red Hat UBI"
     source: factory
