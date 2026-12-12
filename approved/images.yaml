@@ -60,6 +60,8 @@ images:
     dmap:
       "sha256:d11f5cfc734b9efc5c8a40c90c0e984d6d00feebd0255db1f49a65bdfad4970b": ["v2.5.0-5"]
       "sha256:8d4cca0cfc4b5ae89115d5b88d86db6828205fb4efd9f2ad39401cda9a858afc": ["v2.5.0-6"]
+      "sha256:a0d7b5c0f99da021eb0116683deb750dc31bc963bd58f713fc7fdd837411ac8d": ["v2.5.0-8"]
+      "sha256:f9299247482ec29fd25fcba1b36d4a6f32d93f050308ba415dd600b76386bccf": ["v2.5.0-10"]
   - name: kcp
     purpose: kcp, the control plane SCO's workspaces run on. Started by kcp-operator, not by a chart.
     source: factory
@@ -67,6 +69,7 @@ images:
     dmap:
       "sha256:2dfe6b6819ff81e97a2c2118b99a46f62206b8aab0ac2ab0aa18754b7763cdcc": ["v0.33.6-6"]
       "sha256:2991b184e3f776d35fd96a9a69aa907dfc9f7e5e49c16e1a70490f8641b6f52e": ["v0.33.6-7"]
+      "sha256:34f72b106e32fc9cab05b13f80479648e8bd7d66f096d5c6dcfeec460679bf9f": ["v0.33.6-9"]
   - name: kcp-operator
     purpose: Deploys and runs kcp from RootShard and Shard resources.
     source: factory
@@ -74,6 +77,7 @@ images:
     dmap:
       "sha256:7fce24ba6c97bc3a0cf1bd8a2e459c48e8146dbcf7c4ab6622dcf7e6df2f657e": ["v0.10.3-2"]
       "sha256:7deec150569bf59aee35840e1efba1df0d0de425c673e8959dbc7aa8a51bf70c": ["v0.10.3-3"]
+      "sha256:c3c1e259a61ab1558d9160bcd5ef5d15bf4fefed07c0d2e6a5fd2cf8d70dd8fa": ["v0.10.3-6"]
   - name: etcd-druid
     purpose: Runs the etcd clusters kcp stores its data in.
     source: factory
@@ -81,6 +85,8 @@ images:
     dmap:
       "sha256:283572403d12f420b90a1d1e290e3489d230e1c1bca8a311454e14fdf529eeeb": ["v0.39.2-6"]
       "sha256:0bce73e68d17a9ac918ded8c3736a4fbe982552d9e4282a3550a24e715413079": ["v0.39.2-7"]
+      "sha256:6d0e3f827fd1c6434ebcf06078d1a982cea106740e64d4fcdb9653392e288cdf": ["v0.39.2-10"]
+      "sha256:4592a528039d6c9290fc11db038f7fdb535ab1da61b8449aae95be2444e6d1b0": ["v0.39.2-12"]
   - name: etcd-wrapper
     purpose: The etcd member etcd-druid runs. Started by etcd-druid, not by a chart.
     source: factory
@@ -88,6 +94,8 @@ images:
     dmap:
       "sha256:3cfb55a6814ea43fd795bc472503a485111aa7721933f418e5dc72e1d288c1b5": ["v0.8.4-7"]
       "sha256:3e5542f9d851dae9851b7f96e0f95c66210dc38af7815fd1649714a7638fdfca": ["v0.8.4-8"]
+      "sha256:cd173dc03ddfc2c038a0c4cb4c0179187c4ffc6f7097a361111608450e24d930": ["v0.8.4-10"]
+      "sha256:d37508425cd9a33a77633387b48933202e369076b747025c8ddc191fa94dc8a0": ["v0.8.4-12"]
   - name: etcd-backup-restore
     purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
     source: factory
@@ -95,6 +103,8 @@ images:
     dmap:
       "sha256:896454b5e41cd23550eb6fbed4321c696f68d587edaf60a370050a57fc5befa4": ["v0.45.3-7"]
       "sha256:fa8118bab78e98185b01f09f2e6ff44dd882627c26e92276f8df02bbe0d77c56": ["v0.45.3-8"]
+      "sha256:e0ab67e2c93ddb5449ad579d147834e45ea2b9953fd29a7c057b19c041f771da": ["v0.45.3-10"]
+      "sha256:918415727dfa2ccfc54c453301c006cd757b00c65af2cd69a184675c20af2d7d": ["v0.45.3-12"]
   - name: cloudnative-pg
     purpose: PostgreSQL operator that runs SCO's databases. Also the init container of every PostgreSQL pod it starts.
     source: factory
@@ -102,6 +112,8 @@ images:
     dmap:
       "sha256:ad94fc8ff2f2096f5e1dd1c0599de6ad53ebc6ea31ef64b2adc5e117e9e6e306": ["v1.30.2-1"]
       "sha256:4cd674e0f9f9920f90fc1bb3d081db7ec2a4e93869e20ad603c9978b8a3bf11e": ["v1.30.2-3"]
+      "sha256:efff77e8bcfbac7be494855825dec427bd7c71cfb43dc87109cdd3ec88f00e5d": ["v1.30.2-5"]
+      "sha256:dda8a86da8ebe2bce0d4fd3504d17d4ce8c8d21d1aac50f1fc6766c862a39032": ["v1.30.2-7"]
   - name: openbao
     purpose: Secrets manager (the open-source Vault fork).
     source: factory
@@ -110,6 +122,7 @@ images:
       "sha256:e03c3837072b42dcbb8d095936b13c67754f29d68c2f6a0b7b960d0229c8faba": ["v2.7.3-5"]
       "sha256:396841da9cfa0d00fd612f311ca0fcce7cbe441f0017a49fb412461cbe55346d": ["v2.7.3-6"]
       "sha256:dd22a307e5935e9283156120ab42833d6f32d71259fe6501822e5cb6902f63e6": ["v2.7.3-7"]
+      "sha256:f07cd67459e8f5b46627159f3c32f7bba13a548d9bcca108afe895a91227891e": ["v2.7.3-9"]
   - name: netbird-management
     purpose: NetBird control plane for SCO's private networks.
     source: factory
@@ -117,6 +130,7 @@ images:
     dmap:
       "sha256:8075724a8739f4cc2a2a22f91303c70ecf87b9acccd46d94da74606f41a72c5f": ["v0.84.0-7"]
       "sha256:9e92df5dfccbbe5584e9f1d102fd74d9e20b490ec0d65f202d5b967be59c47ad": ["v0.84.0-8"]
+      "sha256:85d1511bb579c5c825361fd76a463830f531da3505a0c0ee1516c1d5355e7597": ["v0.84.0-10"]
   - name: netbird-signal
     purpose: NetBird signal server, which introduces peers to each other.
     source: factory
@@ -124,6 +138,7 @@ images:
     dmap:
       "sha256:177644999b48704e5dee4e4b0bc0dab278cb6e55d4508207bb76abed4eafb379": ["v0.84.0-5"]
       "sha256:5842a3f72045212cd2416f86d0dd6aeb6ce1f6f913001b8df92ec8dfba4df060": ["v0.84.0-6"]
+      "sha256:674f5ed3e46c7098e0d2e0aa5962542d7b73facd9da282df858432831717cb00": ["v0.84.0-8"]
   - name: netbird-relay
     purpose: NetBird relay, which carries traffic between peers that cannot reach each other directly.
     source: factory
@@ -131,6 +146,7 @@ images:
     dmap:
       "sha256:5267f42e982726ffed52c4e2586554ccac953c172db2dc97163f9ac918beec0a": ["v0.84.0-5"]
       "sha256:ef2cf997959ccfc001b665cf27e0ba2928d663a28ab8aaae3ad19b153bba72d9": ["v0.84.0-7"]
+      "sha256:80469b2fc87c2de1e171c5f3b84db529bf331aaf93dcf89e51511e17b7f7389c": ["v0.84.0-9"]
   - name: pushgateway
     purpose: Accepts metrics pushed by short-lived jobs.
     source: factory
@@ -138,6 +154,7 @@ images:
     dmap:
       "sha256:5913fed4a6abcfd2caba813eedb879921a99b1843ca3bc91a83ea53b40ac0313": ["v1.11.4-1"]
       "sha256:5e50ab090d77f081bd719ea09efc4ce99cb3522996741b1230100e6cf473a578": ["v1.11.4-3"]
+      "sha256:74c20f6f4bac44fdc2de16705a50f19127cf47df295055002a1a7b6aafe9e4e8": ["v1.11.4-5"]
 
   - name: kubectl
     purpose: kubectl with bash, grep, sed and awk, for jobs and hooks that script against the Kubernetes API. The one image for what used oc (SA-9806); pulls without a login.
@@ -147,6 +164,8 @@ images:
       "sha256:1f024ac7df49104f3a002e47c40b70c2d7202296fd4dad169dc7bee7d7d5e5c5": ["v1.37.3-1"]
       "sha256:57ce8d4ee81b568a602fe80cea968a61b031ec934c21bbccd7d4be7148d42fc6": ["v1.37.3-2"]
       "sha256:7d3274117580a4cea5611c5d2b90775eaf2a1a084d7d11dc8c4c2654e73cf523": ["v1.37.3-3"]
+      "sha256:b002739e06ee27ab71f4fb41ede2493fc0cb7bba03474a958e9e081c21506722": ["v1.37.3-5"]
+      "sha256:a8d1d511882b8b2b61b8f9ab2d3ff65373e02927fd8eb726236bc25f9d822214": ["v1.37.3-7"]
   - name: function-kcl
     purpose: Crossplane composition function that runs KCL programs, with its KCL engine built here (a Crossplane package, kind xpkg).
     source: factory
@@ -154,6 +173,8 @@ images:
     dmap:
       "sha256:10e70372175d4d01733b7120d8b81bc5fdbaa55f34ea0988b233e19e4c2a7025": ["v0.13.3-1"]
       "sha256:592142eafd1add9a79a20a687d5040a9262c66f128401f82e7cab8df1273a1cd": ["v0.13.3-2"]
+      "sha256:cb21e0fada94a1d8536ca4947a8871278f9720c02b4091cda9916ac00016b0fb": ["v0.13.3-4"]
+      "sha256:d406b4ac89ab87474f2851e9bf5908cd6bf906eb80b2e306c20809792ea47ebc": ["v0.13.3-6"]
 
   - name: dex
     purpose: OpenID Connect provider that federates other identity providers. The payload tests log in through it; MTO's own themed Dex is to be built on it.
@@ -163,6 +184,8 @@ images:
       "sha256:fd1a31eb6f6a3a61c896ba2a07bb57001a059dddb3e070323f2e1f9980e0e675": ["v2.46.1-7"]
       "sha256:692e5962d048be748b08b565f80256daba97fd6b1639fca8ba6b0adcf071a8d2": ["v2.46.1-9"]
       "sha256:78c736c99fcf5f63a9e6ea3086dd09d3aea0ab36b97cd22e22c09db6abff4a25": ["v2.46.1-8"]
+      "sha256:1fcfbb31dfea6c9f00b9a3097aefc440530d35106ce086c3f91d00ce2f272e6b": ["v2.46.1-10"]
+      "sha256:283f51f7e8bc6d6985741947f08b639f713c76a001b95b393f39948c674940b8": ["v2.46.1-11"]
   - name: kube-state-metrics
     purpose: Exposes Prometheus metrics about Kubernetes objects. MTO runs it as a subchart of its Prometheus.
     source: factory
@@ -171,6 +194,7 @@ images:
       "sha256:781a731f3da942c328eab5c00d84e3e08b3bd361e099590ece780b494f96341e": ["v2.20.0-6"]
       "sha256:ec0d749c83f09f824d7dd3acea1bdd612b8e4346c6656d149a9c8d360dfd5ca4": ["v2.20.0-7"]
       "sha256:dd1c3119f79f28fdba9de1364fe73bd2cf9ca5491d215fbc7b884ef54a477b6b": ["v2.20.0-8"]
+      "sha256:bf6b680a095d99a32b38f6811c2461afdf69758a449a9f12f71aba4091260e0f": ["v2.20.0-10"]
   - name: prometheus
     purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
     source: factory
@@ -193,6 +217,7 @@ images:
     dmap:
       "sha256:81d6165f3645559260a6bc76695c2d227270c339353537459ff9ef53150fab61": ["v0.95.2-1"]
       "sha256:13c610b194c53cd30eabcf6f3115b935ce2b475166934ac3d414cb3a54aa871b": ["v0.95.2-2"]
+      "sha256:1921d468703b37655db3f0eb97eb9908cd282922e7e09cdea63e34e107247e94": ["v0.95.2-4"]
   - name: group-sync-operator
     purpose: "group-sync-operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -200,6 +225,8 @@ images:
     dmap:
       "sha256:f6801ea5bb4be9d4b116969f569801d691a19a6b40e65d83e233c048444400b5": ["v0.1.3-1"]
       "sha256:0f002435bd3e4b7d4a65bef978d4d5668d2ffde14dcd080103835c4ddcc4528c": ["v0.1.3-2"]
+      "sha256:fe840778074024a9539050c7d7014198367a5112120744e3a432887684daa7bf": ["v0.1.3-4"]
+      "sha256:cf3a9920762562e8dced625b5ffcba654d4018c6b105c1f10cfc127e164927b6": ["v0.1.3-6"]
   - name: plugin-barman-cloud
     purpose: "CloudNativePG Barman Cloud plugin rebuilt from source on Red Hat UBI"
     source: factory
@@ -207,6 +234,7 @@ images:
     dmap:
       "sha256:e43956d252fe8fbea0df6a72a421c211993a13a3aed1412c53d633ead47e3549": ["v0.16.0-1"]
       "sha256:90992b16f9de90daf3bb377afe09962e3a1366d311d9792cb6e71b5603f3f909": ["v0.16.0-2"]
+      "sha256:2a1e62c71c0f3a49920a4d3bfb7307ba711c734820956cbc864619a489786f7d": ["v0.16.0-5"]
   - name: kube-rbac-proxy
     purpose: "kube-rbac-proxy rebuilt from source on Red Hat UBI"
     source: factory
@@ -214,6 +242,8 @@ images:
     dmap:
       "sha256:6926a92bc8ef8a52482177d9c30945261b7c8c13a483541b64f4380dd8219738": ["v0.23.1-1"]
       "sha256:1925bb7ff744cbc5268d49361003955d69e9268851b8e6e01e89991b7d98b328": ["v0.23.1-2"]
+      "sha256:0ca5f46c25bcb707ea660921bc8df8708af2dc9d8e25e8ce44675265869c8c4f": ["v0.23.1-4"]
+      "sha256:53ba3c62dc0c92ee774a7d315c0f45bfcdac942ec317dac70eb7749d92d160c9": ["v0.23.1-6"]
   - name: vector
     purpose: "Vector, the observability data pipeline, rebuilt from source on Red Hat UBI"
     source: factory
@@ -221,6 +251,7 @@ images:
     dmap:
       "sha256:0eb36c9dfba61ae61829d65c92aebf8629e8d03ac9e73029fb486d24dcc20cf2": ["v0.63.0-1"]
       "sha256:33857c2c0eab705138444e2e08d8d57894d37f561d1b6fc2acec3d842edce7c5": ["v0.63.0-2"]
+      "sha256:4af113c526137c236172a5d52b7e1de55ce14a5e4a700a17d6e8ffcc058e9a80": ["v0.63.0-4"]
   - name: stunner-gateway-operator
     purpose: "STUNner gateway operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -228,6 +259,7 @@ images:
     dmap:
       "sha256:4125b8d3598d12998bff7d3fb25e13cab30a42c985443a791385a8d72cc8ebd2": ["v2.0.2-1"]
       "sha256:f26a8c30640deaa657382d3bcc1127e56ee08453ad7d8bf160049b5b0e5edeb9": ["v2.0.2-2"]
+      "sha256:8d07f125823759e9ff74ed374cad11b96a52c20eeac6a7705a15167b2592219a": ["v2.0.2-4"]
   - name: stunnerd
     purpose: "stunnerd, the STUNner TURN media gateway, rebuilt from source on Red Hat UBI"
     source: factory
@@ -235,6 +267,7 @@ images:
     dmap:
       "sha256:64912ab285267b1b6b50f06a696b044c6f0de2dae6f753eb8647265daef67e24": ["v2.0.2-1"]
       "sha256:1b39b455acbe096f8127e2080f4a4ecb311b8258821b38dc79ff07e161dfef9e": ["v2.0.2-2"]
+      "sha256:a737b559365eaf6484020519860bf6cbccee0b5d66e3f8a1da4cfc5c584a2905": ["v2.0.2-4"]
   - name: traefik
     purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
     source: factory
@@ -242,6 +275,7 @@ images:
     dmap:
       "sha256:a6a1adf8bc8ef0a53e4ed3ebe9d518c563e0c888c2a80a72e5c6f5c37e7dd8e4": ["v3.8.0-1"]
       "sha256:1ca941c35b99ad952867f1549fe88e04e461297b46ecd7a6258fbef4767b17ec": ["v3.8.0-2"]
+      "sha256:9e95df46a479c2a2fc8f86457f8c4208f2f6d26296958c58eb7bba9d97b7d48e": ["v3.8.0-5"]
   - name: cert-manager-cainjector
     purpose: "cert-manager CA injector rebuilt from source on Red Hat UBI"
     source: factory
@@ -249,6 +283,8 @@ images:
     dmap:
       "sha256:988582a6a21e8d7ff8abee866acf5e64b40d00192e711a4576367ddd37b9067e": ["v1.21.3-1"]
       "sha256:3947ebb1aad7f59012da0b29eca89228fe0724f56a2daa1169e2262c49824452": ["v1.21.3-2"]
+      "sha256:a88a618c0e7dd98bfee03f4febfd15e7a13c32fad7f4f45692eb5cb1b482e9dc": ["v1.21.3-4"]
+      "sha256:418acabcafe6898598bf41c4089ee1d8748ebc7514611e14bdfd67ebd7123f33": ["v1.21.3-5"]
   - name: cert-manager-controller
     purpose: "cert-manager controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -256,6 +292,7 @@ images:
     dmap:
       "sha256:f3c745da53a9fb0dc78e41fdba6664b79e681a8ba3001cd6527490d6bec13dd1": ["v1.21.3-1"]
       "sha256:85979342bafb806c55fd78ba3a3616211e9139d9c543b6e03e52806816a81396": ["v1.21.3-2"]
+      "sha256:a0126efa742ca2d25f4f269438abb414e2c47f777e74f994f628a7288002dfca": ["v1.21.3-5"]
   - name: cert-manager-webhook
     purpose: "cert-manager webhook rebuilt from source on Red Hat UBI"
     source: factory
@@ -263,6 +300,7 @@ images:
     dmap:
       "sha256:93807e437a232d5771167cd9e2a31dcb6d662f41bc94042e9993f58219e2b4d1": ["v1.21.3-1"]
       "sha256:8230026df120a002fe788131733c26b93530a02c5cedf8a023da8918111f2421": ["v1.21.3-2"]
+      "sha256:6b59f174e0bccb91196208d4a2e94716e7417a1dce5ad697aeff0b40c8f86e80": ["v1.21.3-5"]
   - name: openbao-plugin-kms-aws
     purpose: "OpenBao's AWS KMS plugin (awskms seal), rebuilt from source on Red Hat UBI, for an init container to copy"
     source: factory
@@ -270,12 +308,14 @@ images:
     dmap:
       "sha256:99d300939e520dae3f744446aedc25029a8ef432c76d0bb3297aac2becffa5ea": ["kms-aws-v0.1.1-2"]
       "sha256:c503d59e85584ffd36dba1afc7e18406b8f4dcba1790403c7b131bfbbfa21eb0": ["kms-aws-v0.1.1-3"]
+      "sha256:9ffc5fe4c861b0e89bcbba88895c3eaac214de307ab014909f9542db0c888a88": ["kms-aws-v0.1.1-5"]
   - name: netbird-dashboard
     purpose: "NetBird dashboard rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/netbird-dashboard
     dmap:
       "sha256:9025d39c0d66c5f051614f29ee4533e512e00d392cb34849a84734a094bc9d5d": ["v2.100.0-1"]
+      "sha256:15e236f446f85b5f13b363ce64d6561d5d95cb0206bc12df63fdd42801165251": ["v2.100.0-3"]
   - name: external-secrets
     purpose: "External Secrets Operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -288,36 +328,84 @@ images:
     repository: ghcr.io/stakater/ubi/function-auto-ready
     dmap:
       "sha256:354ad92dc1e73f49d6fc03fa1121e9b3b570df2e6ba1e037ed0e2fb71c31f484": ["v0.7.5-6"]
+      "sha256:1f56a9b9f62370eda8f1eceb52fb60f3887c3ac069845044f1a9fd941d4fc169": ["v0.7.5-8"]
+      "sha256:92fbee0a1ca3e7b9ca59916b1ba8a28f4f76fabb267cc92efa5427a5b2b6a0e2": ["v0.7.5-10"]
   - name: function-environment-configs
     purpose: "Crossplane function-environment-configs rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/function-environment-configs
     dmap:
       "sha256:5bedb293eaf99fdf3d37e8341a5b771819e85182aa01095b878f8a0d3d72d72e": ["v0.9.3-6"]
+      "sha256:33cefc063709edbdc1798e26d2fb9896c954e8a9c09b62156bfb977c9571130a": ["v0.9.3-8"]
+      "sha256:375057157f83997c8ca35f7bb2575e287528d166faffee9e5134c2c44b0d62df": ["v0.9.3-10"]
   - name: provider-helm
     purpose: "Crossplane provider-helm rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-helm
     dmap:
       "sha256:e75978d0c6b6082eda4f1a30981ec678d5a54e876bad928f8b3afb9811cd48ce": ["v1.5.0-5"]
+      "sha256:8f8328f2b422edf1a28561a3b37aa30cd1eb4cec47d070972f3171c0d39abdb9": ["v1.5.0-7"]
+      "sha256:66c08fd49a8003b286e2cfbb0aead198701621800cc10f78d9dcc8fa0b5b9c8b": ["v1.5.0-8"]
   - name: provider-keycloak
     purpose: "Crossplane provider-keycloak rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-keycloak
     dmap:
       "sha256:9963808e9dd7c3962a46cc38fdb8ebb0452be7db6ab903ae6c2f77fec2fae749": ["v3.3.0-6"]
+      "sha256:d0a6ee99986e31fe31c42772ce92a8ffe410565249245b5d7409fc7b20fd24ac": ["v3.3.0-8"]
+      "sha256:3e2a6f6ee7122a832f2f2905809ac4c7321c412801f918a5a35015a88299b9e4": ["v3.3.0-9"]
   - name: provider-kubernetes
     purpose: "Crossplane provider-kubernetes rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-kubernetes
     dmap:
       "sha256:12533e58c7e4793967970488ac59bb37ec65bd902b19e3e0535e7f5172da265e": ["v1.4.1-5"]
+      "sha256:4097fe51ec1ff9d6809417bb46797b08ac319fc1e0b2086c2e94d213e630b7a8": ["v1.4.1-7"]
+      "sha256:5ed4f2ddde848dc0a0885ec9e1e79f4be0bcae186aaf1abc97661f836e7e6543": ["v1.4.1-8"]
   - name: provider-vault
     purpose: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-vault
     dmap:
       "sha256:a35c87a5ddf253f11a15d80da55614b06560db758a1bf8a5e904b57e5974a204": ["v4.1.1-6"]
+      "sha256:d6fe9ecf4aec56aa39a22c7e2c49dd4e6bc1e58192cda85b6462fd088142d57c": ["v4.1.1-8"]
+      "sha256:eefb8922b445024811dcb6c70ea58772faa0ec127037eb82dddaded199a92dd1": ["v4.1.1-9"]
+  - name: api-syncagent
+    purpose: "kcp API sync agent rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/api-syncagent
+    dmap:
+      "sha256:0487754883826bde808e86bf9230cf1e1e7222f9a0a27ebcb09420609c013735": ["v0.9.0-1"]
+  - name: valkey
+    purpose: "Red Hat's Valkey with the JSON and search modules, built from source and loaded by default"
+    source: factory
+    repository: ghcr.io/stakater/ubi/valkey
+    dmap:
+      "sha256:33eedc9399ce22ae059e1e9262228f11c13e1acd513da4a19afaa6ce9eb0b79f": ["9.2.1-1"]
+  - name: function-extra-resources
+    purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-extra-resources
+    dmap:
+      "sha256:97ddf39cff405bb487eddbe85878cc4c3974b6644bb7f38c652caba6fb65b28e": ["v0.4.1-1"]
+  - name: function-go-templating
+    purpose: "Crossplane function-go-templating rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-go-templating
+    dmap:
+      "sha256:8f5b9e1c4d66f3bdfbbc61df85c03f5ac7e1265c08e21558465a4f512aaaa475": ["v0.13.3-1"]
+  - name: function-patch-and-transform
+    purpose: "Crossplane function-patch-and-transform rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/function-patch-and-transform
+    dmap:
+      "sha256:c9eadb02bb0dfb3aecdf918ce07f607f9f364485742ef197b11c912ae488afba": ["v0.11.3-1"]
+  - name: cert-manager-acmesolver
+    purpose: "cert-manager ACME HTTP-01 solver rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/cert-manager-acmesolver
+    dmap:
+      "sha256:500cf047eecf2730ebef440df164fd0379e36a0a25b9cd0d0a6ecb305d36e9e0": ["v1.21.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
