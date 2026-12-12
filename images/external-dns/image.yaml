@@ -1,0 +1,82 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-12 (owner's request of that day):
+#   (a) Red Hat ships ExternalDNS only as the operand of its ExternalDNS
+#       Operator for OpenShift (registry.access.redhat.com/edo/external-dns-rhel9
+#       and -rhel8; the catalogue marks every edo/ repository requires_terms,
+#       so pulling needs a Red Hat login). SCO on vanilla Kubernetes must pull
+#       without one (ADR-011), and an image licensed as part of OpenShift does
+#       not count. There is no registry.access.redhat.com/hi/external-dns;
+#   (b) Apache-2.0: LICENSE.md at v0.24.0, the only licence file in the tree,
+#       one Go module (the root);
+#   (c) maintained: v0.24.0 released 2026-10-23;
+#   (d) ⚠️ assumed SCO: the owner asked for the image (2026-12-12) without
+#       naming the product. Confirm which product deploys it.
+# Upstream commits go.sum (ADR-003) and no vendor/ directory.
+kind: container
+name: external-dns
+displayName: Stakater build of ExternalDNS
+summary: "ExternalDNS rebuilt from source on Red Hat UBI"
+description: >-
+  ExternalDNS makes Kubernetes resources discoverable through public DNS servers: it reads the hostnames of Services, Ingresses and other resources and keeps matching records in a DNS provider (Route 53, Azure DNS, Google Cloud DNS, Cloudflare, CoreDNS, RFC2136 and many more). Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [external-dns, dns, kubernetes, ingress, service-discovery]
+
+upstream:
+  repo: https://github.com/kubernetes-sigs/external-dns
+  # renovate: datasource=github-tags depName=kubernetes-sigs/external-dns
+  version: v0.24.0
+  commit: c40894ac060e0920b2b49035df18005954f83a7a   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image (built with ko on distroless), on purpose:
+#   - UBI minimal, USER 1001 in place of 65532, the binary at /bin/external-dns
+#     in place of /ko-app/external-dns. The entrypoint is the binary in both,
+#     and upstream's chart passes only arguments, so the chart runs this image.
+#   - --version prints the upstream tag (v0.24.0). Upstream's release build
+#     prints the output of git describe in its build (v20261023-v0.24.0).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--version"]
+  # "v0.24.0" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A kubeconfig that does not exist must be refused, with a message (rule 23).
+  badConfig:
+    command: ["--kubeconfig=/no/such/kubeconfig", "--source=service", "--provider=inmemory", "--policy=sync"]
+    message: "/no/such/kubeconfig"
+
+# Smoke test: one pod, with read access to this namespace only (smoke/rbac.yaml)
+# and the CoreDNS provider writing to an etcd in the namespace (smoke/etcd.yaml),
+# the backend CoreDNS's etcd plugin serves. Policy sync, so records are also
+# updated and deleted; TXT ownership records under owner "smoke"; only names
+# under smoke.test. functional/test.bats then checks the records it writes.
+smoke:
+  port: 7979
+  path: /healthz
+  env:
+    ETCD_URLS: http://etcd:2379
+  args:
+    - --source=service
+    - --source=ingress
+    - --namespace=$(POD_NAMESPACE)
+    - --service-type-filter=ClusterIP
+    - --publish-internal-services
+    - --provider=coredns
+    - --policy=sync
+    - --registry=txt
+    - --txt-owner-id=smoke
+    - --domain-filter=smoke.test
+    - --interval=10s
+    - --events
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Staged to ghcr.io/stakater/ubi/external-dns, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+consumers:
+  - stakater-cloud-orchestrator   # ⚠️ assumed; the owner asked for the image on 2026-12-12 without naming the product
