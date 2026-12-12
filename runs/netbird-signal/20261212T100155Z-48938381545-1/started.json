@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797069715,
+  "image": "netbird-signal",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/netbird-signal@sha256:a1f5b043d00402e7e264f8d39f1984aeea63d2461bb086282cef501d341033fb",
+  "tag": "v0.84.0-10",
+  "commit": "f5c6be33ebe5216689722a26d005c18b76da6e29",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48938381545"
+}

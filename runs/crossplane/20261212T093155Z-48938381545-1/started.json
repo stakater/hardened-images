@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797067915,
+  "image": "crossplane",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/crossplane@sha256:f9299247482ec29fd25fcba1b36d4a6f32d93f050308ba415dd600b76386bccf",
+  "tag": "v2.5.0-10",
+  "commit": "f5c6be33ebe5216689722a26d005c18b76da6e29",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48938381545"
+}

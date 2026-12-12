@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797065022,
+  "image": "kubectl",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kubectl@sha256:5b44f4e520c4505d43064a0447c2ba1bd6c102ed8bd93f69aada12b31eca507d",
+  "tag": "v1.37.3-6",
+  "commit": "f5c6be33ebe5216689722a26d005c18b76da6e29",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/48938381545"
+}
