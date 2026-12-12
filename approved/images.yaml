@@ -396,6 +396,7 @@ images:
     repository: ghcr.io/stakater/ubi/function-extra-resources
     dmap:
       "sha256:97ddf39cff405bb487eddbe85878cc4c3974b6644bb7f38c652caba6fb65b28e": ["v0.4.1-1"]
+      "sha256:3276ebd23924eed85f52e94edb591c837a84171fff877d287b1d7eb396954503": ["v0.4.1-2"]
   - name: function-go-templating
     purpose: "Crossplane function-go-templating rebuilt from source on Red Hat UBI"
     source: factory
