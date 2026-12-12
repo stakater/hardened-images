@@ -299,6 +299,7 @@ images:
       "sha256:3947ebb1aad7f59012da0b29eca89228fe0724f56a2daa1169e2262c49824452": ["v1.21.3-2"]
       "sha256:a88a618c0e7dd98bfee03f4febfd15e7a13c32fad7f4f45692eb5cb1b482e9dc": ["v1.21.3-4"]
       "sha256:418acabcafe6898598bf41c4089ee1d8748ebc7514611e14bdfd67ebd7123f33": ["v1.21.3-5"]
+      "sha256:3584489e25906b8e2f8b5f82b3fa0eaa8c994b23a37e6bffdae56fb35f25039f": ["v1.21.3-6"]
   - name: cert-manager-controller
     purpose: "cert-manager controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -307,6 +308,7 @@ images:
       "sha256:f3c745da53a9fb0dc78e41fdba6664b79e681a8ba3001cd6527490d6bec13dd1": ["v1.21.3-1"]
       "sha256:85979342bafb806c55fd78ba3a3616211e9139d9c543b6e03e52806816a81396": ["v1.21.3-2"]
       "sha256:a0126efa742ca2d25f4f269438abb414e2c47f777e74f994f628a7288002dfca": ["v1.21.3-5"]
+      "sha256:370f515db624d3e6861eb631ab3fe5842fdf5c91d4eaa2695692f8dea13e5629": ["v1.21.3-6"]
   - name: cert-manager-webhook
     purpose: "cert-manager webhook rebuilt from source on Red Hat UBI"
     source: factory
@@ -315,6 +317,7 @@ images:
       "sha256:93807e437a232d5771167cd9e2a31dcb6d662f41bc94042e9993f58219e2b4d1": ["v1.21.3-1"]
       "sha256:8230026df120a002fe788131733c26b93530a02c5cedf8a023da8918111f2421": ["v1.21.3-2"]
       "sha256:6b59f174e0bccb91196208d4a2e94716e7417a1dce5ad697aeff0b40c8f86e80": ["v1.21.3-5"]
+      "sha256:abf59c17ea8681932bdf589b66ab0975d1edeae2672844aa8626e941fa3dd674": ["v1.21.3-6"]
   - name: openbao-plugin-kms-aws
     purpose: "OpenBao's AWS KMS plugin (awskms seal), rebuilt from source on Red Hat UBI, for an init container to copy"
     source: factory
