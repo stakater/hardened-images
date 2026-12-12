@@ -1975,6 +1975,16 @@ dir=$(mutate component-id-malformed image.yaml 's/componentId: .*/componentId: "
 expect_fail "check-image: a malformed component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
 dir=$(mutate component-id-real image.yaml 's/componentId: .*/componentId: "0123456789abcdef01234567"/')
 expect_pass "check-image: a 24-hex component ID passes" scripts/check-image.sh "$dir"
+# An image that is not for Red Hat says so, with a reason (traefik, SA-10274);
+# a component ID that is simply missing still fails.
+dir=$(mutate component-none image.yaml 's/componentId: .*/none: "vanilla Kubernetes only"/')
+expect_pass "check-image: redhat.none with a reason passes rule 13" scripts/check-image.sh "$dir"
+expect_pass "publish-plan: redhat.none is not publishable, and its reason is given" bash -c "out=\$(scripts/publish-plan.sh '$dir') && printf '%s\n' \"\$out\" | grep -qx 'publishable=false' && printf '%s\n' \"\$out\" | grep -qx 'reason=not for Red Hat: vanilla Kubernetes only'"
+dir=$(mutate component-missing image.yaml '/componentId: .*/d')
+expect_fail "check-image: a missing component ID without redhat.none fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
+dir=$(mutate component-none-and-id image.yaml 's/^consumers:/  none: "x"\
+consumers:/')
+expect_fail "check-image: redhat.none next to a component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
 
 # -------------------------------------------------------- changed-images.sh
 CH="$TMP/changed"
