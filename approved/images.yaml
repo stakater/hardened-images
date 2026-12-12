@@ -404,6 +404,7 @@ images:
     repository: ghcr.io/stakater/ubi/function-patch-and-transform
     dmap:
       "sha256:c9eadb02bb0dfb3aecdf918ce07f607f9f364485742ef197b11c912ae488afba": ["v0.11.3-1"]
+      "sha256:f2e913d3bd268d1f065798aff809ab2047896e02749bfc11f5ad6967d62f8eca": ["v0.11.3-2"]
   - name: cert-manager-acmesolver
     purpose: "cert-manager ACME HTTP-01 solver rebuilt from source on Red Hat UBI"
     source: factory
