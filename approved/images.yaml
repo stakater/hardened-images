@@ -140,6 +140,7 @@ images:
       "sha256:177644999b48704e5dee4e4b0bc0dab278cb6e55d4508207bb76abed4eafb379": ["v0.84.0-5"]
       "sha256:5842a3f72045212cd2416f86d0dd6aeb6ce1f6f913001b8df92ec8dfba4df060": ["v0.84.0-6"]
       "sha256:674f5ed3e46c7098e0d2e0aa5962542d7b73facd9da282df858432831717cb00": ["v0.84.0-8"]
+      "sha256:a1f5b043d00402e7e264f8d39f1984aeea63d2461bb086282cef501d341033fb": ["v0.84.0-10"]
   - name: netbird-relay
     purpose: NetBird relay, which carries traffic between peers that cannot reach each other directly.
     source: factory
