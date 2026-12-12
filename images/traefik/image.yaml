@@ -55,12 +55,13 @@ test:
 # re-encryption to a TLS backend with its hostname checked, a websocket
 # upgrade, allowedRoutes, and the built-in dashboard.
 redhat:
-  # Partner Connect container component, created by the owner (ID given
-  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
-  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f7fcbb180343bc72a3f
-  # with this component's key, RH_REGISTRY_KEY in environment rh-traefik
-  # (checked with rh-login-check on 2026-12-09).
-  componentId: "6b154f7fcbb180343bc72a3f"
+  # Not for Red Hat, owner 2026-12-12 (SA-10274). Red Hat promotion needs a
+  # passing OpenShift run, and traefik cannot have one: OpenShift's ingress
+  # operator owns the Gateway API CRDs at an older version than Traefik v3.8
+  # needs. On OpenShift SCO uses OpenShift's own Gateway API instead. The
+  # Partner Connect component 6b154f7fcbb180343bc72a3f (and environment
+  # rh-traefik) is no longer used; a person may archive it.
+  none: "vanilla Kubernetes only: on OpenShift, SCO uses OpenShift's own Gateway API (SA-9864 option A), and Traefik v3.8 needs Gateway API v1.7.0, which OpenShift's ingress operator does not serve"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-04: a rebuild of MIT software on UBI.
 staging:
