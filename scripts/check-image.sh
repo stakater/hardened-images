@@ -169,12 +169,18 @@ bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "
 [ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile deviation may leave fixes out)"
 
 # rule 13: the Partner Connect component ID is the placeholder or a real ID.
-# A typo here would push to the wrong repository.
+# A typo here would push to the wrong repository. An image that is not for
+# Red Hat says so with redhat.none and a reason, and has no ID (SA-10274).
 component=$(get .redhat.componentId)
-case "$component" in
-  TODO*) ;;
-  *) [[ "$component" =~ ^[a-f0-9]{24}$ ]] || err 13 "redhat.componentId must be the TODO placeholder or 24 hex characters, got '$component'" ;;
-esac
+none=$(get .redhat.none)
+if [ -n "$none" ]; then
+  [ -z "$component" ] || err 13 "redhat.none and redhat.componentId exclude each other: an image is for Red Hat or it is not"
+else
+  case "$component" in
+    TODO*) ;;
+    *) [[ "$component" =~ ^[a-f0-9]{24}$ ]] || err 13 "redhat.componentId must be the TODO placeholder or 24 hex characters, or redhat.none must give the reason the image is not for Red Hat, got '$component'" ;;
+  esac
+fi
 
 # rule 14: a smoke test, so the image is run as a pod and asked to serve
 # (scripts/smoke-test.sh). Starting with --help proves very little.
