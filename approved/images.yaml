@@ -111,6 +111,7 @@ images:
       "sha256:ad94fc8ff2f2096f5e1dd1c0599de6ad53ebc6ea31ef64b2adc5e117e9e6e306": ["v1.30.2-1"]
       "sha256:4cd674e0f9f9920f90fc1bb3d081db7ec2a4e93869e20ad603c9978b8a3bf11e": ["v1.30.2-3"]
       "sha256:efff77e8bcfbac7be494855825dec427bd7c71cfb43dc87109cdd3ec88f00e5d": ["v1.30.2-5"]
+      "sha256:dda8a86da8ebe2bce0d4fd3504d17d4ce8c8d21d1aac50f1fc6766c862a39032": ["v1.30.2-7"]
   - name: openbao
     purpose: Secrets manager (the open-source Vault fork).
     source: factory
