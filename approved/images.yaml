@@ -340,6 +340,7 @@ images:
     repository: ghcr.io/stakater/ubi/external-secrets
     dmap:
       "sha256:b741d5f8e9d8c76d91c7adc9d822142f5c6209c709d3e60663ba64697ff287a8": ["v2.15.0-2"]
+      "sha256:8e646371c9b83fd545a47ab5a710cd36a4942ce1c02a0ca07a3c553f622674c6": ["v2.15.0-4"]
   - name: function-auto-ready
     purpose: "Crossplane function-auto-ready rebuilt from source on Red Hat UBI"
     source: factory
@@ -396,12 +397,14 @@ images:
     repository: ghcr.io/stakater/ubi/api-syncagent
     dmap:
       "sha256:0487754883826bde808e86bf9230cf1e1e7222f9a0a27ebcb09420609c013735": ["v0.9.0-1"]
+      "sha256:eeea8f49709024de4bc8fbbe5f11c415e169e0aa3656af2ccb4b3323d609ddc4": ["v0.9.0-3"]
   - name: valkey
     purpose: "Red Hat's Valkey with the JSON and search modules, built from source and loaded by default"
     source: factory
     repository: ghcr.io/stakater/ubi/valkey
     dmap:
       "sha256:33eedc9399ce22ae059e1e9262228f11c13e1acd513da4a19afaa6ce9eb0b79f": ["9.2.1-1"]
+      "sha256:4946eeacb49a1bc619bc1dc7c8b1357f3e142bcc9e4ae0a3cbd4f9c201944bcd": ["9.2.1-2"]
   - name: function-extra-resources
     purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
     source: factory
@@ -409,12 +412,14 @@ images:
     dmap:
       "sha256:97ddf39cff405bb487eddbe85878cc4c3974b6644bb7f38c652caba6fb65b28e": ["v0.4.1-1"]
       "sha256:3276ebd23924eed85f52e94edb591c837a84171fff877d287b1d7eb396954503": ["v0.4.1-2"]
+      "sha256:a1b96fbb96187f7c9f0cc28eb1dda726fde31f2fa628221c8d2ad0415aafd235": ["v0.4.1-3"]
   - name: function-go-templating
     purpose: "Crossplane function-go-templating rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/function-go-templating
     dmap:
       "sha256:8f5b9e1c4d66f3bdfbbc61df85c03f5ac7e1265c08e21558465a4f512aaaa475": ["v0.13.3-1"]
+      "sha256:cd1a41732040c9cbb310c96692b41f19ab1faf2aff72607b14dc49dbaae8ee0c": ["v0.13.3-2"]
   - name: function-patch-and-transform
     purpose: "Crossplane function-patch-and-transform rebuilt from source on Red Hat UBI"
     source: factory
@@ -422,12 +427,14 @@ images:
     dmap:
       "sha256:c9eadb02bb0dfb3aecdf918ce07f607f9f364485742ef197b11c912ae488afba": ["v0.11.3-1"]
       "sha256:f2e913d3bd268d1f065798aff809ab2047896e02749bfc11f5ad6967d62f8eca": ["v0.11.3-2"]
+      "sha256:9744313f0cb6da2f2b060c5142d7629b4eb1080e352b243db388ebd137c33bd8": ["v0.11.3-3"]
   - name: cert-manager-acmesolver
     purpose: "cert-manager ACME HTTP-01 solver rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/cert-manager-acmesolver
     dmap:
       "sha256:500cf047eecf2730ebef440df164fd0379e36a0a25b9cd0d0a6ecb305d36e9e0": ["v1.21.3-1"]
+      "sha256:3800c0777ce06b02608d93e0e1fdf99663fcf879fc408d07821b3ae536669083": ["v1.21.3-2"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
