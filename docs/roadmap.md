@@ -665,7 +665,7 @@ rest, not pulled from upstream.*
   runtime with Python); the sidecar's requirements as a lock with hashes
   (upstream's `containers/sidecar-requirements.txt` pins versions, ⚠️ hashes
   not checked); its native libraries (libpq, lz4, snappy) from UBI RPMs, which
-  needs the `rpm` fetcher or a base that has them; and a scanner that sees the
+  needs the `rpm` fetcher (story U.1) or a base that has them; and a scanner that sees the
   Python packages, which trivy and grype both read from a virtual
   environment (⚠️ not tried here).
 - **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically, passes
@@ -709,6 +709,29 @@ mirror, so that showback works without internet access.*
   - Not Red Hat chart certification: it refuses charts that ship CRDs, which both do. Images stay certified one by one.
 - **Open questions for the owner** (ADR-012, "Open questions"): build the ACME solver image; the start-up check off by default; PgBouncer; which PostgreSQL the chart names; whether a product's values may move under the chart's name (the cost of a wrapper) or the chart is repackaged instead; the registry path and each chart's visibility; renaming the repository; how products install charts. And three for Red Hat, to be recorded with their answer.
 - **Done:** both charts are published at `ghcr.io/stakater/hardened-charts/`, by digest, signed, with a test-result attestation, and on `approved/charts.yaml`; each one's default render names only approved digests and passes the policy gate with every exception recorded; each has a passing kind run and a passing OpenShift run in the test history; each chart's pull-request pipeline has been seen to fail on a tag-only image, an unapproved digest, a writable root file system and a do-nothing image; the image lists are emitted and each has been used once with its tool; and a pin pull request exists in the product.
+
+**Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §26)*
+*As the factory team, I want an image to install UBI packages from a lockfile
+that Hermeto prefetches, with the network off in the build, so that an image
+which needs a package its base lacks (Argo CD's git and ssh, the barman-cloud
+sidecar's native libraries) can be built here without giving up ADR-003.*
+- **Why:** ADR-003 decision 5 names Hermeto's `rpm` fetcher with an
+  `rpms.lock.yaml` as the way, and nothing uses it yet. Argo CD (story B, Jira
+  SA-10278) needs `git-core`, `openssh-clients` and `git-lfs`, all in UBI 9's
+  repositories (a spike installed them into `ubi9/ubi-minimal`); story Y.1
+  needs libpq, lz4 and snappy.
+- **Shape:** `images/<name>/rpms.in.yaml` (packages, UBI repositories) and
+  `rpms.lock.yaml`, written by `scripts/rpm-lock.sh` with Konflux's
+  `rpm-lockfile-prototype` against the image's runtime base;
+  `scripts/prefetch.sh` adds the `rpm` fetcher; the runtime stage installs
+  with `microdnf` from the prefetched repositories only; check-image rule 27;
+  `scripts/bump-base.sh` relocks.
+- **Done:** the rule 27 cases and the `rpm-lock.sh` and `bump-base.sh` cases
+  pass in `make verify`; `make test-hermetic` (run by every pull request)
+  prefetches a fixture's locked UBI package, installs it with the network
+  off, shows it in the dependency SBOM, and shows that the same build without
+  the prefetched repository fails; ADR-003 revision 12 accepted. Not done
+  here: the Argo CD image (story B).
 
 ## Backlog (one line each, all 📝 Draft)
 

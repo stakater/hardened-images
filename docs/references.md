@@ -333,6 +333,19 @@ Read by three research passes on 2026-12-10. ✅ read; ⚠️ inferred or unreac
 | A wrapper chart, tried ✅ | With the dependency under upstream's own name, the wrapper's render has no line different from upstream's under the same values, for both charts; with Big Bang's `alias: upstream`, 760 lines differ for cert-manager (object names and labels). `helm package` stores the dependency unpacked | No alias (ADR-012 rule 2), a difference from Big Bang; "unmodified" is checked file by file |
 | GHCR, Stakater's organisation ✅ / ⚠️ | `ghcr.io/stakater/charts/reloader` is Stakater's own chart, public. `ghcr.io/stakater/charts/cert-manager` answers "denied" where an unused name answers "name unknown" ⚠️ (so a private package probably exists; an organisation owner can list them) | Hardened upstream charts get a path of their own, `ghcr.io/stakater/hardened-charts/<name>` |
 
+## 26. UBI packages from a lockfile, installed offline (added 2026-12-12, story U.1, ADR-003 decision 15)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Konflux, "Prefetching dependencies", section "Enabling prefetch builds for `rpm`" (konflux-ci.dev/docs/building/prefetching-dependencies/) ✅ read 2026-12-12 | Commit an `rpms.in.yaml`; resolve it with `rpm-lockfile-prototype --image $BASE_IMAGE rpms.in.yaml` into `rpms.lock.yaml`; the lockfile omits RPMs already installed in the base image; Hermeto fetches the locked RPMs so the build installs them without the network | The two files, their names, and resolving against the runtime base by `--image` |
+| `konflux-ci/rpm-lockfile-prototype` v0.31.0 (commit `f00029d3`, README, `Containerfile`, `pyproject.toml`) ✅ read 2026-12-12 | `rpms.in.yaml` keys (`contentOrigin.repos`, `packages`, `arches`); copies the base image's rpmdb and resolves against it with DNF; no published image: its `Containerfile` installs `python3-dnf`, `skopeo`, `rpm`, git and the tool with pip on Fedora | The tool, at a pinned tag and commit, and its own recipe, on UBI 9 instead of Fedora, with Red Hat's RPMs for its Python dependencies |
+| Hermeto, "RPM" (hermetoproject.github.io/hermeto/latest/rpm/) ✅ read 2026-12-12 | Lockfile format v1 (`lockfileVendor: redhat`, `arches[].packages[]` with `url`, `repoid`, `checksum`, `size`); `fetch-deps` checks checksums and sizes; `inject-files` runs `createrepo_c` and writes `repos.d/hermeto.repo` with `file://` URLs; the build points DNF at those repositories with the network off; "the RPM backend is best-effort" | All of it; the build reads the repositories through `--setopt=reposdir` instead of mounting over `/etc/yum.repos.d`, because `docker build` has no volumes |
+| Red Hat Jira tickets on Konflux builds (issues.redhat.com, found by search 2026-12-12) ⚠️ not read in full | The RPM lockfile must be updated every time a parent image is updated | Rule 27: the lock records the base it was resolved against, and a base bump fails until it is regenerated |
+
+**Tried 2026-12-12:** the generator ran in `ubi9/ubi` and locked `jq` with its dependency `oniguruma` against `ubi9/ubi-minimal`; our pinned Hermeto prefetched them; `microdnf` installed both with `--network=none` and `gpgcheck = 1`.
+
+**What we add:** a check that every locked package comes from UBI's repositories of the base's major version, with a checksum; the lock's header names its base, so a stale lock fails `make verify`; the base-bump fix relocks.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
