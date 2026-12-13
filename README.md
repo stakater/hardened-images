@@ -31,7 +31,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [009](docs/adr/ADR-009-image-labels.md) | Image labels: what built it, what is inside, what it is based on (Proposed) |
 | [008](docs/adr/ADR-008-supply-chain-evidence.md) | SBOMs, cosign, provenance, CVE gate + daily re-scan, OpenVEX exceptions |
 | [010](docs/adr/ADR-010-proving-an-image-works.md) | How an image is proven to work: functional tests, checks for every image, daily re-test (Proposed) |
-| [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check (Proposed) |
+| [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check. Revision 2 is proposed and not built: the list moves to a private repository (story A.3) |
 | [012](docs/adr/ADR-012-hardened-helm-charts.md) | `kind: chart`: an upstream Helm chart wrapped unmodified, our approved digests as its defaults, policy gate, tests, signed OCI chart (Proposed; nothing built) |
 
 ## Status
