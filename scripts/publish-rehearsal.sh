@@ -84,7 +84,7 @@ for expected in 1 2; do
   }
   TAG="$VERSION-$release"
   run "$ROOT/scripts/assert-tag-free.sh" "$STAGING" "$TAG" 2>/dev/null
-  digest=$(run "$ROOT/scripts/push-image.sh" "$REF" "$STAGING" 2>/dev/null)
+  digest=$(run "$ROOT/scripts/push-image.sh" "$REF" "$STAGING")
   ! has_tag "$STAGING" "$TAG" || {
     echo "FAIL - pushing by digest created the tag $TAG" >&2
     exit 1
@@ -106,7 +106,7 @@ for expected in 1 2; do
 
   # The re-run: the same image pushes to the same digest, is signed, then tagged.
   rm -f "$WORK/down" "$WORK/signed"
-  again=$(run "$ROOT/scripts/push-image.sh" "$REF" "$STAGING" 2>/dev/null)
+  again=$(run "$ROOT/scripts/push-image.sh" "$REF" "$STAGING")
   [ "$again" = "$digest" ] || {
     echo "FAIL - the re-run pushed $again, not $digest" >&2
     exit 1

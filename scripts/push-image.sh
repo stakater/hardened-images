@@ -25,6 +25,9 @@ REPO=$2
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 "$ENGINE" save -o "$dir/image.tar" "$REF" >&2
+# crane's image runs as a non-root user; mktemp -d makes the directory 0700.
+chmod a+rx "$dir"
+chmod a+r "$dir/image.tar"
 digest=$(CRANE_MOUNT="$dir:/work:ro" crane digest --tarball /work/image.tar)
 [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
   echo "push-image: could not read the digest of $REF (got '$digest')" >&2

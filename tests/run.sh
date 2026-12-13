@@ -2116,6 +2116,18 @@ case "$1" in
   save) [ "${STUB_SAVE_RC:-0}" = 0 ] && : >"$3"; exit "${STUB_SAVE_RC:-0}" ;;
   tag | push) exit 0 ;;
 esac
+# crane runs as a non-root user (65532): the mounted archive must be readable
+# by others, or crane cannot open it (images run 49151479629, 2026-12-13).
+for a in "$@"; do
+  case "$a" in *:/work:ro)
+    d=${a%:/work:ro}
+    find "$d" -maxdepth 0 -perm -005 | grep -q . && find "$d/image.tar" -perm -004 | grep -q . || {
+      echo "crane (non-root) cannot read $d" >&2
+      exit 1
+    }
+    ;;
+  esac
+done
 case " $* " in
   *" digest --tarball "*) printf '%s\n' "$STUB_DIGEST" ;;
   *" push "*) exit "${STUB_PUSH_RC:-0}" ;;
@@ -2139,7 +2151,7 @@ push_by_digest() {
     return 1
   fi
 }
-expect_pass "push-image: pushes by the archive's digest with crane, prints it, and the engine tags nothing" push_by_digest
+expect_pass "push-image: pushes by the archive's digest with crane (which can read it), prints it, and the engine tags nothing" push_by_digest
 expect_fail "push-image: a failed save fails" "" push_image STUB_SAVE_RC=1
 expect_fail "push-image: an answer that is not a digest fails, and nothing is pushed" "digest" push_image STUB_DIGEST=oops
 expect_fail "push-image: a failed push fails" "" push_image STUB_PUSH_RC=1
