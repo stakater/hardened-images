@@ -73,9 +73,10 @@ No secrets are needed: the workflow uses its own token.
 
 | It fails at | Likely cause |
 |---|---|
-| "Stage to GHCR" or "Staged package is not more open than declared", saying the package is PUBLIC | The package is public but its `image.yaml` does not declare that. Make it private as in step 3, or declare it public in a reviewed PR, then re-run |
-| "Stage to GHCR", with a permission error | The organisation does not let workflows create packages, or the package already exists and is not linked to this repository. An org admin grants this repository write access in the package's settings |
-| "Sign and attest the staged image" | The job lacks `id-token: write`, or Sigstore did not answer four times in a row (`scripts/cosign-retry.sh` retries a network error or a 5xx answer, and says "after 4 attempts"). The pushed tag stays, unsigned; re-running the job builds the next release number |
+| "Push to GHCR by digest (no tag)" or "Staged package is not more open than declared", saying the package is PUBLIC | The package is public but its `image.yaml` does not declare that. Make it private as in step 3, or declare it public in a reviewed PR, then re-run |
+| "Push to GHCR by digest (no tag)", with a permission error | The organisation does not let workflows create packages, or the package already exists and is not linked to this repository. An org admin grants this repository write access in the package's settings |
+| "Sign and attest the staged digest" (job "sign and tag on GHCR") | The job lacks `id-token: write`, or Sigstore did not answer four times in a row (`scripts/cosign-retry.sh` retries a network error or a 5xx answer, and says "after 4 attempts"). No tag exists yet (ADR-002 rule 3, rev 16): the digest is in GHCR untagged. Use **Re-run failed jobs**: it re-runs this job on the same digest and tags it once signed. "Re-run all jobs" also works, but builds again and may push a different digest; the release number is the same, and the first digest stays untagged |
+| "Tag the release", "already exists and holds" | Another publish of the same image took this release number between the build and the tag. Nothing was overwritten. Re-run all jobs: the build takes the next number |
 
 To pull a private staged image into a cluster, the cluster needs a pull secret
 for `ghcr.io` with `read:packages`. A public one needs none. Staged images are for testing; nothing shipped

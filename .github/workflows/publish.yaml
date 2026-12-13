@@ -1,7 +1,8 @@
 # Publishes images. OUTWARD-FACING.
-#   Stage 1, every image: push to GHCR (ghcr.io/stakater/ubi/<name>), sign, attest.
+#   Stage 1, every image: push to GHCR (ghcr.io/stakater/ubi/<name>) by digest,
+#   sign, attest, then tag (ADR-002 rule 3, rev 16).
 #   Stage 2, when the image is ready for it: copy the same digest to Red Hat's
-#   partner registry, sign, attest, submit for certification.
+#   partner registry, sign, attest, tag, submit for certification.
 #
 # Runs when a merge to main touches an image, for the images it touched. Run it
 # by hand for one image when the pipeline itself changed and the image needs a
@@ -74,6 +75,14 @@ jobs:
       fail-fast: false
       matrix:
         dir: ${{ fromJSON(needs.changed.outputs.dirs) }}
+    # One image's publishes, one at a time, queued: the release number is
+    # computed in the build job and tagged in the later release job, so a
+    # second publish of the same image must not compute it in between
+    # (story P.2k).
+    concurrency:
+      group: publish-${{ matrix.dir }}
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: write # push to GHCR (staging)

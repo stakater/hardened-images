@@ -1,32 +1,36 @@
 #!/usr/bin/env bash
 # Promote an image from one registry to another, by digest:
-#   scripts/copy-image.sh <source@sha256:digest> <repository> <tag>
+#   scripts/copy-image.sh <source@sha256:digest> <repository> [<tag>]
 # stdout: <repository>@sha256:<digest>   (everything else goes to stderr)
 #
 # Copies the manifest and layers as they are, so the image that was staged and
 # tested is byte for byte the image that is certified (ADR-002 rev 5). Fails
-# unless the destination ends up with exactly the source digest.
+# unless the destination ends up with exactly the source digest. With no tag
+# the copy is by digest only: the tag comes after signing (ADR-002 rule 3,
+# rev 16), from promote-image.sh.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 
-SRC=${1:?usage: copy-image.sh <source@sha256:digest> <repository> <tag>}
-REPO=${2:?usage: copy-image.sh <source@sha256:digest> <repository> <tag>}
-TAG=${3:?usage: copy-image.sh <source@sha256:digest> <repository> <tag>}
+SRC=${1:?usage: copy-image.sh <source@sha256:digest> <repository> [<tag>]}
+REPO=${2:?usage: copy-image.sh <source@sha256:digest> <repository> [<tag>]}
+TAG=${3:-}
 
 [[ "$SRC" =~ @(sha256:[a-f0-9]{64})$ ]] || {
   echo "copy-image: the source must be a digest reference (name@sha256:...), got '$SRC'" >&2
   exit 1
 }
 want=${BASH_REMATCH[1]}
+DST="$REPO@$want"
+[ -z "$TAG" ] || DST="$REPO:$TAG"
 
-crane copy "$SRC" "$REPO:$TAG" >&2 || {
-  echo "copy-image: could not copy $SRC to $REPO:$TAG" >&2
+crane copy "$SRC" "$DST" >&2 || {
+  echo "copy-image: could not copy $SRC to $DST" >&2
   exit 1
 }
-got=$(crane digest "$REPO:$TAG") || {
-  echo "copy-image: copied, but could not read the digest of $REPO:$TAG" >&2
+got=$(crane digest "$DST") || {
+  echo "copy-image: copied, but could not read the digest of $DST" >&2
   exit 1
 }
 [ "$got" = "$want" ] || {

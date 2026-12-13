@@ -22,11 +22,13 @@ unset _lib_root _key _value
 # credentials of the current container-engine login if there is one
 # (~/.docker/config.json, or the file named by REGISTRY_AUTH_FILE).
 # REGISTRY_INSECURE=1 allows a plain-HTTP registry; TOOL_NETWORK joins a
-# container network. Both are for the local rehearsal.
+# container network. Both are for the local rehearsal. CRANE_MOUNT
+# (<host dir>:<path>[:ro]) mounts a directory, for a saved image.
 crane() {
   local auth mounts=()
   auth=${REGISTRY_AUTH_FILE:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
   [ -f "$auth" ] && mounts=(-v "$auth:/auth/config.json:ro" -e DOCKER_CONFIG=/auth)
+  [ -z "${CRANE_MOUNT:-}" ] || mounts+=(-v "$CRANE_MOUNT")
   "$ENGINE" run --rm ${TOOL_NETWORK:+--network "$TOOL_NETWORK"} ${mounts[@]+"${mounts[@]}"} \
     "$CRANE_IMAGE" ${REGISTRY_INSECURE:+--insecure} "$@"
 }
