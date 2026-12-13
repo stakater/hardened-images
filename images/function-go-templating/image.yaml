@@ -59,7 +59,7 @@ test:
 redhat:
   # Partner Connect container component (fill after creating the component,
   # as Red Hat-hosted: ADR-002). Not set by the implementer.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b1cff3a5637f514095ae1fe"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-10: a rebuild of Apache-2.0 software on UBI.

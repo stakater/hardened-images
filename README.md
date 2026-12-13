@@ -100,10 +100,12 @@ Images:
 | `cert-manager-controller` | cert-manager/cert-manager, the controller. For SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-controller`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-cainjector` | cert-manager/cert-manager, the CA injector (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-cainjector`, public by declaration; nothing published yet | No component yet |
 | `cert-manager-webhook` | cert-manager/cert-manager, the admission webhook (same commit as the controller) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-webhook`, public by declaration; nothing published yet | No component yet |
+| `cert-manager-acmesolver` | cert-manager/cert-manager, the ACME HTTP-01 solver (same commit as the controller). The chart hands its reference to the controller, which starts it as a pod for each HTTP-01 challenge | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/cert-manager-acmesolver`, public by declaration; nothing published yet | No component yet |
 | `external-secrets` | external-secrets/external-secrets: External Secrets Operator (controller, webhook and cert-controller in one image). For SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's operator (⚠️ owner to confirm) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/external-secrets`, private; nothing published yet | No component yet |
+| `external-dns` | kubernetes-sigs/external-dns: keeps DNS records for the hostnames of Services and Ingresses. Tested with the CoreDNS provider against an etcd in the test namespace: records created, updated and deleted, owned through TXT records. Consumer: SCO (owner, 2026-12-12) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/external-dns`, public by declaration; nothing published yet | No component yet |
 | `stunner-gateway-operator` | l7mp/stunner-gateway-operator 2.x: configures STUNner (a TURN media gateway) from Gateway API resources and runs `stunnerd` for each Gateway. Tested relaying UDP through a Gateway once a UDPRoute allows it; with our `stunnerd` in the `stunner` stack. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunner-gateway-operator`, public by declaration; nothing published yet | No component yet |
 | `stunnerd` | l7mp/stunner (`cmd/stunnerd`) 2.x: STUNner's TURN dataplane. Tested relaying UDP only to the backend its configuration allows. SCO runs 1.2.1 | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/stunnerd`, public by declaration; nothing published yet | No component yet |
-| `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11). Needs the Gateway API v1.7.0 CRDs: OpenShift 4.21 serves v1.2.1 (⚠️ from release notes, not yet read from the cluster) and its Ingress Operator refuses changes, so its OpenShift run stops at deploy, naming what is missing (run 47387933236, issue #235) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | No component yet |
+| `traefik` | traefik/traefik: the Gateway API controller and proxy for SCO, with its web dashboard built from source (Yarn 4, from a lockfile of our own checked against upstream's checksum: ADR-003 decision 11). Needs the Gateway API v1.7.0 CRDs: OpenShift 4.21 serves v1.2.1 (⚠️ from release notes, not yet read from the cluster) and its Ingress Operator refuses changes, so its OpenShift run stops at deploy, naming what is missing (run 47387933236, issue #235) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/traefik`, public by declaration; nothing published yet | Not for Red Hat: vanilla Kubernetes only (`redhat.none`, owner 2026-12-12, SA-10274) |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
@@ -250,7 +252,7 @@ sequenceDiagram
   else ready for Red Hat
     Note over WF,CAT: Stage 2, the same digest
     WF->>Q: Log in with the image's registry secrets
-    WF->>Q: copy-image.sh copies the staged digest
+    WF->>Q: promote-image.sh copies the staged digest, or resumes if the tag already holds it
     Q-->>WF: Same digest, or the step fails
     WF->>SIG: cosign sign that reference
     WF->>Q: Attest both SBOMs and the build provenance
@@ -425,7 +427,7 @@ On a merge to `main` that touches an image (`publish.yaml`), the same job contin
 
 If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the run says what is missing and stops after stage 1.
 
-**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh`, through `scripts/approved-pr.sh`: one rolling pull request on `auto/approved`, which later runs add to (each as a comment) until it is merged, never one per run. It starts `verify` on the branch, which reports as the status `verify (dispatched)`. A person reviews and merges it (ADR-011, story A.2, SA-9930).
+**Then, the approved list.** The run's `approve` job adds each GHCR digest it published to `approved/images.yaml` with `scripts/approved-add.sh`, through `scripts/approved-pr.sh`: one rolling pull request on `auto/approved`, which later runs add to (each as a comment) until it is merged, never one per run. Each run merges `main` into the branch first, so an image admitted since the branch was cut is there for the list's lint. It starts `verify` on the branch, which reports as the status `verify (dispatched)`. A person reviews and merges it (ADR-011, story A.2, SA-9930).
 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 

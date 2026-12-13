@@ -1829,10 +1829,178 @@ expect_fail "copy-image: a digest that changed in transit fails" "digest" copy_i
 expect_fail "copy-image: a failed copy fails" "" copy_image 1 "connection refused" "src.example/repo@$D1"
 expect_fail "copy-image: a source without a digest is refused" "digest" copy_image 0 "$D1" "src.example/repo:v1.2.3-1"
 
+# --------------------------------------------------------- promote-image.sh
+# Promotion to Red Hat can be resumed (run 48767719087, 2026-12-11: the copy
+# succeeded, Sigstore then did not answer, and the re-run was refused because
+# the tag existed). A tag that already holds the staged digest is that same
+# promotion; a tag holding anything else is never overwritten (ADR-002 rule 3).
+# The stub answers crane by subcommand and records every copy.
+PROMOTE_ENGINE="$TMP/promote-engine"
+cat >"$PROMOTE_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" ls "*)
+    printf '%s\n' "$STUB_TAGS"
+    exit "${STUB_LS_RC:-0}"
+    ;;
+  *" copy "*) echo copy >>"$STUB_LOG" ;;
+  *" digest "*)
+    printf '%s\n' "$STUB_DIGEST"
+    exit "${STUB_DIGEST_RC:-0}"
+    ;;
+esac
+STUB
+chmod +x "$PROMOTE_ENGINE"
+promote() { # <tags at the destination> <digest the destination tag holds> [VAR=value...]
+  local tags=$1 digest=$2
+  shift 2
+  rm -f "$TMP/promote.log"
+  env STUB_TAGS="$tags" STUB_DIGEST="$digest" STUB_LOG="$TMP/promote.log" ENGINE="$PROMOTE_ENGINE" \
+    REGISTRY_AUTH_FILE=/nonexistent "$@" scripts/promote-image.sh "src.example/repo@$D1" dst.example/repo v1.2.3-1
+}
+promote_prints() { # <copies expected> <tags> <digest>
+  local want=$1 out copies=0
+  shift
+  out=$(promote "$@" 2>/dev/null) || return 1
+  [ -f "$TMP/promote.log" ] && copies=$(grep -c . "$TMP/promote.log")
+  [ "$out" = "dst.example/repo@$D1" ] && [ "$copies" = "$want" ] || {
+    echo "printed '$out' after $copies copies, expected dst.example/repo@$D1 after $want"
+    return 1
+  }
+}
+promote_refuses() { # <pattern> <promote arguments...>: fails with the pattern, and copies nothing
+  local pattern=$1 out
+  shift
+  if out=$(promote "$@" 2>&1); then
+    echo "expected failure, but it passed"
+    return 1
+  fi
+  printf '%s' "$out" | grep -Eq -- "$pattern" || {
+    echo "failed, but not with /$pattern/: $out"
+    return 1
+  }
+  [ ! -s "$TMP/promote.log" ] || {
+    echo "it copied over the destination"
+    return 1
+  }
+}
+expect_pass "promote-image: a free tag is copied to, and the destination reference printed" \
+  promote_prints 1 'v1.2.3-10' "$D1"
+expect_pass "promote-image: a tag that already holds the staged digest is resumed, with no second copy" \
+  promote_prints 0 'v1.2.3-1' "$D1"
+promote_says_resuming() { promote 'v1.2.3-1' "$D1" 2>&1 >/dev/null | grep -q 'already promoted: resuming'; }
+expect_pass "promote-image: and says it is resuming" promote_says_resuming
+expect_pass "promote-image: a tag that holds another digest is refused, and never overwritten" \
+  promote_refuses 'Refusing to overwrite' 'v1.2.3-1' "$D2"
+expect_pass "promote-image: if the tags cannot be listed it fails, and the tag is never treated as free" \
+  promote_refuses 'could not list tags' 'connection refused' "$D1" STUB_LS_RC=1
+expect_pass "promote-image: an existing tag whose digest cannot be read is refused" \
+  promote_refuses 'could not read the digest' 'v1.2.3-1' 'connection refused' STUB_DIGEST_RC=1
+expect_pass "promote-image: an existing tag whose digest is not a digest is refused" \
+  promote_refuses 'Refusing to overwrite' 'v1.2.3-1' ''
+promote_in_workflow() { # the Red Hat stage promotes through the script, and nothing else copies
+  local f=.github/workflows/build-certify.yaml
+  # shellcheck disable=SC2016 # literal text of the workflow
+  grep -q 'scripts/promote-image.sh "$STAGED" "$REPOSITORY" "$TAG"' "$f" &&
+    ! grep -n 'copy-image.sh' "$f"
+}
+expect_pass "workflows: the Red Hat stage promotes with promote-image.sh" promote_in_workflow
+
+# ---------------------------------------------------------- cosign-retry.sh
+# Sigstore not answering is retried; a refusal is not. The stub cosign fails
+# STUB_FAILS times with STUB_ERR, then succeeds, and counts its calls.
+COSIGN_BIN="$TMP/cosign-bin"
+mkdir -p "$COSIGN_BIN"
+cat >"$COSIGN_BIN/cosign" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$STUB_COUNT" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" >"$STUB_COUNT"
+echo "$*" >"$STUB_COUNT.args"
+[ "$n" -gt "$STUB_FAILS" ] && exit 0
+echo "$STUB_ERR" >&2
+exit 1
+STUB
+chmod +x "$COSIGN_BIN/cosign"
+REKOR_DOWN='Error: signing dst.example/repo@sha256:11: creating bundle: signing bundle: error signing bundle: Post "https://rekor.sigstore.dev/api/v1/log/entries": context deadline exceeded'
+cosign_retry() { # <failures before success> <error text>
+  rm -f "$TMP/cosign.count" "$TMP/cosign.count.args"
+  STUB_FAILS=$1 STUB_ERR=$2 STUB_COUNT="$TMP/cosign.count" COSIGN_RETRY_SECONDS=0 PATH="$COSIGN_BIN:$PATH" \
+    scripts/cosign-retry.sh sign --yes "dst.example/repo@$D1"
+}
+cosign_calls() { # <calls expected> <expected exit: 0 or 1> <failures> <error text>
+  local want=$1 want_rc=$2 rc=0 got
+  shift 2
+  cosign_retry "$@" >/dev/null 2>&1 || rc=1
+  got=$(cat "$TMP/cosign.count" 2>/dev/null || echo 0)
+  [ "$rc" = "$want_rc" ] && [ "$got" = "$want" ] || {
+    echo "exit $rc after $got calls, expected exit $want_rc after $want"
+    return 1
+  }
+}
+expect_pass "cosign-retry: a first success is one call" cosign_calls 1 0 0 ""
+cosign_args() { cosign_retry 0 "" >/dev/null 2>&1 && [ "$(cat "$TMP/cosign.count.args")" = "sign --yes dst.example/repo@$D1" ]; }
+expect_pass "cosign-retry: cosign gets exactly the arguments" cosign_args
+expect_pass "cosign-retry: Rekor not answering twice, then answering, passes on the third call" \
+  cosign_calls 3 0 2 "$REKOR_DOWN"
+expect_pass "cosign-retry: Rekor never answering fails after four calls" cosign_calls 4 1 99 "$REKOR_DOWN"
+expect_fail "cosign-retry: and says how often it tried" 'after 4 attempts' cosign_retry 99 "$REKOR_DOWN"
+expect_fail "cosign-retry: cosign's own error is shown" 'rekor.sigstore.dev' cosign_retry 99 "$REKOR_DOWN"
+while IFS='|' read -r name err; do
+  expect_pass "cosign-retry: $name is retried" cosign_calls 2 0 1 "$err"
+done <<'CASES'
+a 503 from Fulcio|Error: signing x: getting signer: getting key from Fulcio: retrieving cert: POST https://fulcio.sigstore.dev/api/v2/signingCert returned 503 Service Unavailable
+a 502 from the registry|Error: signing x: PUT https://quay.io/v2/x/manifests/sha256-11.sig: unexpected status code 502 Bad Gateway
+a reset connection|Error: signing x: read tcp 10.1.0.4:44321->104.16.1.1:443: read: connection reset by peer
+a timeout|Error: signing x: net/http: TLS handshake timeout
+CASES
+while IFS='|' read -r name err; do
+  expect_pass "cosign-retry: $name fails at once, with one call" cosign_calls 1 1 99 "$err"
+done <<'CASES'
+a registry that refuses the push|Error: signing x: PUT https://quay.io/v2/x/manifests/sha256-11.sig: UNAUTHORIZED: access to the requested resource is not authorized
+a job without an identity token|Error: signing x: getting signer: getting key from Fulcio: retrieving cert: POST https://fulcio.sigstore.dev/api/v2/signingCert returned 401 Unauthorized
+a predicate file that is missing|Error: predicate: open .ctx/x/evidence/sbom.image.spdx.json: no such file or directory
+an error nobody has seen before|Error: something else entirely
+CASES
+expect_fail "cosign-retry: no cosign on the PATH is an error, not a skip" "cosign" \
+  env PATH=/usr/bin:/bin scripts/cosign-retry.sh sign --yes "dst.example/repo@$D1"
+cosign_in_workflows() { # every signature and attestation a workflow makes goes through the retry
+  ! grep -nE '(^|[^/a-z-])cosign (sign|attest)' .github/workflows/*.yaml &&
+    [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 10 ] &&
+    grep -q 'scripts/cosign-retry.sh sign' .github/workflows/tools.yaml
+}
+expect_pass "workflows: every cosign sign and attest goes through cosign-retry.sh" cosign_in_workflows
+
 dir=$(mutate component-id-malformed image.yaml 's/componentId: .*/componentId: "not-an-id"/')
 expect_fail "check-image: a malformed component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
 dir=$(mutate component-id-real image.yaml 's/componentId: .*/componentId: "0123456789abcdef01234567"/')
 expect_pass "check-image: a 24-hex component ID passes" scripts/check-image.sh "$dir"
+# An image that is not for Red Hat says so, with a reason (traefik, SA-10274);
+# a component ID that is simply missing still fails.
+dir=$(mutate component-none image.yaml 's/componentId: .*/none: "vanilla Kubernetes only"/')
+expect_pass "check-image: redhat.none with a reason passes rule 13" scripts/check-image.sh "$dir"
+expect_pass "publish-plan: redhat.none is not publishable, and its reason is given" bash -c "out=\$(scripts/publish-plan.sh '$dir') && printf '%s\n' \"\$out\" | grep -qx 'publishable=false' && printf '%s\n' \"\$out\" | grep -qx 'reason=not for Red Hat: vanilla Kubernetes only'"
+dir=$(mutate component-missing image.yaml '/componentId: .*/d')
+expect_fail "check-image: a missing component ID without redhat.none fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
+dir=$(mutate component-none-and-id image.yaml 's/^consumers:/  none: "x"\
+consumers:/')
+expect_fail "check-image: redhat.none next to a component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
+
+# fix-go-deps.sh bumps the Go module the image builds, which build.prefetch
+# names: cert-manager builds cmd/<name>, its own module, and a bump of the
+# root go.mod broke its build ("go: updates to go.mod needed", PR #398).
+gomod_dir() { # gomod_dir <case> <prefetch JSON> <expected dir>
+  local d
+  d=$(mutate "gomod-dir-$1" image.yaml "s#^  prefetch: .*#  prefetch: '$2'#") &&
+    [ "$(scripts/fix-go-deps.sh --module-dir "$d")" = "$3" ]
+}
+expect_pass "fix-go-deps: the module at the root" gomod_dir root '{"type": "gomod", "path": "."}' .
+expect_pass "fix-go-deps: the module under cmd/, as cert-manager's" gomod_dir cmd '{"type": "gomod", "path": "cmd/controller"}' cmd/controller
+expect_pass "fix-go-deps: the gomod entry of a list" gomod_dir list '[{"type": "gomod", "path": "cmd/webhook"}, {"type": "npm", "path": "ui"}]' cmd/webhook
+d=$(mutate gomod-dir-two image.yaml "s#^  prefetch: .*#  prefetch: '[{\"type\": \"gomod\", \"path\": \"a\"}, {\"type\": \"gomod\", \"path\": \"b\"}]'#")
+expect_fail "fix-go-deps: two Go modules is an error, not a guess" "Go module" scripts/fix-go-deps.sh --module-dir "$d"
+d=$(mutate gomod-dir-none image.yaml "s#^  prefetch: .*#  prefetch: '[]'#")
+expect_fail "fix-go-deps: no Go module is an error" "Go module" scripts/fix-go-deps.sh --module-dir "$d"
 
 # -------------------------------------------------------- changed-images.sh
 CH="$TMP/changed"
@@ -2167,16 +2335,29 @@ case "$*" in
     [ -z "${STUB_SWEEP_WARN:-}" ] || echo 'Warning: v1 ComponentStatus is deprecated in v1.19+' >&2
     printf '%s' "${STUB_SWEEP:-}" ;;
   'get namespaces -o name'*) printf '%s' "${STUB_NAMESPACES:-}" ;;
+  # One object the sweep deleted: itself if it is still there (STUB_STUCK, a
+  # List of what is stuck deleting), nothing if it is gone; STUB_KIND_GONE: an
+  # object whose kind went with its CRD.
+  'get '*' --ignore-not-found -o json')
+    case "$2" in "${STUB_KIND_GONE:-none}"/*)
+      echo "error: the server doesn't have a resource type \"${2%%/*}\"" >&2
+      exit 1
+      ;;
+    esac
+    [ -z "${STUB_STUCK:-}" ] || jq --arg n "${2#*/}" '.items[] | select(.metadata.name == $n)' <<<"$STUB_STUCK"
+    ;;
   'get namespaces,'*' -o json')
     # The first listing is before the run, every later one after it. One
-    # object per line: its kubectl name, then its labels as key=value. Its
+    # object per line: its kubectl name, then its labels as key=value, and
+    # "@deleting" for one that is being deleted and held by a finalizer. Its
     # resourceVersion and status differ on every listing, as on a cluster.
     if [ -e "$KLOG.listed" ]; then objs=${STUB_AFTER:-}; else objs=${STUB_BEFORE:-}; fi
     touch "$KLOG.listed"
     printf '%s\n' "$objs" | jq -R 'select(. != "") | split(" ") as $f | ($f[0] | split("/")) as [$k, $n] | ($k | index(".")) as $i
       | { apiVersion: (if $i then $k[$i + 1:] + "/v1" else "v1" end), kind: (if $i then $k[:$i] else $k end),
           metadata: ({ name: $n, uid: "uid-\($f[0])", resourceVersion: "\(now)" }
-            + if ($f | length) > 1 then { labels: ($f[1:] | map(split("=") | { key: .[0], value: .[1] }) | from_entries) } else {} end),
+            + (if ($f | index("@deleting")) then { deletionTimestamp: "2026-12-10T17:26:00Z", finalizers: ["customresourcecleanup.apiextensions.k8s.io"] } else {} end)
+            + (($f[1:] | map(select(. != "@deleting"))) as $l | if ($l | length) > 0 then { labels: ($l | map(split("=") | { key: .[0], value: .[1] }) | from_entries) } else {} end)),
           status: { observed: now } }' | jq -s '{ apiVersion: "v1", kind: "List", items: . }'
     ;;
   *' -l stakater.com/smoke-run='*' -o name'*) printf '%s' "${STUB_RUN_OBJS:-}" ;;
@@ -2316,6 +2497,37 @@ sweep_ignores_warnings() {
     ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
 }
 expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
+# 2026-12-10: a CRD and two namespaces held by a finalizer whose controller was
+# gone were printed as "swept" by every run for a day (retest run 48482747226,
+# janitor run 48706173524) and never went. The sweep waits for its deletes
+# (SMOKE_SWEEP_TIMEOUT) and says what is still there, with its finalizers.
+HELM_CRD=customresourcedefinition.apiextensions.k8s.io/providerconfigs.helm.m.crossplane.io
+STUCK_CRD='{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"providerconfigs.helm.m.crossplane.io","deletionTimestamp":"2026-12-10T17:26:00Z","finalizers":["customresourcecleanup.apiextensions.k8s.io"]},"status":{"conditions":[{"type":"Terminating","status":"True","message":"could not confirm zero CustomResources remaining: timed out waiting for the condition"}]}}'
+STUCK_NS='{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"smoke-provider-helm-1","deletionTimestamp":"2026-12-10T17:26:00Z"},"spec":{"finalizers":["kubernetes"]},"status":{"conditions":[{"type":"NamespaceFinalizersRemaining","status":"True","message":"Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances"},{"type":"NamespaceDeletionDiscoveryFailure","status":"False","message":"All resources successfully discovered"}]}}'
+sweep_stuck() {
+  local out
+  : >"$FN/sweep-stuck.log"
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-stuck.log" SMOKE_SWEEP_TIMEOUT=0 \
+    STUB_SWEEP="$(printf '%s\nclusterrole.rbac.authorization.k8s.io/smoke-old' "$HELM_CRD")" STUB_NAMESPACES='namespace/smoke-provider-helm-1' \
+    STUB_STUCK="{\"apiVersion\":\"v1\",\"kind\":\"List\",\"items\":[$STUCK_CRD,$STUCK_NS]}" scripts/smoke-sweep.sh 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  printf '%s\n' "$out" # shown only if the case fails
+  grep -qF "still terminating - $HELM_CRD (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining" <<<"$out" &&
+    grep -qF 'still terminating - namespace/smoke-provider-helm-1 (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' <<<"$out" &&
+    grep -qxF 'swept - clusterrole.rbac.authorization.k8s.io/smoke-old' <<<"$out" &&
+    ! grep -qE '^swept - .*(providerconfigs|smoke-provider-helm)' <<<"$out" &&
+    grep -qxF 'smoke-sweep: 1 object(s) left by earlier runs removed, 2 still terminating (a finalizer holds each: a person must clear them)' <<<"$out"
+}
+expect_pass "smoke-sweep: an object still there after its delete is 'still terminating', with its finalizers, not 'swept'" sweep_stuck
+sweep_kind_gone() { # a labelled custom resource whose CRD the same sweep removed
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-kind.log" SMOKE_SWEEP_TIMEOUT=0 STUB_KIND_GONE=provider.pkg.crossplane.io \
+    STUB_SWEEP='provider.pkg.crossplane.io/provider-helm' scripts/smoke-sweep.sh 2>&1) || return 1
+  grep -qxF 'swept - provider.pkg.crossplane.io/provider-helm' <<<"$out"
+}
+expect_pass "smoke-sweep: an object whose kind went with its CRD is gone, not an error" sweep_kind_gone
 expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
 # The allow-list: every line says why.
@@ -2347,6 +2559,8 @@ echo "kubectl $*" >>"$XLOG"
 case "$*" in
   "get crd providers.pkg.crossplane.io"*) [ "${XP_FORBIDDEN:-}" ] && { echo forbidden; exit 1; }; [ "${XP_CRD:-}" ] && echo customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io ;;
   *"get configmap"*) [ "${XP_OWNED:-}" ] || exit 1 ;;
+  "get crd -o json") [ "${XP_PKG_CRD:-}" ] && printf '%s' '{"items":[{"metadata":{"name":"providerconfigs.helm.m.crossplane.io","ownerReferences":[{"kind":"ProviderRevision","name":"provider-helm-abc"}]}},{"metadata":{"name":"providers.pkg.crossplane.io"}}]}' ;;
+  "get providerconfigs.helm.m.crossplane.io -A -o json") printf '%s' '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1","finalizers":["in-use.crossplane.io"]}}]}' ;;
   "get crd -o name") printf 'customresourcedefinition.apiextensions.k8s.io/providers.pkg.crossplane.io\ncustomresourcedefinition.apiextensions.k8s.io/other.example.com\n' ;;
   "get validatingwebhookconfigurations"*) printf 'validatingwebhookconfiguration.admissionregistration.k8s.io/crossplane-no-usages\nvalidatingwebhookconfiguration.admissionregistration.k8s.io/other\n' ;;
 esac
@@ -2367,6 +2581,36 @@ xp_removes_own() {
     ! grep -q 'other' "$XP/log"
 }
 expect_pass "crossplane_remove: removes the packages, then its own CRDs and webhook configuration, nothing else" xp_removes_own
+# 2026-12-10 (retest run 48482747226, provider-helm and provider-keycloak): a
+# provider's functional test leaves a ProviderConfig, which carries the
+# provider's finalizer; by cleanup the provider no longer runs (the mutation
+# check replaced it), so the ProviderConfig, its CRD and the namespace stayed
+# "Terminating" for good. The packages' custom resources go first, and a
+# finalizer nobody is left to release is removed.
+xp_custom_resources_first() {
+  xp XP_OWNED=1 XP_PKG_CRD=1 >/dev/null 2>&1 || return 1
+  local del patch pkgs
+  del=$(grep -n 'kubectl delete providerconfigs.helm.m.crossplane.io --all -A' "$XP/log" | cut -d: -f1)
+  patch=$(grep -n 'kubectl patch providerconfig.helm.m.crossplane.io/in-cluster -n smoke-1 --type=merge -p {"metadata":{"finalizers":null}}' "$XP/log" | cut -d: -f1)
+  pkgs=$(grep -n 'kubectl delete .*providers.pkg.crossplane.io.* --all' "$XP/log" | cut -d: -f1)
+  [ -n "$del" ] && [ -n "$patch" ] && [ -n "$pkgs" ] && [ "$del" -lt "$patch" ] && [ "$patch" -lt "$pkgs" ] || {
+    cat "$XP/log"
+    return 1
+  }
+}
+expect_pass "crossplane_remove: the packages' custom resources are deleted first, and a finalizer nobody is left to release is removed, before the packages go" xp_custom_resources_first
+xp_revisions_before_uninstall() {
+  xp XP_OWNED=1 >/dev/null 2>&1 || return 1
+  local pkgs revs helm
+  pkgs=$(grep -n 'kubectl delete .*providers.pkg.crossplane.io.* --all' "$XP/log" | head -n 1 | cut -d: -f1)
+  revs=$(grep -n 'kubectl delete providerrevisions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io,configurationrevisions.pkg.crossplane.io --all' "$XP/log" | cut -d: -f1)
+  helm=$(grep -n '^helm uninstall' "$XP/log" | cut -d: -f1)
+  cat "$XP/log" # shown only if the case fails
+  [ -n "$pkgs" ] && [ -n "$revs" ] && [ -n "$helm" ] && [ "$pkgs" -lt "$revs" ] && [ "$revs" -lt "$helm" ]
+}
+expect_pass "crossplane_remove: the packages' revisions are deleted, and waited for, before Crossplane is uninstalled" xp_revisions_before_uninstall
+xp_no_package_crds() { xp XP_OWNED=1 >/dev/null 2>&1 && ! grep -q 'patch' "$XP/log"; }
+expect_pass "crossplane_remove: with no package CRDs, nothing is patched" xp_no_package_crds
 xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'helm uninstall rel' "$XP/log"; }
 expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
 expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
@@ -2513,6 +2757,15 @@ r2_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-have.log"; }
 expect_pass "rule 2: ... and nothing is deployed" r2_nothing_deployed
 expect_pass "rule 2: a CRD of a declared group from an earlier run of ours (its label) is not refused" \
   crd_smoke "$FN/r2-ours.log" STUB_BEFORE="$CM_CRD stakater.com/smoke-run=smoke-old-1" STUB_AFTER="$CM_CRD stakater.com/smoke-run=smoke-old-1"
+# 2026-12-10 (retest run 48482747226, attempt 2): provider-helm's CRD from the
+# run before was held by a finalizer; the next provider-helm run was let
+# through (the CRD carried our label), Crossplane wrote the CRD again without
+# the label, and from then on every Crossplane image failed the guard above.
+expect_fail "rule 2: a CRD of a declared group that an earlier run of ours left and that is still being deleted fails the run, with its finalizers" \
+  "still being deleted.*challenges.acme.cert-manager.io \(finalizers: customresourcecleanup.apiextensions.k8s.io\).*crd-groups.txt" \
+  crd_smoke "$FN/r2-stuck.log" STUB_BEFORE="$CM_CRD stakater.com/smoke-run=smoke-old-1 @deleting" STUB_AFTER="$CM_CRD stakater.com/smoke-run=smoke-old-1 @deleting"
+r2_stuck_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-stuck.log"; }
+expect_pass "rule 2: ... and nothing is deployed" r2_stuck_nothing_deployed
 expect_pass "rule 2: a group the deploy installs only where unserved is not refused when present" \
   crd_smoke "$FN/r2-unserved.log" STUB_BEFORE='customresourcedefinition.apiextensions.k8s.io/gateways.gateway.networking.k8s.io' \
   STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/gateways.gateway.networking.k8s.io'
@@ -2666,12 +2919,23 @@ CRB_=clusterrolebinding.rbac.authorization.k8s.io
 expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
 hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
 expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
-hy_olm() { hygiene && hy_absent "$CRD_/certificates.cert-manager.io"; }
-expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is left alone" hy_olm
+# 2026-12-10 (cluster-hygiene run 48642401235): a CRD of a group our tests
+# install that something manages was left out of the list without a word,
+# while it failed every Crossplane image's CRD guard. It is never removable,
+# but it is listed, for a person, with who manages it.
+hy_olm() { hygiene && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
+expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is never removable: listed for a person, with the reason" hy_olm
 hy_other_managers() {
-  hygiene && hy_absent "$CRD_/providers.pkg.crossplane.io" && hy_absent "$CRD_/compositions.apiextensions.crossplane.io"
+  hygiene && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
+    hy_line person "$CRD_/compositions.apiextensions.crossplane.io" && grep -q 'compositions.apiextensions.crossplane.io: .*Helm release crossplane in namespace crossplane-system' "$HY/out"
 }
-expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is left alone" hy_other_managers
+expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is never removable: listed for a person, with the reason" hy_other_managers
+hy_stuck_deleting() {
+  hygiene && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
+    grep -q 'providerconfigs.helm.m.crossplane.io: .*owned by ProviderRevision provider-helm-abc: not removed.*stuck deleting since 2026-12-10T17:26:00Z (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining' "$HY/out" &&
+    grep -q 'namespace/smoke-x-1: .*stuck deleting since 2026-12-10T17:26:00Z (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' "$HY/out"
+}
+expect_pass "cluster-hygiene: an object that is being deleted and still there says since when, and which finalizers hold it" hy_stuck_deleting
 hy_not_ours() {
   hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
     hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
@@ -3383,7 +3647,12 @@ FT="$TMP/functional"
 mkdir -p "$FT/bin"
 cat >"$FT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
+[ -z "${STUB_KLOG:-}" ] || echo "$*" >>"$STUB_KLOG"
 case "$*" in
+  # A Crossplane package's CRD, and (STUB_PKG_HELD) a custom resource of it
+  # that is still there after its delete.
+  'get crd -o json') [ -z "${STUB_PKG_CRD:-}" ] || printf '{"items":[{"metadata":{"name":"providerconfigs.helm.m.crossplane.io","ownerReferences":[{"kind":"ProviderRevision","name":"provider-helm-abc"}]}}]}' ;;
+  'get providerconfigs.helm.m.crossplane.io -A -o json') [ -z "${STUB_PKG_HELD:-}" ] || printf '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1"}}]}' ;;
   'auth can-i create '*)
     echo no
     exit 1
@@ -3408,7 +3677,9 @@ case "$*" in
 esac
 exit 0
 STUB
-chmod +x "$FT/bin/kubectl"
+# Never a real helm: the cleanup of a Crossplane package uninstalls a release.
+printf '#!/usr/bin/env bash\nexit 0\n' >"$FT/bin/helm"
+chmod +x "$FT/bin/kubectl" "$FT/bin/helm"
 # ft_image <case> [test.sh body]: the good fixture, optionally with a functional test
 ft_image() {
   local dir="$FT/$1/image-good"
@@ -3585,6 +3856,30 @@ xpkg_replaced() {
     jq -e '.spec.deploymentTemplate.spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .spec.deploymentTemplate.spec.strategy == {"type":"Recreate"}' "$FT/xpkg-replaced.json" >/dev/null
 }
 expect_pass "mutation: for a Crossplane package the stand-in goes into its DeploymentRuntimeConfig, with Recreate" xpkg_replaced "$d"
+# 2026-12-10, confirmed by the cluster's admin on 2026-12-11: each provider's
+# test left a ProviderConfig with the finalizer in-use.crossplane.io, which
+# only the running provider releases; the stand-in, and then the cleanup,
+# removed the provider first. What the test made goes while the package runs.
+xpkg_resources_first() {
+  local out del swap
+  : >"$FT/xpkg-order.log"
+  out=$(STUB_PKG_CRD=1 STUB_KLOG="$FT/xpkg-order.log" xsmoke "$1" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  del=$(grep -n '^delete providerconfigs.helm.m.crossplane.io --all -A' "$FT/xpkg-order.log" | head -n 1 | cut -d: -f1)
+  swap=$(grep -n '^replace -f -' "$FT/xpkg-order.log" | head -n 1 | cut -d: -f1)
+  printf '%s\n' "$out" "delete at line ${del:-none}, stand-in at line ${swap:-none}" # shown only if the case fails
+  [ -n "$del" ] && [ -n "$swap" ] && [ "$del" -lt "$swap" ] && ! grep -q '^patch ' "$FT/xpkg-order.log" &&
+    grep -q "^ok   - what the functional test made of the package's kinds was deleted while the package still ran" <<<"$out"
+}
+expect_pass "mutation: for a Crossplane package, what the test made of its kinds is deleted while the package still runs, before the stand-in; no finalizer is removed" xpkg_resources_first "$d"
+xpkg_resources_held() {
+  local out
+  out=$(STUB_PKG_CRD=1 STUB_PKG_HELD=1 xsmoke "$1" 2>&1) || return 1
+  grep -q '^note - the package did not release these .*providerconfig.helm.m.crossplane.io/in-cluster' <<<"$out"
+}
+expect_pass "mutation: ... and what the package does not release is named" xpkg_resources_held "$d"
 expect_fail "mutation: a Crossplane package with no DeploymentRuntimeConfig to change fails, it is not skipped" "no DeploymentRuntimeConfig" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f xsmoke); FT='$FT'; xsmoke '$d'"
 d=$(ft_deploy deploy-cleanup 'exit 0') && printf '#!/usr/bin/env bash\necho cleaned > "%s/cleanup-ran"\n' "$FT" >"$d/smoke/cleanup.sh" && chmod +x "$d/smoke/cleanup.sh" && rm -f "$FT/cleanup-ran"
@@ -4353,6 +4648,21 @@ ar_open() {
     grep -q '^pr comment 7 ' "$AR/log" && ! grep -q '^pr create' "$AR/log"
 }
 expect_pass "approved-pr: while its pull request is open, the next publish adds on top and comments, and opens none" ar_open
+# Run 48782274469 (2026-12-11): three images merged to main after the branch
+# was cut, their digests were then added to it, and the list's lint failed on
+# the branch: "a factory entry needs images/<name> in this repository".
+ar_main() {
+  local r tip
+  r=$(ar_remote main)
+  ar_run "$r" "$AR/one" >/dev/null && tip=$(ar_tip "$r") || return 1
+  mkdir -p "$AR/main.seed/images/newer" && echo x >"$AR/main.seed/images/newer/image.yaml"
+  git -C "$AR/main.seed" add . && git -C "$AR/main.seed" -c user.name=t -c user.email=t@example.com commit -q -m newer &&
+    git -C "$AR/main.seed" push -q "$r" main || return 1
+  ar_run "$r" "$AR/two" "[{\"number\":7,\"state\":\"OPEN\",\"headRefOid\":\"$tip\"}]" >/dev/null || return 1
+  ar_has "$r" "$D1" && ar_has "$r" "$D2" && git --git-dir="$r" cat-file -e auto/approved:images/newer/image.yaml &&
+    git --git-dir="$r" merge-base --is-ancestor "$tip" auto/approved
+}
+expect_pass "approved-pr: the rolling branch takes in main, so an image admitted since is there for the list's lint" ar_main
 ar_stale() {
   local r tip
   r=$(ar_remote stale)

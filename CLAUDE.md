@@ -270,13 +270,15 @@ scripts/functional-helper-function.sh  installs one of our published Crossplane 
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
 scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
 scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShift test cluster, taken by every job of every repository that tests there (story P.2h)
-scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster; leftovers-allowed.txt: what may stay, and why
+scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster, and says what a finalizer still holds ("still terminating"); leftovers-allowed.txt: what may stay, and why
 scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/push-image.sh          pushes and prints the digest reference; assert-tag-free.sh refuses an existing tag
-scripts/copy-image.sh          promotes a digest from staging to Red Hat's registry, unchanged
+scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged
+scripts/promote-image.sh       the promotion: copy-image.sh to a free tag; a tag that already holds the staged digest is resumed (a re-run); any other digest is refused
+scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or the registry does not answer; a refusal fails at once
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it

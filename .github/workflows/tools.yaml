@@ -113,7 +113,7 @@ jobs:
       - name: Sign
         env:
           REF: ${{ steps.push.outputs.ref }}
-        run: cosign sign --yes "$REF"
+        run: scripts/cosign-retry.sh sign --yes "$REF"
       - name: The pin for tools.env
         env:
           REF: ${{ steps.push.outputs.ref }}
