@@ -769,6 +769,31 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
   the prefetched repository fails; ADR-003 revision 12 accepted. Not done
   here: the Argo CD image (story B).
 
+**Story B — Argo CD, SCO's back-office deployer, on UBI with our Valkey** 👍 *(approved by the owner 2026-12-12/13; Jira SA-10278; planning: [b-argocd](planning/b-argocd.md); needs story U.1)*
+*As SCO's team, I want Argo CD rebuilt from source on UBI, with its cache in
+our Valkey, so that the tool that deploys SCO itself installs in air-gapped
+clusters from images we patch, and never pulls Redis.*
+- **Why:** SCO deploys itself with Argo CD (a back-office tool, not
+  customer-facing; Flux is the customer-facing GitOps, owner 2026-12-13).
+  Upstream's image is Ubuntu with release binaries downloaded at build time,
+  and upstream's install runs Redis 8, whose licences we do not accept
+  (`docs/licences.md`). A spike (2026-12-12) synced an Application with only
+  the Redis image swapped for our Valkey.
+- **Shape:** one image `argocd` for every component (server, repo server,
+  application controller, ApplicationSet controller, notifications, Dex
+  wrapper; Dex itself is `images/dex`). The UI built with pnpm 11 from
+  upstream's lockfile; its `argo-ui` archive, which has no checksum upstream,
+  compared file by file with the same commit fetched by git; git, ssh and
+  Git LFS from `rpms.lock.yaml`; Helm, Kustomize and tini built from pinned
+  sources at upstream's versions; setuid bits the RPMs add removed.
+- **Done:** the PR's CI builds `argocd` and passes the image test, the CVE
+  gate, preflight, and the smoke test on kind, where upstream's namespaced
+  install runs this image for every component and our Valkey for the cache,
+  and the functional test syncs plain, Kustomize, Helm and ApplicationSet
+  Applications from a git server in the namespace, applies a change from
+  git, finds Argo CD's keys in Valkey, and fails on a path not in git and
+  with the image replaced by one that does nothing.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
