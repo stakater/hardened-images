@@ -1,0 +1,56 @@
+diff --git a/_tools/pnpm/package.json b/_tools/pnpm/package.json
+new file mode 100644
+index 0000000..aa24b01
+--- /dev/null
++++ b/_tools/pnpm/package.json
+@@ -0,0 +1,10 @@
++{
++  "name": "stakater-build-tool-pnpm",
++  "version": "1.0.0",
++  "private": true,
++  "description": "Added by Stakater's image factory (ADR-003 decision 11, revision 10 exception): the pnpm that js/package.json names in packageManager, for Hermeto's npm fetcher to prefetch. Not part of Keycloak.",
++  "license": "Apache-2.0",
++  "dependencies": {
++    "pnpm": "11.1.1"
++  }
++}
+diff --git a/_tools/pnpm/package-lock.json b/_tools/pnpm/package-lock.json
+new file mode 100644
+index 0000000..a20e0b0
+--- /dev/null
++++ b/_tools/pnpm/package-lock.json
+@@ -0,0 +1,34 @@
++{
++  "name": "stakater-build-tool-pnpm",
++  "version": "1.0.0",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "stakater-build-tool-pnpm",
++      "version": "1.0.0",
++      "license": "Apache-2.0",
++      "dependencies": {
++        "pnpm": "11.1.1"
++      }
++    },
++    "node_modules/pnpm": {
++      "version": "11.1.1",
++      "resolved": "https://registry.npmjs.org/pnpm/-/pnpm-11.1.1.tgz",
++      "integrity": "sha512-0f319zxhe2T6GlaoHDyN/g6WbjOmAQqiVrUXrne+Idk+Ba/8DeGoOw5PKdVp9otEaujwaM1yR8C7PfD7TXvfmg==",
++      "license": "MIT",
++      "bin": {
++        "pn": "bin/pnpm.mjs",
++        "pnpm": "bin/pnpm.mjs",
++        "pnpx": "bin/pnpx.mjs",
++        "pnx": "bin/pnpx.mjs"
++      },
++      "engines": {
++        "node": ">=22.13"
++      },
++      "funding": {
++        "url": "https://opencollective.com/pnpm"
++      }
++    }
++  }
++}
