@@ -3673,7 +3673,9 @@ case "$*" in
   *'get deploymentruntimeconfig.pkg.crossplane.io'*)
     if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then exit 1; fi
     printf '{"apiVersion":"pkg.crossplane.io/v1beta1","kind":"DeploymentRuntimeConfig","metadata":{"name":"x"},"spec":{"deploymentTemplate":{"spec":{"selector":{},"template":{"spec":{"containers":[{"name":"package-runtime","image":"registry.example/img@sha256:abc"}]}}}}}}' ;;
-  *'delete pod smoke'*) sleep "${STUB_DELETE_SECONDS:-0}" ;;
+  *'delete pod smoke'*)
+    [ -z "${STUB_DELETE_MARK:-}" ] || : >"$STUB_DELETE_MARK"
+    sleep "${STUB_DELETE_SECONDS:-0}" ;;
 esac
 exit 0
 STUB
@@ -3709,18 +3711,28 @@ expect_fail "shutdown: an image that does not stop in time fails the smoke test"
   env STUB_DELETE_SECONDS=3 SMOKE_SHUTDOWN_SECONDS=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 # P.2f: stopped by a time limit (here, while the pod is being deleted), the
 # smoke test says where it stood: its pods, events and logs.
-# The limit and the grace leave room for a loaded machine: with 3 s and 1 s
-# the run had not reached the pod when it was stopped, so there was nothing to
-# dump (SA-10122). The stub pod still hangs (40 s) well past the limit.
+# No race against a clock: the stub cluster marks when the run reaches the
+# pod's deletion (STUB_DELETE_MARK), and only then is the run stopped, as
+# run_with_limit stops it: SIGTERM to its process group. A fixed limit (3 s,
+# then 15 s) failed whenever a loaded machine had not reached the pod yet
+# (SA-10122, SA-10269). That run_with_limit stops a command at its limit is
+# the case "run_with_limit: a command past its limit ..." above.
 smoke_stopped() {
-  local out rc=0
-  out=$(STUB_DELETE_SECONDS=40 SMOKE_SHUTDOWN_SECONDS=60 RUN_LIMIT_GRACE=10 bash -c \
-    '. scripts/lib.sh && run_with_limit "$@"' rwl 15 env PATH="$FT/bin:$PATH" \
-    scripts/smoke-test.sh registry.example/img@sha256:abc "$1" 2>&1) || rc=$?
-  if [ "$rc" != 124 ] || ! grep -q 'did not finish within 15 s' <<<"$out" || ! grep -q -- '--- pods' <<<"$out"; then
-    echo "exit $rc: $out"
-    return 1
-  fi
+  local mark="$FT/delete-reached" log="$FT/stopped.log" pid i=0
+  rm -f "$mark"
+  set -m
+  STUB_DELETE_SECONDS=300 STUB_DELETE_MARK="$mark" SMOKE_SHUTDOWN_SECONDS=600 PATH="$FT/bin:$PATH" \
+    scripts/smoke-test.sh registry.example/img@sha256:abc "$1" >"$log" 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$mark" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$mark" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "never reached the pod's deletion: $(cat "$log")"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
 }
 expect_pass "smoke: stopped by a time limit, it prints the namespace's pods, events and logs" smoke_stopped "$d"
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
