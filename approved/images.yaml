@@ -486,6 +486,12 @@ images:
     repository: ghcr.io/stakater/ubi/patch-operator
     dmap:
       "sha256:9fcace1e1e5983b50b6cb60e7f8c66507c07a3eddd89fbb2cacf595e345ff0cc": ["v0.1.11-1"]
+  - name: rbac-permissions-operator
+    purpose: "rbac-permissions-operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rbac-permissions-operator
+    dmap:
+      "sha256:a1f24aa1bf5b5682a6026ba8b0f6df5212e18b47bb03bb8a8b026dacd11a2904": ["v0.0.0-20261207152804-cd638fad1aed-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
