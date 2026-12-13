@@ -1,0 +1,29 @@
+diff --git a/scripts/fetch-source.sh b/scripts/fetch-source.sh
+index e52d3fd..223bcde 100755
+--- a/scripts/fetch-source.sh
++++ b/scripts/fetch-source.sh
+@@ -105,6 +105,7 @@ EOF2
+ allowed() {
+   case "$(basename "$1")" in
+     go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json | Cargo.lock) return 0 ;;
++    lockfile.json) return 0 ;; # maven-lockfile's file, a Maven lockfile of our own (story L.3)
+     *) return 1 ;;
+   esac
+ }
+diff --git a/tests/run.sh b/tests/run.sh
+index bfed7c3..21a3e05 100755
+--- a/tests/run.sh
++++ b/tests/run.sh
+@@ -598,6 +598,12 @@ expect_fail "fetch-source: a patch touching source code fails" "main.go.*ADR-003
+ d=$(fs_image patch-stale v1.0.0 "$SHA1")
+ mkdir -p "$d/patches" && make_patch go.mod 'x' | sed 's/go 1.27/go 9.99/' >"$d/patches/0001-stale.patch"
+ expect_fail "fetch-source: a patch that does not apply fails" "" scripts/fetch-source.sh "$d" "$TMP/fs/patch-stale/src"
++# A Maven lockfile of our own (story L.3): maven-lockfile writes lockfile.json
++# per module, and the patch adds it as a new file.
++d=$(fs_image patch-maven-lock v1.0.0 "$SHA1")
++mkdir -p "$d/patches" && make_patch lockfile.json '{}' >/dev/null &&
++  git -C "$TMP/fs/patchwork" add -N lockfile.json && git -C "$TMP/fs/patchwork" diff >"$d/patches/0001-maven-lock.patch"
++expect_pass "fetch-source: a patch adding a Maven lockfile.json applies" scripts/fetch-source.sh "$d" "$TMP/fs/patch-maven-lock/src"
+ 
+ # build.dropVendor (ADR-003 §7): an upstream that commits vendor/ has it
+ # removed before the prefetch. v1.2.0 of the throwaway upstream vendors.

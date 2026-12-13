@@ -56,9 +56,19 @@ const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 const temporary = (image) => (image.exceptions || []).filter((x) => x.temporary);
 const inForce = (image) => temporary(image).filter((x) => x.expires && x.expires > new Date().toISOString());
 const ranOut = (image) => temporary(image).filter((x) => !inForce(image).includes(x));
+// The scan is by both of the build gate's scanners, trivy and grype, merged as the gate decides (scripts/site-data.sh).
+// A scanner that could not read the image's operating system packages is not waited for; one that did not run is,
+// and so is the compiled-in sources list grype must be given: zero from a scan that did not happen is not agreement.
+const allRan = (scan) => (scan.scanners || []).length > 0 && scan.scanners.every((s) => s.state !== "failed") && scan.grypeSources !== false;
 // The only result that may be called clean: scanned, nothing fixable critical
-// or high, and no temporary exception. tests/run.sh holds every such claim to it.
-const clean = (scan, image) => scan.fixableCriticalHigh === 0 && temporary(image || {}).length === 0;
+// or high by either scanner, both ran, and no temporary exception. tests/run.sh holds every such claim to it.
+const clean = (scan, image) => scan.fixableCriticalHigh === 0 && allRan(scan) && temporary(image || {}).length === 0;
+// What is missing from a scan that is not by both scanners, or null.
+const missing = (scan) => (allRan(scan) ? null : "Not a full scan: "
+  + ((scan.scanners || []).filter((s) => s.state === "failed").map((s) => s.name + " did not run")
+    .concat(scan.grypeSources === false ? ["grype was not given the compiled-in sources list"] : []).join(", ") || "it does not say which scanners ran"));
+const foundBy = (f) => ((f.by || []).length > 1 ? "both" : (f.by || [])[0] || "–");
+const MERGE_RULE = "Each finding is counted once per vulnerability and package. It is fixable if either scanner says a fix exists, and it has the higher of the two severities: the build gate fails if either scanner reports one.";
 const severityText = (x) => (x.severity ? " (" + x.severity[0] + x.severity.slice(1).toLowerCase() + ")" : "");
 // What a page says about an image's temporary exceptions: nothing, or one line each for those in force and those run out.
 function exceptionNotes(image) {
@@ -190,6 +200,7 @@ function renderCatalog(data, root, foot) {
         el("td", {},
           scan
             ? [clean(scan, i) ? ok("No fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
+              missing(scan) ? el("div", { class: "bad" }, missing(scan)) : null,
               el("div", { class: "sub" }, el("a", { href: href + "#cves" }, scan.total + " detected in all"))]
             : el("span", { class: "quiet" }, i.scan && i.scan.status === "not-assessed" ? "Not assessed: no scanner could read it" : "Scan could not be read"),
           exceptionNotes(i).map((note) => el("div", { class: "bad" }, note)),
@@ -209,7 +220,7 @@ function renderCatalog(data, root, foot) {
       el("thead", {}, el("tr", {}, ["Image", "Latest release", "Used by", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
     empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release, made when this page was generated. \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
+    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -230,6 +241,7 @@ function renderCatalog(data, root, foot) {
       el("div", { class: "mono wrap-any soft" }, scan ? x.address + "@" + scan.digest : x.address),
       scan ? el("div", { class: "small" }, scan.total + " detected in all (" + SEVERITIES.filter((sev) => scan.bySeverity[sev]).map((sev) => scan.bySeverity[sev] + " " + sev.toLowerCase()).join(", ") + ") · " + scan.scanner + " · scanned " + when(scan.scannedAt))
         : el("div", { class: "small" }, "It could not be scanned when this page was generated. That is not a clean result."),
+      scan && missing(scan) ? el("div", { class: "small bad" }, missing(scan)) : null,
       el("div", { class: "soft", style: "font-size:14px" }, x.note),
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
@@ -418,11 +430,14 @@ function cveTab(image, details, data, ref) {
       (state.q === "" || f.id.toLowerCase().includes(state.q) || f.pkg.toLowerCase().includes(state.q)));
     count.textContent = rows.length + " of " + plural(findings.length, "finding", "findings") + (rows.length > MAX_ROWS ? ". The first " + MAX_ROWS + " are shown." : "");
     tbody.replaceChildren(...rows.slice(0, MAX_ROWS).map((f) => el("tr", {},
-      el("td", { class: "mono nowrap" }, f.id),
+      el("td", { class: "mono nowrap" }, f.id, (f.aliases || []).map((a) => el("div", { class: "sub" }, a))),
       el("td", {}, el("span", { class: "sev sev-" + f.severity.toLowerCase() }, f.severity.toLowerCase())),
       el("td", { class: "mono wrap-any" }, f.pkg, el("div", { class: "sub" }, f.kind)),
       el("td", { class: "mono wrap-any" }, f.installed),
-      el("td", { class: "mono wrap-any" }, f.fixed || el("span", { class: "quiet" }, "no fix yet")),
+      el("td", { class: "mono wrap-any" }, f.fixed || el("span", { class: "quiet" }, "no fix yet"),
+        // Both found it and only one knows a fix: the disagreement that the gate settles by failing.
+        f.fixed && (f.by || []).length > 1 && (f.fixableBy || []).length === 1 ? el("div", { class: "sub" }, "a fix according to " + f.fixableBy[0] + " only") : null),
+      el("td", { class: "nowrap" }, foundBy(f)),
       el("td", { class: "wrap-any", style: "font-size:13px" }, f.title))));
   }
   if (scanned) draw();
@@ -434,7 +449,9 @@ function cveTab(image, details, data, ref) {
     el("section", { class: "card" },
       el("h2", {}, "Current scan"),
       scanned ? [
-        para("Scanned with " + scan.scanner + " on " + when(scan.scannedAt) + ". This counts every severity, including vulnerabilities in the base image that have no fix available yet."),
+        para("Scanned with " + scan.scanner + " on " + when(scan.scannedAt) + ". " + MERGE_RULE + " This counts every severity, including vulnerabilities in the base image that have no fix available yet."),
+        missing(scan) ? el("p", { class: "strong" }, missing(scan) + ". What is shown is what the other scan found; it is not the result the build gate would give.") : null,
+        scan.byScanner ? para("Counted by each scanner alone, at its own severities: " + Object.keys(scan.byScanner).map((n) => n + " " + scan.byScanner[n].total + " (" + scan.byScanner[n].fixableCriticalHigh + " fixable critical or high)").join(", ") + ".") : null,
         el("div", { class: "chips" }, SEVERITIES.filter((s) => scan.bySeverity[s]).map((s) => el("span", { class: "sev big sev-" + s.toLowerCase() }, scan.bySeverity[s] + " " + s.toLowerCase()))),
         para("Fixable, critical or high: ", el("strong", {}, String(scan.fixableCriticalHigh)), ". That is the line the build gate holds: a release with one of those is not published" + (temporary(image).length ? ", unless a named owner accepted it with a date (the exceptions below)" : "") + ". The daily re-scan opens an issue when a published release crosses it."),
       ] : para(notScannedText(scan)),
@@ -468,11 +485,15 @@ function cveTab(image, details, data, ref) {
           el("select", { id: "cve-s", onchange: (e) => { state.severity = e.target.value; draw(); } }, el("option", { value: "" }, "All"), SEVERITIES.filter((s) => scan.bySeverity[s]).map((s) => el("option", { value: s }, s.toLowerCase())))),
         el("label", { class: "check" }, el("input", { type: "checkbox", onchange: (e) => { state.fixable = e.target.checked; draw(); } }), "Only with a fix available")),
       count,
-      el("div", { class: "table-box" }, el("table", { class: "wide" }, el("thead", {}, el("tr", {}, ["Finding", "Severity", "Package", "Installed", "Fixed in", "About"].map((h) => el("th", { scope: "col" }, h)))), tbody))) : null,
+      el("div", { class: "table-box" }, el("table", { class: "wide" }, el("thead", {}, el("tr", {}, ["Finding", "Severity", "Package", "Installed", "Fixed in", "Found by", "About"].map((h) => el("th", { scope: "col" }, h)))), tbody))) : null,
     el("section", { class: "card" },
       el("h2", {}, "Scan it yourself, or report a problem"),
-      // The command that reads this image: trivy reads no OS packages of a Red Hat Hardened Images base.
-      ref ? el("pre", {}, (scanned && scan.scanner.startsWith("grype") ? "grype " : "trivy image ") + ref) : null,
+      // The build gate's two commands (scripts/scan-image.sh), on the registry's copy instead of a saved archive.
+      ref ? [el("pre", {}, "trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 2 " + ref + "\n" + "grype registry:" + ref + " --only-fixed --fail-on high"),
+        para("These are the build gate's two commands. trivy lists the fixable critical and high findings; grype lists every fixable finding and fails from high upwards. The gate fails if either fails. Leave out --ignore-unfixed, --severity and --only-fixed to see every finding, as this page counts them."
+          + (exceptions.length ? " The gate also gives both scanners this image's VEX file (--vex) and sets its temporary exceptions aside." : "")
+          + (scanned ? (scan.scanners || []).filter((s) => s.state === "no-os").map((s) => " " + s.name + " does not read the operating system packages of this image's base, so it reports none of their vulnerabilities.").join("") : "")
+          + (scan.grypeSources !== undefined ? " For the sources compiled into this image the gate also gives grype the list the image carries: grype sbom:/usr/share/" + image.name + "/sources.spdx.json, on a copy of that file." : ""))] : null,
       para("Found something we missed? ", el("a", { href: data.source + "/security/advisories/new" }, "Report a vulnerability privately"), " or ", el("a", { href: data.source + "/issues/new" }, "open an issue"), ".")),
   ];
 }
@@ -613,6 +634,7 @@ function renderImage(data, details, name, root, foot, crumb) {
     scan
       ? [el("div", { class: "cve-count" }, plural(scan.total, "CVE detected", "CVEs detected")),
         clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("div", { class: "strong" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
+        missing(scan) ? el("div", { class: "strong" }, missing(scan)) : null,
         exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, scan.scanner + " · last scanned " + when(scan.scannedAt))]
       : [el("div", { class: "cve-count" }, image.scan && image.scan.status === "not-assessed" ? "Not assessed" : "Not scanned"),

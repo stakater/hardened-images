@@ -10,12 +10,13 @@
 #   - GitHub: whether each release's build provenance verifies
 #     (gh attestation verify), and the daily re-scan's open issue, if any
 #   - Red Hat's public catalogue: whether the image is listed there
-#   - for each image used from elsewhere (site/external.json): a scan of it
-#     with grype, which reads Red Hat Hardened Images where trivy cannot
+#   - for each image used from elsewhere (site/external.json): the same scan
+#     as for ours, below
 #   - the newest release itself: its container configuration and size (crane),
 #     its signature and its signed SBOMs (cosign), and a scan of it for
-#     vulnerabilities of every severity (trivy; grype where trivy reads no
-#     operating-system packages), all with the pinned tools
+#     vulnerabilities of every severity with both of the build gate's scanners
+#     (trivy and grype, merged the way the gate decides: see scan_release), all
+#     with the pinned tools
 #   - images/<name>/vex.openvex.json, if any: the image's CVE exceptions
 #     (ADR-008 decision 6), so a release that ships an accepted vulnerability
 #     says so
@@ -170,12 +171,129 @@ findings() {
 
 cosign() { "$ENGINE" run --rm "$COSIGN_IMAGE" "$@" --certificate-identity-regexp "$SIGNER_RE" --certificate-oidc-issuer "$ISSUER"; }
 
-# details <name> <repository> <digest of the newest release, or empty>
+# The scan (Jira SA-10230, owner 2026-12-11): with BOTH of the build gate's
+# scanners, because the gate fails on either (ADR-008 decision 4) and the two
+# disagree. On 2026-12-11 the site, scanning with trivy alone, said "No fixable
+# critical or high" for images whose rebuilds the gate was refusing: grype
+# called two openssl-libs CVEs of the UBI base fixable, trivy did not.
+#
+# grype's database is fetched once for the generation, here; no scan fetches
+# it again. If it cannot be fetched, grype is shown as "did not run".
+TRIVY_VERSION=$(printf '%s' "${TRIVY_IMAGE%@*}" | sed 's/.*://; s/^v//')
+GRYPE_VERSION=$(printf '%s' "${GRYPE_IMAGE%@*}" | sed 's/.*://; s/^v//')
+if [ "$offline" = false ]; then
+  mkdir -p "$TRIVY_CACHE" "$GRYPE_CACHE"
+  "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" db update >&2 ||
+    echo "site-data: grype's vulnerability database could not be fetched; grype is shown as not run" >&2
+fi
+grype() { "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -v "$work:/work:ro" -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false "$GRYPE_IMAGE" "$@"; }
+
+# How the two results become one, the way the gate decides:
+#   - one finding per vulnerability and package (the package name without
+#     regard to case). The vulnerability is the scanner's own id, except that
+#     an id that is not a CVE (a GHSA) becomes the CVE grype relates it to, in
+#     either scanner's findings; the other ids are kept as aliases. trivy lists
+#     no aliases. NOT merged: the same vulnerability under two ids that neither
+#     scanner relates, and the same package under two names (a source package
+#     and its binary package); such a pair shows as two findings, each found
+#     by one scanner. That can only over-count.
+#   - fixable if EITHER scanner says a fix exists (fixableBy says which);
+#   - the severity is the higher of the two;
+#   - by: which scanner reported it.
+# A scanner is "read" when it read the operating-system packages (trivy: an
+# os-pkgs result; grype: a distribution), "no-os" when it ran and did not (trivy
+# on a Red Hat Hardened Images base), "failed" when it gave no result. Nothing
+# read by either is "not-assessed", and no result from either is "unknown":
+# zero findings from a scanner that read nothing is not a result.
+# shellcheck disable=SC2016 # jq source, not shell
+MERGE_JQ='
+def rank: {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "NEGLIGIBLE": 4}[.] // 5;
+def grave: .severity == "CRITICAL" or .severity == "HIGH";
+def of_trivy: [ .Results[]? | .Type as $type | .Vulnerabilities[]?
+  | { id: .VulnerabilityID, ids: [.VulnerabilityID], severity: ((.Severity // "UNKNOWN") | ascii_upcase), pkg: .PkgName,
+      installed: .InstalledVersion, fixed: (.FixedVersion // ""), title: (.Title // ""), kind: $type, by: "trivy" } ];
+def of_grype: [ .matches[]? | .vulnerability as $v
+  | { id: $v.id, ids: ([$v.id] + [.relatedVulnerabilities[]?.id]), severity: (($v.severity // "unknown") | ascii_upcase), pkg: .artifact.name,
+      installed: .artifact.version,
+      fixed: (if ($v.fix.state // "") == "fixed" then (($v.fix.versions // []) | join(", ") | if . == "" then "yes" else . end) else "" end),
+      title: (($v.description // "") | .[0:200]), kind: .artifact.type, by: "grype" } ];
+$trivy[0] as $t | $grype[0] as $g | $src[0] as $s
+| [ { name: "trivy", version: $tv, state: (if $t == null then "failed" elif any($t.Results[]?; .Class == "os-pkgs") then "read" else "no-os" end) },
+    { name: "grype", version: $gv, state: (if $g == null then "failed" elif ($g.distro.name // "") != "" then "read" else "no-os" end) } ] as $scanners
+| if all($scanners[]; .state == "failed") then { status: "unknown", findings: null }
+  elif all($scanners[]; .state != "read") then { status: "not-assessed", findings: null }
+  else
+    (($t | of_trivy) + ($g | of_grype) + ($s | of_grype)) as $raw
+    | (reduce ($raw[] | select(any(.ids[]; startswith("CVE-")))) as $f ({};
+        ([$f.ids[] | select(startswith("CVE-"))] | sort | .[0]) as $cve
+        | reduce ($f.ids[] | select(startswith("CVE-") | not)) as $i (.; .[$i] //= $cve))) as $alias
+    | [ $raw[] | .key = (if .id | startswith("CVE-") then .id else ($alias[.id] // .id) end) ] as $all
+    | ($all | group_by([.key, (.pkg | ascii_downcase)]) | map(
+        sort_by(.by != "trivy") as $m
+        | [ $m[] | select(.fixed != "") ] as $fx
+        | ([ $m[].ids[] ] | unique - [$m[0].key]) as $aliases
+        | { id: $m[0].key, severity: ($m | min_by(.severity | rank) | .severity), pkg: $m[0].pkg, installed: $m[0].installed,
+            fixed: ($fx[0].fixed // ""), title: ([ $m[].title | select(. != "") ][0] // ""), kind: $m[0].kind,
+            by: ($m | map(.by) | unique), fixableBy: ($fx | map(.by) | unique) }
+          + (if ($aliases | length) > 0 then { aliases: $aliases } else {} end))
+       | sort_by([(.severity | rank), .pkg, .id])) as $f
+    | ($scanners | map(select(.state == "read"))) as $read
+    | ($scanners | map(select(.state != "read"))) as $not
+    | { status: "scanned",
+        scanner: (($read | map(.name + " " + .version) | join(" and "))
+                  + ($not | map(" (" + .name + " " + .version + (if .state == "failed" then " did not run" else " could not read its operating system packages" end) + ")") | join(""))),
+        scanners: $scanners, scannedAt: $at, total: ($f | length),
+        bySeverity: ($f | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
+        fixableCriticalHigh: ([ $f[] | select(grave and .fixed != "") ] | length),
+        # What each scanner that gave a result counted by itself, at its own severities.
+        byScanner: ([ $scanners[] | select(.state != "failed") | .name as $n
+                      | ([ $all[] | select(.by == $n) ] | unique_by([.key, (.pkg | ascii_downcase)])) as $own
+                      | { ($n): { total: ($own | length), fixableCriticalHigh: ([ $own[] | select(grave and .fixed != "") ] | length) } } ] | add) }
+      # For an image with compiled-in sources: whether grype was given their list, as the gate gives it.
+      + (if $sources == "" then {} else { grypeSources: ($s != null) } end)
+      + { findings: $f }
+  end
+'
+
+# scan_release <reference by digest> <image name if it has compiled-in sources, else empty>
+# Prints the scan, with its findings. The two scanners run side by side: each
+# pulls the image, and one after the other would add their times for every image.
+# An image with compiled-in sources (ADR-008 rev 4) carries their list at
+# /usr/share/<name>/sources.spdx.json; trivy reads it in the image, grype only
+# when given the file, so it is taken out of the image (crane export, no
+# rebuild) and given to grype, as scan-image.sh does.
+scan_release() {
+  local ref=$1 sources=$2 tpid
+  echo null >"$work/trivy.json"
+  echo null >"$work/grype.json"
+  echo null >"$work/grype-src.json"
+  {
+    "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" "$TRIVY_IMAGE" image --platform linux/amd64 \
+      --scanners vuln --no-progress --format json "$ref" >"$work/trivy.out" 2>/dev/null &&
+      jq -e '.SchemaVersion' "$work/trivy.out" >/dev/null 2>&1 && mv "$work/trivy.out" "$work/trivy.json"
+  } &
+  tpid=$!
+  if grype "registry:$ref" -o json >"$work/grype.out" 2>/dev/null && jq -e '.matches' "$work/grype.out" >/dev/null 2>&1; then
+    mv "$work/grype.out" "$work/grype.json"
+  fi
+  wait "$tpid" || true
+  if [ -n "$sources" ]; then
+    if crane export --platform linux/amd64 "$ref" - 2>/dev/null | tar -xOf - "usr/share/$sources/sources.spdx.json" >"$work/sources.spdx.json" 2>/dev/null &&
+      [ -s "$work/sources.spdx.json" ] && grype sbom:/work/sources.spdx.json -o json >"$work/grype.out" 2>/dev/null &&
+      jq -e '.matches' "$work/grype.out" >/dev/null 2>&1; then
+      mv "$work/grype.out" "$work/grype-src.json"
+    fi
+  fi
+  jq -cn --slurpfile trivy "$work/trivy.json" --slurpfile grype "$work/grype.json" --slurpfile src "$work/grype-src.json" \
+    --arg tv "$TRIVY_VERSION" --arg gv "$GRYPE_VERSION" --arg sources "$sources" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$MERGE_JQ"
+}
+
+# details <name> <repository> <digest of the newest release, or empty> <name again if it has compiled-in sources, else empty>
 # Writes details/<name>.json and the SBOM files, and prints the scan summary
 # for the catalogue. Whatever cannot be read stays "unknown" with no numbers:
 # an unread scan must never look like a clean one.
 details() {
-  local name=$1 repo=$2 digest=$3 ref n total kind tool count files scanner assessed
+  local name=$1 repo=$2 digest=$3 sources=${4:-} ref n total kind tool count files
   local container=null signature=unknown
   local sbom='{"status":"unknown","packages":null,"files":[]}'
   local scan='{"status":"unknown","findings":null}'
@@ -230,53 +348,11 @@ details() {
       sbom='{"status":"none","packages":null,"files":[]}'
     fi
 
-    # A scan of the newest release, every severity, fixable or not. The CVE
-    # gate at build time is narrower: fixable critical and high only.
-    # trivy first. Where it read no operating-system packages (its output has
-    # no "os-pkgs" result: it logs "Unsupported os" for a Red Hat Hardened
-    # Images base, seen on valkey 2026-12-11), grype scans the image, as it
-    # does the ones in site/external.json, and what trivy did read (the
-    # compiled-in sources list) is kept. The test is what trivy says it read,
-    # not the base's name, so a base nobody thought of is caught too. Where
-    # neither scanner read them the release is "not-assessed", with no
-    # numbers: zero findings from a scanner that read nothing is not a result.
-    mkdir -p "$TRIVY_CACHE" "$GRYPE_CACHE"
-    if "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" "$TRIVY_IMAGE" image --platform linux/amd64 \
-      --scanners vuln --no-progress --format json "$ref" >"$work/scan.json" 2>/dev/null &&
-      jq -e '.SchemaVersion' "$work/scan.json" >/dev/null 2>&1; then
-      scanner="trivy $(printf '%s' "${TRIVY_IMAGE%@*}" | sed 's/.*://')"
-      assessed=true
-      jq -c '[ .Results[]? | .Type as $type | .Vulnerabilities[]?
-               | { id: .VulnerabilityID, severity: .Severity, pkg: .PkgName, installed: .InstalledVersion,
-                   fixed: (.FixedVersion // ""), title: (.Title // ""), kind: $type } ]' "$work/scan.json" >"$work/found.json"
-      if ! jq -e 'any(.Results[]?; .Class == "os-pkgs")' "$work/scan.json" >/dev/null 2>&1; then
-        assessed=false
-        if "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" "registry:$ref" -o json >"$work/grype.json" 2>/dev/null &&
-          jq -e '.matches and ((.distro.name // "") != "")' "$work/grype.json" >/dev/null 2>&1; then
-          assessed=true
-          scanner="grype $(jq -r '.descriptor.version // ""' "$work/grype.json") (operating system packages) and $scanner"
-          jq -c --slurpfile trivy "$work/found.json" '
-            [ .matches[] | .vulnerability as $v
-              | { id: $v.id, severity: (($v.severity // "unknown") | ascii_upcase), pkg: .artifact.name, installed: .artifact.version,
-                  fixed: (if ($v.fix.state // "") == "fixed" then (($v.fix.versions // []) | join(", ") | if . == "" then "yes" else . end) else "" end),
-                  title: (($v.description // "") | .[0:200]), kind: .artifact.type } ] + $trivy[0]' "$work/grype.json" >"$work/found-all.json"
-          mv "$work/found-all.json" "$work/found.json"
-        fi
-      fi
-      if [ "$assessed" = true ]; then
-        scan=$(jq -c --arg scanner "$scanner" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-          def rank: {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3} [.] // 4;
-          (unique_by([.id, .pkg]) | sort_by([(.severity | rank), .pkg, .id])) as $f
-          | { status: "scanned", scanner: $scanner, scannedAt: $at, total: ($f | length),
-              bySeverity: ($f | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
-              fixableCriticalHigh: ([$f[] | select((.severity == "CRITICAL" or .severity == "HIGH") and .fixed != "")] | length),
-              findings: $f }' "$work/found.json")
-        summary=$(printf '%s' "$scan" | jq -c 'del(.findings)')
-      else
-        scan='{"status":"not-assessed","findings":null}'
-        summary='{"status":"not-assessed"}'
-      fi
-    fi
+    # A scan of the newest release, every severity, fixable or not, by both
+    # scanners (scan_release). The CVE gate at build time is narrower: fixable
+    # critical and high only.
+    scan=$(scan_release "$ref" "$sources")
+    summary=$(printf '%s' "$scan" | jq -c 'del(.findings)')
   fi
   # Large values go through files, not the command line (ARG_MAX: a big scan failed with "Argument list too long").
   printf '%s' "$container" >"$work/d-container.json"; printf '%s' "$sbom" >"$work/d-sbom.json"; printf '%s' "$scan" >"$work/d-scan.json"
@@ -426,7 +502,8 @@ for dir in "$IMAGES"/*/; do
   redhat=$(redhat_status "$name" "$(printf '%s' "$json" | jq -r '.redhat.componentId // ""')")
   rels=$(releases "$repo")
   found=$(findings "$name")
-  scan=$(details "$name" "$repo" "$(printf '%s' "$rels" | jq -r '.[0].digest // ""')")
+  scan=$(details "$name" "$repo" "$(printf '%s' "$rels" | jq -r '.[0].digest // ""')" \
+    "$(printf '%s' "$json" | jq -r 'if any(.build.extraSources[]?; .compiledIn == true) then .name else "" end')")
   container=$(jq -c '.container | if . == null then null else {architecture, size, created} end' "$OUT/details/$name.json")
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   excepted=$(exceptions "$dir" "$name")
@@ -466,11 +543,11 @@ for sdir in "$STACKS"/*/; do
     jq -cs --arg name "$(basename "$sdir")" '{name: $name, images: .}' >>"$work/stacks.jsonl"
 done
 
-# external_scan <address> <tag>: a scan of an image we use from elsewhere, with
-# grype. The build gate's scanner, trivy, does not recognise the packages of
-# Red Hat Hardened Images and reports nothing for them; grype does (seen
-# 2026-11-28: it reproduces Red Hat's own published scan). Same rule as for our
-# images: what cannot be read is "unknown", with no numbers.
+# external_scan <address> <tag>: a scan of an image we use from elsewhere, the
+# same way as ours (scan_release), without its findings. trivy reads no
+# operating-system packages of a Red Hat Hardened Images base, so there the
+# result is grype's and says so (seen 2026-11-28: grype reproduces Red Hat's
+# own published scan). Same rule: what cannot be read has no numbers.
 external_scan() {
   local address=$1 tag=$2 digest version
   if [ "$offline" = true ] || [ -z "$address" ]; then
@@ -483,22 +560,8 @@ external_scan() {
     return
   }
   version=$(crane config "$address@$digest" 2>/dev/null | jq -r '.config.Labels.version // ""' 2>/dev/null) || version=""
-  mkdir -p "$GRYPE_CACHE"
-  if "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" "registry:$address@$digest" -o json >"$work/grype.json" 2>/dev/null &&
-    jq -e '.matches' "$work/grype.json" >/dev/null 2>&1; then
-    jq -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg digest "$digest" --arg version "$version" --arg tag "$tag" '
-      ([ .matches[] | { id: .vulnerability.id, severity: (.vulnerability.severity | ascii_upcase),
-                        fixed: ((.vulnerability.fix.state // "") == "fixed") } ]
-       | group_by(.id) | map({ id: .[0].id, severity: .[0].severity, fixed: (map(.fixed) | any) })) as $f
-      | { status: "scanned", scanner: ("grype " + (.descriptor.version // "")), scannedAt: $at,
-          tag: $tag, version: $version, digest: $digest, recognised: ((.distro.name // "") != ""),
-          total: ($f | length),
-          bySeverity: ($f | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
-          fixableCriticalHigh: ([$f[] | select((.severity == "CRITICAL" or .severity == "HIGH") and .fixed)] | length) }
-      | if .recognised then . else {status: "unknown"} end' "$work/grype.json"
-  else
-    echo '{"status":"unknown"}'
-  fi
+  scan_release "$address@$digest" "" | jq -c --arg digest "$digest" --arg version "$version" --arg tag "$tag" \
+    'del(.findings) | if .status == "scanned" then . + {tag: $tag, version: $version, digest: $digest} else . end'
 }
 
 : >"$work/external.jsonl"
