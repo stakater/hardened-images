@@ -24,18 +24,19 @@ restart_pod() {
   kubectl -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout="${timeout}s" >/dev/null 2>&1
 }
 
-# client_pod <namespace> <name> <UID or empty>
+# client_pod <namespace> <name> <UID or empty> [image]
 # Start a small pod (UBI minimal, which has curl) to make requests from inside
 # the cluster that kubectl's own proxy cannot make: a form post, a header.
 # Runs under restricted pod security. Needs UBI_MINIMAL_IMAGE (tools.env).
+# Another client image (pinned in tools.env) may be given; it needs sleep.
 client_pod() {
-  local ns=$1 name=$2 uid=${3:-}
+  local ns=$1 name=$2 uid=${3:-} image=${4:-${UBI_MINIMAL_IMAGE:-}}
   # A client of the same name left by an earlier run may still be terminating
   # (a test deletes it without waiting): applying over it changes nothing, it
   # still looks Ready, and exec into it then fails. Seen on OpenShift,
   # 2026-12-04 (pushgateway's second run). Wait until it is gone.
   kubectl -n "$ns" delete pod "$name" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || return 1
-  jq -n --arg name "$name" --arg image "${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}" --arg uid "$uid" '{
+  jq -n --arg name "$name" --arg image "${image:?UBI_MINIMAL_IMAGE must be set (tools.env)}" --arg uid "$uid" '{
     apiVersion: "v1", kind: "Pod", metadata: { name: $name },
     spec: {
       restartPolicy: "Never", automountServiceAccountToken: false,

@@ -1,0 +1,35 @@
+# Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+#
+# ExternalDNS lists and watches the objects it reads hostnames from. Started
+# with --namespace and --service-type-filter=ClusterIP (image.yaml smoke.args),
+# it watches only this namespace and never Nodes, so a Role is enough and the
+# test makes no cluster-scoped object. A deployment that watches every
+# namespace grants the same rules in a ClusterRole, plus nodes (upstream's
+# chart, charts/external-dns/templates/clusterrole.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: smoke-external-dns
+rules:
+  - apiGroups: [""]
+    resources: [services, pods]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: smoke-external-dns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: smoke-external-dns
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: __NAMESPACE__

@@ -536,6 +536,34 @@ images we publish without anyone copying digests by hand.*
 - **Human step:** "Allow GitHub Actions to create and approve pull requests"
   (`docs/setup.md` 2a).
 
+**Story A.3 — the approved list moves to one private repository, and lists upstream charts** 📝 *(raised by the owner 2026-12-11; the owner approves it by reviewing the pull request that adds it; planning: [a3-private-approved-artifacts](planning/a3-private-approved-artifacts.md); decision: ADR-011 revision 2, proposed. Nothing is built and nothing has moved)*
+*As the owner of Stakater's products, I want the approved list, and the record
+of what each product runs, in one private repository that every check reads,
+so that a product's composition and gaps are not published, and there is
+still exactly one list.*
+- **Done:** the private `approved-artifacts` repository holds the list, the
+  in-use files, `approved.sh` and its tests, with its own CI green; the
+  product's chart repository and the compositions repository check against a
+  pinned commit of it; one factory release reached it through a workflow
+  there that read GHCR and verified the signature, with no step of this
+  repository involved; this repository has no `approved/`, no `approve` job
+  and no reader of the list, and `make verify` is green; the docs and
+  ADR-012 no longer point at a list here.
+- **Why this exists:** the public list names Stakater's own images and
+  publishes what each product runs and where it does not comply; the owner
+  does not want two lists kept in step (2026-12-11).
+- **Also in it:** entries get a `kind` (image, Crossplane package, upstream
+  Helm chart pinned by its archive's SHA-256, with its licence), which
+  closes two gaps the product's chart-hardening standard found.
+- **For the owner to decide** (ADR-011 rev 2, rule 8 and open questions):
+  how Stakater's own artifacts are approved (every digest listed; by
+  repository and signer, recommended; or by repository alone); which read
+  credential consumers use; how often the list is updated from the registry.
+- **Human steps:** creating the private repository and its protection, the
+  read credential, access, and every merge.
+- **Not undone by it:** what was public stays in this repository's history;
+  rewriting history is not proposed.
+
 **Story L.1 — Rust as an image's main language, starting with Vector** ✅ *(done 2026-12-06: `vector:v0.63.0-1` published, on the approved list, SCO's entry moved (#265); re-test failure #266 open; PR #179; the Hermeto defect is worked around by the factory's patched Hermeto, ADR-003 decision 12 (#225, pin #236); approved by the owner 2026-12-04, "finish them end to end", issue #122, Jira SA-9832; planning: [l1-rust-images-vector](planning/l1-rust-images-vector.md))*
 *As the SCO team, I want Vector built from source by the factory, so that the
 collector of SCO's audit logs is hardened, scanned and proven like every
@@ -603,7 +631,7 @@ and one Red Hat component, not a server plus two init containers.*
   ADR-004 revision 4 accepted; the two module images and their stack
   removed from the repository.
 
-**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 👍 *(approved by the owner 2026-12-07; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
+**Story L.3 — Java (Maven) as an image's main language, starting with Keycloak** 🔨 *(approved by the owner 2026-12-07; in progress since 2026-12-07, step 0 (the spike) stopped at the lockfile, see the planning doc's spike results; planning: [l3-keycloak](planning/l3-keycloak.md); raised by the owner 2026-12-06: "a Stakater build for Keycloak, like the Red Hat build of Keycloak"; Jira SA-10081)*
 *As the SCO team, I want a Keycloak built by the factory, so that SCO on
 vanilla Kubernetes has a hardened, scanned and patched Keycloak it can pull
 without a Red Hat login.*
@@ -710,7 +738,7 @@ mirror, so that showback works without internet access.*
 - **Open questions for the owner** (ADR-012, "Open questions"): build the ACME solver image; the start-up check off by default; PgBouncer; which PostgreSQL the chart names; whether a product's values may move under the chart's name (the cost of a wrapper) or the chart is repackaged instead; the registry path and each chart's visibility; renaming the repository; how products install charts. And three for Red Hat, to be recorded with their answer.
 - **Done:** both charts are published at `ghcr.io/stakater/hardened-charts/`, by digest, signed, with a test-result attestation, and on `approved/charts.yaml`; each one's default render names only approved digests and passes the policy gate with every exception recorded; each has a passing kind run and a passing OpenShift run in the test history; each chart's pull-request pipeline has been seen to fail on a tag-only image, an unapproved digest, a writable root file system and a do-nothing image; the image lists are emitted and each has been used once with its tool; and a pin pull request exists in the product.
 
-**Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §26)*
+**Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §27)*
 *As the factory team, I want an image to install UBI packages from a lockfile
 that Hermeto prefetches, with the network off in the build, so that an image
 which needs a package its base lacks (Argo CD's git and ssh, the barman-cloud
@@ -787,5 +815,6 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
 - Crossplane packages are story X.1, built as `kind: xpkg` without the Crossplane CLI (ADR-005, second spike). Added 2026-11-29: `provider-kubernetes` (with a functional test), `provider-keycloak`, `function-auto-ready`, `function-environment-configs` (⚠️ these three are only shown to install and become healthy; no functional test). `provider-helm` followed the same day, with a functional test (it installs a chart): upstream's package build adds a conversion webhook to one CRD with kustomize and a plugin; ours adds the same block in the Containerfile, and the result was compared with upstream's published package. ⚠️ Re-compare on every bump. It needs `/tmp` writable (`smoke.writable`). `provider-vault` was added on the owner's word (2026-11-29): it compiles in HashiCorp's Terraform provider for Vault, MPL-2.0, unchanged; ⚠️ no functional test yet, our OpenBao image is the one to test it against. `function-kcl` is story K.1: its KCL engine is a Rust library upstream ships prebuilt, so the image is built from two sources (the function, and `kcl-lang/kcl` at an untagged commit, with a lockfile of ours). With it, all seven packages the owner asked for on 2026-11-29 are built. ⚠️ provider-keycloak compiles in HashiCorp's Terraform plugin libraries (MPL-2.0) as dependencies. Next after these: a Crossplane stack test that runs our Crossplane, the providers and the functions together through one composition.
 - cert-manager (issue #119): the controller, CA injector and webhook are added (`images/cert-manager-controller`, `-cainjector`, `-webhook`), all three from v1.21.3 at one commit, for SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator (owner, 2026-12-02). Admission 2026-12-04: (a) by that decision, (b) Apache-2.0, (c) released 2026-10-23, (d) SCO. Not built: `startupapicheck` (SCO's values turn it off) and `acmesolver` (HTTP-01 only; SCO's issuers are DNS-01). Each image's smoke test installs upstream's chart (pinned by checksum) with upstream's images for the other two; the stack `stacks/cert-manager` runs our three together. The **ACME HTTP-01 solver** (`images/cert-manager-acmesolver`) was added on 2026-12-11, on the owner's decision of that day, from the same commit: the chart always hands its reference to the controller (`--acme-http01-solver-image`), so without ours an HTTP-01 issuer pulls upstream's image by tag (ADR-012, story C.1). Admission is the siblings'. It runs as one bare pod; its functional test asks it for the challenge key (controls: another token, another domain and another path get 404). ⚠️ It is not in `stacks/cert-manager`: the controller starts a solver only for a challenge of a registered ACME account, which needs an ACME server in the cluster (for example Pebble), and none is pinned yet. `startupapicheck` is still not built.
 - External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (⚠️ owner to confirm). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
+- ExternalDNS (`images/external-dns`) is added from v0.24.0, at the owner's request of 2026-12-12. Admission that day: (a) Red Hat ships it only as the operand of its ExternalDNS Operator for OpenShift (`edo/external-dns-rhel9`), which needs a Red Hat login to pull; (b) Apache-2.0; (c) released 2026-10-23; (d) consumer SCO (owner, 2026-12-12). Its smoke pod reads only its own namespace (a Role, no cluster-scoped object) and writes through the CoreDNS provider to an etcd fixture; the functional test checks the records in etcd: a Service's and an Ingress's A records, the TXT ownership record, an update, a deletion, and (control) nothing for a host outside the domain filter. ⚠️ Not tested: the Gateway API sources (`gateway-httproute`), the CRD source (`DNSEndpoint`), and any cloud provider.
 - First SCO Crossplane provider (ADR-005), after its open questions are answered.
 - Assess the pipeline against SLSA v1 Build L3 and record the result (ADR-007).

@@ -317,6 +317,89 @@ Revision 10 is copied to `archive/ADR-003-hermetic-builds.v10.md` first
   needs a re-build; a theme directory does not) was not checked. That is
   checked when SCO switches (Out of scope).
 
+## Spike results (step 0), 2026-12-07: stopped before the offline build
+
+**Result: no offline build yet; step 0 stopped at the lockfile.** Two things
+stopped it. Neither proves Keycloak cannot build offline here, and neither
+could be worked round inside the factory's rules:
+
+1. **The lockfiles as generated cannot be prefetched.** maven-lockfile 5.19.1
+   wrote `"resolved": ""` for three artifacts in `rest/admin-ui-ext/lockfile.json`
+   (`org.jsoup:jsoup:1.10.2`, `org.apache.maven:maven-artifact:3.0`,
+   `org.apache.maven.doxia:doxia-skin-model:1.11.1`, all in the tree of
+   `maven-site-plugin:3.12.1`, which `install` never runs). maven-lockfile's
+   README says it writes an empty string when it cannot resolve a URL.
+   Hermeto 0.64.0 (our pin) then stops: `FetchError: Could not download `
+   (empty URL; exit 15), reproduced with a one-entry lockfile and
+   `--network=none`. Editing the generated lockfile by hand would make it a
+   hand-made repository, which this plan rules out.
+2. **Maven Central throttled the machine that generated them.** After the
+   plain generation (about 2 GB of downloads) and a second, hermetic run in
+   parallel, every request to `repo.maven.apache.org` answered `404` with
+   `retry-after: 86331` (about 24 hours) from 10:38 CET. That stopped the
+   hermetic run (`Could not find artifact
+   org.hibernate.validator:hibernate-validator:jar:9.1.5.Final`, an artifact
+   whose POM the same machine had downloaded an hour before) and the local
+   Hermeto prefetch. Nothing more could be generated or fetched that day.
+
+So no lockfile patch was committed, `images/keycloak` was not opened, and CI
+has built nothing. The drafts the next attempt starts from are kept in
+`docs/planning/l3-keycloak-spike/` (`Containerfile.draft`, `image.yaml.draft`,
+`0002-add-pnpm-tool-lockfile.patch.draft`; renamed so that hadolint, Renovate
+and check-image do not read them). The pipeline change step 1 needs first is
+there too, `fetch-source-lockfile-json.patch.draft`: `scripts/fetch-source.sh`
+`allowed()` accepts `lockfile.json`, with its `tests/run.sh` case. It was
+seen red (`patch ... touches lockfile.json`) and then green on 2026-12-07,
+and held back so that a spike with no lockfile to apply does not rebuild
+every image in CI.
+
+Setup: Keycloak 26.8.2 at `e514445f9dcdabc5bdcf67cab56c1e49655de067`
+(lightweight tag, `git ls-remote`, 2026-12-07);
+`registry.access.redhat.com/ubi9/openjdk-21@sha256:a82382ed…bbd0` (Maven 3.9.9
+Red Hat 3.9.9-13, OpenJDK 21.0.13.1), natively on arm64 with the network on,
+a fresh local repository; `mvn -B io.github.chains-project:maven-lockfile:5.19.1:generate
+-pl quarkus/deployment,quarkus/dist -am -DskipProtoLock=true
+-Dskip.installnodepnpm=true -Dskip.pnpm=true`.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| 1. Lockfile | **53 `lockfile.json` files, one per reactor module, 89 MB in all** (5.6 MB gzipped). The largest are `quarkus/server` 6.1 MB, `quarkus/dist` 5.9 MB, `quarkus/deployment` 5.6 MB. They name 1,724 distinct URLs (1,122 jars, 600 POMs, 1 zip) and 3 empty ones (above). Most of the size is the same plugin trees repeated in every module (`maven-site-plugin` alone resolves 401 artifacts per module). Generation took 1 h 33 min. So the prefetch needs **53 `x-maven` entries**, and Hermeto downloads per entry, not once per URL. ⚠️ A single 89 MB patch is near GitHub's 100 MB file limit and over its 50 MB warning; whether the repository takes it, or a `-Dreduced=true` / per-module split, is the owner's call (Jira ticket to file). **With `-Dhermetic=true`: not answered**: the run (plugin registered as a core extension in a throwaway copy of `.mvn/extensions.xml`, then `install` and `generate` in one session) stopped at module 20 of 53 on the Central throttling, after 1 h 6 min | local runs, logs `gen.log` and `genh.log` (not kept in the repository) |
+| — Keycloak's own artifacts | The lockfiles also name **41 `org.keycloak` artifacts at 26.8.2, resolved from Maven Central**: upstream's released jars, plus `keycloak-client-cli-dist-26.8.2.zip`. Every one of them is a module of this reactor, so the build should take ours, but Hermeto would download upstream's. The draft Containerfile deletes `org/keycloak` from the prefetched repository before Maven runs, so a build that needed an upstream Keycloak jar would fail instead of shipping it (invariant 1) | comparison of the lockfiles' artifact IDs with the reactor's |
+| 2. Quarkus' build-time resolution | **Not answered.** The plain lockfile of `quarkus/deployment` names 42 `quarkus-*-deployment` artifacts, so the declared graph covers at least those; whether `quarkus-maven-plugin:build` in `quarkus/server` needs more needs the offline build | lockfile |
+| 3. Core extension | **Partly.** maven-lockfile 5.19.1 wrote `"mavenExtensions": []` in the root lockfile although `.mvn/extensions.xml` loads `maven-build-cache-extension:1.2.0`, and Hermeto 0.64.0 does not read that field anyway. No lockfile names the extension, so offline Maven will not find it. Whether Maven then stops or warns is still unknown. The draft passes `-Dmaven.build.cache.enabled=false` | root `lockfile.json`; `grep` over all 53 |
+| 4. Non-jar artifacts | In the declared graph, the only non-jar, non-POM artifact is `keycloak-client-cli-dist-26.8.2.zip`, a module of the reactor. No third-party zip or tar.gz. Dynamically resolved ones: unknown until the offline build | lockfiles |
+| 5. Maven 3.9.9 | Maven 3.9.9 ran the reactor and `generate` without complaint (no enforcer). Whether it builds offline: not answered | `gen.log`: BUILD SUCCESS |
+| 6. UI | Not run. Prepared: pnpm 11.1.1's lockfile (`0002-add-pnpm-tool-lockfile.patch.draft`, made by `npm install --package-lock-only` in `node:24.23.0-bookworm`; registry integrity `sha512-0f319zxh…TXvfmg==`, `bin/pnpm.mjs`, engines `node >=22.13`). `js/pnpm-lock.yaml` is lockfile version 9.0, 1,004 packages | registry; `js/` |
+| 7. The antrun step | Not answered (the networked `install` stopped before `js/`). pnpm 11.1.1 ships `bin/pnpm.mjs` and no `pnpm.cjs`, so the `chmod` target never exists, with or without upstream's plugin | npm registry metadata |
+| 8. Time, memory, disk | Not measured on a runner. Locally: 306 MB local repository after `generate` (POMs and some jars), 1 h 33 min with the network on | `du` |
+
+**Read the code, as asked.** Hermeto 0.64.0's `x-maven`
+(`hermeto/core/package_managers/maven/{main,models}.py` in our pinned
+image) reads `<path>/lockfile.json` and needs `groupId`, `artifactId`,
+`version`, `pom`, `dependencies` and `mavenPlugins` (5.19.1's files have all
+of them). It downloads every `resolved` URL and checks it against the
+lockfile's checksum, then downloads the `.pom` beside every `.jar` **without
+checking it** (no checksum for those). It writes `_remote.repositories` naming
+the mirror `hermeto-local`, and a `settings.xml` with `offline`, the
+`mirrorOf *` file mirror, `localRepository` set to the prefetch, and
+`maven.test.skip=true`. ⚠️ The unchecked POMs are a gap to name in the ADR
+revision.
+
+**What the next attempt needs (owner decisions first, then a re-run):**
+
+- A lockfile Hermeto can fetch. Options: regenerate with
+  `-DchecksumMode=local` (what maven-lockfile's own Hermeto demo,
+  `algomaster99/maven-hermeto-demo`, does) and see whether the empty URLs go;
+  or `-Dreduced=true`, which also shrinks the files; or a fix in
+  maven-lockfile or Hermeto (Hermeto could skip or refuse an empty URL with a
+  clear message), offered upstream. Never by hand.
+- Generation that Maven Central tolerates: one run at a time, not two in
+  parallel, and a regeneration script (`scripts/maven-lockfile.sh`) that
+  reuses one local repository. ⚠️ The CI prefetch, 53 entries each
+  downloading its own copy of the shared plugin trees, may hit the same
+  throttling on a GitHub runner; unknown until tried.
+- The owner's call on the patch size (89 MB as generated).
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:

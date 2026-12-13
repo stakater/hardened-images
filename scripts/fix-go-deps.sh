@@ -10,11 +10,33 @@
 #
 # `go get` runs in the image's own pinned toolchain image and needs the network.
 # No `go mod tidy`: it rewrites more than the fix needs.
+#
+# The module bumped is the one the image builds: the gomod entry of
+# build.prefetch (cert-manager builds cmd/<name>, a module of its own).
+#   scripts/fix-go-deps.sh --module-dir images/<name>
+# prints that directory, relative to the source root.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+# module_dir <image dir>: the one gomod path in build.prefetch.
+module_dir() {
+  local paths
+  paths=$("$ROOT/scripts/yaml-to-json.sh" "$1/image.yaml" | jq -r '
+    .build.prefetch // "[]" | (if type == "string" then fromjson else . end)
+    | (if type == "array" then .[] else . end) | select(.type == "gomod") | .path // "."')
+  [ "$(printf '%s' "$paths" | grep -c .)" = 1 ] || {
+    echo "fix-go-deps: $1 must name exactly one Go module (a gomod entry in build.prefetch), found: ${paths:-none}" >&2
+    return 1
+  }
+  printf '%s\n' "${paths#./}"
+}
+if [ "${1:-}" = --module-dir ]; then
+  module_dir "${2:?usage: fix-go-deps.sh --module-dir images/<name>}"
+  exit
+fi
 
 DIR=${1:?usage: fix-go-deps.sh images/<name> <module@version>...}
 shift
@@ -24,6 +46,7 @@ shift
 }
 DIR=$(cd "${DIR%/}" && pwd)
 PATCH="$DIR/patches/0001-bump-vulnerable-go-modules.patch"
+MOD=$(module_dir "$DIR")
 go_tag=$(sed -n 's/^ARG GO_TAG=//p' "$DIR/Containerfile" | head -n1)
 [ -n "$go_tag" ] || {
   echo "fix-go-deps: $DIR/Containerfile has no ARG GO_TAG" >&2
@@ -45,7 +68,7 @@ trap 'rm -rf "$work" 2>/dev/null || true' EXIT
 SKIP_PATCHES=1 "$ROOT/scripts/fetch-source.sh" "$DIR" "$work/src" >&2
 
 # shellcheck disable=SC2086 # targets is a list of arguments
-log=$("$ENGINE" run --rm -v "$work/src:/src" -w /src -e GOFLAGS=-mod=mod -e GOTOOLCHAIN=local \
+log=$("$ENGINE" run --rm -v "$work/src:/src" -w "/src/$MOD" -e GOFLAGS=-mod=mod -e GOTOOLCHAIN=local \
   "docker.io/library/golang:$go_tag" \
   sh -c 'git config --global --add safe.directory /src && go get "$@" 2>&1 && go mod verify >&2' sh $targets) || {
   printf '%s\n' "$log" >&2
@@ -54,7 +77,7 @@ log=$("$ENGINE" run --rm -v "$work/src:/src" -w /src -e GOFLAGS=-mod=mod -e GOTO
 }
 
 mkdir -p "$DIR/patches"
-git -C "$work/src" diff -- go.mod go.sum >"$PATCH"
+git -C "$work/src" diff -- "$MOD/go.mod" "$MOD/go.sum" >"$PATCH"
 [ -s "$PATCH" ] || {
   echo "fix-go-deps: the bumps changed nothing; is upstream already at these versions?" >&2
   exit 1
@@ -63,8 +86,10 @@ git -C "$work/src" diff -- go.mod go.sum >"$PATCH"
 # those files deleted by fetch-source.sh, not by go get. They are not part of
 # the patch and are not a change this script made.
 drop_vendor=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq -r '.build.dropVendor // false')
-ignore='^ M (go\.mod|go\.sum)$'
-[ "$drop_vendor" != "true" ] || ignore='^ M (go\.mod|go\.sum)$|^ D vendor/'
+modre=""
+[ "$MOD" = . ] || modre="${MOD//./\\.}/"
+ignore="^ M ${modre}(go\\.mod|go\\.sum)\$"
+[ "$drop_vendor" != "true" ] || ignore="$ignore|^ D vendor/"
 # Extra pinned sources (build.extraSources, ADR-003 decision 10) are put into
 # the tree by fetch-source.sh too, as untracked directories.
 while IFS= read -r top; do

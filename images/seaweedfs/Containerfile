@@ -1,0 +1,112 @@
+# Stakater build of SeaweedFS: rebuilt from upstream source on Red Hat UBI.
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
+# Hermeto-prefetches Go modules into ./hermeto-output, then builds with the network off.
+# Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# Upstream's go.mod says go 1.27.4, and its release binaries are built with it.
+# renovate: datasource=docker depName=docker.io/library/golang
+ARG GO_TAG=1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+
+########## build stage (not shipped) ##########
+FROM docker.io/library/golang:${GO_TAG} AS build
+# renovate: datasource=github-tags depName=seaweedfs/seaweedfs
+ARG UPSTREAM_VERSION=4.57
+ARG UPSTREAM_COMMIT=7ccf7edddc94ae5a5a86ba8fa34acefbb8a706e1
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+# The main package is weed/. Pure Go (upstream builds it with CGO_ENABLED=0
+# too); the web pages' assets are committed (weed/static, weed/admin/static_gz),
+# so nothing is generated. The commit flag is upstream's (docker/Dockerfile.go_build,
+# its release workflows); the version number is in the source. Default build
+# tags, as upstream's own image (not the 5BytesOffset "large disk" variant).
+WORKDIR /src/weed
+# No network here: modules come from the Hermeto cache (GOPROXY/GOMODCACHE set by hermeto.env).
+# The data directory is made here so it is copied with its mode (group 0 may write).
+RUN . /tmp/hermeto.env && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+      -ldflags "-s -w -X github.com/seaweedfs/seaweedfs/weed/util/version.COMMIT=${UPSTREAM_COMMIT}" \
+      -o /out/weed . && \
+    mkdir -p /out/rootfs/data && chmod 0770 /out/rootfs/data
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=seaweedfs/seaweedfs
+ARG UPSTREAM_VERSION=4.57
+ARG UPSTREAM_COMMIT=7ccf7edddc94ae5a5a86ba8fa34acefbb8a706e1
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. Without them the image would inherit UBI's build date, commit,
+# URL and tags.
+LABEL name="stakater/seaweedfs" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI" \
+      description="SeaweedFS is a distributed storage system that serves an S3-compatible object store, with versioning and Object Lock, from one Go binary, weed. weed mini runs a whole single-node cluster (master, volume server, filer and S3 gateway) in one process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of SeaweedFS" \
+      io.k8s.description="SeaweedFS is a distributed storage system that serves an S3-compatible object store, with versioning and Object Lock, from one Go binary, weed. weed mini runs a whole single-node cluster (master, volume server, filer and S3 gateway) in one process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="seaweedfs,s3,object-storage,storage" \
+      org.opencontainers.image.title="Stakater build of SeaweedFS" \
+      org.opencontainers.image.description="SeaweedFS is a distributed storage system that serves an S3-compatible object store, with versioning and Object Lock, from one Go binary, weed. weed mini runs a whole single-node cluster (master, volume server, filer and S3 gateway) in one process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/seaweedfs" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/seaweedfs" \
+      com.stakater.upstream.repo="https://github.com/seaweedfs/seaweedfs" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Red Hat certification: /licenses (HasLicense). Keep upstream's licence files.
+# Upstream has no NOTICE. Its copy of glog (weed/glog) carries its own
+# Apache-2.0 text, and the admin UI bundles Bootstrap Icons, whose MIT licence
+# upstream ships beside it.
+COPY --from=build /src/LICENSE /licenses/LICENSE
+COPY --from=build /src/weed/glog/LICENSE /licenses/glog-LICENSE
+COPY --from=build /src/weed/admin/static/licenses/bootstrap-icons-LICENSE.txt /licenses/bootstrap-icons-LICENSE.txt
+
+# Same binary path as upstream's image. Only weed: upstream's image also ships
+# optional Rust binaries (weed-volume, weed-worker, weed-vector), which weed
+# runs only when they are installed.
+COPY --from=build --chown=1001:0 --chmod=0555 /out/weed /usr/bin/weed
+# The default data directory, as upstream's. It needs a volume in a real
+# deployment, and weed also writes its logs and a gRPC socket to /tmp.
+COPY --from=build --chown=1001:0 /out/rootfs/ /
+WORKDIR /data
+# S3 gateway; the other ports weed mini opens are listed in image.yaml.
+EXPOSE 8333
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+USER 1001
+
+ENTRYPOINT ["/usr/bin/weed"]
+# Upstream image's default: a whole single-node cluster in one process.
+CMD ["mini", "-dir=/data"]

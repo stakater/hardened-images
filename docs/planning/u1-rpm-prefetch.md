@@ -38,7 +38,7 @@ fixture, so story B only has to add its packages.
 
 ## Prior art
 
-`docs/references.md` §26: Konflux's `rpms.in.yaml` → `rpm-lockfile-prototype
+`docs/references.md` §27: Konflux's `rpms.in.yaml` → `rpm-lockfile-prototype
 --image $BASE_IMAGE` → `rpms.lock.yaml` → Hermeto `rpm` fetcher → install with
 the network off; Hermeto's RPM documentation for the lockfile format and the
 generated `hermeto.repo`. Copied as is, with two differences, both stated in
@@ -263,4 +263,4 @@ in the PR's `hermetic` job (prefetch, SBOM, offline install, control);
 ADR-003 revision 12 is accepted on the pull request. Docs moved: README
 status, `CLAUDE.md` layout (`scripts/rpm-lock.sh`, the two files),
 `docs/testing.md` (what `make test-hermetic` proves), `docs/references.md`
-§26.
+§27.

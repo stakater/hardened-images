@@ -1,0 +1,85 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-12 (SA-10279):
+#   (a) no Red Hat image: Red Hat's catalog API lists no repository matching
+#       "seaweed" (the same query finds rhgs3/noobaa-core, so it works). Red
+#       Hat's S3 store, NooBaa, ships only as part of OpenShift Data
+#       Foundation, which we are not entitled to ship as an operand;
+#   (b) Apache-2.0 (LICENSE at the tag; no SPDX header or other licence text
+#       under weed/, the directory built). No NOTICE;
+#   (c) maintained: 4.57 released 2026-12-07;
+#   (d) SCO deploys it, as an S3 endpoint (owner, 2026-12-12).
+# Upstream commits go.sum.
+kind: container
+name: seaweedfs
+displayName: Stakater build of SeaweedFS
+summary: "SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI"
+description: >-
+  SeaweedFS is a distributed storage system that serves an S3-compatible object store, with versioning and Object Lock, from one Go binary, weed. weed mini runs a whole single-node cluster (master, volume server, filer and S3 gateway) in one process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [seaweedfs, s3, object-storage, storage]
+
+upstream:
+  repo: https://github.com/seaweedfs/seaweedfs
+  # renovate: datasource=github-tags depName=seaweedfs/seaweedfs
+  version: "4.57"
+  commit: 7ccf7edddc94ae5a5a86ba8fa34acefbb8a706e1   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # top of the repository; weed/ is its main package.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose:
+#   - UBI minimal in place of Alpine, and USER 1001 in place of an entrypoint
+#     script that starts as root and drops to UID 1000 with su-exec. The
+#     binary's path (/usr/bin/weed), the data directory (/data) and the
+#     default command (mini -dir=/data) are the same.
+#   - Only weed. Upstream's image also ships optional Rust binaries
+#     (weed-volume, weed-worker, weed-vector); weed runs them only when they
+#     are installed, so S3 Vectors and Lance table buckets are not available.
+#   - No FIPS mode by default: upstream's entrypoint turns Go's FIPS 140-3
+#     mode on. This image claims nothing about FIPS (ADR-007).
+#
+# At run time weed writes to its data directory and to /tmp (logs, and a gRPC
+# socket it checks at start-up): both need a volume under a read-only root
+# filesystem. weed mini opens, besides S3 on 8333: master 9333, volume 8080,
+# filer 8888, WebDAV 7333, Iceberg catalog 8181, the admin UI 12535 (and
+# 23646), with gRPC on each port + 10000. Upstream's README says the admin UI
+# and WebDAV have no authentication unless configured.
+test:
+  # Start-up test: the image must exit 0 with these arguments (they replace
+  # the default command; the entrypoint is weed).
+  command: ["version"]
+  # Prints "version 30GB 4.57 <commit> linux amd64"; the build fails unless
+  # it names the pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["version"]
+  # An S3 configuration file that does not exist: weed mini exits 255.
+  badConfig:
+    command: ["mini", "-dir=/tmp", "-s3.config=/does-not-exist.json"]
+    message: "fail to load config file /does-not-exist.json"
+
+# Smoke test (scripts/smoke-test.sh): run weed mini as a pod under restricted
+# pod security and require the S3 gateway's /healthz. The data directory and
+# /tmp get empty volumes. The credentials are the test's only (upstream's
+# README uses the same environment variables). functional/test.sh then uses
+# the S3 API with the AWS CLI, Object Lock included.
+smoke:
+  port: 8333
+  path: /healthz
+  args: ["mini", "-dir=/data"]
+  writable: ["/data", "/tmp"]
+  env:
+    AWS_ACCESS_KEY_ID: functional-test
+    AWS_SECRET_ACCESS_KEY: functional-test-only-secret
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Staged to ghcr.io/stakater/ubi/seaweedfs, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO: an S3 endpoint, one bucket per organisation for audit logs
