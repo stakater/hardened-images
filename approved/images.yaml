@@ -480,6 +480,12 @@ images:
     repository: ghcr.io/stakater/ubi/amazon-eks-pod-identity-webhook
     dmap:
       "sha256:d4f4bbf13e997d358f6f147171059ca6a1e2228f9f12843b0ca9dc57be15d4aa": ["v0.6.20-1"]
+  - name: patch-operator
+    purpose: "patch-operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/patch-operator
+    dmap:
+      "sha256:9fcace1e1e5983b50b6cb60e7f8c66507c07a3eddd89fbb2cacf595e345ff0cc": ["v0.1.11-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
