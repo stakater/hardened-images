@@ -82,7 +82,7 @@ smoke:
 redhat:
   # Partner Connect container component ID. Created by a person (see
   # .claude/skills/add-image/SKILL.md, step 6); until then nothing goes to Red Hat.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b1cff12eacebdeaa7101110"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-11: a rebuild of Apache-2.0 software on UBI.

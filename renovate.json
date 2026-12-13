@@ -118,6 +118,12 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["external-secrets/external-secrets"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "kubernetes-sigs/external-dns tags both the app (v0.24.0) and its chart (external-dns-helm-chart-1.24.0). images/external-dns follows only the app tags",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["kubernetes-sigs/external-dns"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     }
   ]
 }

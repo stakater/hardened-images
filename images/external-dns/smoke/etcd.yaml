@@ -1,0 +1,60 @@
+# Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+#
+# The DNS backend ExternalDNS writes to in the test: the CoreDNS provider keeps
+# records in etcd, where CoreDNS's etcd plugin reads them. One member, data on
+# an emptyDir, no TLS, under the same restricted settings as the image under
+# test. Red Hat's hardened etcd: the same image and digest as ETCD_IMAGE in
+# tools.env (a fixture file cannot read tools.env; keep the two equal).
+# ExternalDNS exits when its provider fails, so etcd must be up before it
+# starts: smoke-test.sh waits for this Deployment first.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: etcd
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: etcd }
+  template:
+    metadata:
+      labels: { app: etcd }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: __RUN_AS_USER__
+        runAsGroup: 0
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: etcd
+          image: registry.access.redhat.com/hi/etcd:3.6.13@sha256:bc407c12f7a937a27fb3104251365a79bae07519d48d0f5cc0ce6be6089c45b6
+          args:
+            - --name=etcd
+            - --data-dir=/var/lib/etcd/data
+            - --listen-client-urls=http://0.0.0.0:2379
+            - --advertise-client-urls=http://etcd:2379
+            - --listen-peer-urls=http://127.0.0.1:2380
+          ports:
+            - containerPort: 2379
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /health, port: 2379 }
+            periodSeconds: 2
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/etcd }
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: etcd
+spec:
+  selector: { app: etcd }
+  ports:
+    - port: 2379
+      targetPort: 2379
