@@ -110,13 +110,18 @@ archived() { # <WAL file name>: the primary reports it archived (names of one ti
   last=$(sql "$(primary)" 'select coalesce(last_archived_wal, $$$$) from pg_stat_archiver')
   [ -n "$last" ] && [[ ! "$last" < "$1" ]]
 }
+# "blocked" only from inside the pod: a failed kubectl exec is not a pass.
+no_internet() {
+  [ "$(kubectl -n "$NS" exec "$CLIENT" -- bash -c 'if timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"; then echo reached; else echo blocked; fi' 2>/dev/null)" = blocked ]
+}
 tag_version() { local t=${1%@*}; echo "${t##*:}"; }
 
 @test "control: a pod in the namespace reaches the cluster's API server but not the internet" {
   run kubectl -n "$NS" exec "$CLIENT" -- timeout 5 bash -c 'exec 3<>/dev/tcp/kubernetes.default.svc/443'
   assert_success
-  run kubectl -n "$NS" exec "$CLIENT" -- timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'
-  assert_failure
+  # A network policy takes a moment to reach a new pod (scripts/smoke-test.sh
+  # waits for it the same way); a cluster that never enforces it fails here.
+  eventually "$TIMEOUT" no_internet
 }
 
 @test "control: a broken operand image (no PostgreSQL in it) never bootstraps" {
