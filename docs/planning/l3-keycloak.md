@@ -400,6 +400,114 @@ revision.
   throttling on a GitHub runner; unknown until tried.
 - The owner's call on the patch size (89 MB as generated).
 
+## Step 0, second attempt (2026-12-13): Red Hat-aligned dependencies
+
+**Direction (owner, 2026-12-13).** Build on Red Hat's open, from-source Java
+builds rather than re-inventing them, but never copy RHBK's final output:
+Keycloak's own modules are compiled here, and `keycloak-quarkus-dist` or any
+`keycloak-*` jar from Red Hat is never used. The planned steps were:
+1. pick the upstream release that matches Red Hat's newest build;
+2. align the dependencies with a version-only `pom.xml` patch (SA-10100);
+3. Red Hat's GA repository first, then Maven Central;
+4. generate the lockfile in CI;
+5. prefetch, build offline, then image and test.
+
+**Result: stopped at step 2.** Red Hat's alignment cannot be expressed as a
+version-only patch. Nothing was implemented: no workflow, no lockfile, no
+`images/keycloak`. The owner decides between the options below.
+
+### What was read (2026-12-13)
+
+| Source | Finding |
+|---|---|
+| Red Hat Maven GA, `org/keycloak/keycloak-parent/maven-metadata.xml` (https://maven.repository.redhat.com/ga, no login) | Newest build is `26.6.9.redhat-00002` (lastUpdated 2026-12-07). Streams 26.4.x and 26.6.x |
+| `keycloak-parent-26.6.9.redhat-00002.pom` | 1,899 lines against upstream's 1,793. 141 lines name a `redhat-` version. **71** of them are Keycloak's own version (`26.6.9.redhat-00002`, also `+redhat-00002` for npm). **70** are third-party. `<scm>` names only `github.com/keycloak/keycloak` and the `master` tree, with no tag |
+| `keycloak-common-26.6.9.redhat-00002.jar` `META-INF/MANIFEST.MF` | `Scm-Revision: 636f19e86329f6e7f3dad5651bab194a81be9e13`, Java 17.0.14, Red Hat, Inc. GitHub does not know that commit (API: "No commit found"). It is the commit of PNC's alignment, which is not public |
+| Upstream tags (`git ls-remote`, GitHub compare API) | `26.6.9` = `db172a93…` ("Set version to 26.6.9", 2026-11-04). **`26.6.9-redhat2` = `e5e003e1192ca08681ebbdfc33324e5d3a56ec89`**, a lightweight tag on upstream's repository: two commits on the 26.6.9 release branch, a SAML redirect-binding signature fix ("Closes CVE-2026-117691") and "Set version to 26.6.9". The 26.6.9 tag does not have that fix. There is also `26.4.18-redhat2` |
+| `keycloak-services-26.6.9.redhat-00002-sources.jar` against upstream at `e5e003e1` | **1,512 of 1,513 `.java` files byte-identical.** The one that differs is `ServicesLogger_$logger.java`, which an annotation processor generates. `SamlProtocolUtils.java` matches `e5e003e1` exactly and differs from `26.6.9` (`db172a93`) by 54 lines |
+| Red Hat's 140 published Keycloak POMs (of 173 in the reactor) against upstream's at `e5e003e1`, compared line by line (`difflib`, script in the session's scratch space, not kept) | **265 changed lines are version-only.** 139 of them set Keycloak's own version. 126 set third-party versions: 94 in the root POM, 17 in `test-framework/bom` (Keycloak's own), and the rest in test modules plus one in `util/embedded-ldap`. **297 other hunks.** Most are re-formatting (PME rewrites the `<project>` element) and removed `<repositories>` blocks. The ones that matter are in the root POM; see the next row |
+| Root POM, `dependencyManagement` compared by G:A (ElementTree) | Besides version values, Red Hat's POM (1) **replaces the import of `io.quarkus.platform:quarkus-bom` with `com.redhat.quarkus.platform:quarkus-bom`**, both at `${quarkus.version}` = `3.33.4.SP3-redhat-00001`; (2) **adds 10 managed dependencies** with explicit versions (netty-all, jackson-dataformat-cbor, jackson-jakarta-rs-yaml-provider, jna, jna-platform, opencsv, commons-collections4, java-diff-utils at Red Hat builds; quarkus-logging-gelf-deployment 3.33.4 and org.eclipse.sisu.inject 0.9.0.M4 at upstream versions); (3) rewrites `mina-core` 2.2.9 → `2.2.9.redhat-00001` (version-only); (4) sets `project.build-name` "Red Hat build of Keycloak" and `dist.archive.file.prefix` `rhbk` (branding) |
+| `com/redhat/quarkus/platform/quarkus-bom/3.33.4.SP3-redhat-00001` (GA) | Exists. It manages 2,283 artifacts, **1,274 of them at `redhat-` versions**. `<scm><tag>3.33.4</tag>`. `io.quarkus.platform:quarkus-bom:3.33.4.SP3-redhat-00001` does **not** exist (GA 404; no `redhat` version in `io/quarkus/platform/quarkus-bom/maven-metadata.xml`). `io.quarkus:quarkus-bom` has `3.33.4.redhat-0000{4,5,7}`, which is not the SP3 that RHBK uses |
+| Upstream `io.quarkus.platform:quarkus-bom:3.33.4.1` (Central, one POM) | Manages 2,284 artifacts, none at `redhat-` versions |
+| `quarkus.build.version` | 3.33.4.1 in both upstream's and Red Hat's POM: `quarkus-maven-plugin` and `quarkus-extension-maven-plugin` stay at upstream's version even in Red Hat's build |
+| release-engineering/pom-manipulation-ext (PME), main at 2026-12-09, Apache-2.0, release 5.11 | Red Hat's alignment tool. It can align against a published BOM without PNC's REST service (`-DdependencyManagement=G:A:V`, `DependencyState.java:115`). It works by rewriting POMs: overriding versions, and adding managed entries for transitive dependencies. Its output is not version-only either |
+| chains-project/maven-lockfile v5.19.2 (2026-12-09), `RemoteChecksumCalculator.java:223-275` | In the default `checksumMode=remote`, `resolved` is written as `""` when a `HEAD` for the artifact fails in **every** remote repository (any non-2xx, or an exception). The spike's run was being answered `404` by the throttled Central at the time. So the three empty URLs of 2026-12-07 were ⚠️ probably caused by the throttling, not by `maven-site-plugin`. A run in CI with no throttling answers this. The site plugin is in every module's lockfile because Maven adds the `site` lifecycle's default plugins to every project's build plugins, and maven-lockfile records `project.getPluginArtifacts()` (`LockFileFacade.java:580-625`). README: tools that prefetch need `-Dreduced=false` |
+
+### The release mapping (step 1): answered
+
+Red Hat's `26.6.9.redhat-00002` is upstream tag **`26.6.9-redhat2`
+(`e5e003e1`)** plus PNC's alignment commit, which is not public. The evidence
+is the identical sources above. Building `26.6.9-redhat2` therefore compiles
+the same Keycloak code RHBK 26.6.9 ships, CVE fix included, from upstream's own
+repository. ⚠️ Only `keycloak-services` was compared file by file; the other
+modules were not.
+
+### Why step 2 cannot be done as a version-only patch
+
+SA-10100 allows a `pom.xml` change in which every changed line is a
+`<version>` value or a `*.version` property. Red Hat's alignment is three
+things, and only the first fits:
+
+1. **Version values.** In the root POM: 53 `*.version` properties, the
+   `jboss-parent` parent (`39` → `39.0.0.redhat-00009`) and `mina-core`. We
+   would not take five of them: `quarkus.version` (see 2),
+   `dist.archive.file.version` and `dist.archive.dir.version` (Red Hat's
+   archive naming), `server.output.dir.version`, and
+   `keycloak.admin.client.version` (a `keycloak-*` jar). That leaves about 50
+   values. Two properties Red Hat changes do not end in `.version`
+   (`jboss-jaxrs-api_2.1_spec`, `jboss-servlet-api_4.0_spec`), so the rule
+   excludes them as well.
+2. **The Quarkus platform BOM's groupId.** It changes from
+   `io.quarkus.platform` to `com.redhat.quarkus.platform`. That is not a
+   version, and the Red Hat version under upstream's groupId does not exist.
+   This BOM governs most of the server: Quarkus, Vert.x, Netty, Jackson,
+   Hibernate and SmallRye. Red Hat's copy has 1,274
+   Red Hat-built artifacts that a version-only patch cannot reach.
+3. **Ten added `dependencyManagement` entries.** These are lines added, not
+   versions changed.
+
+A version-only patch alone gives Red Hat builds for Keycloak's directly pinned
+libraries (Infinispan, RESTEasy, Undertow, Elytron, H2, FreeMarker and others)
+on top of upstream's Quarkus tree from Central. **Nobody tests that mix:**
+Red Hat tests its own full set, upstream tests its own. It would also miss
+the stated goal, because the bulk of the graph would still come from Central.
+
+### Options for the owner
+
+| Option | What it means | Rule change needed | Alignment reached |
+|---|---|---|---|
+| **A. Version-only, now** | Generate the patch from Red Hat's POMs: version values only, never Keycloak's own version or branding. The Quarkus BOM stays upstream's | None (SA-10100) | About 50 of Red Hat's 70 third-party pins. The Quarkus tree, 1,274 Red Hat builds, stays on Central. An untested mix |
+| **B. Version-only plus a narrow alignment rule** | Also allow two generated changes, each checked by fetch-source: (i) the Quarkus platform BOM import may change groupId only to `com.redhat.quarkus.platform`, and only when the version is a `redhat-` one; (ii) `dependencyManagement` entries may be added only if each G:A:V is copied from Red Hat's published `keycloak-parent` POM at the same `redhat-` version. Generated by a script from Red Hat's POM, never by hand | Yes: SA-10100 widened (owner), and an ADR-003 revision | Red Hat's full set, the same alignment RHBK ships, minus branding and Keycloak's own version |
+| **C. Run PME ourselves** (`pom-manipulation-cli` with `-DdependencyManagement=com.redhat.quarkus.platform:quarkus-bom:3.33.4.SP3-redhat-00001`) | Red Hat's own tool generates the patch | Yes, as for B, and PME and its own dependencies become an input to pin | Close to B. ⚠️ Not tried; its output depends on PME's options |
+| **D. Back to the 2026-12-07 plan** | Upstream 26.8.2, Central only | None | None |
+
+**Proposed: B, building `26.6.9-redhat2`.** It is the only option that meets
+the direction ("build on Red Hat's builds"). It stays mechanical and
+reviewable: a script turns Red Hat's published POM into the patch, and
+fetch-source refuses any other change. Following 26.6.x means following
+Red Hat's stream rather than upstream's latest, 26.8.x. That reverses this
+doc's Out-of-scope line ("We follow upstream's latest release") and is the
+owner's call. With B (or A), upstream's own `org.keycloak:*:26.6.9` jars are
+on Central and were built from `26.6.9` (`db172a93`), without the SAML fix.
+The build must never resolve them. The draft Containerfile's deletion of
+`org/keycloak` from the prefetched repository stays.
+
+### Unchanged by the choice, and still to do
+
+- Generating the lockfile in CI (a manual `workflow_dispatch` workflow using
+  only `stakater/actions`). A dispatchable workflow must be on `main` first,
+  so its PR merges before the first run. Red Hat GA first, then Central;
+  `-Dreduced=false`. The generator fails if any `resolved` or `checksum` is
+  empty, and never edits a lockfile by hand. Whether `maven-site-plugin`'s
+  tree still has empty URLs without throttling is answered by the first run.
+  If it does, the options are maven-lockfile's `checksumMode=local` or a
+  fix offered upstream.
+- The fetch-source rule for `pom.xml` (version-only, then B's two cases if
+  chosen) and `lockfile.json`, red first in `tests/run.sh`.
+- Licences: the Red Hat-built artifacts are Red Hat's builds of the same
+  open-source projects under their upstream licences. ⚠️ Not read per
+  artifact.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:
