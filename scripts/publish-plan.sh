@@ -38,9 +38,15 @@ echo "staging_repository=$STAGING/$(get .name)"
 # Private unless image.yaml declares otherwise (ADR-002 rev 6).
 visibility=$(get .staging.visibility)
 echo "staging_visibility=${visibility:-private}"
+# redhat.none: the image is deliberately not for Red Hat (check-image rule 13).
+none=$(get .redhat.none)
 case "$id" in
   "" | TODO*)
     echo "publishable=false"
+    [ -z "$none" ] || {
+      echo "reason=not for Red Hat: $none"
+      exit 0
+    }
     echo "reason=redhat.componentId is not set in $DIR/image.yaml (create the Partner Connect component first)"
     ;;
   *)
