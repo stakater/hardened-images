@@ -410,6 +410,10 @@ elif [ -n "$v_command" ]; then
 elif [ -z "$v_none" ]; then
   err 22 "test.version must say how the image reports its version (command, and entrypoint if it is not the image's own), or why it reports none (none)"
 fi
+v_expect=$(get .test.version.expect)
+if [ -n "$v_expect" ] && [[ "$(get .upstream.version)" != "$v_expect"* ]]; then
+  err 22 "test.version.expect ($v_expect) must be the start of upstream.version ($(get .upstream.version)): only a suffix of the tag may be left out"
+fi
 
 # rule 23: a bad configuration fails loudly (ADR-010 layer 4; Hummingbird's
 # "exit-on-invalid-kubeconfig"). Optional: test.badConfig.command gives the

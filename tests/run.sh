@@ -448,6 +448,12 @@ dir=$(ver version-both '  version:\n    command: ["--version"]\n    none: becaus
 expect_fail "check-image: a version command next to a reason for none fails rule 22" "rule 22:.*both" scripts/check-image.sh "$dir"
 dir=$(ver version-none-empty '  version:\n    none: ""\n')
 expect_fail "check-image: no version without a reason fails rule 22" "rule 22:" scripts/check-image.sh "$dir"
+# A tag with a suffix (Keycloak's 26.6.9-redhat2): the binary reports the
+# version without it, which the tag must start with.
+dir=$(ver version-expect '  version:\n    command: ["--version"]\n    expect: v1.2.3\n')
+expect_pass "check-image: a version expected as the start of upstream's tag passes rule 22" scripts/check-image.sh "$dir"
+dir=$(ver version-expect-other '  version:\n    command: ["--version"]\n    expect: v9.9.9\n')
+expect_fail "check-image: a version expected that upstream's tag does not start with fails rule 22" "rule 22:.*expect" scripts/check-image.sh "$dir"
 
 # rule 23 (ADR-010 layer 4; Hummingbird's "exit-on-invalid-kubeconfig"): an
 # image may say how it is given a bad configuration and what it must say. The
