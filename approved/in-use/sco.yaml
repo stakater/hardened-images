@@ -274,7 +274,7 @@ images:
   - reference: quay.io/app-sre/rbac-permissions-operator:v0.1.182-d26120a
     usedBy: rh-rbac-permissions-operator chart
     group: open
-    decision: upstream has no releases to pin. Pin a commit and rebuild, or stop using it
+    decision: upstream has no releases to pin. The owner admitted it by an exception (ADR-002 rev 16, 2026-12-13); the factory builds a pinned default-branch commit (images/rbac-permissions-operator). Moves to group factory once a release is published and approved
     tracking: "hardened-images#125, SA-9835"
   - reference: quay.io/prometheus/pushgateway:v1.11.4
     usedBy: pushgateway chart

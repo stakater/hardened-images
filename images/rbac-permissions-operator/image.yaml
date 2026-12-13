@@ -1,0 +1,88 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-13:
+#   (a) no Red Hat image we may ship: Red Hat's catalog lists no repository
+#       matching "rbac-permissions" (catalog API, 2026-12-13). Upstream's own
+#       image is quay.io/app-sre/rbac-permissions-operator, built by Red Hat's
+#       SRE team for OpenShift Dedicated; it is not in the catalog and is not
+#       offered to partners as an operand;
+#   (b) Apache-2.0: LICENSE at the pinned commit, one module, no other licence
+#       in the tree it builds;
+#   (c) not met: upstream has never released and has no tag. Admitted by the
+#       owner's exception below (ADR-002 rev 16), pinned at a commit of its
+#       default branch, named by its Go pseudo-version;
+#   (d) SCO deploys it (its rh-rbac-permissions-operator chart runs
+#       quay.io/app-sre/rbac-permissions-operator:v0.1.182-d26120a,
+#       approved/in-use/sco.yaml). The owner calls it
+#       "rbac-permission-operator"; this is that project, confirmed by SCO's
+#       image reference.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: rbac-permissions-operator
+displayName: Stakater build of the RBAC permissions operator
+summary: "rbac-permissions-operator rebuilt from source on Red Hat UBI"
+description: >-
+  The RBAC permissions operator grants a user, group or service account a cluster role in every namespace a SubjectPermission selects by regular expression, as role bindings, including namespaces created later, and cluster-wide bindings as well. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [rbac-permissions-operator, operator, rbac, permissions, kubernetes, openshift]
+
+upstream:
+  repo: https://github.com/openshift/rbac-permissions-operator
+  # No release and no tag: a commit of the default branch (master), named by
+  # its Go pseudo-version, v0.0.0-<commit time, UTC>-<commit> (ADR-002 rev
+  # 16). fetch-source.sh checks the time and that master has the commit.
+  # Renovate leaves pseudo-versions alone; a newer commit is a change by hand.
+  # renovate: datasource=git-refs depName=https://github.com/openshift/rbac-permissions-operator
+  version: v0.0.0-20261207152804-cd638fad1aed
+  commit: cd638fad1aedb40ce2a5865a985b2b256fcded77
+  license: Apache-2.0
+
+# ADR-002 rule 1(c) exception (revision 16, check-image rule 27).
+admission:
+  exception:
+    reason: >-
+      SCO runs it, and the owner decided on 2026-12-13 that the products need
+      it. Upstream has never cut a release or a tag; it is maintained on its
+      default branch by Red Hat's OpenShift SRE team (commits on 2026-12-02 and
+      2026-12-07, a CVE fix among them), which ships it from that branch.
+    owner: Rasheed Amir
+    decided: 2026-12-13
+    review: 2027-06-13
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose:
+#   - Runtime base ubi9/ubi-minimal, where upstream uses Red Hat's hardened
+#     core-runtime with OpenSSL in FIPS mode. Built with CGO_ENABLED=0 and Go's
+#     own crypto; upstream builds with cgo, external linking and GOFIPS140.
+#     No FIPS claim is made for this image.
+#   - The binary is the entrypoint, /usr/local/bin/rbac-permissions-operator.
+#     Upstream's entrypoint script only adds the arbitrary UID to /etc/passwd,
+#     which needs a writable /etc/passwd; the operator does not need it.
+#   - USER 1001, as upstream.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream compiles no version into the binary and it has no version flag
+      (looked at the pinned commit, 2026-12-13).
+
+# Smoke test: it needs its CRD and RBAC, so it deploys itself
+# (smoke/deploy.sh), both from the pinned upstream source. functional/test.sh
+# then has a SubjectPermission bind a ClusterRole in selected namespaces.
+
+redhat:
+  # Partner Connect container component: a person creates it and fills this in.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (approved/in-use/sco.yaml)
