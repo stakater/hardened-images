@@ -1,0 +1,5 @@
+# Only what scripts/prefetch.sh reads: nothing to prefetch but the RPMs of
+# rpms.lock.yaml (ADR-003 decision 15). Used by scripts/test-hermetic.sh and
+# the rule 27 cases in tests/run.sh.
+build:
+  prefetch: '[]'

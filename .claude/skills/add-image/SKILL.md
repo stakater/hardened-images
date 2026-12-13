@@ -19,7 +19,7 @@ report; do not scaffold.
 |---|---|
 | (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog. An image licensed only as part of another Red Hat product does not count |
 | (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires |
-| (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 27). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
+| (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 28). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
 | (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers` |
 
 Also confirm upstream commits a lockfile (`go.sum` for Go). Without one the
