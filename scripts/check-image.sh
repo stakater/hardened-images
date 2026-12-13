@@ -479,5 +479,70 @@ if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "cargo" and 
     err 25 "a Rust image must ship upstream's Cargo.lock in its final stage at /usr/share/$name/Cargo.lock, for trivy (ADR-003 decision 13)"
 fi
 
+# rule 27: UBI packages come from a lockfile, prefetched by Hermeto's rpm
+# fetcher, and are installed from the prefetched repositories only, with the
+# network off and signature checks on (ADR-003 decision 15, story U.1).
+REPOSDIR=/tmp/hermeto-output/deps/rpm/x86_64/repos.d
+IN="$DIR/rpms.in.yaml"
+LOCK="$DIR/rpms.lock.yaml"
+[ ! -f "$LOCK" ] || [ -f "$IN" ] ||
+  err 27 "rpms.lock.yaml needs the rpms.in.yaml it was written from (ADR-003 decision 15)"
+[ ! -f "$IN" ] || [ -f "$LOCK" ] ||
+  err 27 "rpms.in.yaml has no rpms.lock.yaml: run scripts/rpm-lock.sh $DIR"
+# Every package-manager install, one command per line: continuation lines
+# joined, comments dropped, and each RUN split at &&, || and ;.
+installs=$(awk '
+  /^[[:space:]]*#/ { next }
+  { if (sub(/\\[[:space:]]*$/, "")) { buf = buf $0 " "; next }
+    line = buf $0; buf = ""; gsub(/&&|\|\||;/, "\n", line); print line }' "$CF" |
+  grep -E '(^|[[:space:]])(microdnf|dnf|yum)[[:space:]]+([^[:space:]]+[[:space:]]+)*install([[:space:]]|$)' || true)
+if [ -n "$installs" ]; then
+  [ -f "$LOCK" ] || err 27 "the Containerfile installs RPMs but there is no rpms.lock.yaml; the build has no network (ADR-003 decision 15)"
+  while IFS= read -r cmd; do
+    short=$(printf '%s' "$cmd" | sed -E 's/^.*(^|[[:space:]])((micro)?dnf|yum)[[:space:]]/\2 /' | cut -c1-80)
+    [[ "$cmd" == *"--setopt=reposdir=$REPOSDIR"* ]] ||
+      err 27 "'${short}…' must install from the prefetched repositories only: --setopt=reposdir=$REPOSDIR"
+    if [[ "$cmd" =~ --nogpgcheck|gpgcheck=(0|[Ff]alse|no) ]]; then
+      err 27 "'${short}…' turns off the signature check; every package must carry Red Hat's signature"
+    fi
+    [[ "$cmd" != *--enablerepo* ]] ||
+      err 27 "'${short}…' uses --enablerepo; only the prefetched repositories may be read"
+  done <<<"$installs"
+fi
+if [ -f "$LOCK" ]; then
+  if [[ "$base_image" =~ ^ubi([0-9]+)/ ]]; then
+    ubi=${BASH_REMATCH[1]}
+  else
+    ubi=
+    err 27 "an image with rpms.lock.yaml needs a UBI runtime base (ubi<N>/<name>), got '$base_image'"
+  fi
+  base="$base_registry/$base_image:$(sed -n 's/^ARG BASE_TAG=//p' "$CF" | head -n 1)"
+  locked=$(sed -n 's/^# base: //p' "$LOCK" | head -n 1)
+  if [ -z "$locked" ]; then
+    err 27 "rpms.lock.yaml does not record the base it was resolved against ('# base:'); run scripts/rpm-lock.sh $DIR"
+  elif [ "$locked" != "$base" ]; then
+    err 27 "rpms.lock.yaml was resolved against $locked, but the base is $base: run scripts/rpm-lock.sh $DIR"
+  fi
+  if ! LJSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$LOCK"); then
+    err 27 "could not read $LOCK as YAML"
+  else
+    lj() { printf '%s' "$LJSON" | jq -r "$1"; }
+    if [ "$(lj '.lockfileVersion')" != 1 ] || [ "$(lj '.lockfileVendor')" != redhat ]; then
+      err 27 "rpms.lock.yaml must be lockfileVersion 1, lockfileVendor redhat"
+    fi
+    [ "$(lj '[.arches[]?.arch] | join(",")')" = x86_64 ] ||
+      err 27 "rpms.lock.yaml must be for x86_64 only (ADR-002 rule 8), got '$(lj '[.arches[]?.arch] | join(",")')'"
+    [ "$(lj '[.arches[]?.packages[]?] | length')" -gt 0 ] ||
+      err 27 "rpms.lock.yaml locks no package"
+    prefix="https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi$ubi/"
+    while IFS=$'\t' read -r url checksum size; do
+      [ -z "$ubi" ] || [[ "$url" == "$prefix"* ]] ||
+        err 27 "$url is not from UBI $ubi's repositories ($prefix)"
+      [[ "$checksum" =~ ^sha256:[a-f0-9]{64}$ ]] || err 27 "$url: checksum must be sha256:<64 hex>, got '$checksum'"
+      [[ "$size" =~ ^[1-9][0-9]*$ ]] || err 27 "$url: size must be its size in bytes, got '$size'"
+    done < <(lj '.arches[]? | ((.packages // []) + (.source // []))[] | [.url // "", .checksum // "", (.size // "" | tostring)] | @tsv')
+  fi
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

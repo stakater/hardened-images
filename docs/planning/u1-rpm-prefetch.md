@@ -139,11 +139,16 @@ does not change.
   `BASE_REGISTRY`, `BASE_IMAGE`, `BASE_TAG`; runs, in `UBI_IMAGE`:
   `dnf install python3-pip python3-dnf python3-pyyaml python3-requests
   python3-jsonschema python3-productmd skopeo rpm git-core`; `pip install
-  --no-deps --require-hashes` of `dockerfile-parse==2.0.1` (its sha256 in the
-  script, the only PyPI package); clones the tool's repository, checks the
-  tag `RPM_LOCKFILE_VERSION` dereferences to `RPM_LOCKFILE_COMMIT`, checks out
-  the commit, and runs it from the checkout (`PYTHONPATH`, no build: a build
-  would download an unpinned `setuptools`) with `--image <base>`. Writes the
+  --no-deps --only-binary=:all: --require-hashes` of `dockerfile-parse==2.0.1`
+  and `setuptools==80.9.0` (their wheels' sha256 in the script; UBI lacks the
+  first and has setuptools 53, the tool needs 61 or newer); clones the tool's
+  repository, checks the tag `RPM_LOCKFILE_VERSION` dereferences to
+  `RPM_LOCKFILE_COMMIT`, checks out the commit, installs it with `--no-deps
+  --no-build-isolation` (build isolation would download an unpinned
+  setuptools; and it must be installed: it finds its content origins through
+  package entry points, so running it from the checkout fails with
+  `KeyError: 'rpm_lockfile.content_origins'`, seen 2026-12-12), and runs it
+  with `--image <base>`. Writes the
   header and the output to `rpms.lock.yaml`. Fails if the generator writes
   nothing.
 - **`scripts/prefetch.sh`**: when `$DIR/rpms.lock.yaml` exists, copy it to
