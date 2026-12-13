@@ -127,6 +127,51 @@ render it in the browser.
   pages themselves are checked by hand against the generated data, stated in
   the pull request.
 
+## Extension: what changed in each release (approved by the owner 2026-12-13, Jira SA-10290)
+
+Why: an image's Tags tab lists v0.9.0-1, v0.9.0-2, v0.9.0-3, each with a
+digest and its provenance, and gives no way to tell what differs between them.
+A product team choosing a digest, or asked why a new one appeared, has to read
+the git history. Each release tag now links to what changed in that release
+against the one before it.
+
+Sources, facts only (invariant 8):
+
+- the release's own labels (ADR-009), read with crane from its configuration:
+  `org.opencontainers.image.revision` (the factory commit that built it),
+  `com.stakater.upstream.version` and `.commit`,
+  `org.opencontainers.image.base.name` and `.base.digest`;
+- this checkout's history between the two releases' factory commits, limited
+  to the image's inputs: `images/<name>/` and the shared files a build reads
+  (`tools.env`, `scripts/build-image.sh`, `fetch-source.sh`, `prefetch.sh`,
+  `sources-sbom.sh`, `lib.sh`, `tools/hermeto/`). From it: the files that
+  changed; the CVE IDs added to or dropped from `deviations[].fixes` and the
+  module bumps added or dropped; the patches added, changed or removed; the
+  VEX exceptions added or removed; and the commits on `main` in between, with
+  their pull request numbers linked to GitHub;
+- the release's provenance, as the Tags tab already reads it; "none" is shown
+  as "no verified build provenance found for this digest", never a guessed
+  cause;
+- the test history: the publish run recorded for the release's digest, if any.
+
+Rules: two releases whose inputs did not change between their commits are
+"Rebuilt, no change to the image's inputs", with the paths compared named.
+Where a fact cannot be read (no revision label, a commit not in the checkout,
+no earlier release listed) the release says so and claims no change. The site
+workflow checks out the full history so the commits can be read.
+
+Design: `site-data.sh` writes `changes` (one record per listed release, newest
+first) into `details/<name>.json`; `app.js` renders each tag in the Tags tab as
+a link to `#release-<tag>`, a view of that record, keyboard reachable.
+
+Checks (red first), in `tests/run.sh`, with the stub engine and a fixture git
+repository: a release whose commit differs from the previous one only in the
+base digest shows exactly that change and its commit; identical inputs give
+"no change"; an added deviation shows its CVE, its patch and its exception;
+an unsigned release says no verified provenance; a revision missing from the
+history, or no revision label, is "unknown", never "no change"; the oldest
+listed release has nothing to compare with.
+
 ## Human steps and outward-facing actions
 
 - GitHub Pages must be enabled for the repository with "GitHub Actions" as the

@@ -408,6 +408,12 @@ release to use, see what it was put through, and check it myself.*
   registry, GitHub's attestations and Red Hat's catalogue; it lists exactly the
   images declared public, by GHCR digest; it says "certified" only where Red
   Hat lists the image; it is rebuilt after every publish and every day.
+- **Extension (approved by the owner 2026-12-13, Jira SA-10290):** each
+  release tag links to what changed in it against the previous release:
+  upstream, base digest, deviations and their CVEs, patches, exceptions and
+  the commits in between, from the release's labels and this repository's
+  history; a rebuild with no change to its inputs says so. Planning: the
+  "Extension" section of [s1-catalog-site](planning/s1-catalog-site.md).
 
 **Story N.1 — the team is told when an image is published** 🔨 *(approved 2026-11-28; planning: [n1-slack-notify](planning/n1-slack-notify.md))*
 *As a product team, I want a message in our channel when a new release of an
