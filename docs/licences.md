@@ -168,6 +168,92 @@ amount of care makes them safe.
   copyleft dependency inside a permissively licensed program would not be
   noticed.
 
+## Helm charts
+
+A chart is a work of its own, with a licence of its own. It is usually the
+project's licence, but not always: the chart may live in another repository,
+be written by other people, or keep an older licence when the application
+changes its own. HashiCorp's Vault is the case to remember: the application
+is BUSL, its chart is still MPL-2.0. NetBird is the reverse: the chart is
+BSD-3-Clause, the servers it installs are AGPL-3.0. So a chart's licence is
+read from the chart's repository, and it says nothing about the images the
+chart installs; those are checked as images.
+
+**What we do with a chart.** A Stakater product ships a *wrapper chart*: a
+chart of the product's own whose dependency is the upstream chart, and whose
+values are the product's defaults (ADR-012). When the wrapper is packaged,
+upstream's chart is inside it, **unmodified**. Giving that package to a
+customer is distributing upstream's chart. We do not change upstream's
+templates; our values are our own file.
+
+**What each licence then requires:**
+
+| Chart's licence | For an unmodified copy inside our wrapper |
+|---|---|
+| Apache-2.0 | Keep its `LICENSE`, and its `NOTICE` if it has one, in the packaged chart. Nothing else |
+| MIT, BSD-2-Clause, BSD-3-Clause | Keep the copyright notice and the licence text in the packaged chart |
+| MPL-2.0 | Keep the licence notices, and tell whoever receives the chart where its source is: the upstream repository and version, which the wrapper's dependency entry names. Unmodified, there is no changed file to publish. If a file of upstream's chart is ever changed (a fork, ADR-012 rule 12), that file must be made available under MPL |
+| GPL | The complete source of what is shipped goes with it, under the GPL. A chart is its own source, so shipping it unmodified with its licence meets that. ⚠️ Whether our wrapper, which only depends on the chart and sets values, is a separate work or part of a GPL whole has not been judged by anyone qualified. Sign-off decides |
+| BUSL, SSPL, Confluent Community, no licence | Not used, as for images |
+
+⚠️ One thing to check per wrapper, not checked anywhere today: that the
+packaged wrapper still contains upstream's licence file. A chart's
+`.helmignore` or its release process can leave `LICENSE` out of the `.tgz`,
+and then the notice has to be added to the wrapper.
+
+**The rule.**
+
+1. Each wrapper records its upstream chart's licence (SPDX), read from the
+   chart's own repository **at the version the wrapper pins**, with the
+   file it was read from. In the wrapper's ledger (ADR-012 rule 9).
+2. A chart whose licence is not in "Go ahead" needs the owner's sign-off
+   before the wrapper ships, as an image does. The sign-off for an
+   application does not cover its chart, and the other way round.
+3. Checked again on every bump of the upstream chart.
+4. The licence of the chart and of each image it installs are separate
+   questions. A "Go ahead" chart that installs a "Do not use" application is
+   not fine; the application decides.
+
+**The upstream charts SCO's wrappers use, read on 2026-12-11.** Each licence
+was read from the chart's repository on GitHub (`gh api`: the repository's
+licence file, and the chart's `Chart.yaml` where it states one), on the
+default branch. ⚠️ Not read at the version each wrapper pins, because the
+wrappers' pins are in a private repository; rule 1 does that per wrapper.
+Groups are those of [licences-tldr.md](licences-tldr.md).
+
+| Chart | Repository (path) | Chart's licence | Read from | Group | Application's licence, and what needs the owner |
+|---|---|---|---|---|---|
+| cert-manager | `cert-manager/cert-manager` (`deploy/charts/cert-manager`) | Apache-2.0 | `LICENSE`; `Chart.yaml`: `artifacthub.io/license: Apache-2.0` | ✅ Fine | Same |
+| cloudnative-pg | `cloudnative-pg/charts` (`charts/cloudnative-pg`) | Apache-2.0 | `LICENSE`; SPDX header in `Chart.yaml` | ✅ Fine | Same. The PostgreSQL it runs is under the PostgreSQL License, used from Red Hat |
+| plugin-barman-cloud | `cloudnative-pg/charts` (`charts/plugin-barman-cloud`) | Apache-2.0 | `LICENSE`; SPDX header in `Chart.yaml` | ✅ Fine | Same (`cloudnative-pg/plugin-barman-cloud`: Apache-2.0) |
+| crossplane | `crossplane/crossplane` (`cluster/charts/crossplane`) | Apache-2.0 | `LICENSE` in the chart's own directory, and the repository's | ✅ Fine | Same |
+| openbao | `openbao/openbao-helm` (`charts/openbao`) | MPL-2.0 | `LICENSE`; `Chart.yaml`: `SPDX-License-Identifier: MPL-2.0` | ⚠️ Ask first | Same, MPL-2.0. **Owner:** the application was approved on 2026-11-28; the chart is not named in that approval |
+| netbird | `netbirdio/helms` (`charts/netbird`) | BSD-3-Clause | `LICENSE` | ✅ Fine | ⚠️ **Differs.** The servers it installs (management, signal, relay) are AGPL-3.0 (`netbirdio/netbird`, `LICENSE` and `management/LICENSE`), approved by the owner on 2026-11-28 |
+| stunner | `l7mp/stunner-helm` (`helm/stunner`) | MIT | `LICENSE`; `Chart.yaml`: `artifacthub.io/license: MIT License` | ✅ Fine | Same (`l7mp/stunner`: MIT). ⚠️ That the chart repository at `l7mp.io/stunner` is published from this repository was not checked |
+| kcp-operator | `kcp-dev/helm-charts` (`charts/kcp-operator`) | Apache-2.0 | `LICENSE` | ✅ Fine | Same (`kcp-dev/kcp-operator`: Apache-2.0) |
+| etcd-druid | `gardener/etcd-druid` (`charts/`) | Apache-2.0 | `LICENSE`; `REUSE.toml`: every file Apache-2.0, Markdown files CC-BY-4.0 | ✅ Fine | Same |
+| opencost | `opencost/opencost-helm-chart` (`charts/opencost`) | Apache-2.0 | `LICENSE` | ✅ Fine | Same |
+| prometheus-pushgateway | `prometheus-community/helm-charts` (`charts/prometheus-pushgateway`) | Apache-2.0 | `LICENSE`; `Chart.yaml`: `artifacthub.io/license: Apache-2.0` | ✅ Fine | Same |
+| prometheus-blackbox-exporter | `prometheus-community/helm-charts` (`charts/prometheus-blackbox-exporter`) | Apache-2.0 | `LICENSE` | ✅ Fine | Same |
+| external-dns | `kubernetes-sigs/external-dns` (`charts/external-dns`) | Apache-2.0 | `LICENSE.md` | ✅ Fine | Same |
+| ingress-nginx | `kubernetes/ingress-nginx` (`charts/ingress-nginx`) | Apache-2.0 | `LICENSE` | ✅ Fine | Same. Not a licence matter, but found while reading: the repository is archived (GitHub, last push 2026-03-23) |
+| kyverno | `kyverno/kyverno` (`charts/kyverno`) | Apache-2.0 | `LICENSE`; `Chart.yaml`: `artifacthub.io/license: Apache-2.0` | ✅ Fine | Same |
+| vcluster | `loft-sh/vcluster` (`chart/`) | Apache-2.0 | `LICENSE` | ✅ Fine | Same for what this repository builds. ⚠️ Whether the image the chart installs by default is built only from it was not checked |
+| vault | `hashicorp/vault-helm` (the repository's root) | MPL-2.0 | `LICENSE`; `Chart.yaml`: `SPDX-License-Identifier: MPL-2.0` | ⚠️ Ask first, for the chart | ⚠️ **Differs: ⛔ Never.** The application is under the Business Source License (`hashicorp/vault`, `LICENSE`: "Licensed Work: Vault Version 1.15.0 or later"), and the chart's default `appVersion` is 2.2.2. **Owner:** a wrapper of this chart installs BUSL software unless its image is replaced; OpenBao and its chart are the fork to use |
+| actions-runner-controller | `actions/actions-runner-controller` (`charts/`, five charts) | Apache-2.0 | `LICENSE` | ✅ Fine | Same. ⚠️ Which of the five charts the wrapper uses is not known here |
+| tailscale-operator | `tailscale/tailscale` (`cmd/k8s-operator/deploy/chart`) | BSD-3-Clause | `LICENSE`; `Chart.yaml`: `SPDX-License-Identifier: BSD-3-Clause` | ✅ Fine | Same |
+| wazuh | ⚠️ **Not identified.** No Helm chart repository was found in Wazuh's GitHub organisation; `wazuh/wazuh-kubernetes` holds Kustomize manifests, not a chart | GPL-2.0 for `wazuh/wazuh-kubernetes` (`LICENSE`); the chart the wrapper uses: not read | `wazuh/wazuh-kubernetes` `LICENSE` | ⚠️ Ask first, if it is that repository's | Application (`wazuh/wazuh`, `LICENSE`): GPL-2.0, with the engine under AGPL-3.0-or-later. **Owner:** which chart the wrapper uses, and sign-off for GPL and AGPL |
+| pgadmin4 | `rowanruseler/helm-charts` (`charts/pgadmin4`; the "runix" chart) | Apache-2.0 | `LICENSE`; `Chart.yaml`: `artifacthub.io/license: Apache-2.0` | ✅ Fine | ⚠️ **Differs.** pgAdmin 4 is under the PostgreSQL licence (`pgadmin-org/pgadmin4`, `LICENSE`): "Ask first" by our rule, permissive in substance |
+| nfs-server-provisioner | `kubernetes-sigs/nfs-ganesha-server-and-external-provisioner` (`charts/nfs-server-provisioner`) | Apache-2.0 | `LICENSE` | ✅ Fine | The provisioner: same. ⚠️ Its image carries NFS-Ganesha, whose licence was not read |
+| cp-schema-registry | ⚠️ **Not read.** `confluentinc/cp-helm-charts` answered 404 on 2026-12-11, and no repository of that name is listed in Confluent's organisation | Not read | — | ⚠️ Not assessed | ⚠️ **⛔ Never** for the application: Schema Registry is under the Confluent Community License, except its client and Avro libraries (`confluentinc/schema-registry`, `LICENSE`). **Owner:** this wrapper installs software in "Do not use", from a chart whose source is no longer public |
+| aws-iam-webhook | ⚠️ **Not identified** from the name. Read as candidates: `kubernetes-sigs/aws-iam-authenticator` and `aws/amazon-eks-pod-identity-webhook`, both Apache-2.0 (`LICENSE`), neither with a chart directory at its top level | Not read | — | ⚠️ Not assessed | **Owner or the product's team:** which upstream chart this wrapper uses |
+| cert-utils-operator | `redhat-cop/cert-utils-operator` (`config/helmchart`) | Apache-2.0 | `LICENSE` | ✅ Fine | Same |
+
+Needing the owner, in short: **openbao** (MPL-2.0 chart: confirm), **vault**
+(the application is BUSL), **wazuh** (GPL and AGPL; chart not identified),
+**cp-schema-registry** (Confluent Community License; chart not readable),
+**aws-iam-webhook** (chart not identified).
+
 ## How to check an upstream
 
 1. Read `LICENSE` (or `COPYING`) **at the tag you pin**, not on the default

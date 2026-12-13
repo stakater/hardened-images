@@ -43,6 +43,10 @@ Not legal advice. When in doubt, ask before you build.
   are AGPL. Check the part you are building.
 - **Licences change.** Vault was MPL and is now BUSL. Check again on every new
   version.
+- **A Helm chart has its own licence.** Usually the project's, not always:
+  Vault's chart is MPL while Vault is BUSL; NetBird's chart is BSD while its
+  servers are AGPL. Record each wrapped chart's licence; one that is not in
+  "Fine" needs a yes, like an image ([licences.md](licences.md), "Helm charts").
 - **AGPL and customers.** Some companies do not allow AGPL software on their own
   systems. If a product installs an AGPL component at the customer's, make it
   optional.
