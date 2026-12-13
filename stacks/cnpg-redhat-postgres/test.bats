@@ -1,0 +1,302 @@
+#!/usr/bin/env bats
+# CloudNativePG (our build) running Red Hat's hardened PostgreSQL, one major
+# version per run (stacks/cnpg-redhat-postgres/test.sh starts one run per
+# major). Spike SA-10296; the findings are in
+# docs/planning/d1-cnpg-redhat-postgres.md.
+#
+# Every feature a product uses is its own case, on a three-instance cluster
+# under restricted pod security with no route to the internet: bootstrap,
+# TLS, the -rw and -ro services, streaming replication, a declarative role
+# and Database, pg_stat_statements, a minor update, switchover, failover,
+# scaling, backup through our plugin-barman-cloud to our SeaweedFS,
+# point-in-time recovery, and an in-place major upgrade where Red Hat ships a
+# newer major. Controls: the namespace cannot reach the internet, a broken
+# operand image never bootstraps, and the client checks the server's
+# certificate.
+# bats runs the cases in this order; each starts from what the last left.
+
+PLUGIN=barman-cloud.cloudnative-pg.io
+
+setup_file() {
+  export NS=${NS:?NS must be set} CNPG=${CNPG:?CNPG must be set} TIMEOUT=${TIMEOUT:-90}
+  export MAJOR=${PG_MAJOR:?} IMAGE=${PG_IMAGE:?} PREVIOUS=${PG_PREVIOUS:?} NEXT=${PG_NEXT:-}
+  export C="pg$MAJOR" CLIENT="client-$MAJOR"
+  export BROKEN="broken-$MAJOR" PITR="pitr-$MAJOR" STORE="store-$MAJOR" BACKUP="backup-$MAJOR"
+  kubectl -n "$NS" apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Secret
+metadata: { name: reporter-$MAJOR }
+type: kubernetes.io/basic-auth
+stringData: { username: reporter, password: stack-test-only-$MAJOR }
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: { name: $STORE }
+spec:
+  configuration:
+    destinationPath: s3://backups-$MAJOR/
+    endpointURL: http://seaweedfs:8333
+    s3Credentials:
+      accessKeyId: { name: seaweedfs, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: seaweedfs, key: ACCESS_SECRET_KEY }
+    wal: { compression: gzip }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: $CLIENT, labels: { stakater.com/no-internet: "true" } }
+spec:
+  automountServiceAccountToken: false
+  securityContext: { runAsNonRoot: true, runAsUser: 1000680000, runAsGroup: 0, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: client
+      image: $IMAGE
+      command: [sleep, "36000"]
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumeMounts: [ { name: tmp, mountPath: /tmp } ]
+  volumes: [ { name: tmp, emptyDir: {} } ]
+EOF
+  kubectl -n "$NS" wait --for=condition=Ready "pod/$CLIENT" --timeout=300s >/dev/null
+}
+
+teardown_file() {
+  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$C" "$BROKEN" "$PITR" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete databases.postgresql.cnpg.io "reports-$MAJOR" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete imagecatalogs.postgresql.cnpg.io "$BROKEN" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete backups.postgresql.cnpg.io "$BACKUP" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete pod "$CLIENT" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+}
+
+setup() {
+  bats_load_library bats-support
+  bats_load_library bats-assert
+  # shellcheck source=scripts/functional-lib.sh
+  . "$BATS_TEST_DIRNAME/../../scripts/functional-lib.sh"
+}
+
+field() { # [cluster] <jsonpath>
+  local c=$C
+  [ $# -eq 2 ] && c=$1 && shift
+  kubectl -n "$NS" get clusters.postgresql.cnpg.io "$c" -o jsonpath="$1" 2>/dev/null || true
+}
+healthy() { # <cluster> <instances>
+  [ "$(field "$1" '{.status.phase}')/$(field "$1" '{.status.readyInstances}')" = "Cluster in healthy state/$2" ]
+}
+primary() { field '{.status.currentPrimary}'; }
+instances() { kubectl -n "$NS" get pods -l "cnpg.io/cluster=${1:-$C},cnpg.io/podRole=instance" -o name 2>/dev/null | sed 's#^pod/##'; }
+replicas() { instances | grep -vx "$(primary)"; }
+# As the superuser, over the pod's local socket.
+sql() { kubectl -n "$NS" exec "$1" -c postgres -- psql -X -d "${3:-app}" -tAc "$2" 2>/dev/null; }
+# As an ordinary client from another pod, over TLS, checking the server's
+# certificate against the cluster's CA: <host> <user> <password> <db> <sql>.
+client() {
+  kubectl -n "$NS" exec "$CLIENT" -- env PGPASSWORD="$3" PGCONNECT_TIMEOUT=10 psql -X -tA \
+    "host=$1 port=5432 user=$2 dbname=$4 sslmode=verify-full sslrootcert=/tmp/ca.crt" -c "$5" 2>&1
+}
+secret() { kubectl -n "$NS" get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
+app() { client "$1" app "$(secret "$C-app" password)" app "$2"; }
+count_on() { [ "$(sql "$1" 'select count(*) from stack')" = "$2" ]; }
+pod_images() { kubectl -n "$NS" get pods -l "cnpg.io/cluster=$C,cnpg.io/podRole=instance" -o jsonpath='{range .items[*]}{.spec.containers[?(@.name=="postgres")].image}{"\n"}{end}' | sort -u; }
+only_image() { [ "$(pod_images)" = "$1" ] && healthy "$C" 3; }
+is_primary() { [ "$(primary)" = "$1" ]; }
+not_primary() { [ -n "$(primary)" ] && [ "$(primary)" != "$1" ]; }
+rows_through_ro() { [ "$(app "$C-ro" 'select pg_is_in_recovery()::text || count(*) from stack')" = "true$1" ]; }
+streaming() { [ "$(sql "$(primary)" "select count(*) from pg_stat_replication where state = 'streaming'")" = "$1" ]; }
+db_applied() { [ "$(kubectl -n "$NS" get databases.postgresql.cnpg.io "reports-$MAJOR" -o jsonpath='{.status.applied}' 2>/dev/null)" = true ]; }
+role_reconciled() { [ "$(sql "$(primary)" "select rolcanlogin from pg_roles where rolname = 'reporter'")" = t ]; }
+init_failed() { [ "$(kubectl -n "$NS" get jobs -l "cnpg.io/cluster=$BROKEN" -o jsonpath='{.items[*].status.failed}' 2>/dev/null)" -ge 1 ] 2>/dev/null; }
+backup_completed() { [ "$(kubectl -n "$NS" get backups.postgresql.cnpg.io "$BACKUP" -o jsonpath='{.status.phase}' 2>/dev/null)" = completed ]; }
+archived() { # <WAL file name>: the primary reports it archived (names of one timeline sort in order)
+  local last
+  last=$(sql "$(primary)" 'select coalesce(last_archived_wal, $$$$) from pg_stat_archiver')
+  [ -n "$last" ] && [[ ! "$last" < "$1" ]]
+}
+tag_version() { local t=${1%@*}; echo "${t##*:}"; }
+
+@test "control: a pod in the namespace reaches the cluster's API server but not the internet" {
+  run kubectl -n "$NS" exec "$CLIENT" -- timeout 5 bash -c 'exec 3<>/dev/tcp/kubernetes.default.svc/443'
+  assert_success
+  run kubectl -n "$NS" exec "$CLIENT" -- timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'
+  assert_failure
+}
+
+@test "control: a broken operand image (no PostgreSQL in it) never bootstraps" {
+  kubectl -n "$NS" apply -f - <<EOF
+apiVersion: postgresql.cnpg.io/v1
+kind: ImageCatalog
+metadata: { name: $BROKEN }
+spec: { images: [ { major: $MAJOR, image: "${UBI_MINIMAL_IMAGE:?}" } ] }
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: { name: $BROKEN }
+spec:
+  instances: 1
+  imageCatalogRef: { apiGroup: postgresql.cnpg.io, kind: ImageCatalog, name: $BROKEN, major: $MAJOR }
+  storage: { size: 1Gi }
+  inheritedMetadata: { labels: { stakater.com/no-internet: "true" } }
+EOF
+  eventually $((TIMEOUT * 3)) init_failed
+  run field "$BROKEN" '{.status.readyInstances}'
+  refute_output --regexp '^[1-9]'
+  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$BROKEN" --wait=false
+}
+
+@test "bootstrap: three instances initialised from Red Hat's PostgreSQL (the previous minor), each started by our operator" {
+  jq -n --arg c "$C" --arg pg "$PREVIOUS" --arg p "$PLUGIN" --arg store "$STORE" --arg major "$MAJOR" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Cluster", metadata: { name: $c },
+    spec: {
+      instances: 3, imageName: $pg, storage: { size: "1Gi" },
+      inheritedMetadata: { labels: { "stakater.com/no-internet": "true" } },
+      bootstrap: { initdb: { database: "app", owner: "app" } },
+      postgresql: { parameters: { "pg_stat_statements.max": "1000", "pg_stat_statements.track": "all" } },
+      managed: { roles: [ { name: "reporter", ensure: "present", login: true,
+                            passwordSecret: { name: ("reporter-" + $major) } } ] },
+      plugins: [ { name: $p, isWALArchiver: true, parameters: { barmanObjectName: $store } } ] } }' |
+    kubectl -n "$NS" apply -f -
+  eventually $((TIMEOUT * 8)) healthy "$C" 3
+  for p in $(instances); do
+    run kubectl -n "$NS" get pod "$p" -o jsonpath='{.spec.initContainers[?(@.name=="bootstrap-controller")].image}'
+    assert_output "$CNPG"
+  done
+  run pod_images
+  assert_output "$PREVIOUS"
+  run sql "$(primary)" 'select current_setting($$server_version_num$$)::int / 10000'
+  assert_output "$MAJOR"
+}
+
+@test "TLS: a client checking the server's certificate writes through the -rw service, over TLS" {
+  kubectl -n "$NS" get secret "$C-ca" -o jsonpath='{.data.ca\.crt}' | base64 -d |
+    kubectl -n "$NS" exec -i "$CLIENT" -- sh -c 'cat > /tmp/ca.crt'
+  run app "$C-rw" 'create table stack (x int); insert into stack values (1); select ssl from pg_stat_ssl where pid = pg_backend_pid()'
+  assert_success
+  assert_output --partial t
+  run app "$C-rw" 'select pg_is_in_recovery()::text || count(*) from stack'
+  assert_output false1
+}
+
+@test "control: the client refuses the server under a name its certificate does not carry" {
+  ip=$(kubectl -n "$NS" get pod "$(primary)" -o jsonpath='{.status.podIP}')
+  run app "$ip" 'select 1'
+  assert_failure
+  assert_output --partial 'server certificate'
+}
+
+@test "the -ro service reaches a replica, which has the row" {
+  eventually "$TIMEOUT" rows_through_ro 1
+}
+
+@test "streaming replication: both replicas stream from the primary, and a row written on it reaches both" {
+  eventually "$TIMEOUT" streaming 2
+  sql "$(primary)" 'insert into stack values (2)'
+  for r in $(replicas); do
+    eventually "$TIMEOUT" count_on "$r" 2
+    run sql "$r" 'select pg_is_in_recovery()'
+    assert_output t
+  done
+}
+
+@test "a declarative role (managed.roles) and a Database with an extension: the role logs in to its database" {
+  eventually "$TIMEOUT" role_reconciled
+  jq -n --arg c "$C" --arg major "$MAJOR" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Database", metadata: { name: ("reports-" + $major) },
+    spec: { cluster: { name: $c }, name: "reports", owner: "reporter",
+            extensions: [ { name: "pg_stat_statements", ensure: "present" } ] } }' |
+    kubectl -n "$NS" apply -f -
+  eventually "$TIMEOUT" db_applied
+  run client "$C-rw" reporter "stack-test-only-$MAJOR" reports 'select current_user || $$@$$ || current_database()'
+  assert_output reporter@reports
+}
+
+@test "pg_stat_statements: preloaded by the operator, and it records a query" {
+  run sql "$(primary)" 'show shared_preload_libraries'
+  assert_output --partial pg_stat_statements
+  client "$C-rw" reporter "stack-test-only-$MAJOR" reports 'select 4242 as stack_marker'
+  run client "$C-rw" reporter "stack-test-only-$MAJOR" reports \
+    "select count(*) > 0 from pg_stat_statements where query like '%stack_marker%'"
+  assert_output t
+}
+
+@test "minor update: every instance rolls to the newest minor, and the data stays" {
+  kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p "{\"spec\":{\"imageName\":\"$IMAGE\"}}"
+  eventually $((TIMEOUT * 8)) only_image "$IMAGE"
+  run sql "$(primary)" 'show server_version'
+  assert_output --partial "$(tag_version "$IMAGE")"
+  run app "$C-rw" 'select count(*) from stack'
+  assert_output 2
+}
+
+@test "switchover: a replica asked to become primary does, the -rw service follows it, and it takes writes" {
+  old=$(primary) target=$(replicas | head -n 1)
+  kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --subresource=status --type=merge \
+    -p "{\"status\":{\"targetPrimary\":\"$target\",\"phase\":\"Switchover in progress\",\"phaseReason\":\"stack test\"}}"
+  eventually $((TIMEOUT * 2)) is_primary "$target"
+  eventually $((TIMEOUT * 4)) healthy "$C" 3
+  eventually "$TIMEOUT" app "$C-rw" 'insert into stack values (3)'
+  run sql "$target" 'select pg_is_in_recovery()::text || count(*) from stack'
+  assert_output false3
+  eventually "$TIMEOUT" count_on "$old" 3
+}
+
+@test "failover: deleting the primary's pod promotes a replica, the data survives, and all three are back" {
+  old=$(primary)
+  kubectl -n "$NS" delete pod "$old" --wait=false
+  eventually $((TIMEOUT * 2)) not_primary "$old"
+  eventually "$TIMEOUT" app "$C-rw" 'insert into stack values (4)'
+  eventually $((TIMEOUT * 4)) healthy "$C" 3
+  run app "$C-rw" 'select count(*) from stack'
+  assert_output 4
+  eventually "$TIMEOUT" count_on "$old" 4
+}
+
+@test "scale up to four instances: the new one is a streaming replica with the data; and back down to three" {
+  kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p '{"spec":{"instances":4}}'
+  eventually $((TIMEOUT * 6)) healthy "$C" 4
+  eventually "$TIMEOUT" streaming 3
+  for r in $(replicas); do eventually "$TIMEOUT" count_on "$r" 4; done
+  kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p '{"spec":{"instances":3}}'
+  eventually $((TIMEOUT * 4)) healthy "$C" 3
+  run instances
+  assert_equal "$(printf '%s\n' "$output" | grep -c .)" 3
+}
+
+@test "backup: a Backup through our plugin-barman-cloud to our SeaweedFS completes" {
+  jq -n --arg name "$BACKUP" --arg c "$C" --arg p "$PLUGIN" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Backup", metadata: { name: $name },
+    spec: { cluster: { name: $c }, method: "plugin", pluginConfiguration: { name: $p } } }' |
+    kubectl -n "$NS" apply -f -
+  eventually $((TIMEOUT * 4)) backup_completed
+}
+
+@test "point-in-time recovery: a new cluster restored to a moment between two writes has the first and not the second" {
+  sql "$(primary)" 'insert into stack values (5)'
+  target=$(sql "$(primary)" "select to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")
+  [ -n "$target" ]
+  sleep 2
+  sql "$(primary)" 'insert into stack values (6)'
+  wal=$(sql "$(primary)" 'select pg_walfile_name(pg_switch_wal())')
+  eventually $((TIMEOUT * 2)) archived "$wal"
+  jq -n --arg name "$PITR" --arg pg "$IMAGE" --arg p "$PLUGIN" --arg store "$STORE" --arg src "$C" --arg target "$target" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Cluster", metadata: { name: $name },
+    spec: { instances: 1, imageName: $pg, storage: { size: "1Gi" },
+      inheritedMetadata: { labels: { "stakater.com/no-internet": "true" } },
+      bootstrap: { recovery: { source: "origin", recoveryTarget: { targetTime: $target } } },
+      externalClusters: [ { name: "origin", plugin: { name: $p, parameters: { barmanObjectName: $store, serverName: $src } } } ] } }' |
+    kubectl -n "$NS" apply -f -
+  eventually $((TIMEOUT * 8)) healthy "$PITR" 1
+  pod=$(field "$PITR" '{.status.currentPrimary}')
+  run sql "$pod" 'select string_agg(x::text, $$,$$ order by x) from stack'
+  assert_output "1,2,3,4,5"
+  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$PITR" --wait=false
+}
+
+@test "major upgrade in place: the cluster moves to the next major Red Hat ships here, and the data stays" {
+  [ -n "$NEXT" ] || skip "Red Hat ships no newer major of this image than $MAJOR"
+  next_major=$(tag_version "$NEXT")
+  next_major=${next_major%%.*}
+  kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p "{\"spec\":{\"imageName\":\"$NEXT\"}}"
+  eventually $((TIMEOUT * 10)) only_image "$NEXT"
+  run sql "$(primary)" 'select current_setting($$server_version_num$$)::int / 10000'
+  assert_output "$next_major"
+  run app "$C-rw" 'select count(*) from stack'
+  assert_output 6
+}
