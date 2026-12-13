@@ -479,7 +479,72 @@ if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "cargo" and 
     err 25 "a Rust image must ship upstream's Cargo.lock in its final stage at /usr/share/$name/Cargo.lock, for trivy (ADR-003 decision 13)"
 fi
 
-# rule 27: admission exception (ADR-002 rev 16, rule 1(c)). An upstream with
+# rule 27: UBI packages come from a lockfile, prefetched by Hermeto's rpm
+# fetcher, and are installed from the prefetched repositories only, with the
+# network off and signature checks on (ADR-003 decision 15, story U.1).
+REPOSDIR=/tmp/hermeto-output/deps/rpm/x86_64/repos.d
+IN="$DIR/rpms.in.yaml"
+LOCK="$DIR/rpms.lock.yaml"
+[ ! -f "$LOCK" ] || [ -f "$IN" ] ||
+  err 27 "rpms.lock.yaml needs the rpms.in.yaml it was written from (ADR-003 decision 15)"
+[ ! -f "$IN" ] || [ -f "$LOCK" ] ||
+  err 27 "rpms.in.yaml has no rpms.lock.yaml: run scripts/rpm-lock.sh $DIR"
+# Every package-manager install, one command per line: continuation lines
+# joined, comments dropped, and each RUN split at &&, || and ;.
+installs=$(awk '
+  /^[[:space:]]*#/ { next }
+  { if (sub(/\\[[:space:]]*$/, "")) { buf = buf $0 " "; next }
+    line = buf $0; buf = ""; gsub(/&&|\|\||;/, "\n", line); print line }' "$CF" |
+  grep -E '(^|[[:space:]])(microdnf|dnf|yum)[[:space:]]+([^[:space:]]+[[:space:]]+)*install([[:space:]]|$)' || true)
+if [ -n "$installs" ]; then
+  [ -f "$LOCK" ] || err 27 "the Containerfile installs RPMs but there is no rpms.lock.yaml; the build has no network (ADR-003 decision 15)"
+  while IFS= read -r cmd; do
+    short=$(printf '%s' "$cmd" | sed -E 's/^.*(^|[[:space:]])((micro)?dnf|yum)[[:space:]]/\2 /' | cut -c1-80)
+    [[ "$cmd" == *"--setopt=reposdir=$REPOSDIR"* ]] ||
+      err 27 "'${short}…' must install from the prefetched repositories only: --setopt=reposdir=$REPOSDIR"
+    if [[ "$cmd" =~ --nogpgcheck|gpgcheck=(0|[Ff]alse|no) ]]; then
+      err 27 "'${short}…' turns off the signature check; every package must carry Red Hat's signature"
+    fi
+    [[ "$cmd" != *--enablerepo* ]] ||
+      err 27 "'${short}…' uses --enablerepo; only the prefetched repositories may be read"
+  done <<<"$installs"
+fi
+if [ -f "$LOCK" ]; then
+  if [[ "$base_image" =~ ^ubi([0-9]+)/ ]]; then
+    ubi=${BASH_REMATCH[1]}
+  else
+    ubi=
+    err 27 "an image with rpms.lock.yaml needs a UBI runtime base (ubi<N>/<name>), got '$base_image'"
+  fi
+  base="$base_registry/$base_image:$(sed -n 's/^ARG BASE_TAG=//p' "$CF" | head -n 1)"
+  locked=$(sed -n 's/^# base: //p' "$LOCK" | head -n 1)
+  if [ -z "$locked" ]; then
+    err 27 "rpms.lock.yaml does not record the base it was resolved against ('# base:'); run scripts/rpm-lock.sh $DIR"
+  elif [ "$locked" != "$base" ]; then
+    err 27 "rpms.lock.yaml was resolved against $locked, but the base is $base: run scripts/rpm-lock.sh $DIR"
+  fi
+  if ! LJSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$LOCK"); then
+    err 27 "could not read $LOCK as YAML"
+  else
+    lj() { printf '%s' "$LJSON" | jq -r "$1"; }
+    if [ "$(lj '.lockfileVersion')" != 1 ] || [ "$(lj '.lockfileVendor')" != redhat ]; then
+      err 27 "rpms.lock.yaml must be lockfileVersion 1, lockfileVendor redhat"
+    fi
+    [ "$(lj '[.arches[]?.arch] | join(",")')" = x86_64 ] ||
+      err 27 "rpms.lock.yaml must be for x86_64 only (ADR-002 rule 8), got '$(lj '[.arches[]?.arch] | join(",")')'"
+    [ "$(lj '[.arches[]?.packages[]?] | length')" -gt 0 ] ||
+      err 27 "rpms.lock.yaml locks no package"
+    prefix="https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi$ubi/"
+    while IFS=$'\t' read -r url checksum size; do
+      [ -z "$ubi" ] || [[ "$url" == "$prefix"* ]] ||
+        err 27 "$url is not from UBI $ubi's repositories ($prefix)"
+      [[ "$checksum" =~ ^sha256:[a-f0-9]{64}$ ]] || err 27 "$url: checksum must be sha256:<64 hex>, got '$checksum'"
+      [[ "$size" =~ ^[1-9][0-9]*$ ]] || err 27 "$url: size must be its size in bytes, got '$size'"
+    done < <(lj '.arches[]? | ((.packages // []) + (.source // []))[] | [.url // "", .checksum // "", (.size // "" | tostring)] | @tsv')
+  fi
+fi
+
+# rule 28: admission exception (ADR-002 rev 16, rule 1(c)). An upstream with
 # no release in the last 6 months is admitted only by an exception the owner
 # recorded: a reason, the owner, the date decided, and a review date at most
 # 6 months ahead, on which this rule fails until it is renewed or the image
@@ -493,26 +558,26 @@ if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   p_time=${BASH_REMATCH[1]}
   p_hash=${BASH_REMATCH[2]}
   [ "$p_hash" = "${commit:0:12}" ] ||
-    err 27 "upstream.version $version names commit $p_hash, but upstream.commit is ${commit:0:12}…"
+    err 28 "upstream.version $version names commit $p_hash, but upstream.commit is ${commit:0:12}…"
   [[ "$p_time" =~ ^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]$ ]] ||
-    err 27 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
+    err 28 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
   [ -n "$exception" ] ||
-    err 27 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+    err 28 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 fi
 if [ -n "$exception" ]; then
   ex() { printf '%s' "$exception" | jq -r "$1 // \"\" | tostring"; }
-  [ -n "$(ex .reason)" ] || err 27 "admission.exception needs a reason: why the image is needed although upstream does not release"
-  [ -n "$(ex .owner)" ] || err 27 "admission.exception needs an owner: the person who decided it"
-  [[ "$(ex .decided)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 27 "admission.exception needs decided, the date (YYYY-MM-DD) it was decided, got '$(ex .decided)'"
+  [ -n "$(ex .reason)" ] || err 28 "admission.exception needs a reason: why the image is needed although upstream does not release"
+  [ -n "$(ex .owner)" ] || err 28 "admission.exception needs an owner: the person who decided it"
+  [[ "$(ex .decided)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 28 "admission.exception needs decided, the date (YYYY-MM-DD) it was decided, got '$(ex .decided)'"
   e_review=$(ex .review)
   e_state=$(jq -rn --arg r "$e_review" --argjson now "${NOW:-$(date +%s)}" '
     (($r + "T23:59:59Z") | fromdateiso8601) as $end
     | if $end < $now then "passed" elif ($end - $now) > (184 * 86400) then "far" else "ok" end' 2>/dev/null) || e_state=unreadable
   case "$e_state" in
     ok) ;;
-    passed) err 27 "admission.exception review date $e_review has passed: the owner renews the exception with a new review date, or the image is retired (ADR-002 rule 1, Exit)" ;;
-    far) err 27 "admission.exception review $e_review is more than 6 months ahead" ;;
-    *) err 27 "admission.exception needs review, a date (YYYY-MM-DD) at most 6 months ahead, got '$e_review'" ;;
+    passed) err 28 "admission.exception review date $e_review has passed: the owner renews the exception with a new review date, or the image is retired (ADR-002 rule 1, Exit)" ;;
+    far) err 28 "admission.exception review $e_review is more than 6 months ahead" ;;
+    *) err 28 "admission.exception needs review, a date (YYYY-MM-DD) at most 6 months ahead, got '$e_review'" ;;
   esac
 fi
 

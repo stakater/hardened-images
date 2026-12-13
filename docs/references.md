@@ -350,7 +350,20 @@ Read on 2026-12-11. §11 (the Kubernetes image promoter) stays the reference for
 - **Not copied:** admission-time enforcement itself. This story decides what the list says; SA-9811 enforces it on a cluster.
 - **What we add:** one file that approves third-party artifacts by digest and own artifacts by signer; upstream chart archives and their licences beside the images; a check script that answers for all of them.
 
-## 27. Packaging an upstream that has no release (read 2026-12-13, story A.4, ADR-002 rev 16)
+## 27. UBI packages from a lockfile, installed offline (added 2026-12-12, story U.1, ADR-003 decision 15)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Konflux, "Prefetching dependencies", section "Enabling prefetch builds for `rpm`" (konflux-ci.dev/docs/building/prefetching-dependencies/) ✅ read 2026-12-12 | Commit an `rpms.in.yaml`; resolve it with `rpm-lockfile-prototype --image $BASE_IMAGE rpms.in.yaml` into `rpms.lock.yaml`; the lockfile omits RPMs already installed in the base image; Hermeto fetches the locked RPMs so the build installs them without the network | The two files, their names, and resolving against the runtime base by `--image` |
+| `konflux-ci/rpm-lockfile-prototype` v0.31.0 (commit `f00029d3`, README, `Containerfile`, `pyproject.toml`) ✅ read 2026-12-12 | `rpms.in.yaml` keys (`contentOrigin.repos`, `packages`, `arches`); copies the base image's rpmdb and resolves against it with DNF; no published image: its `Containerfile` installs `python3-dnf`, `skopeo`, `rpm`, git and the tool with pip on Fedora | The tool, at a pinned tag and commit, and its own recipe, on UBI 9 instead of Fedora, with Red Hat's RPMs for its Python dependencies |
+| Hermeto, "RPM" (hermetoproject.github.io/hermeto/latest/rpm/) ✅ read 2026-12-12 | Lockfile format v1 (`lockfileVendor: redhat`, `arches[].packages[]` with `url`, `repoid`, `checksum`, `size`); `fetch-deps` checks checksums and sizes; `inject-files` runs `createrepo_c` and writes `repos.d/hermeto.repo` with `file://` URLs; the build points DNF at those repositories with the network off; "the RPM backend is best-effort" | All of it; the build reads the repositories through `--setopt=reposdir` instead of mounting over `/etc/yum.repos.d`, because `docker build` has no volumes |
+| Red Hat Jira tickets on Konflux builds (issues.redhat.com, found by search 2026-12-12) ⚠️ not read in full | The RPM lockfile must be updated every time a parent image is updated | Rule 27: the lock records the base it was resolved against, and a base bump fails until it is regenerated |
+
+**Tried 2026-12-12:** the generator ran in `ubi9/ubi` and locked `jq` with its dependency `oniguruma` against `ubi9/ubi-minimal`; our pinned Hermeto prefetched them; `microdnf` installed both with `--network=none` and `gpgcheck = 1`.
+
+**What we add:** a check that every locked package comes from UBI's repositories of the base's major version, with a checksum; the lock's header names its base, so a stale lock fails `make verify`; the base-bump fix relocks.
+
+## 28. Packaging an upstream that has no release (read 2026-12-13, story A.4, ADR-002 rev 16)
 Every major distribution packages projects that never tag, or stopped tagging, and names the build after the commit and its date. We copy Go's form, because the images it is first used for are Go programs and because Go also defines the checks.
 
 | Source | What it does | What we copy |
@@ -366,10 +379,10 @@ Every major distribution packages projects that never tag, or stopped tagging, a
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
-- Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, the do-nothing-image control run through a chart value, and running the policy gate on both the plain and the patched render. Big Bang declares and enforces; none of the references checks these.
+- Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, and the do-nothing-image control run through a chart value. Big Bang declares and enforces; none of the references checks these. (Revision 2 of ADR-012 applies them in the product's own wrapper charts; the factory publishes none.)
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
-- The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§27).
+- The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§28).
 - A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.

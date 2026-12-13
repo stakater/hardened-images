@@ -408,6 +408,12 @@ release to use, see what it was put through, and check it myself.*
   registry, GitHub's attestations and Red Hat's catalogue; it lists exactly the
   images declared public, by GHCR digest; it says "certified" only where Red
   Hat lists the image; it is rebuilt after every publish and every day.
+- **Extension (approved by the owner 2026-12-13, Jira SA-10290):** each
+  release tag links to what changed in it against the previous release:
+  upstream, base digest, deviations and their CVEs, patches, exceptions and
+  the commits in between, from the release's labels and this repository's
+  history; a rebuild with no change to its inputs says so. Planning: the
+  "Extension" section of [s1-catalog-site](planning/s1-catalog-site.md).
 
 **Story N.1 — the team is told when an image is published** 🔨 *(approved 2026-11-28; planning: [n1-slack-notify](planning/n1-slack-notify.md))*
 *As a product team, I want a message in our channel when a new release of an
@@ -693,7 +699,7 @@ rest, not pulled from upstream.*
   runtime with Python); the sidecar's requirements as a lock with hashes
   (upstream's `containers/sidecar-requirements.txt` pins versions, ⚠️ hashes
   not checked); its native libraries (libpq, lz4, snappy) from UBI RPMs, which
-  needs the `rpm` fetcher or a base that has them; and a scanner that sees the
+  needs the `rpm` fetcher (story U.1) or a base that has them; and a scanner that sees the
   Python packages, which trivy and grype both read from a virtual
   environment (⚠️ not tried here).
 - **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically, passes
@@ -726,23 +732,48 @@ mirror, so that showback works without internet access.*
   signature verification on that cluster is either demonstrated or documented
   as a limitation (ADR-008 open question 2).
 
-**Story C.1 — the upstream Helm charts a product deploys are hardened, pinned and air-gap ready** 👍 *(raised by the owner 2026-12-10 and approved the same day: "start with cert-manager and CloudNativePG; first document thoroughly"; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md), Proposed; planning: [c1-hardened-charts](planning/c1-hardened-charts.md); prior art: `docs/references.md` §25)*
-*As a product team shipping to air-gapped OpenShift and vanilla Kubernetes, I want each upstream chart we deploy published by the factory with our approved image digests as its defaults, tested, signed and listed with its images, so that nothing in a deployment is pulled by tag or from the internet, and an install fails in our CI, not on a customer's cluster.*
-- **State, 2026-12-11:** documented only. Nothing is built: no script, no chart, no workflow. The next step is the plan's step 0, a spike on cert-manager.
-- **First charts:** cert-manager (upstream chart v1.21.3) and CloudNativePG (upstream chart 0.29.2, the one for operator 1.30.2), both SCO's, both read and rendered on 2026-12-11. The others whose images the factory builds (Crossplane, kcp, OpenBao, external-secrets) follow once the pipeline exists.
-- **Shape** (ADR-012): per chart, `charts/<name>/`: a wrapper chart whose one dependency is the unmodified upstream chart, pinned by version and checksum, with our values as its defaults (oc-mirror reads defaults only); a manifest, `chart.yaml`, that lists every override and patch with its reason; an explicit digest-only image list, checked against the render both ways and against the approved list, including images an operator starts at run time; the Kyverno CLI on the rendered chart (restricted pod security, read-only root, no tag-only image, no needless service-account token, no fixed UID), fail closed, exceptions recorded per chart; installed and upgraded on kind and then on OpenShift under `restricted-v2` with no route to the internet, with the images' own functional tests and a control; published as a cosign-signed OCI chart at `ghcr.io/stakater/hardened-charts/<name>`, version `<upstream chart version>-<n>`, its digest on `approved/charts.yaml`; image lists emitted for oc-mirror, Zarf, Hauler and imgpkg. No fork except as a recorded, dated exception.
+**Story C.1 — the upstream Helm charts a product deploys are hardened, pinned and air-gap ready** 👍 *(raised by the owner 2026-12-10 and approved the same day: "start with cert-manager and CloudNativePG; first document thoroughly"; **re-scoped by the owner on 2026-12-11**; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md), revision 2; planning: [c1-hardened-charts](planning/c1-hardened-charts.md); prior art: `docs/references.md` §25; Jira: epic SA-9801, SA-9804, SA-10146, SA-10161, SA-10231)*
+*As a product team shipping to air-gapped OpenShift and vanilla Kubernetes, I want each wrapper chart we already ship around an upstream chart to have approved image digests as its defaults, an explicit list of every image it can start, and checks and install tests in our CI, so that nothing in a deployment is pulled by tag or from the internet, and an install fails in our CI, not on a customer's cluster.*
+- **Re-scope, 2026-12-11:** the first shape (the factory builds and publishes a wrapper chart per upstream chart: `charts/<name>/`, `kind: chart`, `ghcr.io/stakater/hardened-charts/`, `approved/charts.yaml`) is withdrawn. SCO's charts already hold 23 wrapper charts over upstream charts, each with the upstream chart as a dependency by version and the product's defaults as values, none with image digests; a factory wrapper under those would be a wrapper of a wrapper, with every pin made twice. The hardening goes **into the product's wrappers, one pull request per chart**, and the factory publishes no charts. A factory-published chart stays possible only for an upstream chart no product wraps, or if hardened charts are ever offered outside a product: a later, separate decision.
+- **The factory supplies:** the images by approved digest, including ones a chart reveals that were never built; the approved list and `scripts/approved.sh check`; and the method as things the product's CI can call or copy: the upstream chart pinned by version and digest; every image an approved digest as the wrapper's **default** (oc-mirror reads defaults only); an explicit digest-only image list per chart, including images no render shows (hook, argument, started by an operator), as the `helm.sh/images` annotation; a ledger of every override with its reason; a fail-closed policy check on the rendered chart (Kyverno CLI: restricted pod security, read-only root, no tag-only image, no fixed UID); install and upgrade tests with no route to the internet on kind and OpenShift.
+- **State, 2026-12-11:** in the factory, Red Hat's PgBouncer is pinned (`PGBOUNCER_IMAGE`), on the approved list, and run by `images/cloudnative-pg`'s functional test (a Pooler: a query through it, a wrong password refused, PgBouncer's own pool count); `cert-manager-acmesolver` is being built. In the product, the cert-manager and CloudNativePG pull requests are being prepared. Not written: a check of a rendered chart's images against its list, and the policy check (the plan says what exists and what would need writing).
+- **Decided for the first two charts:** cert-manager's `startupapicheck` is off in the defaults (owner, 2026-12-11) and its ACME solver is built; CloudNativePG's PostgreSQL and PgBouncer are Red Hat's hardened images, set through the chart's `config.data.POSTGRES_IMAGE_NAME` and `config.data.PGBOUNCER_IMAGE_NAME`.
 - **Found while documenting** (details in the plan):
-  - cert-manager's chart names five images and the factory builds three. The ACME solver's reference is always handed to the controller and cannot be turned off; the start-up check is a hook that can.
+  - cert-manager's chart names five images and the factory built three. The ACME solver's reference is always handed to the controller and cannot be turned off; the start-up check is a hook that can.
   - CloudNativePG's chart has no digest value for the operator's image, sets a fixed UID that OpenShift's `restricted-v2` refuses, and the operator starts two images no render shows (PostgreSQL, and PgBouncer for each Pooler). The factory's own test of the image applies upstream's release manifest, so it has never installed this chart.
   - Not Red Hat chart certification: it refuses charts that ship CRDs, which both do. Images stay certified one by one.
-- **Open questions for the owner** (ADR-012, "Open questions"): build the ACME solver image; the start-up check off by default; PgBouncer; which PostgreSQL the chart names; whether a product's values may move under the chart's name (the cost of a wrapper) or the chart is repackaged instead; the registry path and each chart's visibility; renaming the repository; how products install charts. And three for Red Hat, to be recorded with their answer.
-- **Done:** both charts are published at `ghcr.io/stakater/hardened-charts/`, by digest, signed, with a test-result attestation, and on `approved/charts.yaml`; each one's default render names only approved digests and passes the policy gate with every exception recorded; each has a passing kind run and a passing OpenShift run in the test history; each chart's pull-request pipeline has been seen to fail on a tag-only image, an unapproved digest, a writable root file system and a do-nothing image; the image lists are emitted and each has been used once with its tool; and a pin pull request exists in the product.
+  - A chart has a licence of its own. Of the upstream charts SCO wraps, most are Apache-2.0, MIT or BSD; OpenBao's and Vault's charts are MPL-2.0, Vault itself is BUSL, Schema Registry is under the Confluent Community License and its chart repository is no longer public, and two charts could not be identified from here (`docs/licences.md`, "Helm charts").
+- **Open questions for the owner** (ADR-012, "Open questions"): confirm Red Hat's PgBouncer in place of the build asked for on 2026-12-11 (ADR-002 rule 1(a) says not to build what Red Hat ships); which PostgreSQL SCO ships; what moves a wrapper's default when an image is republished; how the product's CI gets the factory's checks; the chart licences that need sign-off. And three for Red Hat, to be recorded with their answer.
+- **Done:** for cert-manager and CloudNativePG, the product's wrapper names only approved digests in its default render (the solver, PostgreSQL and PgBouncer included), carries its image list and its ledger, has an install and upgrade test with no route to the internet in its CI, and its pull request is merged there; in the factory, `cert-manager-acmesolver` is published and approved, and the Pooler cases have a passing kind run and a passing OpenShift run in the test history.
+
+**Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §27)*
+*As the factory team, I want an image to install UBI packages from a lockfile
+that Hermeto prefetches, with the network off in the build, so that an image
+which needs a package its base lacks (Argo CD's git and ssh, the barman-cloud
+sidecar's native libraries) can be built here without giving up ADR-003.*
+- **Why:** ADR-003 decision 5 names Hermeto's `rpm` fetcher with an
+  `rpms.lock.yaml` as the way, and nothing uses it yet. Argo CD (story B, Jira
+  SA-10278) needs `git-core`, `openssh-clients` and `git-lfs`, all in UBI 9's
+  repositories (a spike installed them into `ubi9/ubi-minimal`); story Y.1
+  needs libpq, lz4 and snappy.
+- **Shape:** `images/<name>/rpms.in.yaml` (packages, UBI repositories) and
+  `rpms.lock.yaml`, written by `scripts/rpm-lock.sh` with Konflux's
+  `rpm-lockfile-prototype` against the image's runtime base;
+  `scripts/prefetch.sh` adds the `rpm` fetcher; the runtime stage installs
+  with `microdnf` from the prefetched repositories only; check-image rule 27;
+  `scripts/bump-base.sh` relocks.
+- **Done:** the rule 27 cases and the `rpm-lock.sh` and `bump-base.sh` cases
+  pass in `make verify`; `make test-hermetic` (run by every pull request)
+  prefetches a fixture's locked UBI package, installs it with the network
+  off, shows it in the dependency SBOM, and shows that the same build without
+  the prefetched repository fails; ADR-003 revision 12 accepted. Not done
+  here: the Argo CD image (story B).
 
 **Story A.4 — admit upstreams that do not release, by a recorded exception** 👍 *(approved by the owner 2026-12-13: "we use them regularly and need all 3"; decision: ADR-002 revision 16, rule 1(c); Jira SA-10292, SA-10293, SA-10294)*
 *As a product team that runs an upstream which no longer cuts releases, I want the factory to admit it by an exception the owner records and reviews, and to pin it at a default-branch commit when it has no release at all, so that we can ship it rebuilt and patched instead of pulling an unpatched upstream image by tag.*
-- **Shape:** `admission.exception` in `image.yaml` (reason, owner, decided, review at most 6 months ahead), checked by `check-image.sh` rule 27; an untagged upstream's `upstream.version` is its Go pseudo-version, and `fetch-source.sh` checks the commit's time and that it is on the default branch.
-- **First images:** patch-operator (SA-10292) and rbac-permissions-operator (SA-10294), each in its own pull request. nfs-server-provisioner (SA-10293) is admitted by the same rule, but its image needs NFS-Ganesha, a C daemon, and waits for UBI packages in the build (SA-10277).
-- **Done:** rule 27 and the fetch check pass their unit cases, red first; ADR-002 revision 16 is merged; patch-operator and rbac-permissions-operator each pass their pull request's pipeline with a functional test and carry an exception.
+- **Shape:** `admission.exception` in `image.yaml` (reason, owner, decided, review at most 6 months ahead), checked by `check-image.sh` rule 28; an untagged upstream's `upstream.version` is its Go pseudo-version, and `fetch-source.sh` checks the commit's time and that it is on the default branch.
+- **First images:** patch-operator (SA-10292) and rbac-permissions-operator (SA-10294), each in its own pull request. nfs-server-provisioner (SA-10293) is admitted by the same rule; its image is a later pull request. It needs NFS-Ganesha, a C daemon. Story U.1 (SA-10277) installs UBI packages, but ⚠️ UBI 9's repositories carry no `nfs-ganesha*` package (`dnf list` in `ubi9/ubi`, 2026-12-13: BaseOS, AppStream and CodeReady Builder), so it is built from source (ADR-003 decision 14) with only its library dependencies from UBI, or a decision is needed first.
+- **Done:** rule 28 and the fetch check pass their unit cases, red first; ADR-002 revision 16 is merged; patch-operator and rbac-permissions-operator each pass their pull request's pipeline with a functional test and carry an exception.
 
 ## Backlog (one line each, all 📝 Draft)
 

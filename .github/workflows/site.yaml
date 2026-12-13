@@ -95,6 +95,8 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+          # The whole history: each release's view compares the commits that built it and the one before.
+          fetch-depth: 0
       - name: Generate the site
         env:
           GH_TOKEN: ${{ github.token }}

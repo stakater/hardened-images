@@ -1,0 +1,16 @@
+# A UBI package installed from Hermeto's rpm prefetch with the network off
+# (ADR-003 decision 15, story U.1). Built by scripts/test-hermetic.sh, never
+# shipped. The base has no Renovate comment on purpose: rpms.lock.yaml was
+# resolved against this digest; to move it, change it and run
+# scripts/rpm-lock.sh tests/fixtures/rpm.
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d jq && \
+    microdnf clean all
+RUN rpm -q jq oniguruma && jq --version

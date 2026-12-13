@@ -339,19 +339,71 @@ function tagsTab(image) {
     const rows = image.releases.filter((r) => q === "" || r.tag.toLowerCase().includes(q) || r.digest.includes(q));
     note.hidden = rows.length > 0;
     tbody.replaceChildren(...rows.map((r) => el("tr", {},
-      el("td", { class: "mono nowrap" }, r.tag),
+      el("td", { class: "mono nowrap" }, el("a", { href: "#release-" + r.tag, "aria-label": "What changed in " + r.tag }, r.tag)),
       el("td", {}, el("span", { class: "mono wrap-any" }, r.digest), " ", copyButton(image.repository + "@" + r.digest, "Copy the reference of " + r.tag, true)),
       el("td", {}, r.provenance === "verified" ? ok("Verified") : r.provenance === "none" ? el("span", { class: "bad" }, "Not signed") : el("span", { class: "quiet" }, "Could not be read")))));
   }
   draw("");
   return [el("section", { class: "card" },
     el("h2", {}, "Tags"),
-    para("A tag is the upstream version, a dash, and our release number. The number goes up each time we rebuild the same upstream version, and starts again at 1 with a new one. A release is never changed or removed. One without verified provenance was pushed but not signed; use a newer one."),
+    para("A tag is the upstream version, a dash, and our release number. The number goes up each time we rebuild the same upstream version, and starts again at 1 with a new one. A release is never changed or removed. One without verified provenance was pushed but not signed; use a newer one. Select a tag to see what changed in it against the release before."),
     image.releases.length === 0 ? para("No release could be read from the registry.") : [
       el("div", { class: "search" }, el("label", { for: "tag-q" }, "Search tags"), el("input", { id: "tag-q", type: "search", placeholder: "Tag or digest", oninput: (e) => draw(e.target.value.trim().toLowerCase()) })),
       el("div", { class: "table-box" }, el("table", {}, el("thead", {}, el("tr", {}, ["Release", "Digest", "Build provenance"].map((h) => el("th", { scope: "col" }, h)))), tbody)),
       note,
     ])];
+}
+
+// What changed in one release against the one before it (S.1 extension), from
+// details.changes (scripts/site-data.sh): the release's labels and the
+// repository's history between the commits that built the two. Nothing here is
+// inferred: what could not be read says so.
+function releaseView(image, details, data, tag) {
+  const back = el("a", { href: "#tags" }, "All releases");
+  const c = ((details && details.changes) || []).find((x) => x.tag === tag);
+  if (!c) return [el("section", { class: "card" }, el("h2", { id: "release-title", tabindex: "-1" }, "Release " + tag), para("This release is not in the data the site was generated from."), back)];
+  const commitLink = (sha) => el("a", { href: data.source + "/commit/" + sha, class: "mono" }, sha.slice(0, 12));
+  const fact = (name, value) => value === null || value === undefined ? null : el("div", {}, el("dt", {}, name), el("dd", {}, value));
+  const l = c.labels || {};
+  const d = c.diff;
+  const list = (title, items, mono) => items && items.length ? el("li", {}, title + ": ", items.map((x, i) => [i ? ", " : "", el("span", { class: mono ? "mono" : null }, x)])) : null;
+  const unread = (title, items) => items === null ? el("li", { class: "quiet" }, title + ": could not be read at one of the two commits.") : null;
+  const changes = d ? [
+    d.upstream ? el("li", {}, "Upstream: " + (d.upstream.from.version || "unknown") + " → " + (d.upstream.to.version || "unknown") + " (commit " + (d.upstream.from.commit || "unknown").slice(0, 12) + " → " + (d.upstream.to.commit || "unknown").slice(0, 12) + ")") : null,
+    d.base ? el("li", {}, "Base image " + (l.baseName || "") + ": ", el("span", { class: "mono wrap-any" }, (d.base.from || "unknown") + " → " + (d.base.to || "unknown"))) : null,
+    list("Vulnerabilities fixed by a new deviation", d.fixesAdded, true), list("Deviation fixes dropped", d.fixesRemoved, true),
+    list("Dependency bumps added", d.bumpsAdded), list("Dependency bumps dropped", d.bumpsRemoved),
+    unread("Deviations", d.fixesAdded),
+    d.patches.length ? el("li", {}, "Patches: ", d.patches.map((p, i) => [i ? ", " : "", p.status + " ", el("span", { class: "mono" }, p.file.split("/").pop())])) : null,
+    list("CVE exceptions added", d.exceptionsAdded, true), list("CVE exceptions removed", d.exceptionsRemoved, true),
+    unread("CVE exceptions", d.exceptionsAdded),
+  ].filter(Boolean) : [];
+  const provenance = c.provenance === "verified" ? ok("Verified")
+    : c.provenance === "none" ? el("span", { class: "bad" }, "No verified build provenance was found for this digest")
+      : el("span", { class: "quiet" }, "Could not be read");
+  return [el("section", { class: "card" },
+    el("h2", { id: "release-title", tabindex: "-1" }, "Release " + c.tag),
+    el("p", {}, back),
+    el("dl", { class: "facts two" },
+      fact("Digest", el("span", { class: "mono wrap-any" }, c.digest)),
+      fact("Compared with", c.previous ? el("a", { href: "#release-" + c.previous, class: "mono" }, c.previous) : "–"),
+      fact("Built from", l.revision ? commitLink(l.revision) : "Unknown: no revision label"),
+      fact("Upstream", l.upstreamVersion ? l.upstreamVersion + (l.upstreamCommit ? " at " + l.upstreamCommit.slice(0, 12) : "") : "Unknown"),
+      fact("Base image digest", l.baseDigest ? el("span", { class: "mono wrap-any" }, l.baseDigest) : "Unknown"),
+      fact("Build provenance", provenance),
+      fact("Publish run", c.publishRun ? el("a", { href: c.publishRun }, "The run that published it") : el("span", { class: "quiet" }, image.tests && image.tests.status === "unknown" ? "Unknown: the test history could not be read" : "None recorded in the test history the site reads (the last 90 days)")))),
+  el("section", { class: "card" },
+    el("h2", {}, c.previous ? "What changed since " + c.previous : "What changed"),
+    c.status === "first" ? para(c.why)
+      : c.status !== "compared" ? para("What changed could not be worked out. " + c.why)
+        : !d.inputsChanged ? [el("p", {}, ok("Rebuilt, no change to the image's inputs.")), para("Nothing changed between the two commits in: " + d.paths.join(", ") + ".")]
+          : [changes.length ? el("ul", { class: "dots" }, changes) : para("No change to the upstream version, the base image, the deviations, the patches or the CVE exceptions."),
+            el("p", { class: "soft" }, "Files changed in the image's inputs: ", d.files.map((f, i) => [i ? ", " : "", el("span", { class: "mono" }, f)])),
+            el("h3", {}, "Commits on main in between"),
+            d.commits.length ? el("ul", { class: "dots" }, d.commits.map((m) => el("li", {}, commitLink(m.sha), " ", m.title,
+              m.pr ? [" (", el("a", { href: data.source + "/pull/" + m.pr }, "#" + m.pr), ")"] : null)))
+              : para("None on main's first-parent history."),
+            el("p", {}, el("a", { href: d.compare }, "Compare the two commits on GitHub"))])];
 }
 
 function sbomTab(image, details) {
@@ -613,7 +665,9 @@ function renderImage(data, details, name, root, foot, crumb) {
   const panel = el("div", { class: "stack", role: "tabpanel", id: "panel", tabindex: "0" });
   const tablist = el("div", { class: "tabs", role: "tablist", "aria-label": "Sections of this image" });
   function show(id, focus) {
-    const current = tabs.find(([key]) => key === id) || tabs[0];
+    // #release-<tag>: one release's changes, shown under the Tags tab.
+    const release = id.startsWith("release-") ? decodeURIComponent(id.slice("release-".length)) : null;
+    const current = release !== null ? tabs.find(([key]) => key === "tags") : tabs.find(([key]) => key === id) || tabs[0];
     const go = (key) => { history.replaceState(null, "", "#" + key); show(key, true); };
     tablist.replaceChildren(...tabs.map(([key, label], i) => el("button", {
       type: "button", role: "tab", id: "tab-" + key, "aria-selected": String(key === current[0]), "aria-controls": "panel",
@@ -625,8 +679,9 @@ function renderImage(data, details, name, root, foot, crumb) {
       },
     }, label)));
     panel.setAttribute("aria-labelledby", "tab-" + current[0]);
-    panel.replaceChildren(...current[2]().flat(Infinity).filter(Boolean));
-    if (focus) document.getElementById("tab-" + current[0]).focus();
+    panel.replaceChildren(...(release !== null ? releaseView(image, details, data, release) : current[2]()).flat(Infinity).filter(Boolean));
+    if (release !== null && location.hash) document.getElementById("release-title").focus();
+    else if (focus) document.getElementById("tab-" + current[0]).focus();
   }
   const fromHash = () => (location.hash || "#overview").slice(1);
 
