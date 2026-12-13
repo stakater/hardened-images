@@ -4391,6 +4391,107 @@ expect_pass "site: 'Scan it yourself' gives both of the gate's commands" \
 expect_pass "site: the pages say how the two scanners' results are put together" \
   bash -c "grep -q 'if either scanner says a fix exists' site/app.js && grep -q 'the higher of the two severities' site/app.js"
 
+# What changed in each release (S.1 extension, Jira SA-10290). A fixture git
+# repository holds one image, and a stub engine answers crane with six
+# releases whose labels name its commits: -1 at c1; -2 at c2 (only the base
+# digest changed); -3 at c3 (an unrelated file changed: no input changed); -4 at
+# the merge of pull request 14 (a deviation, its patch and an exception added);
+# -5 at a commit that is not in the history; -6 without a revision label.
+# Nothing is signed (gh fails), and the test history records a publish of -4.
+SR="$TMP/site-releases"
+mkdir -p "$SR/repo/images/rel" "$SR/stacks" "$SR/bin" "$SR/out" "$SR/history/runs/rel/p"
+echo '[]' >"$SR/external.json"
+sr_git() { git -C "$SR/repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
+sed "s/^name: image-good/name: rel/" "$FIX/image-good/image.yaml" >"$SR/repo/images/rel/image.yaml"
+printf 'staging:\n  visibility: public\n' >>"$SR/repo/images/rel/image.yaml"
+cp "$FIX/image-good/Containerfile" "$SR/repo/images/rel/Containerfile"
+sr_git init -q -b main
+sr_git add -A && sr_git commit -q -m "rel: add the image (#11)"
+sr_c1=$(sr_git rev-parse HEAD)
+sed 's/^ARG BASE_TAG=latest@sha256:0123/ARG BASE_TAG=latest@sha256:4567/' "$FIX/image-good/Containerfile" >"$SR/repo/images/rel/Containerfile"
+sr_git commit -q -am "rel: bump the UBI base (#12)"
+sr_c2=$(sr_git rev-parse HEAD)
+echo unrelated >"$SR/repo/README.md"
+sr_git add -A && sr_git commit -q -m "docs: an unrelated change (#13)"
+sr_c3=$(sr_git rev-parse HEAD)
+sr_git checkout -q -b fix
+mkdir -p "$SR/repo/images/rel/patches"
+echo 'a patch' >"$SR/repo/images/rel/patches/0001-bump.patch"
+printf 'deviations:\n  - patch: patches/0001-bump.patch\n    reason: a fix\n    fixes: [CVE-2026-1111]\n    bumps:\n      - golang.org/x/net v1 -> v2\n    upstreamPR: none yet\n' >>"$SR/repo/images/rel/image.yaml"
+echo '{"statements":[{"vulnerability":{"name":"CVE-2026-2222"},"status":"affected"},{"vulnerability":{"name":"CVE-2026-3333"},"status":"fixed"}]}' >"$SR/repo/images/rel/vex.openvex.json"
+sr_git add -A && sr_git commit -q -m "rel: fix CVE-2026-1111"
+sr_git checkout -q main
+sr_git merge -q --no-ff fix -m "Merge pull request #14 from stakater/fix/rel" -m "rel: fix CVE-2026-1111, except CVE-2026-2222"
+sr_c4=$(sr_git rev-parse HEAD)
+sr_base1=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+sr_base2=sha256:4567456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+sr_labels() { # <n> <revision or ""> <base digest>
+  jq -cn --arg r "$2" --arg b "$3" '{config: {Labels: ({"com.stakater.upstream.version": "v1.2.3", "com.stakater.upstream.commit": "0123456789abcdef0123456789abcdef01234567",
+    "org.opencontainers.image.base.name": "registry.access.redhat.com/ubi9/ubi-minimal:latest", "org.opencontainers.image.base.digest": $b}
+    + (if $r == "" then {} else {"org.opencontainers.image.revision": $r} end))}}' >"$SR/config-$1.json"
+}
+sr_labels 1 "$sr_c1" "$sr_base1"
+sr_labels 2 "$sr_c2" "$sr_base2"
+sr_labels 3 "$sr_c3" "$sr_base2"
+sr_labels 4 "$sr_c4" "$sr_base2"
+sr_labels 5 ffffffffffffffffffffffffffffffffffffffff "$sr_base2"
+sr_labels 6 "" "$sr_base2"
+now=$(date +%s)
+printf '{"timestamp":%s,"image":"rel","trigger":"publish","ref":"ghcr.io/stakater/ubi/rel@sha256:%064d","tag":"v1.2.3-4","url":"https://github.com/stakater/hardened-images/actions/runs/4"}' $((now - 7200)) 4 >"$SR/history/runs/rel/p/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 7000)) >"$SR/history/runs/rel/p/finished.json"
+cat >"$SR/engine" <<'STUB'
+#!/usr/bin/env bash
+# run --rm [options] <tool image> <arguments>: crane answers six releases; every other tool fails.
+here=$(dirname "$0")
+all="$*"
+case "$all" in
+  *"/crane:"*" ls "*) printf 'v1.2.3-%s\n' 1 2 3 4 5 6 ;;
+  *"/crane:"*" digest "*) printf 'sha256:%064d\n' "${all##*-}" ;;
+  *"/crane:"*" config "*) n=$(printf '%s' "${all##*:}" | sed 's/^0*//') && cat "$here/config-$n.json" ;;
+  *"/yq:"*) exec "$SR_REAL_ENGINE" "$@" ;; # image.yaml is read with the real yq
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 1\n' >"$SR/bin/gh"
+chmod +x "$SR/engine" "$SR/bin/gh"
+sr_real=${ENGINE:-docker}
+sr_data() {
+  PATH="$SR/bin:$PATH" SR_REAL_ENGINE="$sr_real" ENGINE="$SR/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SR/history" \
+    SITE_TRIVY_CACHE="$SR/tc" SITE_GRYPE_CACHE="$SR/gc" SITE_GIT_DIR="$SR/repo" \
+    SITE_IMAGES_DIR="$SR/repo/images" SITE_STACKS_DIR="$SR/stacks" SITE_EXTERNAL="$SR/external.json" scripts/site-data.sh "$SR/out"
+}
+src() { jq -e --arg tag "$1" ".changes[] | select(.tag == \$tag) | $2" "$SR/out/details/rel.json" >/dev/null; } # src <tag> <filter>
+expect_pass "site-data releases: writes the details with a stub registry and a fixture history" sr_data
+expect_pass "site-data releases: one record per release, newest first, each naming the one before" \
+  bash -c "jq -e '[.changes[] | [.tag, .previous]] == [[\"v1.2.3-6\",\"v1.2.3-5\"],[\"v1.2.3-5\",\"v1.2.3-4\"],[\"v1.2.3-4\",\"v1.2.3-3\"],[\"v1.2.3-3\",\"v1.2.3-2\"],[\"v1.2.3-2\",\"v1.2.3-1\"],[\"v1.2.3-1\",null]]' '$SR/out/details/rel.json' >/dev/null"
+expect_pass "site-data releases: a release whose inputs differ only in the base digest shows exactly that change, and its commit" \
+  src v1.2.3-2 ".status == \"compared\" and .diff.inputsChanged == true and .diff.base == {from: \"$sr_base1\", to: \"$sr_base2\"} and .diff.upstream == null
+    and .diff.files == [\"images/rel/Containerfile\"] and .diff.fixesAdded == [] and .diff.patches == [] and .diff.exceptionsAdded == []
+    and (.diff.commits | length == 1) and .diff.commits[0].title == \"rel: bump the UBI base (#12)\" and .diff.commits[0].pr == 12"
+expect_pass "site-data releases: a rebuild with no change to the image's inputs says so, with no commits and no changes" \
+  src v1.2.3-3 '.status == "compared" and .diff.inputsChanged == false and .diff.files == [] and .diff.commits == [] and .diff.base == null and (.diff.paths | index("tools.env") != null)'
+expect_pass "site-data releases: an added deviation shows its CVE, its bump, its patch and its exception, and the pull request" \
+  src v1.2.3-4 '.diff.fixesAdded == ["CVE-2026-1111"] and .diff.fixesRemoved == [] and .diff.bumpsAdded == ["golang.org/x/net v1 -> v2"]
+    and .diff.patches == [{status: "added", file: "images/rel/patches/0001-bump.patch"}] and .diff.exceptionsAdded == ["CVE-2026-2222"] and .diff.exceptionsRemoved == []
+    and (.diff.commits | length == 1) and .diff.commits[0].pr == 14 and .diff.commits[0].title == "rel: fix CVE-2026-1111, except CVE-2026-2222"
+    and (.diff.compare | endswith("/compare/'"$sr_c3...$sr_c4"'"))'
+expect_pass "site-data releases: the publish run recorded for a digest is linked; none is invented for the others" \
+  bash -c "jq -e '[.changes[] | .publishRun] == [null, null, \"https://github.com/stakater/hardened-images/actions/runs/4\", null, null, null]' '$SR/out/details/rel.json' >/dev/null"
+expect_pass "site-data releases: an unsigned release says its provenance was not found, never verified" \
+  bash -c "jq -e 'all(.changes[]; .provenance == \"none\")' '$SR/out/details/rel.json' >/dev/null"
+expect_pass "site-data releases: a commit not in the history is unknown, never no change" \
+  src v1.2.3-5 '.status == "unknown" and .diff == null and (.why | test("not in this repository"))'
+expect_pass "site-data releases: a release without a revision label is unknown, never no change" \
+  src v1.2.3-6 '.status == "unknown" and .diff == null and (.why | test("revision label"))'
+expect_pass "site-data releases: the oldest release listed has nothing to compare with" \
+  src v1.2.3-1 '.status == "first" and .diff == null and .labels.revision == "'"$sr_c1"'"'
+expect_pass "site-data releases: the catalogue's releases stay small, without labels" \
+  bash -c "jq -e '.images[0].releases | length == 6 and all(has(\"labels\") | not)' '$SR/out/catalog.json' >/dev/null"
+expect_pass "site: each release tag links to its own view, which says when nothing changed" \
+  bash -c "grep -q '\"#release-\" + ' site/app.js && grep -q 'Rebuilt, no change to the image' site/app.js"
+expect_pass "workflows: the site checks out the whole history, so it can read what changed between releases" \
+  bash -c "grep -A5 'stakater/actions/checkout' .github/workflows/site.yaml | grep -q 'fetch-depth: 0'"
+
 # ------------------------------------------------- platform-info.sh
 # What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
 PI="$TMP/platform"
