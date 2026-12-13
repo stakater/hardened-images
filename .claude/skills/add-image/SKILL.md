@@ -19,7 +19,7 @@ report; do not scaffold.
 |---|---|
 | (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog. An image licensed only as part of another Red Hat product does not count |
 | (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires |
-| (c) Upstream is maintained | A release in the last 6 months |
+| (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 28). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
 | (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers` |
 
 Also confirm upstream commits a lockfile (`go.sum` for Go). Without one the
@@ -46,6 +46,19 @@ scripts/new-image.sh <name> <owner/repo> <tag> [go|rust]
 
 It resolves the tag to its commit and writes `images/<name>/image.yaml` and
 `images/<name>/Containerfile` from `scripts/templates/go/`.
+
+An upstream with no release (ADR-002 rev 16): scaffold with any existing tag
+or a placeholder, then set `upstream.version` and both `ARG UPSTREAM_VERSION`
+to the commit's Go pseudo-version and `upstream.commit` to the commit:
+
+```
+git -C <clone> fetch origin <default branch> && c=$(git -C <clone> rev-parse FETCH_HEAD)
+echo "v0.0.0-$(TZ=UTC git -C <clone> log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$c")-${c:0:12}"
+```
+
+Use `datasource=git-refs depName=<repo URL>` in the renovate comment; Renovate
+leaves pseudo-versions alone (`renovate.json`), so a newer commit is a change
+made by hand.
 
 ## 3. Fill in every TODO
 

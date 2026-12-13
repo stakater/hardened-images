@@ -112,6 +112,12 @@
       "automerge": false
     },
     {
+      "description": "An upstream with no release is pinned by Go pseudo-version (ADR-002 rev 16). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
+      "matchManagers": ["custom.regex"],
+      "matchCurrentValue": "/^v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}$/",
+      "enabled": false
+    },
+    {
       "description": "Upstream bumps need a human: check go.mod Go version, licence, NOTICE changes",
       "matchDatasources": ["github-tags", "github-releases"],
       "automerge": false
