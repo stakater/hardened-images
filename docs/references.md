@@ -374,6 +374,17 @@ Every major distribution packages projects that never tag, or stopped tagging, a
 | Alpine, APKBUILD reference, `pkgver` suffixes ⚠️ from memory: the wiki answered 403 to an automated fetch on 2026-12-13 | `_git<yyyymmdd>` as a version suffix, for example `0_git20231211` | Corroboration only. Verify the same way |
 
 - **What we add:** the admission exception itself. Distributions package whatever their maintainers choose and have no "maintained" rule to except. The exception's fields (reason, owner, decided, review) are copied from our own waivers (`test.functionalWaiver`, VEX `x-stakater-expires`), with the window of rule 1(c), 6 months.
+## 29. Java (Maven), aligned to Red Hat's from-source builds (added 2026-12-13, story L.3, ADR-003 decision 16)
+
+| Source | What it says or does | What we copy |
+|---|---|---|
+| Red Hat's public Maven repository, `https://maven.repository.redhat.com/ga` ✅ read 2026-12-13 (no login) | `org.keycloak:keycloak-parent:26.6.9.redhat-00002` (lastUpdated 2026-12-07) and the other module POMs and `-sources.jar`s of Red Hat's build; `com.redhat.quarkus.platform:quarkus-bom:3.33.4.SP3-redhat-00001` (2,283 managed artifacts, 1,274 Red Hat builds) | The dependency versions Red Hat built, as a generated patch (`scripts/maven-align.sh`); never `keycloak-quarkus-dist` or any `keycloak-*` jar |
+| Keycloak tag `26.6.9-redhat2` (`e5e003e1`) against Red Hat's `keycloak-services-26.6.9.redhat-00002-sources.jar` ✅ compared 2026-12-13 | 1,512 of 1,513 `.java` files identical; the other is annotation-processor output | The tag we build |
+| release-engineering/pom-manipulation-ext (PME), main at 2026-12-09, Apache-2.0 ✅ read 2026-12-13 | Red Hat's alignment tool: rewrites versions, adds managed entries, can align against a published BOM (`-DdependencyManagement=G:A:V`, `DependencyState.java:115`) | What an alignment is made of (versions, the BOM, added managed entries). We do not run PME; our generator takes its output from Red Hat's published POM |
+| chains-project/maven-lockfile v5.19.2 (commit `7ae3711f`), README and `RemoteChecksumCalculator.java` ✅ read 2026-12-13 | One `lockfile.json` per module; `-Dreduced=false` for tools that prefetch; an empty `resolved` when no repository answers | The generator and its flags; we refuse empty URLs instead of editing them |
+| Hermeto 0.64.0 `x-maven` (experimental), code in our pinned image ✅ read 2026-12-07 | Reads `lockfile.json`, downloads each `resolved` URL with its checksum and the POM beside each jar, writes an offline `settings.xml` | The prefetch |
+
+**Gap (ADR-002 rule 7):** no public reference builds a Red Hat-aligned Java project offline outside Red Hat's own PNC. ADR-003 decision 16 names it as a risk.
 
 ## Gaps: decisions with no reference (flagged as risk)
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.

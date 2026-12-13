@@ -492,21 +492,52 @@ on Central and were built from `26.6.9` (`db172a93`), without the SAML fix.
 The build must never resolve them. The draft Containerfile's deletion of
 `org/keycloak` from the prefetched repository stays.
 
-### Unchanged by the choice, and still to do
+### The owner's decisions (2026-12-13), and what was built
 
-- Generating the lockfile in CI (a manual `workflow_dispatch` workflow using
-  only `stakater/actions`). A dispatchable workflow must be on `main` first,
-  so its PR merges before the first run. Red Hat GA first, then Central;
-  `-Dreduced=false`. The generator fails if any `resolved` or `checksum` is
-  empty, and never edits a lockfile by hand. Whether `maven-site-plugin`'s
-  tree still has empty URLs without throttling is answered by the first run.
-  If it does, the options are maven-lockfile's `checksumMode=local` or a
-  fix offered upstream.
-- The fetch-source rule for `pom.xml` (version-only, then B's two cases if
-  chosen) and `lockfile.json`, red first in `tests/run.sh`.
-- Licences: the Red Hat-built artifacts are Red Hat's builds of the same
-  open-source projects under their upstream licences. ⚠️ Not read per
-  artifact.
+- **Option B.** SA-10100's rule is widened exactly as B describes. ADR-003
+  revision 13, decision 16, records it; revision 12 is archived.
+- **Red Hat's 26.6 stream is followed.** The Out-of-scope line is reversed
+  below.
+- **No Maven cache or proxy.** Lockfiles are generated in CI. The first run
+  measures generation time and any throttling (below).
+
+Built (PR #419, on top of the workflow PR #423):
+- `scripts/maven-align.sh images/keycloak` writes
+  `patches/0001-align-to-red-hat-builds.patch` from Red Hat's POMs, then runs
+  fetch-source on the image as a self-check. On 2026-12-13 it compared 138
+  POMs with Red Hat's `26.6.9.redhat-00002` and changed 8, adding 119 lines
+  and removing 67. The root POM's changes:
+  - 55 version values;
+  - the Quarkus BOM groupId;
+  - the 10 managed dependencies Red Hat added.
+- `fetch-source.sh` checks every `pom.xml` patch: version values, and only
+  for a `kind: alignment` deviation, the BOM move and added managed
+  dependencies that match Red Hat's `alignedTo` POM.
+- `check-image.sh` changes:
+  - rule 12 accepts `kind: alignment` with a Red Hat `alignedTo`;
+  - rule 24 accepts a sha512 check of the prefetched npm tarball, because at
+    `26.6.9-redhat2` upstream pins pnpm **10.14.0 with its sha512**, which
+    equals the npm registry's tarball integrity (checked 2026-12-13). The
+    pnpm exception of ADR-003 rev 10 is therefore not needed here.
+- `images/keycloak` at `26.6.9-redhat2`, `staging.visibility: public`
+  (owner), consumer SCO, componentId TODO. It has no Maven lockfiles yet, so
+  its image build fails until they are committed.
+
+### Lockfile generation (CI)
+
+Not yet run: the workflow must be on `main` before it can be dispatched
+(PR #423), then:
+`gh workflow run maven-lockfile.yaml --ref feat/l3-keycloak-redhat-aligned -f image=keycloak`.
+Record here from its `summary.txt`:
+- the generation time;
+- the lockfile count and sizes;
+- URLs per host (Red Hat or Central);
+- whether Central throttled the run;
+- whether any URL was empty.
+
+Licences: the Red Hat-built artifacts are Red Hat's builds of the same
+open-source projects, under their upstream licences. ⚠️ Not read per
+artifact.
 
 ## Checks (red first)
 
@@ -564,9 +595,14 @@ The build must never resolve them. The draft Containerfile's deletion of
   digest. That is SCO's change, tracked from SA-10081.
 - ubi-micro plus the JDK RPM via Hermeto's `rpm` fetcher, to match RHBK's
   44-RPM footprint: a follow-up story (the first `rpm` prefetch in the factory).
-- Following RHBK's even-minor streams (26.4, 26.6). We follow upstream's latest
-  release, because upstream fixes only its latest minor ⚠️ (Keycloak's support
-  policy, not re-read).
+- ~~Following RHBK's even-minor streams (26.4, 26.6).~~ **Reversed by the
+  owner, 2026-12-13: we follow Red Hat's stream (26.6 now).** Why: the
+  dependency alignment exists only for the releases Red Hat builds, and
+  upstream itself tags the source of each such build on its own repository
+  (`26.6.9-redhat2`, `26.4.18-redhat2`). So Red Hat's stream gives an
+  upstream-tagged source, Red Hat-built dependencies and Red Hat's backports
+  together. The cost: we trail upstream's newest minor (26.8), and we depend
+  on Red Hat continuing to publish its POMs.
 - RHBK features we cannot match: Red Hat support, its productised
   dependencies built in Red Hat's build system, backports to older streams,
   its supported and tech-preview list (the release notes refused automated

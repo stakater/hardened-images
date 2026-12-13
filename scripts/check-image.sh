@@ -163,10 +163,15 @@ while IFS= read -r rel; do
   [ -z "$rel" ] && continue
   [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
 done <<<"$listed"
-# One exception (ADR-003 decision 10): a deviation of kind "lockfile" adds a
-# lockfile upstream does not commit. It fixes nothing, but still needs a reason.
-bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
-[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile deviation may leave fixes out)"
+# Two exceptions. A deviation of kind "lockfile" adds a lockfile upstream does
+# not commit (ADR-003 decision 10); one of kind "alignment" aligns Maven
+# dependencies to Red Hat's builds, and names the Red Hat POM it copies,
+# alignedTo <groupId>:<artifactId>:<redhat version> (decision 16). Neither
+# fixes anything, but each needs a reason.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile or kind: alignment deviation may leave fixes out)"
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "alignment" and ((.alignedTo // "") | test("^[^:]+:[^:]+:[^:]*redhat-[^:]*$") | not)) | .patch // "(no patch)"')
+[ -z "$bad" ] || err 12 "alignment deviation $(echo "$bad" | tr '\n' ' ')needs alignedTo: <groupId>:<artifactId>:<redhat version>, the Red Hat POM it copies (ADR-003 decision 16)"
 
 # rule 13: the Partner Connect component ID is the placeholder or a real ID.
 # A typo here would push to the wrong repository. An image that is not for
@@ -457,8 +462,10 @@ while IFS= read -r dev; do
       err 24 "tool $tool: the Containerfile must check the installed version against upstream's packageManager (a line with node_modules/$pkg/package.json and packageManager)"
     continue
   fi
-  grep -v '^[[:space:]]*#' "$CF" | grep -F "node_modules/$pkg/" | grep -qF sha512sum ||
-    err 24 "tool $tool: the Containerfile must check it with sha512sum against upstream's checksum (a line with sha512sum and node_modules/$pkg/)"
+  # The installed package (Yarn: upstream hashes bin/yarn.js), or the npm
+  # tarball Hermeto prefetched (pnpm: upstream hashes the tarball).
+  grep -v '^[[:space:]]*#' "$CF" | grep -E "node_modules/$pkg/|hermeto-output/deps/npm/${pkg##*/}-" | grep -qF sha512sum ||
+    err 24 "tool $tool: the Containerfile must check it with sha512sum against upstream's checksum (a line with sha512sum and node_modules/$pkg/, or the prefetched tarball hermeto-output/deps/npm/${pkg##*/}-<version>.tgz)"
 done <<EOF2
 $(printf '%s' "$JSON" | jq -c '(.deviations // [])[]')
 EOF2

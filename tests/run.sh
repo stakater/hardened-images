@@ -766,6 +766,96 @@ expect_fail "fetch-source: a patch touching source code fails" "main.go.*ADR-003
 d=$(fs_image patch-stale v1.0.0 "$SHA1")
 mkdir -p "$d/patches" && make_patch go.mod 'x' | sed 's/go 1.27/go 9.99/' >"$d/patches/0001-stale.patch"
 expect_fail "fetch-source: a patch that does not apply fails" "" scripts/fetch-source.sh "$d" "$TMP/fs/patch-stale/src"
+# A Maven lockfile of our own (story L.3): maven-lockfile writes lockfile.json
+# per module, and the patch adds it as a new file.
+d=$(fs_image patch-maven-lock v1.0.0 "$SHA1")
+mkdir -p "$d/patches" && make_patch lockfile.json '{}' >/dev/null &&
+  git -C "$TMP/fs/patchwork" add -N lockfile.json && git -C "$TMP/fs/patchwork" diff >"$d/patches/0001-maven-lock.patch"
+expect_pass "fetch-source: a patch adding a Maven lockfile.json applies" scripts/fetch-source.sh "$d" "$TMP/fs/patch-maven-lock/src"
+
+# pom.xml (ADR-003 decision 16, story L.3): version-only changes (SA-10100),
+# or an alignment to Red Hat's builds that scripts/maven-align.sh writes from
+# Red Hat's published POM. A file:// directory plays Red Hat's repository.
+UPM="$TMP/upstream-maven"
+RHM="$TMP/rh-maven"
+mkdir -p "$UPM" "$RHM/org/example/example-parent/1.0.redhat-00001"
+# shellcheck disable=SC2016 # ${quarkus.version} is Maven's, written as is
+pom_fixture() { # <version> <quarkus.version> <foo.version> <build name> <bom groupId> [added dependency block]
+  printf '<project>\n    <groupId>org.example</groupId>\n    <artifactId>example-parent</artifactId>\n    <version>%s</version>\n    <properties>\n        <quarkus.version>%s</quarkus.version>\n        <foo.version>%s</foo.version>\n        <build.name>%s</build.name>\n    </properties>\n    <dependencyManagement>\n        <dependencies>\n%s            <dependency>\n                <groupId>%s</groupId>\n                <artifactId>quarkus-bom</artifactId>\n                <version>${quarkus.version}</version>\n                <type>pom</type>\n                <scope>import</scope>\n            </dependency>\n        </dependencies>\n    </dependencyManagement>\n</project>\n' \
+    "$1" "$2" "$3" "$4" "${6:-}" "$5"
+}
+(
+  cd "$UPM" || exit 1
+  git init -q -b main . && git config user.email test@example.com && git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  pom_fixture 1.0 3.0.0 1.0 Example io.quarkus.platform >pom.xml
+  git add . && git commit -q -m one && git tag m1.0.0
+) >/dev/null 2>&1
+SHAM=$(git -C "$UPM" rev-parse 'm1.0.0^{commit}')
+pom_fixture 1.0.redhat-00001 3.0.0.SP1-redhat-00001 1.0.redhat-00002 'Red Hat build' com.redhat.quarkus.platform \
+  $'            <dependency>\n                <groupId>io.netty</groupId>\n                <artifactId>netty-all</artifactId>\n                <version>4.1.0.redhat-00001</version>\n                <type>jar</type>\n            </dependency>\n' \
+  >"$RHM/org/example/example-parent/1.0.redhat-00001/example-parent-1.0.redhat-00001.pom"
+pom_image() { # <case> <deviation lines>: an image dir whose upstream is $UPM
+  local dir="$TMP/fs/$1/img"
+  mkdir -p "$dir/patches"
+  printf 'kind: container\nname: img\nupstream:\n  repo: file://%s\n  version: m1.0.0\n  commit: %s\ndeviations:\n%s' "$UPM" "$SHAM" "$2" >"$dir/image.yaml"
+  echo "$dir"
+}
+ALIGN_DEV='  - patch: patches/0001-align.patch
+    kind: alignment
+    alignedTo: org.example:example-parent:1.0.redhat-00001
+    reason: aligned to Red Hat builds
+'
+d=$(pom_image pom-align "$ALIGN_DEV")
+expect_pass "maven-align: writes the alignment from Red Hat's POM, and it passes fetch-source" env RH_MAVEN_REPO="file://$RHM" scripts/maven-align.sh "$d"
+ALIGNED="$d/patches/0001-align.patch"
+aligned_has() { grep -qxF -- "$1" "$ALIGNED"; }
+expect_pass "maven-align: takes a Red Hat *.version property" aligned_has '+        <foo.version>1.0.redhat-00002</foo.version>'
+expect_pass "maven-align: takes Red Hat's quarkus.version" aligned_has '+        <quarkus.version>3.0.0.SP1-redhat-00001</quarkus.version>'
+expect_pass "maven-align: moves the Quarkus BOM to Red Hat's groupId" aligned_has '+                <groupId>com.redhat.quarkus.platform</groupId>'
+expect_pass "maven-align: adds the managed dependency Red Hat added" aligned_has '+                <artifactId>netty-all</artifactId>'
+expect_fail "maven-align: leaves the project's own version alone" "" aligned_has '+    <version>1.0.redhat-00001</version>'
+expect_fail "maven-align: leaves Red Hat's names alone" "" grep -qF 'Red Hat build' "$ALIGNED"
+# The same patch under a kind that is not alignment, edited, or wider.
+d=$(pom_image pom-align-cve '  - patch: patches/0001-align.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+cp "$ALIGNED" "$d/patches/"
+expect_fail "fetch-source: a Quarkus BOM move outside a kind: alignment deviation fails" "only a kind: alignment" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-cve/src"
+d=$(pom_image pom-align-extra "$ALIGN_DEV")
+sed 's/netty-all/netty-other/' "$ALIGNED" >"$d/patches/0001-align.patch"
+expect_fail "fetch-source: an added managed dependency Red Hat's POM does not have fails" "io.netty:netty-other:4.1.0.redhat-00001" env RH_MAVEN_REPO="file://$RHM" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-extra/src"
+d=$(pom_image pom-align-qv "$ALIGN_DEV")
+sed 's/3.0.0.SP1-redhat-00001/3.0.0.SP9-redhat-00009/' "$ALIGNED" >"$d/patches/0001-align.patch"
+expect_fail "fetch-source: a Quarkus BOM move with a quarkus.version that is not Red Hat's fails" "quarkus.version" env RH_MAVEN_REPO="file://$RHM" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-qv/src"
+d=$(pom_image pom-align-group "$ALIGN_DEV")
+sed 's/com.redhat.quarkus.platform/com.example.platform/' "$ALIGNED" >"$d/patches/0001-align.patch"
+expect_fail "fetch-source: moving the Quarkus BOM to any other groupId fails" "com.example.platform:quarkus-bom" env RH_MAVEN_REPO="file://$RHM" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-group/src"
+pom_patch() { # <case> <awk program on pom.xml>: a patch of upstream's pom.xml
+  local w="$TMP/fs/pomwork-$1"
+  rm -rf "$w" && git clone -q "$UPM" "$w" 2>/dev/null && git -C "$w" checkout -q "$SHAM" 2>/dev/null
+  awk "$2" "$w/pom.xml" >"$w/pom.new" && mv "$w/pom.new" "$w/pom.xml"
+  git -C "$w" diff
+}
+d=$(pom_image pom-version '  - patch: patches/0001-bump.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+pom_patch version '{ sub(/<foo.version>1.0</, "<foo.version>1.1<") } 1' >"$d/patches/0001-bump.patch"
+expect_pass "fetch-source: a version-only pom.xml patch applies (SA-10100)" scripts/fetch-source.sh "$d" "$TMP/fs/pom-version/src"
+d=$(pom_image pom-name '  - patch: patches/0001-name.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+pom_patch name '{ sub(/<build.name>Example</, "<build.name>Other<") } 1' >"$d/patches/0001-name.patch"
+expect_fail "fetch-source: a pom.xml patch changing a property that is not a version fails" "not a version-only change" scripts/fetch-source.sh "$d" "$TMP/fs/pom-name/src"
+d=$(pom_image pom-module '  - patch: patches/0001-module.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+pom_patch module '1; /<\/properties>/ { print "    <modules><module>evil</module></modules>" }' >"$d/patches/0001-module.patch"
+expect_fail "fetch-source: a pom.xml patch adding anything but a managed dependency fails" "not a managed dependency" scripts/fetch-source.sh "$d" "$TMP/fs/pom-module/src"
 
 # build.dropVendor (ADR-003 §7): an upstream that commits vendor/ has it
 # removed before the prefetch. v1.2.0 of the throwaway upstream vendors.
@@ -1088,6 +1178,23 @@ dir=$(mutate lockfile-no-reason image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
 expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
+# kind: alignment (ADR-003 decision 16): dependencies aligned to Red Hat's
+# builds. It fixes nothing, but must name the Red Hat POM it copies.
+align_yaml() { # <case> <alignedTo line or empty>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  mkdir -p "$dir/patches" && : >"$dir/patches/0001-align.patch"
+  printf 'deviations:\n  - patch: patches/0001-align.patch\n    kind: alignment\n%s    reason: dependencies aligned to Red Hat builds\n' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(align_yaml align-good '    alignedTo: org.keycloak:keycloak-parent:26.6.9.redhat-00002
+')
+expect_pass "check-image: an alignment deviation naming Red Hat's POM passes rule 12 without fixes" scripts/check-image.sh "$dir"
+dir=$(align_yaml align-none '')
+expect_fail "check-image: an alignment deviation without alignedTo fails rule 12" "rule 12:.*alignedTo" scripts/check-image.sh "$dir"
+dir=$(align_yaml align-not-redhat '    alignedTo: org.keycloak:keycloak-parent:26.6.9
+')
+expect_fail "check-image: an alignment deviation whose alignedTo is not a Red Hat build fails rule 12" "rule 12:.*alignedTo" scripts/check-image.sh "$dir"
 
 # rule 24 (ADR-003 decision 11): a lockfile of our own for a build tool that
 # upstream fetches at build time. It must say where upstream pins the tool's
@@ -1116,6 +1223,17 @@ dir=$(tool_yaml tool-no-version '    tool: "@yarnpkg/cli-dist"
     checksum: webui/package.json packageManager
 ' "$CHECK_LINE")
 expect_fail "check-image: a tool without an exact version fails rule 24" "rule 24:.*version" scripts/check-image.sh "$dir"
+# pnpm's packageManager hash is the sha512 of the npm tarball, so the build
+# checks the tarball Hermeto prefetched (story L.3, Keycloak).
+# shellcheck disable=SC2016 # a Containerfile line, expanded by its shell
+dir=$(tool_yaml tool-tarball '    tool: "pnpm@10.14.0"
+    checksum: js/package.json packageManager
+' 'RUN echo "$sum  /tmp/hermeto-output/deps/npm/pnpm-${ver}.tgz" | sha512sum -c -')
+expect_pass "check-image: a tool checked by the sha512 of its prefetched npm tarball passes rule 24" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-other-tarball '    tool: "pnpm@10.14.0"
+    checksum: js/package.json packageManager
+' 'RUN sha512sum -c sum /tmp/hermeto-output/deps/npm/yarn-1.0.0.tgz')
+expect_fail "check-image: a sha512sum of another package's tarball fails rule 24" "rule 24:.*Containerfile" scripts/check-image.sh "$dir"
 # The temporary exception (ADR-003 rev 10): upstream names the tool by exact
 # version only. Our lockfile must pin it with the npm registry's integrity and
 # the build must compare the installed version with packageManager. A link to
