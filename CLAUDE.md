@@ -98,7 +98,8 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 
 1. **Build from source at a pinned commit.** Never re-tag or re-layer upstream
    binaries. `image.yaml` carries both the tag and the commit it must point to
-   (ADR-002 rule 2, ADR-003). The only allowed deviations from upstream are a
+   (ADR-002 rule 2, ADR-003); an upstream with no release, its commit's Go
+   pseudo-version instead of a tag (ADR-002 rev 16). The only allowed deviations from upstream are a
    toolchain patch bump or a dependency bump that fixes a vulnerability in the
    patch SLA, recorded in `image.yaml` and offered upstream.
 2. **No network inside the build.** Dependencies are prefetched with Hermeto
@@ -108,7 +109,9 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    defaults are the single source of truth for an image's bases (ADR-004).
 4. **Consumers reference artifacts by digest only**, never by tag (ADR-002).
 5. **Admission is deliberate.** Every admitted image is a permanent patching
-   commitment; all four admission conditions must hold (ADR-002 rule 1).
+   commitment; all four admission conditions must hold (ADR-002 rule 1). The
+   only exception is to (c), recorded by the owner in `image.yaml` as
+   `admission.exception` and reviewed by a date (check-image rule 27).
 6. **No invention.** A new pattern needs a reference in `docs/references.md`, or
    an ADR that names the missing reference as a risk (ADR-002 rule 7).
 7. **CVE exceptions are OpenVEX statements**, never committed scanner ignore

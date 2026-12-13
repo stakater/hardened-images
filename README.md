@@ -463,7 +463,7 @@ On an Apple Silicon Mac, `make image` compiles under amd64 emulation and is very
 ## Add an image
 With Claude Code: `/add-image <name> <owner/repo> <tag>`. By hand, the same steps:
 
-1. **Admission** (ADR-002 rule 1). All four must hold: no Red Hat image we may ship, a permissive licence, a maintained upstream, and a Stakater product that deploys it.
+1. **Admission** (ADR-002 rule 1). All four must hold: no Red Hat image we may ship, a permissive licence, a maintained upstream, and a Stakater product that deploys it. The owner may except an upstream that does not release from the third, in its `image.yaml`, until a review date (revision 16).
 2. **Scaffold:** `scripts/new-image.sh <name> <owner/repo> <tag>`. It pins the tag's commit and writes `images/<name>/` from a template. Only Go upstreams have a template today.
 3. **Fill in every `TODO`** in `image.yaml` and the Containerfile: licence, tags, start-up test command, smoke test (port and health path), Go version, main package path, labels, licence files. If the image needs something to start (API access, a dependency), add test fixtures in `images/<name>/smoke/`. To test what the image does, add `images/<name>/functional/test.sh`.
 4. **`make verify`** until it passes. It rejects the scaffold as generated.

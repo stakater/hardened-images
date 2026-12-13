@@ -4,7 +4,9 @@
 #
 # 1. Fetches upstream.commit, and only that commit.
 # 2. Fails unless the tag upstream.version points at that commit. A tag that
-#    was moved or re-pointed after we pinned it stops the build.
+#    was moved or re-pointed after we pinned it stops the build. An upstream
+#    with no release has a Go pseudo-version instead (ADR-002 rev 16): its
+#    time must be the commit's, and the commit on the default branch.
 # 3. Fetches each of build.extraSources the same way, into its path inside the
 #    main source (ADR-003 decision 10). An entry with submoduleOf is a git
 #    submodule of an earlier one (or of ".", the main source): it must be
@@ -42,14 +44,25 @@ VERSION=$(get .upstream.version)
 COMMIT=$(get .upstream.commit)
 [ -n "$REPO" ] && [ -n "$VERSION" ] && [ -n "$COMMIT" ] || die "$YAML must set upstream.repo, upstream.version and upstream.commit"
 
-# The tag must point at the pinned commit. Annotated tags are dereferenced
-# (the ^{} line); lightweight tags point at the commit directly.
-refs=$(git ls-remote "$REPO" "refs/tags/$VERSION" "refs/tags/$VERSION^{}") || die "could not list tags of $REPO"
-tag_commit=$(printf '%s\n' "$refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
-[ -n "$tag_commit" ] || tag_commit=$(printf '%s\n' "$refs" | awk 'NF { print $1 }' | head -n1)
-[ -n "$tag_commit" ] || die "tag $VERSION not found in $REPO"
-[ "$tag_commit" = "$COMMIT" ] ||
-  die "tag $VERSION points at $tag_commit, not the pinned commit $COMMIT. The tag moved, or image.yaml is wrong. Do not build."
+# An upstream with no release (ADR-002 rev 16) has a Go pseudo-version,
+# v0.0.0-<commit time, UTC>-<first 12 of the commit>, and no tag to check. It
+# is checked as the go command checks one: below, the time must be the
+# commit's and the commit must be on the default branch.
+pseudo_time=""
+if [[ "$VERSION" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
+  pseudo_time=${BASH_REMATCH[1]}
+  [ "${BASH_REMATCH[2]}" = "${COMMIT:0:12}" ] ||
+    die "pseudo-version $VERSION names commit ${BASH_REMATCH[2]}, not the pinned commit $COMMIT. Do not build."
+else
+  # The tag must point at the pinned commit. Annotated tags are dereferenced
+  # (the ^{} line); lightweight tags point at the commit directly.
+  refs=$(git ls-remote "$REPO" "refs/tags/$VERSION" "refs/tags/$VERSION^{}") || die "could not list tags of $REPO"
+  tag_commit=$(printf '%s\n' "$refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
+  [ -n "$tag_commit" ] || tag_commit=$(printf '%s\n' "$refs" | awk 'NF { print $1 }' | head -n1)
+  [ -n "$tag_commit" ] || die "tag $VERSION not found in $REPO"
+  [ "$tag_commit" = "$COMMIT" ] ||
+    die "tag $VERSION points at $tag_commit, not the pinned commit $COMMIT. The tag moved, or image.yaml is wrong. Do not build."
+fi
 
 mkdir -p "$OUT"
 git -C "$OUT" init -q
@@ -58,6 +71,19 @@ git -C "$OUT" fetch -q --depth 1 origin "$COMMIT" || die "could not fetch commit
 git -C "$OUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 head=$(git -C "$OUT" rev-parse HEAD)
 [ "$head" = "$COMMIT" ] || die "checked out $head, expected $COMMIT"
+
+if [ -n "$pseudo_time" ]; then
+  commit_time=$(TZ=UTC git -C "$OUT" log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$COMMIT")
+  [ "$commit_time" = "$pseudo_time" ] ||
+    die "pseudo-version $VERSION: the timestamp $pseudo_time is not the commit's time, $commit_time (UTC). Do not build."
+  # GitHub serves a fork's or a pull request's commit from the upstream's
+  # address too, so a commit is only upstream's if its default branch has it.
+  # The fetch brings the branch's history down to the commit (all of it, if
+  # the commit is not there).
+  git -C "$OUT" fetch -q origin HEAD || die "could not fetch the default branch of $REPO"
+  git -C "$OUT" merge-base --is-ancestor "$COMMIT" FETCH_HEAD ||
+    die "commit $COMMIT is not on the default branch of $REPO. An untagged upstream is pinned at a commit of its default branch. Do not build."
+fi
 
 # More pinned sources (ADR-003 decision 10): a part of the image that upstream
 # ships as a binary, built here from its own repository. Each is fetched at
