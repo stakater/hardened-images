@@ -769,6 +769,12 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
   the prefetched repository fails; ADR-003 revision 12 accepted. Not done
   here: the Argo CD image (story B).
 
+**Story A.4 — admit upstreams that do not release, by a recorded exception** 👍 *(approved by the owner 2026-12-13: "we use them regularly and need all 3"; decision: ADR-002 revision 16, rule 1(c); Jira SA-10292, SA-10293, SA-10294)*
+*As a product team that runs an upstream which no longer cuts releases, I want the factory to admit it by an exception the owner records and reviews, and to pin it at a default-branch commit when it has no release at all, so that we can ship it rebuilt and patched instead of pulling an unpatched upstream image by tag.*
+- **Shape:** `admission.exception` in `image.yaml` (reason, owner, decided, review at most 6 months ahead), checked by `check-image.sh` rule 28; an untagged upstream's `upstream.version` is its Go pseudo-version, and `fetch-source.sh` checks the commit's time and that it is on the default branch.
+- **First images:** patch-operator (SA-10292) and rbac-permissions-operator (SA-10294), each in its own pull request. nfs-server-provisioner (SA-10293) is admitted by the same rule; its image is a later pull request. It needs NFS-Ganesha, a C daemon. Story U.1 (SA-10277) installs UBI packages, but ⚠️ UBI 9's repositories carry no `nfs-ganesha*` package (`dnf list` in `ubi9/ubi`, 2026-12-13: BaseOS, AppStream and CodeReady Builder), so it is built from source (ADR-003 decision 14) with only its library dependencies from UBI, or a decision is needed first.
+- **Done:** rule 28 and the fetch check pass their unit cases, red first; ADR-002 revision 16 is merged; patch-operator and rbac-permissions-operator each pass their pull request's pipeline with a functional test and carry an exception.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):

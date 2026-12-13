@@ -371,6 +371,43 @@ expect_fail "check-image: an OpenShift waiver whose date has passed fails rule 2
 dir=$(os_waived os-too-far later 2027-03-01)
 expect_fail "check-image: an OpenShift waiver more than 30 days ahead fails rule 25" "rule 25:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# rule 28 (ADR-002 rev 16): an upstream with no release in the last 6 months
+# is admitted only by an exception in image.yaml (reason, owner, decided, and
+# a review date at most 6 months ahead). An upstream with no release at all is
+# pinned at a commit, with a Go pseudo-version as upstream.version, and needs
+# the exception. "Today" is 2026-12-01 here.
+PSEUDO=v0.0.0-20261130120000-0123456789ab
+admitted() { # <case-name> <version> <exception lines, or empty for none>
+  local dir
+  dir=$(mutate "$1" image.yaml "s/version: v1.2.3/version: $2/")
+  sed -i.bak "s/^ARG UPSTREAM_VERSION=v1.2.3/ARG UPSTREAM_VERSION=$2/" "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+  [ -z "$3" ] || printf 'admission:\n  exception:\n%b' "$3" >>"$dir/image.yaml"
+  echo "$dir"
+}
+EXC='    reason: we use it regularly; upstream has not released since 2024\n    owner: Example Owner\n    decided: 2026-11-30\n'
+dir=$(admitted exc-pseudo-none "$PSEUDO" '')
+expect_fail "check-image: an untagged upstream (pseudo-version) with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-pseudo-ok "$PSEUDO" "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged upstream with a complete exception passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-tagged-ok v1.2.3 "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: a tagged upstream with an old release and a complete exception passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-pseudo-other-commit v0.0.0-20261130120000-ffffffffffff "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a pseudo-version that names another commit fails rule 28" "rule 28:.*ffffffffffff.*0123456789ab" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-pseudo-bad-date v0.0.0-20261340120000-0123456789ab "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a pseudo-version whose timestamp is not a time fails rule 28" "rule 28:.*timestamp" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-no-reason "$PSEUDO" '    owner: Example Owner\n    decided: 2026-11-30\n    review: 2027-05-30\n')
+expect_fail "check-image: an exception without a reason fails rule 28" "rule 28:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-no-owner "$PSEUDO" '    reason: needed\n    decided: 2026-11-30\n    review: 2027-05-30\n')
+expect_fail "check-image: an exception without an owner fails rule 28" "rule 28:.*owner" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-no-decided "$PSEUDO" '    reason: needed\n    owner: Example Owner\n    review: 2027-05-30\n')
+expect_fail "check-image: an exception without the date it was decided fails rule 28" "rule 28:.*decided" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-expired "$PSEUDO" "${EXC}    review: 2026-11-20\n")
+expect_fail "check-image: an exception whose review date has passed fails rule 28" "rule 28:.*review.*passed" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-too-far "$PSEUDO" "${EXC}    review: 2027-07-01\n")
+expect_fail "check-image: an exception reviewed more than 6 months ahead fails rule 28" "rule 28:.*6 months" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-no-review "$PSEUDO" "$EXC")
+expect_fail "check-image: an exception without a review date fails rule 28" "rule 28:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
 # rule 22 (ADR-010 layer 4, copied from Hummingbird's "versions" test): the
 # image says how its binary reports its version, so the build can check it is
 # the pinned one; or says why it reports none.
@@ -736,6 +773,33 @@ expect_pass "fetch-source: and leaves the rest of the source alone" \
 d=$(fs_image vendor-nothing v1.0.0 "$SHA1") && printf 'build:\n  dropVendor: true\n' >>"$d/image.yaml"
 expect_fail "fetch-source: build.dropVendor with no vendor/ to drop fails" "vendor" \
   scripts/fetch-source.sh "$d" "$TMP/fs/vendor-nothing/src"
+
+# An upstream with no release (ADR-002 rev 16): upstream.version is a Go
+# pseudo-version, v0.0.0-<commit time, UTC>-<first 12 of the commit>. There is
+# no tag to check, so the commit is checked the way the go command checks a
+# pseudo-version: the time must be the commit's, and the commit must be on
+# upstream's default branch (not a pull request's or a fork's commit).
+(
+  cd "$UP" || exit 1
+  git checkout -q -b side
+  printf '// side\n' >>main.go
+  git commit -q -am side
+  git checkout -q main
+) >/dev/null 2>&1
+SIDE=$(git -C "$UP" rev-parse side)
+pseudo() { printf 'v0.0.0-%s-%s' "$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$1")" "$(printf '%s' "$1" | cut -c1-12)"; }
+d=$(fs_image pseudo-ok "$(pseudo "$SHA2")" "$SHA2")
+expect_pass "fetch-source: an untagged upstream is fetched at its commit, from its pseudo-version" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/pseudo-ok/src' && grep -q two '$TMP/fs/pseudo-ok/src/main.go' && [ \"\$(git -C '$TMP/fs/pseudo-ok/src' rev-parse HEAD)\" = '$SHA2' ]"
+d=$(fs_image pseudo-time "v0.0.0-20000101000000-$(printf '%s' "$SHA2" | cut -c1-12)" "$SHA2")
+expect_fail "fetch-source: a pseudo-version whose time is not the commit's fails" "timestamp" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-time/src"
+d=$(fs_image pseudo-other "$(pseudo "$SHA1")" "$SHA2")
+expect_fail "fetch-source: a pseudo-version that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-other/src"
+d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
+expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"
 
 # build.extraSources (ADR-003 decision 10, story K.1): a second pinned source,
 # fetched into the first one's tree. A throwaway second repository plays it.
