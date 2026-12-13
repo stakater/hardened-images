@@ -78,8 +78,10 @@ smoke:
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-# Staged to ghcr.io/stakater/ubi/seaweedfs, private by default. To make it public,
-# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
 
 consumers:
   - stakater-cloud-orchestrator   # SCO: an S3 endpoint, one bucket per organisation for audit logs
