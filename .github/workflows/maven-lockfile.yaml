@@ -1,0 +1,65 @@
+# Manual: writes an image's Maven lockfiles (scripts/maven-lockfile.sh, story
+# L.3) and uploads them, with the patches to commit and a summary, as the
+# artifact "maven-lockfile". A person commits the patches as the image's
+# prefetch input; nothing here writes to the repository.
+#
+# Why a workflow: one generation downloads about 2 GB from Red Hat's Maven
+# repository and Maven Central, and Central throttled a laptop for 24 hours
+# after two runs (2026-12-07, docs/planning/l3-keycloak.md). It runs from the
+# ref it is dispatched on, so a feature branch's image can be generated:
+#   gh workflow run maven-lockfile.yaml --ref <branch> -f image=<name>
+name: maven-lockfile
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image name (the directory under images/), e.g. keycloak
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# bash, named explicitly, runs with pipefail. The default shell does not, and
+# then a failure on the left of a pipe is silently ignored.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    # The 2026-12-07 local generation took 1 h 33 min; leave room for a slower
+    # runner and -Dreduced=false.
+    timeout-minutes: 300
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Generate
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          if ! [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "images/$IMAGE/image.yaml" ]; then
+            echo "::error::No such image: $IMAGE"
+            exit 1
+          fi
+          status=0
+          scripts/maven-lockfile.sh "images/$IMAGE" "$RUNNER_TEMP/maven-lockfile" || status=$?
+          if [ -f "$RUNNER_TEMP/maven-lockfile/summary.txt" ]; then
+            { echo '```'; cat "$RUNNER_TEMP/maven-lockfile/summary.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      # Also on failure: lockfiles with an empty URL are the evidence to read.
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: maven-lockfile
+          path: ${{ runner.temp }}/maven-lockfile
+          retention-days: 30
+          if-no-files-found: warn

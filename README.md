@@ -458,6 +458,7 @@ make verify                  # checks on the repo: lint, image.yaml rules, scrip
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
 scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
+scripts/maven-lockfile.sh images/<name> <out>  # write a Maven image's lockfile patches (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)
 make test-smoke              # prove the smoke test rejects broken images

@@ -86,6 +86,22 @@ printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1
 expect_fail "tool pins: a tool pinned by tag with a short commit fails" "40 hex" tools_env_shape "$TMP/tools-short.env"
 printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1.0.0\n' >"$TMP/tools-nocommit.env"
 expect_fail "tool pins: a tool pinned by tag alone fails" "without its NAME_COMMIT" tools_env_shape "$TMP/tools-nocommit.env"
+# The Maven lockfile generator (story L.3): pinned like the RPM one, and its
+# check refuses a lockfile Hermeto could not fetch (an empty URL or checksum).
+expect_pass "tool pins: the Maven lockfile generator is pinned in tools.env (JDK image by digest, tool by tag and commit)" \
+  grep -qE '^MAVEN_LOCKFILE_COMMIT=[a-f0-9]{40}$' tools.env
+ml_fixture() { # <dir> <resolved> <checksum>
+  mkdir -p "$1/mod"
+  printf '{"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
+}
+ml_fixture "$TMP/ml-good" https://maven.repository.redhat.com/ga/g/d/1/d-1.jar ab
+expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-good"
+ml_fixture "$TMP/ml-nourl" "" ab
+expect_fail "maven-lockfile check: an empty resolved URL fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nourl"
+ml_fixture "$TMP/ml-nosum" https://repo.maven.apache.org/maven2/g/d/1/d-1.jar ""
+expect_fail "maven-lockfile check: an empty checksum fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nosum"
+mkdir -p "$TMP/ml-none"
+expect_fail "maven-lockfile check: no lockfile at all fails" "no lockfile.json" scripts/maven-lockfile.sh check "$TMP/ml-none"
 
 # -------------------------------------------------------------- secrets
 # One Partner Connect API key for every component (ADR-002 rule 5). A

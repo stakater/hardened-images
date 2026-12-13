@@ -40,6 +40,15 @@
     },
     {
       "customType": "regex",
+      "description": "The Maven lockfile generator in tools.env (story L.3): tag + the commit it points to, bumped together",
+      "managerFilePatterns": ["/^tools\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-tags) depName=(?<depName>\\S+)\\nMAVEN_LOCKFILE_VERSION=(?<currentValue>\\S+)\\nMAVEN_LOCKFILE_COMMIT=(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}\nMAVEN_LOCKFILE_VERSION={{{newValue}}}\nMAVEN_LOCKFILE_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
       "description": "Upstream version + commit repeated as Containerfile ARG defaults. Same depName as image.yaml, so one PR bumps both and check-image rule 8 stays green",
       "managerFilePatterns": ["/^images/[^/]+/Containerfile$/"],
       "matchStrings": [
