@@ -43,7 +43,9 @@ svc=pod-identity-webhook.$NS.svc
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=pod identity webhook test CA" \
   -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
 printf 'subjectAltName=DNS:%s\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' "$svc" >"$work/tls.ext"
-openssl req -newkey rsa:2048 -nodes -subj "/CN=$svc" -keyout "$work/tls.key" -out "$work/tls.csr" 2>/dev/null
+# The name is in the SAN only: a CN holds at most 64 characters, and the
+# namespace's name alone can be longer (first CI run, 2026-12-13).
+openssl req -newkey rsa:2048 -nodes -subj "/CN=pod-identity-webhook" -keyout "$work/tls.key" -out "$work/tls.csr" 2>/dev/null
 openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
   -extfile "$work/tls.ext" -out "$work/tls.crt" 2>/dev/null
 kubectl -n "$NS" create secret tls pod-identity-webhook-cert --cert="$work/tls.crt" --key="$work/tls.key" \
