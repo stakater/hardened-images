@@ -492,6 +492,12 @@ images:
     repository: ghcr.io/stakater/ubi/rbac-permissions-operator
     dmap:
       "sha256:a1f24aa1bf5b5682a6026ba8b0f6df5212e18b47bb03bb8a8b026dacd11a2904": ["v0.0.0-20261207152804-cd638fad1aed-1"]
+  - name: argocd
+    purpose: "Argo CD, declarative GitOps continuous delivery for Kubernetes, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/argocd
+    dmap:
+      "sha256:c1f0ad25455624be1c548f92d6be3c7c17ef3be70c1e121ac5279ee34e630d8e": ["v3.6.6-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
