@@ -84,8 +84,10 @@ healthy() { # <cluster> <instances>
 primary() { field '{.status.currentPrimary}'; }
 instances() { kubectl -n "$NS" get pods -l "cnpg.io/cluster=${1:-$C},cnpg.io/podRole=instance" -o name 2>/dev/null | sed 's#^pod/##'; }
 replicas() { instances | grep -vx "$(primary)"; }
-# As the superuser, over the pod's local socket.
-sql() { kubectl -n "$NS" exec "$1" -c postgres -- psql -X -d "${3:-app}" -tAc "$2" 2>/dev/null; }
+# As the superuser, over the pod's local socket. -U postgres: the pod runs
+# as UID 26, which this image names postgres_fedora, and psql would log in
+# as that role, which does not exist.
+sql() { kubectl -n "$NS" exec "$1" -c postgres -- psql -X -U postgres -d "${3:-app}" -tAc "$2" 2>/dev/null; }
 # As an ordinary client from another pod, over TLS, checking the server's
 # certificate against the cluster's CA: <host> <user> <password> <db> <sql>.
 client() {
@@ -162,6 +164,9 @@ EOF
   for p in $(instances); do
     run kubectl -n "$NS" get pod "$p" -o jsonpath='{.spec.initContainers[?(@.name=="bootstrap-controller")].image}'
     assert_output "$CNPG"
+    # CNPG's default postgresUID; the image has a user for it (postgres_fedora).
+    run kubectl -n "$NS" get pod "$p" -o jsonpath='{.spec.securityContext.runAsUser}'
+    assert_output 26
   done
   run pod_images
   assert_output "$PREVIOUS"
