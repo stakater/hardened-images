@@ -116,6 +116,18 @@ archived() { # <WAL file name>: the primary reports it archived (names of one ti
 no_internet() {
   [ "$(kubectl -n "$NS" exec "$CLIENT" -- bash -c 'if timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"; then echo reached; else echo blocked; fi' 2>/dev/null)" = blocked ]
 }
+# What a failed major upgrade left: the Cluster's phase and its upgrade job's
+# containers (the "prepare" init container copies the old installation,
+# found with pg_config, from the old image).
+upgrade_state() {
+  field '{.status.phase}: {.status.phaseReason}'
+  echo
+  local p
+  for p in $(kubectl -n "$NS" get pods -l "cnpg.io/cluster=$C,cnpg.io/jobRole=major-upgrade" -o name 2>/dev/null); do
+    echo "--- $p"
+    kubectl -n "$NS" logs "$p" --all-containers --tail=15 2>&1 | cut -c1-400
+  done
+}
 tag_version() { local t=${1%@*}; echo "${t##*:}"; }
 
 @test "control: a pod in the namespace reaches the cluster's API server but not the internet" {
@@ -304,7 +316,7 @@ EOF
   next_major=$(tag_version "$NEXT")
   next_major=${next_major%%.*}
   kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p "{\"spec\":{\"imageName\":\"$NEXT\"}}"
-  eventually $((TIMEOUT * 10)) only_image "$NEXT"
+  eventually $((TIMEOUT * 10)) only_image "$NEXT" || { upgrade_state; false; }
   run sql "$(primary)" 'select current_setting($$server_version_num$$)::int / 10000'
   assert_output "$next_major"
   run app "$C-rw" 'select count(*) from stack'
