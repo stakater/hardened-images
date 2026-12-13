@@ -237,6 +237,7 @@ images/<name>/image.yaml       one manifest per image: kind (container, or xpkg 
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
+images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
@@ -250,7 +251,8 @@ scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
-scripts/prefetch.sh            Hermeto prefetch (the only networked build step); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
+scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
+scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it; for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
@@ -259,7 +261,7 @@ scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.y
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
-scripts/test-hermetic.sh       proves a build step cannot reach the network
+scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
 scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)

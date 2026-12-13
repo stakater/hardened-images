@@ -49,6 +49,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
 | **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Publication waits on Red Hat's export approval, so a pull from Red Hat's address is **not yet seen** |
 | **Daily re-scan** of published images, one issue per image, automatic fix pull request | Built. The re-scan was run by hand against the three published images (no findings). The scheduled run, the issue and the automatic pull request have **not run yet** |
+| **UBI packages in an image, from a lockfile** (ADR-003 decision 15, story U.1) | Built, ⚠️ not yet used by an image: `make test-hermetic` (every PR) prefetches a test fixture's locked UBI package with Hermeto's `rpm` fetcher and installs it with the network off. Argo CD (story B) is the first image to use it. A Renovate base bump of an image with a lock fails check-image rule 27 until `scripts/rpm-lock.sh` is run on it |
 | **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1`, pinned by digest in `tools.env`; every build prefetches with it |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
@@ -364,6 +365,7 @@ images/<name>/image.yaml        # kind, upstream repo+tag+commit, prefetch input
 images/<name>/Containerfile     # hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch   # optional dependency-only patches, each listed under deviations (ADR-002 rule 2)
 images/<name>/vex.openvex.json  # optional CVE exceptions (ADR-008)
+images/<name>/rpms.in.yaml      # optional: UBI packages the image installs; rpms.lock.yaml, written by scripts/rpm-lock.sh, pins them (ADR-003 decision 15)
 images/<name>/smoke/*.yaml      # optional fixtures the smoke test deploys first
 images/<name>/smoke/deploy.sh   # optional: the image deploys itself for the smoke test, when one bare pod is not enough
 images/<name>/functional/test.sh # optional test of what the image does, run after the smoke test
@@ -405,7 +407,7 @@ On a pull request, per image:
 7. **Scan**: syft SBOM of the image, Hermeto SBOM of the inputs, trivy and grype gate on fixable CRITICAL and HIGH. An unexpired temporary exception in the image's VEX file is set aside by the gate itself and named in its log (ADR-008 §6).
 8. **Preflight dry run**: Red Hat's certification checks against a throwaway local registry. Nothing is submitted.
 
-Three separate jobs prove the checks can fail: a build step cannot reach the network (`make test-hermetic`), the smoke test rejects an image that writes to its root filesystem or never serves (`make test-smoke`), and the CVE gate fails an image whose compiled-in sources list holds a vulnerable zlib (`make test-gate`, ADR-008 rev 4).
+Three separate jobs prove the checks can fail: a build step cannot reach the network, and a locked UBI package installs only from its prefetched repository (`make test-hermetic`), the smoke test rejects an image that writes to its root filesystem or never serves (`make test-smoke`), and the CVE gate fails an image whose compiled-in sources list holds a vulnerable zlib (`make test-gate`, ADR-008 rev 4).
 
 On a merge to `main` that touches an image (`publish.yaml`), the same job continues with stage 1. For an image that goes to Red Hat, two more jobs follow: `openshift` runs the staged digest on a real OpenShift cluster under `restricted-v2` (`scripts/smoke-openshift.sh`, on a self-hosted runner inside the cluster), and `redhat` runs stage 2 only if that passed.
 
@@ -450,7 +452,8 @@ You need docker or podman, `make`, `git` and `jq`. Every other tool runs from a 
 ```
 make verify                  # checks on the repo: lint, image.yaml rules, script tests
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
-make test-hermetic           # prove a build step cannot reach the network
+make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
+scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)
 make test-smoke              # prove the smoke test rejects broken images

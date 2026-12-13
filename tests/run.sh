@@ -52,19 +52,40 @@ stray_pins() {
   ! grep -nE '@sha256:[a-f0-9]{64}' Makefile scripts/*.sh .github/workflows/*.yaml
 }
 expect_pass "tool pins: no image digest outside tools.env" stray_pins
-tools_env_shape() {
+tools_env_shape() { # [file, default tools.env]
   awk '
     /^#/ { comment = $0; next }
     /^$/ { comment = ""; next }
+    # A tool that is not an image (the RPM lock generator, ADR-003 decision
+    # 15): its tag, then on the next line the commit the tag points to.
+    version {
+      if ($0 !~ /^[A-Z_]+_COMMIT=[a-f0-9]+$/ || length($0) - index($0, "=") != 40) { print "a NAME_VERSION line must be followed by NAME_COMMIT=<40 hex>: " $0; bad = 1 }
+      version = 0; comment = ""; next
+    }
+    /^[A-Z_]+_VERSION=[^[:space:]]+$/ {
+      if (comment !~ /^# renovate: datasource=github-tags depName=[^[:space:]]+$/) { print "no github-tags renovate comment above: " $0; bad = 1 }
+      version = 1; comment = ""; next
+    }
     {
       if ($0 !~ /^[A-Z_]+_IMAGE=[^[:space:]@]+:[^[:space:]@]+@sha256:[a-f0-9]+$/) { print "not NAME_IMAGE=repo:tag@sha256:digest: " $0; bad = 1 }
       if (comment !~ /^# renovate: datasource=docker depName=[^[:space:]]+$/) { print "no renovate comment above: " $0; bad = 1 }
       comment = ""
     }
-    END { exit bad }
-  ' tools.env
+    END { if (version) { print "a NAME_VERSION line without its NAME_COMMIT"; bad = 1 }; exit bad }
+  ' "${1:-tools.env}"
 }
 expect_pass "tool pins: every tools.env entry is tag@digest with a renovate comment" tools_env_shape
+# The RPM lock generator (story U.1) is pinned here like every tool: the image
+# it runs in by digest, the tool by tag and commit.
+generator_pinned() {
+  grep -qE '^UBI_IMAGE=registry\.access\.redhat\.com/ubi9/ubi:[^@]+@sha256:[a-f0-9]{64}$' tools.env &&
+    grep -qE '^RPM_LOCKFILE_VERSION=v[0-9]' tools.env && grep -qE '^RPM_LOCKFILE_COMMIT=[a-f0-9]{40}$' tools.env
+}
+expect_pass "tool pins: the RPM lock generator is pinned in tools.env (UBI image by digest, tool by tag and commit)" generator_pinned
+printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1.0.0\nTOOL_COMMIT=f00029d\n' >"$TMP/tools-short.env"
+expect_fail "tool pins: a tool pinned by tag with a short commit fails" "40 hex" tools_env_shape "$TMP/tools-short.env"
+printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1.0.0\n' >"$TMP/tools-nocommit.env"
+expect_fail "tool pins: a tool pinned by tag alone fails" "without its NAME_COMMIT" tools_env_shape "$TMP/tools-nocommit.env"
 
 # -------------------------------------------------------------- secrets
 # One Partner Connect API key for every component (ADR-002 rule 5). A
@@ -445,6 +466,56 @@ dir=$(rust rust-not-auditable) && sed -i.bak -e 's/cargo auditable build/cargo b
 expect_fail "check-image: a Rust image built without cargo-auditable fails rule 25" "rule 25:.*cargo auditable" scripts/check-image.sh "$dir"
 dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
 expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
+
+# rule 27 (story U.1, ADR-003 decision 15): UBI packages from a lockfile,
+# installed from the prefetched repositories only, with signature checks on.
+# The lock records the base it was resolved against; it must be this base.
+RPM_BASE_D=sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+rpm_image() { # <case-name>: the good fixture with a lock, its input and an install
+  local dir
+  dir=$(mutate "$1" Containerfile "s#^ARG BASE_TAG=.*#ARG BASE_TAG=latest@$RPM_BASE_D#")
+  cp "$FIX/rpm/rpms.in.yaml" "$FIX/rpm/rpms.lock.yaml" "$dir/"
+  sed -i.bak -e 's#^USER 1001#RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw microdnf install -y --nodocs --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d jq \&\& microdnf clean all\
+USER 1001#' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+  echo "$dir"
+}
+rpm_sed() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; } # <file> <sed expression>
+dir=$(rpm_image rpm-good)
+expect_pass "check-image: an image with a UBI lock, its input and an install from the prefetched repositories passes rule 27" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-no-input) && rm "$dir/rpms.in.yaml"
+expect_fail "check-image: a lock without rpms.in.yaml fails rule 27" "rule 27:.*rpms.in.yaml" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-no-lock) && rm "$dir/rpms.lock.yaml"
+expect_fail "check-image: rpms.in.yaml without a lock fails rule 27" "rule 27:.*rpms.lock.yaml" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-install-no-lock) && rm "$dir/rpms.lock.yaml" "$dir/rpms.in.yaml"
+expect_fail "check-image: an RPM install without a lock fails rule 27" "rule 27:.*install" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-dnf-no-lock) && rm "$dir/rpms.lock.yaml" "$dir/rpms.in.yaml" && rpm_sed "$dir/Containerfile" 's#microdnf install -y --nodocs --setopt=reposdir=[^ ]* jq#dnf -y install jq#'
+expect_fail "check-image: a dnf install without a lock fails rule 27" "rule 27:.*install" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-no-reposdir) && rpm_sed "$dir/Containerfile" 's# --setopt=reposdir=[^ ]*##'
+expect_fail "check-image: an install that does not name the prefetched repositories fails rule 27" "rule 27:.*reposdir" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-nogpgcheck) && rpm_sed "$dir/Containerfile" 's#microdnf install -y#microdnf install -y --nogpgcheck#'
+expect_fail "check-image: an install with --nogpgcheck fails rule 27" "rule 27:.*signature" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-gpgcheck-0) && rpm_sed "$dir/Containerfile" 's#microdnf install -y#microdnf install -y --setopt=gpgcheck=0#'
+expect_fail "check-image: an install with gpgcheck=0 fails rule 27" "rule 27:.*signature" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-enablerepo) && rpm_sed "$dir/Containerfile" 's#microdnf install -y#microdnf install -y --enablerepo=ubi-9-baseos-rpms#'
+expect_fail "check-image: an install that enables another repository fails rule 27" "rule 27:.*enablerepo" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-not-ubi) && rpm_sed "$dir/rpms.lock.yaml" 's#https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos#https://mirror.example.org/centos/9/BaseOS#'
+expect_fail "check-image: a locked package from outside UBI's repositories fails rule 27" "rule 27:.*mirror.example.org" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-ubi8-on-ubi9) && rpm_sed "$dir/rpms.lock.yaml" 's#/ubi/dist/ubi9/9/x86_64/baseos#/ubi/dist/ubi8/8/x86_64/baseos#'
+expect_fail "check-image: a UBI 8 package on a UBI 9 base fails rule 27" "rule 27:.*ubi8" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-md5) && rpm_sed "$dir/rpms.lock.yaml" 's#checksum: sha256:bbf3a251[a-f0-9]*#checksum: md5:0123456789abcdef0123456789abcdef#'
+expect_fail "check-image: a locked package without a sha256 checksum fails rule 27" "rule 27:.*sha256" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-no-size) && rpm_sed "$dir/rpms.lock.yaml" '/size: 197415/d'
+expect_fail "check-image: a locked package without its size fails rule 27" "rule 27:.*size" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-aarch64) && rpm_sed "$dir/rpms.lock.yaml" 's#arch: x86_64#arch: aarch64#'
+expect_fail "check-image: a lock for another architecture fails rule 27" "rule 27:.*x86_64" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-empty) && rpm_sed "$dir/rpms.lock.yaml" "/^  packages:\$/,\$d" && printf '  packages: []\n' >>"$dir/rpms.lock.yaml"
+expect_fail "check-image: a lock with no package fails rule 27" "rule 27:.*no package" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-stale-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_TAG=.*#ARG BASE_TAG=latest@sha256:9999999999999999999999999999999999999999999999999999999999999999#'
+expect_fail "check-image: a lock resolved against another base digest fails rule 27" "rule 27:.*rpm-lock.sh" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-no-header) && rpm_sed "$dir/rpms.lock.yaml" '/^# base:/d'
+expect_fail "check-image: a lock that does not record its base fails rule 27" "rule 27:.*base" scripts/check-image.sh "$dir"
+dir=$(rpm_image rpm-hardened-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#'
+expect_fail "check-image: a lock on a base that is not UBI fails rule 27" "rule 27:.*UBI" scripts/check-image.sh "$dir"
 
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
@@ -3612,6 +3683,70 @@ expect_pass "bump-base: a newer base digest is written into the Containerfile" \
 expect_pass "bump-base: it says the base changed" bash -c "$(declare -f bump); RT='$RT' FIX='$FIX' STUB_ENGINE='$STUB_ENGINE'; bump '$NEW_D' | grep -q 'changed=true'"
 expect_pass "bump-base: an unchanged digest changes nothing" bash -c "$(declare -f bump); RT='$RT' FIX='$FIX' STUB_ENGINE='$STUB_ENGINE'; bump '$OLD_D' | grep -q 'changed=false'"
 expect_fail "bump-base: an answer that is not a digest fails" "digest" bash -c "$(declare -f bump); RT='$RT' FIX='$FIX' STUB_ENGINE='$STUB_ENGINE'; bump 'oops'"
+
+# rpm-lock.sh and bump-base.sh with a lock (story U.1, ADR-003 decision 15).
+# A stub engine: a run that mounts /out is the generator, which writes a lock
+# there unless GEN_FAIL is set; any other run is crane and prints STUB_OUT.
+LOCK_ENGINE="$TMP/lock-engine"
+cat >"$LOCK_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+out=
+for a in "$@"; do case "$a" in *:/out) out=${a%:/out} ;; esac; done
+if [ -n "$out" ]; then
+  [ -n "${GEN_FAIL:-}" ] && exit 1
+  printf -- '---\nlockfileVersion: 1\nlockfileVendor: redhat\n# from the stub generator\n' >"$out/rpms.lock.yaml"
+  exit 0
+fi
+printf '%s\n' "$STUB_OUT"
+STUB
+chmod +x "$LOCK_ENGINE"
+lock_dir() { # <case>: the rpm fixture, as an image directory
+  local dir="$TMP/rpm-lock/$1/rpm"
+  rm -rf "$dir" && mkdir -p "$dir" && cp "$FIX/rpm/Containerfile" "$FIX/rpm/rpms.in.yaml" "$FIX/rpm/rpms.lock.yaml" "$dir/"
+  echo "$dir"
+}
+rpm_lock_writes_header() {
+  local dir
+  dir=$(lock_dir header)
+  ENGINE="$LOCK_ENGINE" scripts/rpm-lock.sh "$dir" >/dev/null || return 1
+  grep -qx "# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@$RPM_BASE_D" "$dir/rpms.lock.yaml" &&
+    grep -qx "# generator: rpm-lockfile-prototype $(sed -n 's/^RPM_LOCKFILE_VERSION=//p' tools.env)" "$dir/rpms.lock.yaml" &&
+    grep -qx '# from the stub generator' "$dir/rpms.lock.yaml"
+}
+expect_pass "rpm-lock: the lock is the generator's output under a header naming the Containerfile's base and the generator" rpm_lock_writes_header
+rpm_lock_gen_fails() { GEN_FAIL=1 ENGINE="$LOCK_ENGINE" scripts/rpm-lock.sh "$(lock_dir genfail)"; }
+expect_fail "rpm-lock: a generator that fails writes no lock and fails" "no lockfile|generator" rpm_lock_gen_fails
+rpm_lock_keeps_old_on_failure() {
+  local dir
+  dir=$(lock_dir keep)
+  GEN_FAIL=1 ENGINE="$LOCK_ENGINE" scripts/rpm-lock.sh "$dir" >/dev/null 2>&1
+  cmp -s "$dir/rpms.lock.yaml" "$FIX/rpm/rpms.lock.yaml"
+}
+expect_pass "rpm-lock: a failed run leaves the old lock as it was" rpm_lock_keeps_old_on_failure
+rpm_lock_no_input() { local dir; dir=$(lock_dir noinput) && rm "$dir/rpms.in.yaml" && ENGINE="$LOCK_ENGINE" scripts/rpm-lock.sh "$dir"; }
+expect_fail "rpm-lock: an image without rpms.in.yaml fails" "rpms.in.yaml" rpm_lock_no_input
+rpm_lock_unpinned_base() { local dir; dir=$(lock_dir unpinned) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_TAG=.*#ARG BASE_TAG=latest#' && ENGINE="$LOCK_ENGINE" scripts/rpm-lock.sh "$dir"; }
+expect_fail "rpm-lock: a base not pinned by digest fails" "digest" rpm_lock_unpinned_base
+bump_locked() { # <case> <digest the registry reports> [GEN_FAIL]
+  local dir
+  dir=$(lock_dir "$1")
+  GEN_FAIL=${3:-} STUB_OUT=$2 ENGINE="$LOCK_ENGINE" REGISTRY_AUTH_FILE=/nonexistent scripts/bump-base.sh "$dir"
+}
+bump_locked_relocks() {
+  local out
+  out=$(bump_locked moved "$NEW_D") || return 1
+  printf '%s\n' "$out" | grep -qx 'changed=true' &&
+    grep -qx "# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@$NEW_D" "$TMP/rpm-lock/moved/rpm/rpms.lock.yaml"
+}
+expect_pass "bump-base: an image with a lock is relocked against the new base, and changed=true" bump_locked_relocks
+bump_locked_same_base() {
+  local out
+  out=$(bump_locked same "$RPM_BASE_D") || return 1
+  printf '%s\n' "$out" | grep -qx 'changed=true' && grep -qx '# from the stub generator' "$TMP/rpm-lock/same/rpm/rpms.lock.yaml"
+}
+expect_pass "bump-base: an image with a lock is relocked even when the base did not move (a fixed RPM comes first)" bump_locked_same_base
+bump_locked_gen_fails() { bump_locked genfail "$NEW_D" 1; }
+expect_fail "bump-base: a relock that fails fails the bump" "rpm-lock" bump_locked_gen_fails
 
 # update-deviations.sh: record the regenerated dependency patch in image.yaml
 dev_image() {

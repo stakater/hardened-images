@@ -2,7 +2,8 @@
 # Prepare the fix for an image's findings, in the working tree:
 #   scripts/auto-fix.sh images/<name> <findings.jsonl>
 #
-#   os      -> bump the UBI base digest            (scripts/bump-base.sh)
+#   os      -> bump the UBI base digest, and relock the image's own UBI
+#              packages if it has any               (scripts/bump-base.sh)
 #   gomod   -> regenerate the dependency patch and record the deviation
 #              (scripts/fix-go-deps.sh, scripts/update-deviations.sh)
 #   stdlib  -> not automated; reported

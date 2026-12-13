@@ -17,6 +17,7 @@ on:
       - .github/workflows/images.yaml
       - .github/workflows/build-certify.yaml
       - tests/fixtures/network/**
+      - tests/fixtures/rpm/**
       - tests/fixtures/gate-zlib/**
       - tests/fixtures/smoke-*/**
 

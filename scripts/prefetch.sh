@@ -28,6 +28,19 @@ CTX=$(cd "$CTX" && pwd)
 PREFETCH=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.build.prefetch // ""' <"$DIR/image.yaml") || die "could not read $DIR/image.yaml"
 [ -n "$PREFETCH" ] || die "$DIR/image.yaml has no build.prefetch"
 
+# UBI packages of the image's own (ADR-003 decision 15): Hermeto's rpm fetcher
+# reads the lock from inside the source, so it is copied there, and joins the
+# same fetch, so there is one dependency SBOM. The Containerfile installs from
+# hermeto-output/deps/rpm/x86_64/repos.d with the network off.
+RPM_PATH=.hermeto-rpm
+if [ -f "$DIR/rpms.lock.yaml" ]; then
+  [ ! -e "$CTX/src/$RPM_PATH" ] || die "the upstream source already has $RPM_PATH; cannot place the RPM lock there"
+  mkdir "$CTX/src/$RPM_PATH"
+  cp "$DIR/rpms.lock.yaml" "$CTX/src/$RPM_PATH/rpms.lock.yaml"
+  PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$RPM_PATH" '(if type == "array" then . else [.] end) + [{type: "rpm", path: $p}]') ||
+    die "build.prefetch is not JSON: '$PREFETCH'"
+fi
+
 # '[]' (story L.2): every input is a pinned source (build.extraSources), so
 # there is nothing to prefetch. Hermeto refuses an empty list ("at least one
 # package must be defined", 0.64.0), so it does not run; the steps after this
