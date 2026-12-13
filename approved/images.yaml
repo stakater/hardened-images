@@ -474,6 +474,12 @@ images:
     repository: ghcr.io/stakater/ubi/flux-source-controller
     dmap:
       "sha256:599351db06e8bd0b001c2e9737a645617189f4fd1f11d32a8c1c1e948fc9cb35": ["v1.10.3-1"]
+  - name: amazon-eks-pod-identity-webhook
+    purpose: "Amazon EKS Pod Identity Webhook rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/amazon-eks-pod-identity-webhook
+    dmap:
+      "sha256:d4f4bbf13e997d358f6f147171059ca6a1e2228f9f12843b0ca9dc57be15d4aa": ["v0.6.20-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
