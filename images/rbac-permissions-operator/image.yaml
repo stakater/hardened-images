@@ -38,7 +38,7 @@ upstream:
   commit: cd638fad1aedb40ce2a5865a985b2b256fcded77
   license: Apache-2.0
 
-# ADR-002 rule 1(c) exception (revision 16, check-image rule 27).
+# ADR-002 rule 1(c) exception (revision 16, check-image rule 28).
 admission:
   exception:
     reason: >-

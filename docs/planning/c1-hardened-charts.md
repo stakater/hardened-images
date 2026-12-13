@@ -1,87 +1,91 @@
 # C.1 — the upstream Helm charts a product deploys are hardened, pinned and air-gap ready
 
 Story: `docs/roadmap.md` C.1 (👍 approved by the owner 2026-12-10: "start with
-cert-manager and CloudNativePG; first document thoroughly"). Decision:
-[ADR-012](../adr/ADR-012-hardened-helm-charts.md) (Proposed). Driver: the
-owner's request of 2026-12-10, after the review of SCO's air-gapped install
-(ADR-011) found charts still pulling upstream's builds of images the factory
-already rebuilds. ⚠️ No Jira key yet: the epic it belongs under is the
-owner's to name.
+cert-manager and CloudNativePG; first document thoroughly"; re-scoped by the
+owner on 2026-12-11). Decision:
+[ADR-012](../adr/ADR-012-hardened-helm-charts.md), revision 2. Driver: the
+review of SCO's air-gapped install (ADR-011) found charts still pulling
+upstream's builds of images the factory already rebuilds. Jira: epic SA-9801;
+SA-9804 (the approved-list check on pull requests in SCO's charts), SA-10146
+(no downloads at run time; install tests with no route to the internet),
+SA-10161 (the backlog of image references), SA-10231 (Crossplane functions
+and providers by digest).
 
-**Nothing in this document is built.** It was written on 2026-12-11 from the
-repository as it was that day and from the upstream charts themselves. Facts
-marked ✅ were read or tried that day (the command or the path is given); ⚠️
-marks what was not, with what would check it.
+**The re-scope, in one paragraph.** The first version of this plan (in git
+history, with ADR-012 revision 1 in `docs/adr/archive/`) had the factory
+build and publish a wrapper chart per upstream chart. The product's own chart
+repository ("SCO's charts"; private) already holds such wrappers: 23 of them,
+each a chart whose dependency is the upstream chart by version and whose
+values are the product's defaults; none sets an image digest. A factory
+wrapper under those would be a wrapper of a wrapper, with every pin made
+twice. So the hardening goes **into the product's existing wrappers, one pull
+request per chart**, and the factory publishes no charts. The factory
+supplies the images, the approved list and its check, and the method.
+
+**State, 2026-12-11.** Built in the factory for this story: Red Hat's
+PgBouncer is pinned, approved and tested with our CloudNativePG build (below).
+In progress: the `cert-manager-acmesolver` image; two pull requests in the
+product's repository (cert-manager, CloudNativePG). Not written: the reusable
+checks of "Factory side", part 2. Facts marked ✅ were read or tried on the
+date given; ⚠️ marks what was not, with what would check it.
 
 ## Why (one paragraph)
 
 The factory publishes a certified, digest-pinned image of cert-manager's
 controller, and the chart that installs cert-manager still names
 `quay.io/jetstack/cert-manager-controller:v1.21.3`. Whether a customer runs
-our image depends on five `--set` flags in each product's configuration, and
-whether an air-gapped customer can install at all depends on their mirroring
-tool finding the same images the install will ask for. oc-mirror renders a
-chart with its default values and nothing else (`docs/references.md` §25), so
-overrides kept beside a chart are invisible to it. Images an operator starts
-(PostgreSQL under CloudNativePG) are in no render. And nothing checks a
-chart's security settings before a customer's cluster does. A product ships
-charts, so the factory's promise stops one step short until the chart is an
-artifact it builds, checks, tests and signs like an image.
+our image depends on what the chart the product ships has as its
+**defaults**: oc-mirror renders a chart with its default values and nothing
+else (`docs/references.md` §25), so overrides kept beside a chart are
+invisible to it. Images an operator starts (PostgreSQL and PgBouncer under
+CloudNativePG) are in no render. And nothing checks a chart's security
+settings before a customer's cluster does. The chart the product ships is the
+product's wrapper, so that is where the digests, the list and the checks go.
 
 ## Governing constraints
 
-- **ADR-012** (this story's decision): every rule there is a requirement here.
-  Rule numbers below are ADR-012's.
-- **ADR-002 rule 1** (admission): a chart is admitted because a product
-  deploys it. Both first charts are SCO's (`approved/in-use/sco.yaml`).
-  Building an image the chart needs (the ACME solver) is its own admission.
-- **ADR-002 rule 2 / ADR-003 decision 6**: the smallest recorded deviation,
-  offered upstream. For a chart: overrides, then a patch, then a dated fork.
+- **ADR-012 revision 2** (this story's decision). Rule numbers below are its.
+- **ADR-002 rule 1** (admission): an image a chart needs is admitted on its
+  own (the ACME solver), and is not built when Red Hat ships a usable one
+  (PgBouncer, PostgreSQL).
 - **ADR-002 rule 7** (no invention): each part names its reference
   (`docs/references.md` §25); what has none is listed under *Prior art*.
 - **ADR-002 rule 8**: `linux/amd64` only; the image lists are amd64 digests.
-- **ADR-003 decision 3** (no network in the build): fetching upstream's chart
-  is the one networked step; render, gates and packaging run with it off.
-- **ADR-004 / CLAUDE.md invariant 3**: every tool is a container image pinned
-  by digest in `tools.env`.
-- **ADR-007** (one step, one script; workflows only call scripts) and
-  **rev 6 rules 1 to 3** (a test touches only what it created; never installs
-  a CRD the cluster has; reads no secret outside its project).
-- **ADR-008**: cosign keyless on the digest; exceptions are recorded, with a
-  reason, never an ignore file.
+- **ADR-004 / CLAUDE.md invariant 3**: every tool the factory supplies is a
+  container image pinned by digest in `tools.env`.
+- **ADR-007** (one step, one script) for anything written here.
 - **ADR-010**: a functional test with a control; "passes" claims only what
   was run; OpenShift is claimed only from the test history.
 - **ADR-011 decision 6**: `scripts/approved.sh check` is the one answer to
   "is this image approved?".
-- **`docs/hardened-actions.md`**: any new workflow uses only
-  `stakater/actions/<name>@<full sha>`, least permissions, and passes zizmor
-  the first time.
-- **CLAUDE.md boundaries**: merging to `main` publishes; public visibility is
-  the owner's per-artifact decision; a public repository names no private
-  one; scripts run on bash 3.2 and bash 5; a check that cannot run fails.
+- **Other repositories** (owner's rule): a pull request in a product's
+  repository replaces images and adds what that strictly needs. A person
+  there opens and merges it. This public repository never names a private
+  one, nor its paths.
+- **CLAUDE.md boundaries**: scripts run on bash 3.2 and bash 5; a check that
+  cannot run fails.
 
 ## Prior art
 
 `docs/references.md` §25: Big Bang's passthrough chart, ledger and image
 annotation; oc-mirror v2's collector; Zarf, Hauler and imgpkg; chart-testing;
-Big Bang's package CI; Kyverno's policy library; kubescape; chart-verifier;
-Helm OCI with cosign; HIP-0015.
+Kyverno's policy library; chart-verifier; HIP-0015.
 
 Parts with **no reference** (ADR-002 rule 7: named as risks):
 
-- The control that swaps one image value for a do-nothing image through the
-  chart. Ours, from ADR-010 decision 9.
 - Checking the image list **both ways** against the render, and classing
   images as `render`, `hook`, `argument` or `runtime`. Big Bang declares the
   list; nothing we read checks it against a render.
-- Running the policy gate on the plain render **and** the patched render.
-- No dependency alias (ADR-012 rule 2): a deliberate difference from Big
-  Bang, backed by a render comparison (below).
+- A control that swaps one image value for a do-nothing image through the
+  chart (from ADR-010 decision 9).
 
 ## What was read and tried, 2026-12-11
 
 Helm 3.15.2 on a workstation, reading only; nothing was installed on a
-cluster and nothing pushed.
+cluster and nothing pushed. These are findings about **upstream's** charts,
+which is what a product's wrapper depends on. They were written for revision
+1 of ADR-012 and still hold; what each means for the product's pull request
+is under "Product side". Rule numbers are ADR-012 revision 2's.
 
 ### cert-manager
 
@@ -102,8 +106,8 @@ cluster and nothing pushed.
 | controller | `quay.io/jetstack/cert-manager-controller:v1.21.3` | `image.*` | render | `images/cert-manager-controller` ✅ approved, `v1.21.3-2` |
 | webhook | `quay.io/jetstack/cert-manager-webhook:v1.21.3` | `webhook.image.*` | render | `images/cert-manager-webhook` ✅ approved, `v1.21.3-2` |
 | cainjector | `quay.io/jetstack/cert-manager-cainjector:v1.21.3` | `cainjector.image.*` | render | `images/cert-manager-cainjector` ✅ approved, `v1.21.3-2` |
-| ACME HTTP-01 solver | `quay.io/jetstack/cert-manager-acmesolver:v1.21.3` | `acmesolver.image.*` | **argument**: `--acme-http01-solver-image=` on the controller; the controller starts a pod from it for each HTTP-01 challenge | **not built** |
-| start-up API check | `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3` | `startupapicheck.image.*`; `startupapicheck.enabled` (default `true`) | **hook** (Job, `post-install`) | **not built** |
+| ACME HTTP-01 solver | `quay.io/jetstack/cert-manager-acmesolver:v1.21.3` | `acmesolver.image.*` | **argument**: `--acme-http01-solver-image=` on the controller; the controller starts a pod from it for each HTTP-01 challenge | **being built**: `cert-manager-acmesolver`, in progress (rule 18) |
+| start-up API check | `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3` | `startupapicheck.image.*`; `startupapicheck.enabled` (default `true`) | **hook** (Job, `post-install`) | **not built, and off** in the defaults (owner, 2026-12-11; rule 17) |
 
 - ✅ For each component, `image.*` is: `name`, `repository` (a full override),
   `registry` (deprecated: it is *prepended*), `tag`, `digest`, `pullPolicy`
@@ -114,17 +118,16 @@ cluster and nothing pushed.
   all five, the solver argument included (`helm template --set ...`, tried).
   With both `tag` and `digest` it renders `<repository>:<tag>@<digest>`
   (`templates/_helpers.tpl`, `cert-manager.image`).
-- **The two unbuilt images.** `image.yaml` says why they were left out: SCO's
-  values turn `startupapicheck` off, and SCO uses DNS-01 issuers only, so the
-  solver never runs. That was right for a test fixture. A published chart is
-  different: the solver's reference is **always** rendered, and it cannot be
-  switched off. With upstream's default, the first HTTP-01 challenge on a
-  customer's cluster pulls upstream's image by tag. Both are in the same
-  repository at the same commit, each its own Go module ✅
-  (`cmd/acmesolver/go.mod`, `cmd/startupapicheck/go.mod` at commit
-  `925c2228`, `gh api`). ADR-012 open questions 1 and 2; this plan assumes
-  the recommendation (build the solver; start-up check off) and step 2 does
-  not start until the owner has answered.
+- **The two images the factory did not build.** `image.yaml` says why they
+  were left out: SCO's values turn `startupapicheck` off, and SCO uses DNS-01
+  issuers only, so the solver never runs. That was right for a test fixture.
+  For a chart a customer installs it is not: the solver's reference is
+  **always** rendered and cannot be switched off, so with upstream's default
+  the first HTTP-01 challenge on a customer's cluster pulls upstream's image
+  by tag. Both are in the same repository at the same commit, each its own Go
+  module ✅ (`cmd/acmesolver/go.mod`, `cmd/startupapicheck/go.mod` at commit
+  `925c2228`, `gh api`). Decided on 2026-12-11: the solver is built
+  (ADR-012 rule 18); the start-up check stays off and unbuilt (rule 17).
 
 **Security settings** ✅ (`values.yaml`). Controller, webhook, cainjector
 and start-up check each have:
@@ -143,9 +146,9 @@ and start-up check each have:
 - `enableServiceLinks: false`; `global.podSecurityPolicy.enabled: false`.
 
 So upstream's defaults already meet restricted pod security on paper
-(`deploy.sh` says the same). What our overrides change is the images, the
-CRDs and the start-up check; whether network policies become a default is a
-spike question.
+(`deploy.sh` says the same). What hardening changes is the images, and the
+start-up check stays off; whether the chart's network policies become a
+default is a question for the product's pull request.
 
 **CRDs** ✅. Six, templated (`templates/crd-*.yaml`), guarded by
 `crds.enabled` (default `false`; the deprecated `installCRDs` does the same)
@@ -158,7 +161,8 @@ image test moves it to the test namespace). The render has 13 ClusterRoles,
 10 ClusterRoleBindings and two webhook configurations: all cluster-scoped,
 all to be removed by name after a test.
 
-**The wrapper renders the same objects** ✅. A wrapper whose dependency is
+**A wrapper renders the same objects** ✅ (tried with a wrapper made for
+this purpose, not the product's). A wrapper whose dependency is
 `cert-manager-v1.21.3.tgz` under its own name, with our values under
 `cert-manager:`, renders output with no line different from upstream's chart
 given the same values, outside Helm's `# Source:` comments. With
@@ -190,7 +194,7 @@ it (a check: the two versions are equal).
 | operator | `ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2` | `image.repository`, `image.tag` (default: the application version). **No `image.digest` key** ✅ (`values.schema.json`: `repository`, `tag`, `pullPolicy`) | render | `images/cloudnative-pg` ✅ approved, `v1.30.2-3` |
 | the same image, as the `bootstrap-controller` init container of every PostgreSQL pod | the same string | the same two values: the template writes them into the env `OPERATOR_IMAGE_NAME` ✅ (`templates/deployment.yaml`) | **argument** | the same |
 | PostgreSQL (the operand) | `ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie`, compiled into the operator ✅ (`pkg/versions/versions.go` at commit `30cca36d`) | operator configuration `POSTGRES_IMAGE_NAME` ✅ (`internal/configuration/configuration.go`), which the chart takes as `config.data.POSTGRES_IMAGE_NAME` and writes into the ConfigMap `cnpg-controller-manager-config` ✅ (tried); or `spec.imageName` of each Cluster | **runtime** | Red Hat's `registry.access.redhat.com/hi/postgresql`, on the approved list (`postgresql`, source `redhat`); the image's functional test already runs it (`POSTGRESQL_IMAGE`, `tools.env`) |
-| PgBouncer, for each `Pooler` resource | `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, compiled in ✅ | `PGBOUNCER_IMAGE_NAME` → `config.data.PGBOUNCER_IMAGE_NAME` | **runtime** | **none**: not built, not on the approved list. ⚠️ Whether Red Hat ships one under `hi/`, and whether a product creates Poolers, not checked (ADR-012 open question 3) |
+| PgBouncer, for each `Pooler` resource | `ghcr.io/cloudnative-pg/pgbouncer:1.26.1`, compiled in ✅ | `PGBOUNCER_IMAGE_NAME` → `config.data.PGBOUNCER_IMAGE_NAME`; or `spec.pgbouncer.image` of each Pooler ✅ (`api/v1/pooler_types.go` at the pinned commit) | **runtime** | Red Hat's `registry.access.redhat.com/hi/pgbouncer` 1.26.1, on the approved list (`pgbouncer`, source `redhat`) and in `tools.env` (`PGBOUNCER_IMAGE`) since 2026-12-11; the image's functional test runs a Pooler on it. See "PgBouncer" below |
 
 - **A digest for the operator, without a digest key.** The template is
   `"{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"`.
@@ -198,14 +202,14 @@ it (a check: the two versions are equal).
   `ghcr.io/stakater/ubi/cloudnative-pg:v1.30.2-3@sha256:<digest>` in both
   places ✅ (tried). It works and the schema allows it (`tag` is any string),
   but it is a trick: an override in the ledger with that reason, and an
-  `image.digest` value to offer upstream (ADR-012 rule 4a; a person opens
+  `image.digest` value to offer upstream (ADR-012 rule 12; a person opens
   that pull request, after reading the upstream's contribution and AI policy).
 - **Two PostgreSQL facts a chart default cannot carry.** Red Hat's image runs
   as user 999, so every Cluster needs `postgresUID: 999` and `postgresGID:
   999` (`images/cloudnative-pg/functional/test.bats`, `apply_cluster`), and
   on OpenShift the operator leaves the UID to the SCC, so the namespace's UID
-  range must be 999/1 (`smoke/deploy.sh`, SA-10153). The chart's notes and
-  `chart.yaml` must say both; the functional test sets both.
+  range must be 999/1 (`smoke/deploy.sh`, SA-10153). The wrapper's ledger
+  must say both; the factory's functional test sets both.
 - ⚠️ **The approved digest and the tested digest of PostgreSQL differ.**
   `approved/images.yaml` approves `hi/postgresql`
   `sha256:03367bd6...` ("18 (18.7, latest on 2026-12-03)"); `tools.env`
@@ -215,7 +219,8 @@ it (a check: the two versions are equal).
   checked: `skopeo inspect --raw` on both settles it.
 - The Barman Cloud plugin is a separate upstream chart
   (`plugin-barman-cloud`, in the same charts repository) and its sidecar
-  image is not built (roadmap, story Y.1). Not part of this story.
+  image is not built (roadmap, story Y.1). Its wrapper is a later pull
+  request.
 
 **Security settings** ✅ (`values.yaml`):
 
@@ -230,9 +235,9 @@ it (a check: the two versions are equal).
 
 The fixed UID is the one default that fails on OpenShift: `restricted-v2`
 refuses a UID outside the namespace's range. Our image test never met it,
-because it does not use the chart. Our default must remove both keys
-(ADR-012 rule 11), which needs a `null` override of a subchart's default ⚠️
-(risk 9).
+because it does not use the chart. The wrapper's default must remove both
+keys (ADR-012 rule 10), which needs a `null` override of a subchart's
+default ⚠️ (risk 6).
 
 **CRDs** ✅. Eleven, in one template (`templates/crds/crds.yaml`), guarded by
 `crds.create` (default `true`), each with `helm.sh/resource-policy: keep`
@@ -247,410 +252,307 @@ ClusterRoleBinding, 2 ConfigMaps, 1 Deployment, 1 Service, 1 ServiceAccount,
 has never installed this chart. So for CloudNativePG, unlike cert-manager,
 "the chart installs and the operator works from it" is new evidence, and
 differences between the manifest and the chart (names, RBAC, the fixed UID)
-are to be expected in step 8.
+are to be expected in the product's pull request.
 
 **The wrapper renders the same objects** ✅: no differing line, as for
 cert-manager.
+### PgBouncer
 
-### Where the chart is published
+Admission check, 2026-12-11 (ADR-002 rule 1): does Red Hat ship one?
 
-✅ `oci://ghcr.io/stakater/charts/reloader` exists and is public (Stakater's
-own chart, version 2.2.21). ✅ `ghcr.io/stakater/charts/cert-manager`
-answered `403 denied`, where `ghcr.io/stakater/charts/cloudnative-pg`
-answered `404 name unknown`. ⚠️ Read as: a private package of that name
-exists. Hence `ghcr.io/stakater/hardened-charts/<name>` (ADR-012 rule 19).
+| Fact | Evidence |
+|---|---|
+| ✅ `registry.access.redhat.com/hi/pgbouncer:1.26.1` exists, index digest `sha256:852dbb57aaac694b031b22be88f3d93275ed72158f42b15c16fe9faac9364469` (amd64 manifest `sha256:0c09333d...`, and an arm64 one) | `crane digest`, with the pinned crane and no login, 2026-12-11 |
+| ✅ PgBouncer 1.26.1, the version CloudNativePG v1.30.2 uses by default | the tag; `pkg/versions/versions.go` |
+| Built 2026-12-10; user 65532; entrypoint `/usr/bin/pgbouncer`, where the operator's pooler manager expects the binary | the admission check's reading of the image (owner's brief); ⚠️ not re-read here beyond the digest |
+| grype: two High findings in glibc, neither with a fix, so no fixable CRITICAL or HIGH | the admission check. ⚠️ trivy cannot read Red Hat's hardened images (ADR-002 rev 13), so grype is the gate for it, as for `hi/postgresql` |
+| On kind under restricted pod security, with our operator and a Cluster on `POSTGRESQL_IMAGE`: a Pooler with `spec.pgbouncer.image` set to it became active; a query through the Pooler's Service worked; a wrong password was refused; `cnpg_pgbouncer_pools_*` showed the pool | tried by hand, 2026-12-11 |
+| ⚠️ Not tried by hand with the no-internet policy, or on OpenShift | the functional test below is the first evidence for both |
 
-## Design
+So, by rule 1(a), the factory uses it and builds none (ADR-012 rule 19).
+Done in the factory on 2026-12-11:
 
-### Layout
+- `tools.env`: `PGBOUNCER_IMAGE`, by digest, followed by Renovate.
+- `approved/images.yaml`: entry `pgbouncer`, source `redhat`.
+- `site/external.json`: listed among the images used from Red Hat, so the
+  catalogue site scans it with grype at each generation.
+- `images/cloudnative-pg/functional/test.bats`: four Pooler cases, after the
+  failover case and before the Cluster is deleted. A Pooler named for the run
+  is created with `spec.pgbouncer.image` set to `PGBOUNCER_IMAGE` and the
+  `stakater.com/no-internet` label on its pod; its pod must run exactly that
+  image and become ready; PgBouncer has no pool for the `app` user yet
+  (control); a query through the Pooler's Service, as the `app` user with its
+  password, is answered by the primary; then the operator's exporter in the
+  Pooler's pod (`cnpg_pgbouncer_pools_*`, read through the API server's pod
+  proxy) shows a pool for database `app`, user `app`, which is the proof the
+  connection went through PgBouncer; a wrong password is refused (control);
+  the Pooler is deleted and its pod goes. They fail when the image is not a
+  PgBouncer the operator can run: the pod never becomes ready. No UID is set:
+  on kind the operator sets its own, on OpenShift `restricted-v2` assigns
+  one (in the test's namespace that is 999, the range `deploy.sh` sets for
+  PostgreSQL after SA-10153; ⚠️ whether Red Hat's PgBouncer runs as 999 is
+  shown by the first OpenShift run, not before).
 
-```
-charts/<name>/chart.yaml          the manifest (ADR-012 rule 6)
-charts/<name>/chart/Chart.yaml    the wrapper: one dependency, upstream's chart, no alias
-charts/<name>/chart/values.yaml   our overrides, under the upstream chart's name; nothing else
-charts/<name>/chart/templates/    optional: objects the wrapper adds (rule 4b)
-charts/<name>/patches/*.yaml      optional post-render patches (rule 5)
-charts/<name>/exceptions/*.yaml   optional Kyverno PolicyExceptions (rule 12)
-charts/<name>/test/values.yaml    test-only values: labels, nothing else
-charts/<name>/test/test.sh        what to run after install: the images' functional tests, in order
-charts/<name>/test/cleanup.sh     removes what the install left outside the namespace
-charts/<name>/test/crd-groups.txt the API groups of the CRDs it installs (ADR-007 rev 6 rule 2)
-policies/kyverno/                 policies copied unchanged from kyverno/policies, with UPSTREAM (the commit)
-policies/stakater/                our own (no fixed UID; no tag-only image)
-approved/charts.yaml              approved chart digests (rule 22)
-```
+**Open point for the owner** (ADR-012 open question 1): on 2026-12-11 the
+owner said "build it". Rule 1(a) says the factory does not build what Red Hat
+ships and we may use. This plan follows the rule and treats the instruction
+as superseded, pending the owner's confirmation.
 
-`charts/cert-manager/chart.yaml`, as it would be (digests shortened here
-only; the file holds them whole; the solver's entry assumes open question 1):
+## Factory side
+
+### 1. The images a chart needs
+
+| Chart | Image | State |
+|---|---|---|
+| cert-manager | controller, webhook, cainjector | ✅ built, approved |
+| cert-manager | ACME solver (`cert-manager-acmesolver`) | 🔨 in progress, through `/add-image` (same repository and commit, its own Go module) |
+| cert-manager | start-up check | not built; off in the defaults (rule 17) |
+| CloudNativePG | operator (also the init container of every PostgreSQL and Pooler pod) | ✅ built, approved |
+| CloudNativePG | PostgreSQL | ✅ Red Hat's, approved. ⚠️ two digests (above) |
+| CloudNativePG | PgBouncer | ✅ Red Hat's, approved 2026-12-11, tested with our operator on kind |
+
+For each later chart, the first step is this table: read upstream's chart,
+list every image it can start, and admit, find at Red Hat, or switch off
+what is missing.
+
+### 2. A check the product's CI can run against a rendered chart
+
+**What exists today** (callable from a checkout of this public repository):
+
+| What | How | Note |
+|---|---|---|
+| Is this image approved? | `scripts/approved.sh check <reference>...` | Exit 1 and one line per reference that is not: no digest, a digest not on the list, a registry not on the list. Needs a container engine (it reads YAML through the pinned yq) |
+| The newest approved digest of an entry | `scripts/approved.sh newest <name>` | What a wrapper's default should be |
+| What a product runs, against the list | `scripts/approved.sh report <in-use file>` | Counts per decision |
+| The no-internet NetworkPolicy | `scripts/smoke-test.sh --render-policy <API server address>...` | For pods labelled `stakater.com/no-internet: "true"` |
+| What each image must do | `images/<name>/functional/test.sh`, with `TEST_NAMESPACE`, `TEST_IMAGE`, `TEST_TIMEOUT` and the pins of `tools.env` | Needs only `kubectl` and its namespace. Written for the factory's own deploy (object names, labels); ⚠️ whether each passes unchanged against a product's wrapper is not tried |
+
+**What would need writing** (a plan; nothing below exists, and none is
+started before the owner answers ADR-012 open question 4):
+
+| Script | Does |
+|---|---|
+| `scripts/chart-images.sh check <render.yaml> [<Chart.yaml>]` | Reads a rendered chart from a file. Collects every image reference: pod image fields (hooks included), and any string in arguments, environment and ConfigMap data that parses as an image reference. Fails on a reference by tag only or without a registry; runs `approved.sh check` on each. With a `Chart.yaml`: compares with its `helm.sh/images` annotation both ways (rule 8), `runtime` entries exempt from "must be in the render" but still approved |
+| `scripts/chart-policy.sh <render.yaml> [<exceptions dir>]` | Rule 10: the Kyverno CLI, from an image pinned in `tools.env`, with policies kept in `policies/` (copied unchanged from `kyverno/policies` at a recorded commit, plus ours: no fixed UID). Fails closed; a stale exception fails |
+
+Both take a file, not a chart: the product renders its wrapper its own way
+(`helm template`, with its own dependency fetch) and hands over the output.
+That keeps the factory's scripts free of any knowledge of the product's
+repository. The product's CI gets them by checking out this repository at a
+pinned commit, as it can for `approved.sh` (SA-9804).
+
+Not planned here: anything that fetches, packages, pushes or signs a chart.
+
+### 3. The image list per chart
+
+The list itself lives in the product's wrapper (rule 7). The factory's part
+is the finding it is written from: per chart, every image, how it is
+started, and what sets it. For the first two charts that is the two tables
+above. As the annotation, with digests shortened here only:
 
 ```yaml
-kind: chart
-name: cert-manager
-description: cert-manager, installed from upstream's chart with Stakater's certified builds as its defaults.
-upstream:
-  chart: cert-manager
-  # renovate: datasource=helm registryUrl=https://charts.jetstack.io depName=cert-manager
-  version: v1.21.3
-  appVersion: v1.21.3            # must equal images/cert-manager-*/image.yaml upstream.version
-  url: https://charts.jetstack.io/charts/cert-manager-v1.21.3.tgz
-  sha256: 9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17
-  oci: quay.io/jetstack/charts/cert-manager@sha256:e482675a...
-  license: Apache-2.0
-overrides:
-  - path: cert-manager.image.repository
-    reason: our build of the controller (images/cert-manager-controller)
-  - path: cert-manager.image.digest
-    reason: by digest, on the approved list
-  # ... webhook, cainjector, acmesolver the same ...
-  - path: cert-manager.crds.enabled
-    reason: a chart that installs no CRDs does not install with its defaults (rule 18)
-  - path: cert-manager.startupapicheck.enabled
-    reason: its image is not built; the chart test makes the same check (open question 2)
-images:
-  - name: cert-manager-controller
-    image: ghcr.io/stakater/ubi/cert-manager-controller@sha256:85979342...
-    startedBy: render
-    setBy: cert-manager.image
-  - name: cert-manager-acmesolver
-    image: ghcr.io/stakater/ubi/cert-manager-acmesolver@sha256:...
-    startedBy: argument
-    setBy: cert-manager.acmesolver.image
-    shownBy: test "an HTTP-01 challenge starts a solver pod at this digest"
-  # ... webhook, cainjector ...
-policy:
-  exceptions:
-    - policy: restrict-sa-automount-sa-token   # the library's name on 2026-12-11 (other-vpol/); confirmed in step 0
-      objects: [Deployment/cert-manager, Deployment/cert-manager-webhook, Deployment/cert-manager-cainjector]
-      reason: each uses the Kubernetes API
-notInstallBeside:
-  - Red Hat's cert-manager Operator for OpenShift (it serves the same CRDs)
-test:
-  functional: [cert-manager-controller, cert-manager-cainjector, cert-manager-webhook]
-publish:
-  visibility: private            # public is the owner's decision (rule 20)
-consumers:
-  - stakater-cloud-orchestrator  # on vanilla Kubernetes
+# In the wrapper's Chart.yaml. HIP-0015 defines name and image; "startedBy"
+# and "setBy" are ours, and a tool that reads the annotation ignores them. ⚠️ Not tried.
+annotations:
+  helm.sh/images: |
+    - name: cert-manager-controller
+      image: ghcr.io/stakater/ubi/cert-manager-controller@sha256:85979342...
+      startedBy: render
+    - name: cert-manager-acmesolver
+      image: ghcr.io/stakater/ubi/cert-manager-acmesolver@sha256:...
+      startedBy: argument            # --acme-http01-solver-image on the controller
+      setBy: acmesolver.image
+    # ... webhook, cainjector ...
 ```
 
-### Scripts (one step, one script)
+```yaml
+    - name: cloudnative-pg
+      image: ghcr.io/stakater/ubi/cloudnative-pg@sha256:...
+      startedBy: render               # and argument: OPERATOR_IMAGE_NAME
+    - name: postgresql
+      image: registry.access.redhat.com/hi/postgresql@sha256:...
+      startedBy: runtime
+      setBy: config.data.POSTGRES_IMAGE_NAME
+    - name: pgbouncer
+      image: registry.access.redhat.com/hi/pgbouncer@sha256:852dbb57...
+      startedBy: runtime
+      setBy: config.data.PGBOUNCER_IMAGE_NAME
+```
 
-| Script | Does | Network |
-|---|---|---|
-| `scripts/check-chart.sh <dir>` | The static rules: manifest fields; `overrides` equals the paths `values.yaml` sets; one dependency, no alias, its version equal to `upstream.version`; every image by digest and approved (`approved.sh check`); `runtime` and `argument` entries have `setBy`; patches and exceptions listed both ways; application version equal to the images' | none |
-| `scripts/fetch-chart.sh <name>` | Downloads upstream's `.tgz` into `.ctx/charts/`, refuses any checksum but the pinned one; where `upstream.oci` is set, also checks the registry still serves that digest | **yes, the only one** |
-| `scripts/render-chart.sh <name>` | `helm template` of the wrapper with its defaults, to `.ctx/charts/<name>/render.yaml`; again with each patch applied; compares the render with upstream's own render under the same values (rule 2) | off |
-| `scripts/chart-images.sh check <name>` | Rule 9: the list against the render, both ways | off |
-| `scripts/chart-images.sh emit <name>` | Rule 10: the annotation, the ImagesLock, the `ImageSetConfiguration`, the Hauler manifest | off |
-| `scripts/chart-policy.sh <name>` | Rule 11 and 12: Kyverno CLI on both renders, with the chart's exceptions; fails closed; a stale exception fails | off |
-| `scripts/chart-kubescape.sh <name>` | Rule 13: the NSA framework report, written beside the render; never fails the build on a score | off |
-| `scripts/package-chart.sh <name> <n>` | Stamps the version `<upstream>-<n>` and the annotation, `helm package`, then checks the packaged upstream files against the pinned archive | off |
-| `scripts/chart-test.sh <name> <package>` | Rules 15 and 16 on the current cluster: namespace under restricted pod security, the no-internet policy, `helm install`, `test/test.sh`, the control per image, the upgrade, `test/cleanup.sh`, leftovers | cluster only |
-| `scripts/chart-test-kind.sh` | The same on a throwaway kind cluster, as `smoke-kind.sh` does for an image | cluster only |
-| `scripts/push-chart.sh` | `helm push` to the OCI path; refuses an existing tag (`assert-tag-free.sh`); prints the digest reference | registry |
+## Product side: one pull request per chart
 
-Reused unchanged: `scripts/lib.sh` (the engine, `delete_run_objects`),
-`approved.sh check`, `next-release.sh` and `list-tags.sh`,
-`assert-visibility.sh`, `bats.sh`, `functional-lib.sh`, `platform-info.sh`,
-`test-result.sh`, the no-internet policy of `smoke-test.sh` (moved into
-`lib.sh` if it has to be shared, not copied). Extended:
-`approved.sh` reads `approved/charts.yaml`; `approved-add.sh` and
-`approved-pr.sh` add a published chart digest; `pr-images.sh` learns which
-charts a pull request can affect (a chart's own directory, the images in its
-list, the shared scripts).
+Opened, reviewed and merged by people in the product's repository. Each
+pull request, and nothing more (ADR-012 rule 2):
 
-Not written: a scaffold (`new-chart.sh`). Two charts do not need one.
+1. **The upstream chart pinned** by exact version, with the `.tgz` SHA-256
+   recorded and checked (rule 5). The checksums are in the tables above.
+2. **Every image an approved digest, as the wrapper's default** (rule 6),
+   under whatever key the wrapper already nests upstream's values. No
+   dependency is renamed and no alias added or removed.
+3. **The image list** as the `helm.sh/images` annotation (rule 7).
+4. **The ledger**: each override of an image, a security setting, CRD
+   handling or a switched-off component, with its reason (rule 9).
+5. **The checks in its CI**: `approved.sh check` on the render (exists);
+   the list and the policy check when they exist (factory side, part 2).
+6. **The install and upgrade test** with no route to the internet (rule 11,
+   SA-10146), on kind; on OpenShift where the product has a cluster for it.
+7. **Evidence in the pull request**: the render before and after differs
+   only in images and the recorded overrides; what the wrapper pinned
+   before (ADR-012 risk 1).
 
-### Make and CI
+### cert-manager (being prepared)
 
-- `make verify` gains `check-charts` (`check-chart.sh` on every
-  `charts/<name>/`) and the new cases in `tests/run.sh`. It still needs no
-  network beyond its tool images.
-- `make chart CHART=<name>`: fetch → check → render → images → policy →
-  kubescape → package → test on kind. `make chart-render CHART=<name>` stops
-  before the cluster.
-- `.github/workflows/charts.yaml`: on a pull request that touches a chart or
-  what it uses, one job per affected chart runs `make chart`. It has no
-  registry write permission and no secret.
-- `publish.yaml`, on a merge to `main` that touched a chart: the same build,
-  then `push-chart.sh`, cosign and provenance on the digest, the test-result
-  attestation, the OpenShift run on the self-hosted runner under the cluster
-  lock (story P.2h), a record in the test history (ADR-010 decision 11), and
-  the chart's digest onto the rolling `auto/approved` pull request.
-- The daily re-test (`retest.yaml`) installs each published chart digest
-  again, as it does images.
-- Tool pins to add to `tools.env`, by digest, each with its Renovate line:
-  the Kyverno CLI, chart-testing, kubescape. ⚠️ Which image and version of
-  each is chosen in step 0; none was pulled for this document. oc-mirror,
-  Hauler and imgpkg are needed only to check the emitted lists (step 3).
+- Images: controller, webhook, cainjector at their approved digests through
+  `image.repository` and `image.digest` (and `webhook.`, `cainjector.`); no
+  `tag`. All five image values accept a digest ✅.
+- The ACME solver: `acmesolver.image.*` at the approved digest of
+  `cert-manager-acmesolver` once it is published. Until then the pull
+  request either waits, or leaves upstream's reference and says so in the
+  ledger as a dated exception (rule 6); never silently.
+- `startupapicheck.enabled: false` stays (rule 17), with its reason in the
+  ledger: the image is not built; the install test makes the same check.
+- CRDs: as the wrapper has them today. On OpenShift SCO uses Red Hat's
+  cert-manager Operator, not this chart (rule 13).
+- Policy: upstream's defaults already meet restricted pod security on paper;
+  expected exceptions are the service-account token on the three
+  Deployments, each because it uses the Kubernetes API.
+- To answer in the pull request: do the pods run exactly the approved
+  digests; does an upgrade from the current release change anything but
+  images; what is left after uninstall (the kept CRDs, the Roles in
+  `kube-system`).
 
-### Not changing
+### CloudNativePG (being prepared)
 
-The image pipeline, `image.yaml`'s schema, `approved/images.yaml`'s shape,
-anything at Red Hat (no component, no submission: rule 25), and any
-product's repository (step 7 is a pull request by a person).
+- The chart must follow the image: chart 0.29.2 for operator 1.30.2.
+- The operator's digest through `image.repository` and `image.tag` set to
+  `<tag>@sha256:<digest>` (the chart has no `image.digest`): recorded in the
+  ledger as a trick, and `image.digest` to be offered upstream by a person,
+  after reading that project's contribution and AI policy.
+- `config.data.POSTGRES_IMAGE_NAME`: Red Hat's PostgreSQL at its approved
+  digest. The ledger says what a chart default cannot carry: every Cluster
+  needs `postgresUID: 999` and `postgresGID: 999`, and on OpenShift the
+  namespace's UID range must be 999/1 (SA-10153).
+- `config.data.PGBOUNCER_IMAGE_NAME`: Red Hat's PgBouncer at its approved
+  digest (rule 19; open question 1).
+- The fixed `runAsUser: 10001` and `runAsGroup: 10001` removed from the
+  defaults for OpenShift, if a `null` override of a subchart's default works
+  (risk 6); otherwise a value offered upstream and a recorded exception.
+- To answer in the pull request: does the operator, installed by the chart,
+  start PostgreSQL and PgBouncer from the two configured images with no
+  image named in the Cluster or the Pooler; what differs from the release
+  manifest the factory's test applies.
+
+### The other wrappers
+
+21 more, among them Crossplane, OpenBao, NetBird, STUNner, kcp-operator,
+OpenCost and Pushgateway. Order: charts whose images are all approved first
+(`approved.sh report`), then those that need an image built or found
+(SA-10161). Each starts with its findings added to this file, and with its
+chart's licence checked (`docs/licences.md`, "Helm charts").
 
 ## Checks (red first)
 
-Each is a failing case in `tests/run.sh`, with fixtures under
-`tests/fixtures/charts/`, written and seen to fail before the script that
-makes it pass. The fixture chart is a small chart of our own with one
-Deployment, one hook Job and one image argument, so no test needs the
-network.
+Done in this change, in `images/cloudnative-pg/functional/test.bats`: the
+Pooler cases above. Red: with `PGBOUNCER_IMAGE` pointing at an image that is
+not PgBouncer, the first Pooler case fails (the pod never becomes ready);
+and the smoke test's own control still fails the whole file when the
+operator's image does nothing. ⚠️ The first of these was not run: a kind
+cluster under amd64 emulation on the workstation did not get as far as the
+operator starting (2026-12-11, two tries), so the pull request's CI run on
+kind is the evidence that the cases pass, and nothing yet shows them fail.
 
-`check-chart.sh` (step 1):
+For the scripts of "Factory side", part 2, when they are written: each check
+is a failing case in `tests/run.sh` first, with fixture renders under
+`tests/fixtures/charts/` (plain YAML files, so no test needs Helm or the
+network). Carried over from the first version of this plan:
 
-1. A valid fixture chart directory passes.
-2. A manifest with no `upstream.sha256`, or no `upstream.version`, fails,
-   and the message names the field.
-3. A value set in `values.yaml` and absent from `overrides` fails; an
-   override listed and not set fails; each names the path.
-4. An image by tag only, with `latest`, or with no registry fails.
-5. An image whose digest is not on the approved list (a fixture list) fails;
-   a `runtime` or `argument` entry with no `setBy` fails.
-6. A wrapper with a dependency alias, with two dependencies, or whose
-   dependency version differs from `upstream.version`, fails.
-7. A patch file not listed in the manifest, or listed and missing, fails; a
-   `fork` entry without a date and an upstream pull request fails.
+`chart-images.sh check`:
 
-`fetch-chart.sh` (step 2):
+1. A render whose images are all approved digests (a fixture list) passes.
+2. An image by tag only, with `latest`, or with no registry fails, and the
+   message names it.
+3. An image whose digest is not on the approved list fails.
+4. An image handed over as an argument or in a ConfigMap is found; a hook's
+   image is found.
+5. With an annotation: an image in the render and not in the list fails; a
+   `render`, `hook` or `argument` entry no longer rendered fails; a
+   `runtime` or `argument` entry with no `setBy` fails; a `runtime` entry
+   that is not approved fails.
+6. An empty or unreadable render fails ("cannot run" is a failure).
 
-8. An archive with another checksum is refused and nothing is left in the
-   cache; the right one is accepted (served from a `file://` fixture).
+`chart-policy.sh`:
 
-`render-chart.sh` (step 2):
+7. One fixture per policy fails it (privileged; writable root file system;
+   tag-only image; fixed `runAsUser`; a token mounted with no exception);
+   the same fixture with a matching exception passes; an exception that
+   matches nothing fails; an empty policy directory fails.
 
-9. It renders with the container's network off; with the archive missing it
-   fails and does not fetch.
-10. A wrapper that renders differently from upstream's chart under the same
-    values (the fixture adds an alias) fails.
+Dropped with the withdrawn pieces: the checks of the manifest
+(`check-chart.sh`), the fetch, the render comparison, packaging, the emitted
+lists for other tools, the chart test's own fixtures, the push,
+`approved/charts.yaml`, and the chart workflow.
 
-`chart-images.sh check` and `chart-policy.sh` (step 2):
-
-11. An image in the render and not in the list fails; a `render` entry no
-    longer rendered fails; an image handed over as an argument is found; a
-    hook's image is found and must be listed as `hook`. For the policy gate,
-    one fixture per policy fails it (privileged; writable root file system;
-    tag-only image; fixed `runAsUser`; a token mounted with no exception);
-    the same fixture with a matching exception passes; an exception that
-    matches nothing fails; an empty policy directory fails ("cannot run"
-    is a failure).
-
-`package-chart.sh` and `chart-images.sh emit` (step 3):
-
-12. The packaged chart's upstream files equal the pinned archive's, file by
-    file; a package with one changed upstream file fails. The version is
-    `<upstream>-<n>`. The `helm.sh/images` annotation equals the list.
-13. Each of the four emitted lists holds every digest of the manifest's list
-    and no reference without a digest.
-
-`chart-test.sh` (step 4; needs a cluster, so a `make test-chart` beside
-`make test-smoke`, run in CI, not in `make verify`):
-
-14. The test **fails** for a fixture chart whose image value points at a
-    do-nothing image; for one whose pod needs the internet to become ready;
-    for one that leaves a CRD behind; and for one whose install needs a
-    value the defaults do not set.
-
-`push-chart.sh`, `approved.sh`, workflows (steps 5 and 6):
-
-15. Against a throwaway local registry (as `publish-rehearsal.sh`): a push
-    prints a digest reference; a second push of the same version is refused.
-16. `approved.sh check` passes for a chart digest in a fixture
-    `approved/charts.yaml` and fails for one that is not; `lint` refuses a
-    chart entry outside `ghcr.io/stakater/hardened-charts/`.
-17. `charts.yaml` asks for no `packages: write` and names no secret; the
-    existing rule (only `stakater/actions`, pinned by SHA) covers it.
-
-Where no automated check is possible: that each emitted list works with its
-tool (step 3: run by hand once per tool, recorded here); that the published
-chart installs from a mirror (story P.3's kind of proof; out of scope).
+Where no automated check is possible from here: that a product's wrapper
+follows the rules (its CI's evidence, not ours), and that a hardened wrapper
+installs from a mirror on a disconnected cluster (story P.3's kind of proof).
 
 ## Steps, in order
 
-Each step ends with something to show. A step is a pull request.
+| # | Where | What | State |
+|---|---|---|---|
+| 1 | factory | ADR-012 revision 2, this plan, the roadmap; chart licences documented | this change |
+| 2 | factory | PgBouncer: Red Hat's, pinned, approved, tested with our operator | this change; ⚠️ OpenShift evidence comes with the first run there |
+| 3 | factory | `cert-manager-acmesolver` built, published, approved | 🔨 in progress |
+| 4 | product | The cert-manager pull request | being prepared |
+| 5 | product | The CloudNativePG pull request | being prepared |
+| 6 | factory | `chart-images.sh check`, red first (checks 1 to 6) | after the owner's answer to open question 4 |
+| 7 | factory | A spike on the Kyverno CLI offline (which policy form, how exceptions are passed), then `chart-policy.sh`, red first (check 7) | after 6 |
+| 8 | both | The next wrappers, one at a time: findings here, then the pull request there | after 4 and 5 have shown the shape works |
 
-### Step 0 — spike on cert-manager (nothing kept but the answers)
-
-On a throwaway kind cluster, with a hand-made wrapper. Each question is
-answered with the command and its output, recorded in this file under
-"Spike results" before step 1 starts. No script of the design is written.
-
-1. **Digests.** Confirm on a cluster what the render showed: with our three
-   approved digests, the pods run exactly those. (Answered for the render ✅;
-   open for a running pod.)
-2. **Which values harden it?** List every override needed, and nothing more.
-   Expected: images, `crds.enabled`, `startupapicheck.enabled`. Do the
-   chart's network policies (`networkPolicy.enabled`) work as a default with
-   no route to the internet, and should they be one?
-3. **What does Kyverno's restricted set report on the default render?**
-   Choose the CLI image and the policy form (`ClusterPolicy` or
-   `pod-security-vpol`) that applies to plain YAML offline, and how an
-   exception is passed (ADR-012 risk 6). Expected failures: the token mount.
-4. **What does kubescape's NSA framework report**, and is its output stable
-   enough to attach?
-5. **Does oc-mirror see our digests from the wrapper's defaults?** Run the
-   pinned oc-mirror v2 against the packaged wrapper as a local chart, and
-   against the OCI reference (risk 2). Does it list the solver (an argument)?
-   Expected: no.
-6. **Does the wrapper install as a release** under restricted pod security
-   with only labels added (`test/values.yaml`), where the image test had to
-   edit the render to add an init container? Is the no-internet policy
-   provably in force before the install without that init container (a probe
-   pod first)?
-7. **`ct`**: does `ct lint` and `ct install` accept a wrapper whose
-   dependency is fetched, not committed, and can `--upgrade` be used (risk
-   7)? If not, the upgrade is our script.
-8. **Upgrade**: from upstream's chart with upstream's images to the wrapper,
-   same release name: does `helm upgrade` change anything but the images?
-9. **`helm package`**: are the dependency's files in the package identical
-   to the archive's (risk 8)?
-10. **Leftovers**: after `helm uninstall`, what is left (the kept CRDs, the
-    Roles in `kube-system`), and does `smoke/cleanup.sh` remove all of it?
-
-**Demo:** the answers, and a go or no-go on the wrapper shape. A no-go on
-question 5 or 8 goes back to the owner with ADR-012's "repackaged chart".
-
-### Step 1 — the manifest and its static check
-
-Checks 1 to 7; `scripts/check-chart.sh`; `charts/cert-manager/` (manifest and
-wrapper); `make verify` runs it; `CLAUDE.md` layout and the README updated.
-**Demo:** `make verify` fails on a wrapper with an undeclared override.
-
-### Step 2 — fetch, render, image list, policy gate
-
-Before it: the owner's answers to open questions 1 and 2, and, if the solver
-is to be built, `images/cert-manager-acmesolver` through `/add-image`,
-published and on the approved list. Checks 8 to 11; the four scripts; the
-tool pins; `policies/`. **Demo:** `make chart-render CHART=cert-manager`
-passes; with one image set back to upstream's tag it fails, naming the image.
-
-### Step 3 — package and image lists
-
-Checks 12 and 13; `package-chart.sh`; `chart-images.sh emit`. Each list tried
-once with its tool against a local registry and the result recorded here.
-**Demo:** the packaged chart, and `oc-mirror` (or the tool that worked in
-step 0) mirroring exactly the list.
-
-### Step 4 — the chart test on kind
-
-Check 14; `chart-test.sh`, `chart-test-kind.sh`;
-`charts/cert-manager/test/`. Reuses the three `functional/test.bats`, the
-webhook probe and the cleanup (ADR-012 rule 16). Adds one case no image test
-has: an HTTP-01 challenge starts a solver pod at the listed digest (only if
-the solver is built). **Demo:** `make chart CHART=cert-manager` green; the
-control red for each image in turn.
-
-### Step 5 — pull requests build and test charts
-
-Check 17; `charts.yaml`; `pr-images.sh`. Then the cert-manager images' smoke
-tests and `stacks/cert-manager` install the hardened chart instead of their
-own download (`deploy.sh` keeps its interface: the image under test replaces
-one digest). **Demo:** a pull request that bumps one cert-manager image runs
-the chart's test with it.
-
-### Step 6 — publish
-
-Checks 15 and 16; `push-chart.sh`; `approved/charts.yaml`; the publish job
-with signature, provenance, test result, OpenShift run and test-history
-record. Merging publishes: a person merges. **Demo:**
-`ghcr.io/stakater/hardened-charts/cert-manager@sha256:...` verifies with
-cosign, and the OpenShift run is in the test history.
-
-### Step 7 — the product's pin
-
-A person opens the pull request in the product (SCO's charts): the chart's
-source, version and digest; the product's values for it moved under
-`cert-manager:`; its image overrides deleted. Nothing else. **Demo:** the
-product's own render shows only approved digests for cert-manager
-(`approved.sh report`).
-
-### Step 8 — CloudNativePG, end to end
-
-Its own short spike first, recorded here:
-
-1. Does the `null` override remove `runAsUser` and `runAsGroup` (risk 9)? If
-   not, the value is offered upstream and an exception is recorded meanwhile.
-2. Does the operator, installed by the chart, start PostgreSQL from
-   `config.data.POSTGRES_IMAGE_NAME` with no `imageName` in the Cluster?
-   (It still needs `postgresUID: 999`.)
-3. What differs between the release manifest the image test applies and the
-   chart's render (names, RBAC, the namespace), and does
-   `functional/test.bats` pass unchanged against the chart's install?
-4. On OpenShift: is the operator admitted under `restricted-v2` with the
-   fixed UID removed, and do the PostgreSQL pods run with the namespace's
-   range at 999/1?
-5. Which PostgreSQL digest is approved and which is tested (above)?
-
-Then steps 1 to 6 for `charts/cloudnative-pg/`, with these differences: the
-`image.tag` trick recorded as an override, and `image.digest` offered
-upstream by a person; two `runtime` entries (PostgreSQL; PgBouncer per open
-question 3), each shown by the functional test running a pod at that digest;
-the no-internet label reaches the PostgreSQL pods through the Cluster's
-`inheritedMetadata`; `images/cloudnative-pg/smoke/deploy.sh` and
-`images/plugin-barman-cloud/smoke/deploy.sh` move to the chart. **Demo:**
-both charts published; the Barman plugin's test runs on the two together.
-
-### Step 9 — a chart follows its images
-
-ADR-012 rule 24: when the `auto/approved` pull request adds a digest for an
-image a chart lists, a pull request bumps the chart (Renovate on
-`charts/*/chart.yaml` and `values.yaml`, or a script beside
-`approved-add.sh`; chosen then). Renovate follows upstream chart versions
-through the `# renovate:` line. **Demo:** a republished cert-manager image
-produces a chart pull request without a person writing it.
+Steps 4 and 5 do not wait for 6 and 7: `approved.sh check` exists, and the
+list and the policy check are added to the wrappers' CI when they exist.
 
 ## Human steps and outward-facing actions
 
 | Who | What |
 |---|---|
-| Owner | Answer ADR-012's open questions 1 to 8; name the Jira epic for C.1 |
-| Owner | Record when and how the questions to Red Hat were sent, and the answer (ADR-012, questions 9 to 11) |
-| Owner | Admit `cert-manager-acmesolver` (and a PgBouncer image, if Poolers are used): each is a permanent patching commitment |
-| Owner | Decide each chart's visibility; make the GHCR package public by hand if so (a workflow cannot) |
-| A person | Accept ADR-012 by reviewing its pull request (ADR-001) |
-| A person | Merge to `main`: from step 6 on, a merge that touches a chart publishes it |
+| Owner | Confirm Red Hat's PgBouncer in place of a build (ADR-012 open question 1) |
+| Owner | Answer ADR-012's open questions 2 to 5; sign off the chart licences that need it (`docs/licences.md`) |
+| Owner | Record when and how the questions to Red Hat were sent, and the answer (ADR-012, questions 6 to 8) |
+| A person | Accept ADR-012 revision 2 by reviewing its pull request (ADR-001) |
+| A person | Merge this change. It touches `images/cloudnative-pg/`, so the merge runs that image's publish pipeline, with its OpenShift test |
+| People in the product's repository | Open, review and merge each chart's pull request |
 | A person | Open the pull request upstream that adds `image.digest` to CloudNativePG's chart, after reading that project's contribution and AI policy; disclose AI help as it requires |
-| A person | Open and merge the pin pull request in each product (step 7) |
-| An organisation owner | List the packages under `ghcr.io/stakater/charts/` to confirm why `cert-manager` there is denied |
 
 An agent does none of these.
 
 ## Out of scope
 
-- **Red Hat chart certification** (ADR-012 rule 25). Images stay certified
-  one by one.
-- **Stakater's own charts** and SCO's wrappers around its own components
-  (rule 26): their repositories' pipelines.
-- **The other upstream charts** (Crossplane, kcp, OpenBao, external-secrets,
-  the Barman Cloud plugin): each is admitted after these two, as routine
-  work once the pipeline exists, like `/add-image`.
-- **A release bundle per product** (charts and images in one archive): the
-  product's.
+- **A chart published by the factory** (ADR-012 rule 4): a later, separate
+  decision, for an upstream chart no product wraps or for charts offered
+  outside a product.
+- **Red Hat chart certification** (rule 14). Images stay certified one by one.
+- **The product's own configuration** in its wrappers, and its charts'
+  release, signing and versioning.
+- **A release bundle per product** (charts and images in one archive), and
+  the lists other mirroring tools read (ImagesLock, `ImageSetConfiguration`,
+  Hauler): the product's, generated from the annotation.
 - **Admission control on clusters** (SA-9811): the layer that catches an
   operator starting an image no list names.
-- **Renaming the repository** (rule 28).
 - **arm64** (ADR-002 rule 8).
-- **Proving an install from a mirror** on a disconnected cluster (story P.3
-  does that for MTO and OpenCost).
+- **Proving an install from a mirror** on a disconnected cluster (story P.3).
 
 ## Done means
 
-The roadmap's Done line: both charts are published at
-`ghcr.io/stakater/hardened-charts/`, by digest, signed, with a test-result
-attestation, on `approved/charts.yaml`; each one's default render names only
-approved digests and passes the policy gate with every exception recorded;
-each has a passing kind run and a passing OpenShift run in the test history;
-each chart's pull-request pipeline has been seen to fail on a tag-only
-image, an unapproved digest, a writable root file system and a do-nothing
-image; the image lists are emitted and each has been used once with its
-tool; and a pin pull request exists in the product.
+For the two first charts: each wrapper's default render names only approved
+digests, the solver, PostgreSQL and PgBouncer included; each carries its
+image list and its ledger; each has an install and upgrade test with no
+route to the internet in its CI; and its pull request is merged in the
+product. In the factory: `cert-manager-acmesolver` is published and approved;
+the Pooler cases have a passing kind run and a passing OpenShift run in the
+test history; ADR-012 revision 2 is accepted and its open question 1
+answered. The reusable checks (steps 6 and 7) are done when their cases in
+`tests/run.sh` are green and one wrapper's CI calls them.
 
-Mechanically: checks 1 to 17 green; `make verify` green; README (status, how
-it works), `CLAUDE.md` (layout, testing table), `docs/testing.md` and
-`docs/setup.md` updated in the step that changes them; ADR-012 accepted, its
-⚠️ risks 2 and 6 to 9 resolved by steps 0 and 8 and recorded with dates;
-risks 1, 3, 4 and 5 either resolved or still marked.
-
-## Spike results
-
-None yet (step 0 has not run).
+Mechanically for this change: `make verify` green; `scripts/check-public.sh`
+green; the pull request's `cloudnative-pg` job green on kind.

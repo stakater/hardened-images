@@ -48,7 +48,8 @@ status, image names or version numbers here; they go stale.
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
-| How an upstream Helm chart is hardened (`kind: chart`), and how far that is built | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
+| How an upstream Helm chart is hardened (in the product's own wrapper chart; the factory publishes no charts), and what the factory supplies for it | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
+| The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
@@ -111,7 +112,7 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 5. **Admission is deliberate.** Every admitted image is a permanent patching
    commitment; all four admission conditions must hold (ADR-002 rule 1). The
    only exception is to (c), recorded by the owner in `image.yaml` as
-   `admission.exception` and reviewed by a date (check-image rule 27).
+   `admission.exception` and reviewed by a date (check-image rule 28).
 6. **No invention.** A new pattern needs a reference in `docs/references.md`, or
    an ADR that names the missing reference as a risk (ADR-002 rule 7).
 7. **CVE exceptions are OpenVEX statements**, never committed scanner ignore
@@ -239,6 +240,7 @@ images/<name>/image.yaml       one manifest per image: kind (container, or xpkg 
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
+images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
@@ -252,7 +254,8 @@ scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
-scripts/prefetch.sh            Hermeto prefetch (the only networked build step); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
+scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
+scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it; for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
@@ -261,7 +264,7 @@ scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.y
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
-scripts/test-hermetic.sh       proves a build step cannot reach the network
+scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
 scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
@@ -291,7 +294,7 @@ scripts/changed-images.sh      which images a merge touched
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
-scripts/site-data.sh           the catalogue site's data: every public image, its releases, evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
+scripts/site-data.sh           the catalogue site's data: every public image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings

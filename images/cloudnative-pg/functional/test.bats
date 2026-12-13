@@ -7,6 +7,13 @@
 #
 # Controls: no PostgreSQL pod exists before the Cluster does, the refused
 # Cluster creates nothing, and the standby is checked to be a standby.
+#
+# The Pooler cases: the operator starts PgBouncer for a Pooler, from an image
+# it is given. Ours is Red Hat's (PGBOUNCER_IMAGE in tools.env; ADR-002 rule
+# 1a: Red Hat ships one, so the factory builds none). They fail when that
+# image is not a PgBouncer the operator can run: its pod never becomes ready.
+# Controls: PgBouncer has no pool for the app user before a client came
+# through it, and it refuses a wrong password.
 # bats runs the cases in this order; each starts from what the last left.
 
 setup_file() {
@@ -14,6 +21,11 @@ setup_file() {
   export IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export PG=${POSTGRESQL_IMAGE:?POSTGRESQL_IMAGE must be set (tools.env)}
+  export PGBOUNCER=${PGBOUNCER_IMAGE:?PGBOUNCER_IMAGE must be set (tools.env)}
+  # A name per run: the smoke test runs this file again in the same namespace,
+  # where the last run's Deployment and Service may still be going away.
+  POOLER=pooler-$(date +%s)
+  export POOLER
 }
 
 setup() {
@@ -45,6 +57,34 @@ apply_cluster() { # <name> <extra spec as JSON>
     spec: ({ instances: 2, imageName: $pg, postgresUID: 999, postgresGID: 999,
              storage: { size: "1Gi" }, bootstrap: { initdb: { database: "app", owner: "app" } } } + $extra) }' |
     kubectl -n "$NS" apply -f -
+}
+
+# No fixed UID: on kind the operator sets its own (998), on OpenShift it leaves
+# it to restricted-v2. The label puts the pod under the no-internet policy.
+apply_pooler() {
+  jq -n --arg name "$POOLER" --arg image "$PGBOUNCER" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Pooler", metadata: { name: $name },
+    spec: { cluster: { name: "pg" }, instances: 1, type: "rw",
+            pgbouncer: { poolMode: "session", image: $image },
+            template: { metadata: { labels: { "stakater.com/no-internet": "true" } }, spec: { containers: [] } } } }' |
+    kubectl -n "$NS" apply -f -
+}
+pooler_pods() { kubectl -n "$NS" get pods -l "cnpg.io/poolerName=$POOLER" -o name 2>/dev/null | sed 's#^pod/##'; }
+pooler_ready() { [ "$(kubectl -n "$NS" get deployment "$POOLER" -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" = 1 ]; }
+no_pooler_pods() { [ -z "$(pooler_pods)" ]; }
+app_password() { kubectl -n "$NS" get secret pg-app -o json | jq -r '.data.password | @base64d'; }
+# As a client would: over the network, to the Pooler's Service, with a
+# password. From the primary's pod, because it has psql. The password is in
+# the connection string: a hardened image need not have env(1).
+through_pooler() { # <password> <sql>
+  kubectl -n "$NS" exec "$(primary)" -c postgres -- \
+    psql -X "host=$POOLER port=5432 dbname=app user=app password=$1 connect_timeout=10" -tAc "$2" 2>&1
+}
+# PgBouncer's own count of its pools, as the operator's exporter in the
+# Pooler's pod reports it: the lines for database app, user app.
+app_pool() {
+  kubectl get --raw "/api/v1/namespaces/$NS/pods/$(pooler_pods | head -n 1):9127/proxy/metrics" |
+    grep '^cnpg_pgbouncer_pools_' | grep 'database="app"' | grep 'user="app"'
 }
 
 @test "control: no PostgreSQL pod before the Cluster" {
@@ -89,6 +129,36 @@ apply_cluster() { # <name> <extra spec as JSON>
   run rw_target
   assert_output "$new"
   eventually "$TIMEOUT" rejoined "$old"
+}
+
+@test "a Pooler runs Red Hat's PgBouncer, and it has no pool for the app user before a client came (control)" {
+  apply_pooler
+  eventually $((TIMEOUT * 2)) pooler_ready
+  run kubectl -n "$NS" get pod "$(pooler_pods | head -n 1)" -o jsonpath='{.spec.containers[?(@.name=="pgbouncer")].image}'
+  assert_output "$PGBOUNCER"
+  run kubectl get --raw "/api/v1/namespaces/$NS/pods/$(pooler_pods | head -n 1):9127/proxy/metrics"
+  assert_success
+  assert_output --partial cnpg_pgbouncer_
+  run app_pool
+  assert_output ""
+}
+
+@test "a query through the Pooler's Service reaches the primary, and PgBouncer then counts a pool for the app user" {
+  eventually "$TIMEOUT" through_pooler "$(app_password)" 'select 1'
+  run through_pooler "$(app_password)" 'select current_user || pg_is_in_recovery()::text'
+  assert_output appfalse
+  eventually "$TIMEOUT" app_pool
+}
+
+@test "control: the Pooler refuses a wrong password" {
+  run through_pooler not-the-password 'select 1'
+  assert_failure
+  assert_output --partial "authentication failed"
+}
+
+@test "deleting the Pooler removes its pod" {
+  kubectl -n "$NS" delete poolers.postgresql.cnpg.io "$POOLER" --wait=false
+  eventually "$TIMEOUT" no_pooler_pods
 }
 
 @test "deleting the Cluster removes its pods" {
