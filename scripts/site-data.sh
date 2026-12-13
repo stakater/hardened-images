@@ -22,6 +22,9 @@
 #
 #   - the test history (branch test-history, T.2 step 6): every recorded
 #     publish and re-test run, with its platform and cases
+#   - each listed release's labels (crane) and this checkout's history
+#     (SITE_GIT_DIR, default the repository): what changed in it against the
+#     release before (S.1 extension, Jira SA-10290)
 #
 # Also writes <out-dir>/daily.json (the daily page, story N.2: the daily
 # re-tests of the last 30 days) and <out-dir>/details/<name>.json (configuration, SBOM packages, scan
@@ -126,7 +129,7 @@ redhat_status() {
 
 # releases <repository>: JSON array, newest first, of {tag, digest, provenance}
 releases() {
-  local repo=$1 tags tag digest prov
+  local repo=$1 tags tag digest prov labels
   if [ "$offline" = true ]; then
     echo '[]'
     return
@@ -146,10 +149,115 @@ releases() {
         prov=none
       fi
     fi
-    jq -cn --arg tag "$tag" --arg digest "$digest" --arg prov "$prov" \
-      '{tag: $tag, digest: $digest, provenance: $prov}' >>"$work/releases.jsonl"
+    # The labels that say what the release was built from (ADR-009); null
+    # when its configuration cannot be read. Only the details carry them.
+    labels=$(crane config "$repo@$digest" 2>/dev/null | jq -c '.config.Labels // {} | {
+      revision: (.["org.opencontainers.image.revision"] // null),
+      upstreamVersion: (.["com.stakater.upstream.version"] // null), upstreamCommit: (.["com.stakater.upstream.commit"] // null),
+      baseName: (.["org.opencontainers.image.base.name"] // null), baseDigest: (.["org.opencontainers.image.base.digest"] // null) }' 2>/dev/null) || labels=null
+    [ -n "$labels" ] || labels=null
+    jq -cn --arg tag "$tag" --arg digest "$digest" --arg prov "$prov" --argjson labels "$labels" \
+      '{tag: $tag, digest: $digest, provenance: $prov, labels: $labels}' >>"$work/releases.jsonl"
   done
   jq -cs . "$work/releases.jsonl"
+}
+
+# What changed in each release against the one before it (S.1 extension, Jira
+# SA-10290), from the releases' labels and this checkout's history between the
+# factory commits that built them, limited to the image's inputs: its directory
+# and the shared files a build reads. Where a commit cannot be read the record
+# is "unknown" with the reason, never "no change".
+SRC=${SITE_GIT_DIR:-$ROOT}
+SHARED_INPUTS="tools.env scripts/build-image.sh scripts/fetch-source.sh scripts/prefetch.sh scripts/sources-sbom.sh scripts/lib.sh tools/hermeto"
+
+# deviations_at <commit> <name>: {fixes, bumps} of the image's deviations at that commit
+deviations_at() {
+  local out
+  out=$({ git -C "$SRC" show "$1:images/$2/image.yaml" 2>/dev/null || echo '{}'; } |
+    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' 2>/dev/null |
+    jq -c '{fixes: ([.deviations[]?.fixes[]?] | unique), bumps: ([.deviations[]?.bumps[]?] | unique)}' 2>/dev/null) || out=""
+  printf '%s\n' "${out:-null}"
+}
+
+# exceptions_at <commit> <name>: the IDs of the image's CVE exceptions at that commit
+exceptions_at() {
+  { git -C "$SRC" show "$1:images/$2/vex.openvex.json" 2>/dev/null || echo '{}'; } |
+    jq -c '[.statements[]? | select(.status != "fixed") | .vulnerability.name] | unique'
+}
+
+# diff_of <name> <from commit> <to commit>: what changed in the image's inputs
+diff_of() {
+  local name=$1 from=$2 to=$3 files patches commits devs='{"from":null,"to":null}' vex
+  # shellcheck disable=SC2086 # SHARED_INPUTS is a list of paths
+  set -- "images/$name" $SHARED_INPUTS
+  files=$(git -C "$SRC" diff --name-only "$from" "$to" -- "$@" | jq -R . | jq -cs .)
+  patches=$(git -C "$SRC" diff --name-status "$from" "$to" -- "images/$name/patches" |
+    jq -R 'split("\t") | {status: ({"A": "added", "M": "changed", "D": "removed", "R": "renamed"}[.[0][:1]] // .[0]), file: .[-1]}' | jq -cs .)
+  # The commits on main in between. A merge's subject names its pull request
+  # and its body's first line is the pull request's title.
+  commits=$(git -C "$SRC" log --first-parent --format='%H%x1f%s%x1f%b%x1e' "$from..$to" -- "$@" | jq -Rs --arg repo "$REPO" '
+    split("\u001e") | map(ltrimstr("\n") | select(. != "") | split("\u001f")
+      | (.[1] | capture("^Merge pull request #(?<n>[0-9]+)") // capture("\\(#(?<n>[0-9]+)\\)$") // null) as $pr
+      | { sha: .[0],
+          title: (if (.[1] | startswith("Merge pull request #")) then ((.[2] // "") | split("\n") | map(select(. != "")) | first // null) else null end // .[1]),
+          pr: (if $pr then ($pr.n | tonumber) else null end) })')
+  if ! git -C "$SRC" diff --quiet "$from" "$to" -- "images/$name/image.yaml"; then
+    devs=$(jq -cn --argjson a "$(deviations_at "$from" "$name" || echo null)" --argjson b "$(deviations_at "$to" "$name" || echo null)" '{from: $a, to: $b}')
+  fi
+  vex=$(jq -cn --argjson a "$(exceptions_at "$from" "$name" || echo null)" --argjson b "$(exceptions_at "$to" "$name" || echo null)" '{from: $a, to: $b}')
+  jq -cn --argjson files "$files" --argjson patches "$patches" --argjson commits "$commits" --argjson devs "$devs" --argjson vex "$vex" \
+    --arg from "$from" --arg to "$to" --arg repo "$REPO" --arg paths "images/$name/ $SHARED_INPUTS" '
+    # added and removed between two lists; null when either could not be read
+    def delta($a; $b): if $a == null or $b == null then [null, null] else [($b - $a), ($a - $b)] end;
+    (if $devs.from == null and $devs.to == null then [[], []] else delta($devs.from.fixes; $devs.to.fixes) end) as $fx
+    | (if $devs.from == null and $devs.to == null then [[], []] else delta($devs.from.bumps; $devs.to.bumps) end) as $bx
+    | delta($vex.from; $vex.to) as $vx
+    | { paths: ($paths | split(" ")), inputsChanged: ($files | length > 0), files: $files,
+        compare: "https://github.com/\($repo)/compare/\($from)...\($to)",
+        fixesAdded: $fx[0], fixesRemoved: $fx[1], bumpsAdded: $bx[0], bumpsRemoved: $bx[1],
+        patches: $patches, exceptionsAdded: $vx[0], exceptionsRemoved: $vx[1], commits: $commits }'
+}
+
+# changes <name> <releases file> <runs file>: prints the JSON array of changes,
+# newest release first, with the publish run the test history holds for each.
+changes() {
+  local name=$1 rels=$2 runs=$3 n i from to status why diff
+  n=$(jq length "$rels")
+  : >"$work/changes.jsonl"
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    from=$(jq -r ".[$((i + 1))].labels.revision // \"\"" "$rels")
+    to=$(jq -r ".[$i].labels.revision // \"\"" "$rels")
+    status=unknown diff=null why=""
+    if [ "$((i + 1))" -ge "$n" ]; then
+      status=first why="No earlier release is listed to compare it with."
+    elif [ "$(jq -r ".[$i].labels" "$rels")" = null ]; then
+      why="Its configuration could not be read from the registry."
+    elif [ -z "$to" ]; then
+      why="It carries no revision label (org.opencontainers.image.revision), so the commit that built it is not known."
+    elif [ -z "$from" ]; then
+      why="The release before it carries no revision label, so the commit that built that one is not known."
+    elif ! git -C "$SRC" cat-file -e "$to^{commit}" 2>/dev/null; then
+      why="The commit that built it, ${to:0:12}, is not in this repository's history."
+    elif ! git -C "$SRC" cat-file -e "$from^{commit}" 2>/dev/null; then
+      why="The commit that built the release before it, ${from:0:12}, is not in this repository's history."
+    else
+      status=compared why="" diff=$(diff_of "$name" "$from" "$to")
+    fi
+    jq -c --argjson i "$i" --arg status "$status" --arg why "$why" --argjson diff "$diff" --slurpfile runs "$runs" '
+      .[$i] as $r | .[$i + 1] as $p
+      | { tag: $r.tag, digest: $r.digest, previous: ($p.tag // null), provenance: $r.provenance, labels: $r.labels,
+          publishRun: ([ $runs[0][] | select(.trigger == "publish" and ((.ref // "") | endswith("@" + $r.digest))) | .url // empty ][0] // null),
+          status: $status, why: (if $why == "" then null else $why end),
+          diff: (if $diff == null then null else $diff
+            + { upstream: (if ($p.labels.upstreamVersion != $r.labels.upstreamVersion) or ($p.labels.upstreamCommit != $r.labels.upstreamCommit)
+                           then { from: { version: $p.labels.upstreamVersion, commit: $p.labels.upstreamCommit },
+                                  to: { version: $r.labels.upstreamVersion, commit: $r.labels.upstreamCommit } } else null end),
+                base: (if $p.labels.baseDigest != $r.labels.baseDigest then { from: $p.labels.baseDigest, to: $r.labels.baseDigest } else null end) } end) }' \
+      "$rels" >>"$work/changes.jsonl"
+    i=$((i + 1))
+  done
+  jq -cs . "$work/changes.jsonl"
 }
 
 # findings <name>: the daily re-scan's open issue for the image, if any
@@ -431,11 +539,15 @@ for dir in "$IMAGES"/*/; do
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   excepted=$(exceptions "$dir" "$name")
   hist=$(history_of "$name")
+  printf '%s' "$rels" >"$work/d-rels.json"
+  printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json"
+  changes "$name" "$work/d-rels.json" "$work/d-runs.json" >"$work/d-changes.json"
   printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json" &&
   printf '%s' "$hist" | jq -c .grid >"$work/d-grid.json" &&
-  jq --slurpfile runs "$work/d-runs.json" --slurpfile grid "$work/d-grid.json" --argjson exceptions "$excepted" \
-    '. + {exceptions: $exceptions, history: $runs[0], historyGrid: $grid[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
+  jq --slurpfile runs "$work/d-runs.json" --slurpfile grid "$work/d-grid.json" --argjson exceptions "$excepted" --slurpfile changes "$work/d-changes.json" \
+    '. + {exceptions: $exceptions, history: $runs[0], historyGrid: $grid[0], changes: $changes[0]}' "$OUT/details/$name.json" >"$work/details.json" &&
     mv "$work/details.json" "$OUT/details/$name.json"
+  rels=$(printf '%s' "$rels" | jq -c 'map(del(.labels))')
   printf '%s' "$json" | jq -c \
     --arg repo "$repo" \
     --arg base "$base_registry/$base_image" --arg base_digest "${base_tag#*@}" \
