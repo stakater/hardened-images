@@ -4,6 +4,11 @@
 # Prints changed=true or changed=false. This is the fix for a vulnerability in
 # a UBI package: Red Hat ships the fixed package in a newer base image
 # (ADR-003 §5, ADR-004).
+#
+# An image with UBI packages of its own (rpms.lock.yaml) is relocked against
+# the base, whether or not the base moved: a fixed RPM is published before a
+# base that carries it, and a lock resolved against an old base fails
+# check-image rule 27 (ADR-003 decision 15). changed=true if either changed.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -27,10 +32,20 @@ digest=$(crane digest "$registry/$image:$tag" | tr -d '[:space:]')
   exit 1
 }
 
-if [ "$current" = "$tag@$digest" ]; then
-  echo "changed=false"
-  exit 0
+changed=false
+if [ "$current" != "$tag@$digest" ]; then
+  sed -i.bak "s|^ARG BASE_TAG=.*|ARG BASE_TAG=$tag@$digest|" "$CF" && rm -f "$CF.bak"
+  changed=true
+  echo "bump-base: $registry/$image ${current#*@} -> $digest" >&2
 fi
-sed -i.bak "s|^ARG BASE_TAG=.*|ARG BASE_TAG=$tag@$digest|" "$CF" && rm -f "$CF.bak"
-echo "changed=true"
-echo "bump-base: $registry/$image ${current#*@} -> $digest" >&2
+
+LOCK="${DIR%/}/rpms.lock.yaml"
+if [ -f "$LOCK" ]; then
+  before=$(cat "$LOCK")
+  "$(dirname "$0")/rpm-lock.sh" "$DIR" || {
+    echo "bump-base: could not relock the image's RPMs (scripts/rpm-lock.sh $DIR)" >&2
+    exit 1
+  }
+  [ "$before" = "$(cat "$LOCK")" ] || changed=true
+fi
+echo "changed=$changed"

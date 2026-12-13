@@ -31,6 +31,15 @@
     },
     {
       "customType": "regex",
+      "description": "A tool in tools.env that is not an image (the RPM lock generator, ADR-003 decision 15): tag + the commit it points to, bumped together",
+      "managerFilePatterns": ["/^tools\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-tags) depName=(?<depName>\\S+)\\nRPM_LOCKFILE_VERSION=(?<currentValue>\\S+)\\nRPM_LOCKFILE_COMMIT=(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}\nRPM_LOCKFILE_VERSION={{{newValue}}}\nRPM_LOCKFILE_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
       "description": "Upstream version + commit repeated as Containerfile ARG defaults. Same depName as image.yaml, so one PR bumps both and check-image rule 8 stays green",
       "managerFilePatterns": ["/^images/[^/]+/Containerfile$/"],
       "matchStrings": [
@@ -101,6 +110,12 @@
       "matchPackageNames": ["stakater/actions"],
       "groupName": "stakater/actions",
       "automerge": false
+    },
+    {
+      "description": "An upstream with no release is pinned by Go pseudo-version (ADR-002 rev 16). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
+      "matchManagers": ["custom.regex"],
+      "matchCurrentValue": "/^v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}$/",
+      "enabled": false
     },
     {
       "description": "Upstream bumps need a human: check go.mod Go version, licence, NOTICE changes",

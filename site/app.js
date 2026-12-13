@@ -56,9 +56,19 @@ const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 const temporary = (image) => (image.exceptions || []).filter((x) => x.temporary);
 const inForce = (image) => temporary(image).filter((x) => x.expires && x.expires > new Date().toISOString());
 const ranOut = (image) => temporary(image).filter((x) => !inForce(image).includes(x));
+// The scan is by both of the build gate's scanners, trivy and grype, merged as the gate decides (scripts/site-data.sh).
+// A scanner that could not read the image's operating system packages is not waited for; one that did not run is,
+// and so is the compiled-in sources list grype must be given: zero from a scan that did not happen is not agreement.
+const allRan = (scan) => (scan.scanners || []).length > 0 && scan.scanners.every((s) => s.state !== "failed") && scan.grypeSources !== false;
 // The only result that may be called clean: scanned, nothing fixable critical
-// or high, and no temporary exception. tests/run.sh holds every such claim to it.
-const clean = (scan, image) => scan.fixableCriticalHigh === 0 && temporary(image || {}).length === 0;
+// or high by either scanner, both ran, and no temporary exception. tests/run.sh holds every such claim to it.
+const clean = (scan, image) => scan.fixableCriticalHigh === 0 && allRan(scan) && temporary(image || {}).length === 0;
+// What is missing from a scan that is not by both scanners, or null.
+const missing = (scan) => (allRan(scan) ? null : "Not a full scan: "
+  + ((scan.scanners || []).filter((s) => s.state === "failed").map((s) => s.name + " did not run")
+    .concat(scan.grypeSources === false ? ["grype was not given the compiled-in sources list"] : []).join(", ") || "it does not say which scanners ran"));
+const foundBy = (f) => ((f.by || []).length > 1 ? "both" : (f.by || [])[0] || "–");
+const MERGE_RULE = "Each finding is counted once per vulnerability and package. It is fixable if either scanner says a fix exists, and it has the higher of the two severities: the build gate fails if either scanner reports one.";
 const severityText = (x) => (x.severity ? " (" + x.severity[0] + x.severity.slice(1).toLowerCase() + ")" : "");
 // What a page says about an image's temporary exceptions: nothing, or one line each for those in force and those run out.
 function exceptionNotes(image) {
@@ -190,6 +200,7 @@ function renderCatalog(data, root, foot) {
         el("td", {},
           scan
             ? [clean(scan, i) ? ok("No fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
+              missing(scan) ? el("div", { class: "bad" }, missing(scan)) : null,
               el("div", { class: "sub" }, el("a", { href: href + "#cves" }, scan.total + " detected in all"))]
             : el("span", { class: "quiet" }, i.scan && i.scan.status === "not-assessed" ? "Not assessed: no scanner could read it" : "Scan could not be read"),
           exceptionNotes(i).map((note) => el("div", { class: "bad" }, note)),
@@ -209,7 +220,7 @@ function renderCatalog(data, root, foot) {
       el("thead", {}, el("tr", {}, ["Image", "Latest release", "Used by", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
     empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release, made when this page was generated. \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
+    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -230,6 +241,7 @@ function renderCatalog(data, root, foot) {
       el("div", { class: "mono wrap-any soft" }, scan ? x.address + "@" + scan.digest : x.address),
       scan ? el("div", { class: "small" }, scan.total + " detected in all (" + SEVERITIES.filter((sev) => scan.bySeverity[sev]).map((sev) => scan.bySeverity[sev] + " " + sev.toLowerCase()).join(", ") + ") · " + scan.scanner + " · scanned " + when(scan.scannedAt))
         : el("div", { class: "small" }, "It could not be scanned when this page was generated. That is not a clean result."),
+      scan && missing(scan) ? el("div", { class: "small bad" }, missing(scan)) : null,
       el("div", { class: "soft", style: "font-size:14px" }, x.note),
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
@@ -327,19 +339,71 @@ function tagsTab(image) {
     const rows = image.releases.filter((r) => q === "" || r.tag.toLowerCase().includes(q) || r.digest.includes(q));
     note.hidden = rows.length > 0;
     tbody.replaceChildren(...rows.map((r) => el("tr", {},
-      el("td", { class: "mono nowrap" }, r.tag),
+      el("td", { class: "mono nowrap" }, el("a", { href: "#release-" + r.tag, "aria-label": "What changed in " + r.tag }, r.tag)),
       el("td", {}, el("span", { class: "mono wrap-any" }, r.digest), " ", copyButton(image.repository + "@" + r.digest, "Copy the reference of " + r.tag, true)),
       el("td", {}, r.provenance === "verified" ? ok("Verified") : r.provenance === "none" ? el("span", { class: "bad" }, "Not signed") : el("span", { class: "quiet" }, "Could not be read")))));
   }
   draw("");
   return [el("section", { class: "card" },
     el("h2", {}, "Tags"),
-    para("A tag is the upstream version, a dash, and our release number. The number goes up each time we rebuild the same upstream version, and starts again at 1 with a new one. A release is never changed or removed. One without verified provenance was pushed but not signed; use a newer one."),
+    para("A tag is the upstream version, a dash, and our release number. The number goes up each time we rebuild the same upstream version, and starts again at 1 with a new one. A release is never changed or removed. One without verified provenance was pushed but not signed; use a newer one. Select a tag to see what changed in it against the release before."),
     image.releases.length === 0 ? para("No release could be read from the registry.") : [
       el("div", { class: "search" }, el("label", { for: "tag-q" }, "Search tags"), el("input", { id: "tag-q", type: "search", placeholder: "Tag or digest", oninput: (e) => draw(e.target.value.trim().toLowerCase()) })),
       el("div", { class: "table-box" }, el("table", {}, el("thead", {}, el("tr", {}, ["Release", "Digest", "Build provenance"].map((h) => el("th", { scope: "col" }, h)))), tbody)),
       note,
     ])];
+}
+
+// What changed in one release against the one before it (S.1 extension), from
+// details.changes (scripts/site-data.sh): the release's labels and the
+// repository's history between the commits that built the two. Nothing here is
+// inferred: what could not be read says so.
+function releaseView(image, details, data, tag) {
+  const back = el("a", { href: "#tags" }, "All releases");
+  const c = ((details && details.changes) || []).find((x) => x.tag === tag);
+  if (!c) return [el("section", { class: "card" }, el("h2", { id: "release-title", tabindex: "-1" }, "Release " + tag), para("This release is not in the data the site was generated from."), back)];
+  const commitLink = (sha) => el("a", { href: data.source + "/commit/" + sha, class: "mono" }, sha.slice(0, 12));
+  const fact = (name, value) => value === null || value === undefined ? null : el("div", {}, el("dt", {}, name), el("dd", {}, value));
+  const l = c.labels || {};
+  const d = c.diff;
+  const list = (title, items, mono) => items && items.length ? el("li", {}, title + ": ", items.map((x, i) => [i ? ", " : "", el("span", { class: mono ? "mono" : null }, x)])) : null;
+  const unread = (title, items) => items === null ? el("li", { class: "quiet" }, title + ": could not be read at one of the two commits.") : null;
+  const changes = d ? [
+    d.upstream ? el("li", {}, "Upstream: " + (d.upstream.from.version || "unknown") + " → " + (d.upstream.to.version || "unknown") + " (commit " + (d.upstream.from.commit || "unknown").slice(0, 12) + " → " + (d.upstream.to.commit || "unknown").slice(0, 12) + ")") : null,
+    d.base ? el("li", {}, "Base image " + (l.baseName || "") + ": ", el("span", { class: "mono wrap-any" }, (d.base.from || "unknown") + " → " + (d.base.to || "unknown"))) : null,
+    list("Vulnerabilities fixed by a new deviation", d.fixesAdded, true), list("Deviation fixes dropped", d.fixesRemoved, true),
+    list("Dependency bumps added", d.bumpsAdded), list("Dependency bumps dropped", d.bumpsRemoved),
+    unread("Deviations", d.fixesAdded),
+    d.patches.length ? el("li", {}, "Patches: ", d.patches.map((p, i) => [i ? ", " : "", p.status + " ", el("span", { class: "mono" }, p.file.split("/").pop())])) : null,
+    list("CVE exceptions added", d.exceptionsAdded, true), list("CVE exceptions removed", d.exceptionsRemoved, true),
+    unread("CVE exceptions", d.exceptionsAdded),
+  ].filter(Boolean) : [];
+  const provenance = c.provenance === "verified" ? ok("Verified")
+    : c.provenance === "none" ? el("span", { class: "bad" }, "No verified build provenance was found for this digest")
+      : el("span", { class: "quiet" }, "Could not be read");
+  return [el("section", { class: "card" },
+    el("h2", { id: "release-title", tabindex: "-1" }, "Release " + c.tag),
+    el("p", {}, back),
+    el("dl", { class: "facts two" },
+      fact("Digest", el("span", { class: "mono wrap-any" }, c.digest)),
+      fact("Compared with", c.previous ? el("a", { href: "#release-" + c.previous, class: "mono" }, c.previous) : "–"),
+      fact("Built from", l.revision ? commitLink(l.revision) : "Unknown: no revision label"),
+      fact("Upstream", l.upstreamVersion ? l.upstreamVersion + (l.upstreamCommit ? " at " + l.upstreamCommit.slice(0, 12) : "") : "Unknown"),
+      fact("Base image digest", l.baseDigest ? el("span", { class: "mono wrap-any" }, l.baseDigest) : "Unknown"),
+      fact("Build provenance", provenance),
+      fact("Publish run", c.publishRun ? el("a", { href: c.publishRun }, "The run that published it") : el("span", { class: "quiet" }, image.tests && image.tests.status === "unknown" ? "Unknown: the test history could not be read" : "None recorded in the test history the site reads (the last 90 days)")))),
+  el("section", { class: "card" },
+    el("h2", {}, c.previous ? "What changed since " + c.previous : "What changed"),
+    c.status === "first" ? para(c.why)
+      : c.status !== "compared" ? para("What changed could not be worked out. " + c.why)
+        : !d.inputsChanged ? [el("p", {}, ok("Rebuilt, no change to the image's inputs.")), para("Nothing changed between the two commits in: " + d.paths.join(", ") + ".")]
+          : [changes.length ? el("ul", { class: "dots" }, changes) : para("No change to the upstream version, the base image, the deviations, the patches or the CVE exceptions."),
+            el("p", { class: "soft" }, "Files changed in the image's inputs: ", d.files.map((f, i) => [i ? ", " : "", el("span", { class: "mono" }, f)])),
+            el("h3", {}, "Commits on main in between"),
+            d.commits.length ? el("ul", { class: "dots" }, d.commits.map((m) => el("li", {}, commitLink(m.sha), " ", m.title,
+              m.pr ? [" (", el("a", { href: data.source + "/pull/" + m.pr }, "#" + m.pr), ")"] : null)))
+              : para("None on main's first-parent history."),
+            el("p", {}, el("a", { href: d.compare }, "Compare the two commits on GitHub"))])];
 }
 
 function sbomTab(image, details) {
@@ -418,11 +482,14 @@ function cveTab(image, details, data, ref) {
       (state.q === "" || f.id.toLowerCase().includes(state.q) || f.pkg.toLowerCase().includes(state.q)));
     count.textContent = rows.length + " of " + plural(findings.length, "finding", "findings") + (rows.length > MAX_ROWS ? ". The first " + MAX_ROWS + " are shown." : "");
     tbody.replaceChildren(...rows.slice(0, MAX_ROWS).map((f) => el("tr", {},
-      el("td", { class: "mono nowrap" }, f.id),
+      el("td", { class: "mono nowrap" }, f.id, (f.aliases || []).map((a) => el("div", { class: "sub" }, a))),
       el("td", {}, el("span", { class: "sev sev-" + f.severity.toLowerCase() }, f.severity.toLowerCase())),
       el("td", { class: "mono wrap-any" }, f.pkg, el("div", { class: "sub" }, f.kind)),
       el("td", { class: "mono wrap-any" }, f.installed),
-      el("td", { class: "mono wrap-any" }, f.fixed || el("span", { class: "quiet" }, "no fix yet")),
+      el("td", { class: "mono wrap-any" }, f.fixed || el("span", { class: "quiet" }, "no fix yet"),
+        // Both found it and only one knows a fix: the disagreement that the gate settles by failing.
+        f.fixed && (f.by || []).length > 1 && (f.fixableBy || []).length === 1 ? el("div", { class: "sub" }, "a fix according to " + f.fixableBy[0] + " only") : null),
+      el("td", { class: "nowrap" }, foundBy(f)),
       el("td", { class: "wrap-any", style: "font-size:13px" }, f.title))));
   }
   if (scanned) draw();
@@ -434,7 +501,9 @@ function cveTab(image, details, data, ref) {
     el("section", { class: "card" },
       el("h2", {}, "Current scan"),
       scanned ? [
-        para("Scanned with " + scan.scanner + " on " + when(scan.scannedAt) + ". This counts every severity, including vulnerabilities in the base image that have no fix available yet."),
+        para("Scanned with " + scan.scanner + " on " + when(scan.scannedAt) + ". " + MERGE_RULE + " This counts every severity, including vulnerabilities in the base image that have no fix available yet."),
+        missing(scan) ? el("p", { class: "strong" }, missing(scan) + ". What is shown is what the other scan found; it is not the result the build gate would give.") : null,
+        scan.byScanner ? para("Counted by each scanner alone, at its own severities: " + Object.keys(scan.byScanner).map((n) => n + " " + scan.byScanner[n].total + " (" + scan.byScanner[n].fixableCriticalHigh + " fixable critical or high)").join(", ") + ".") : null,
         el("div", { class: "chips" }, SEVERITIES.filter((s) => scan.bySeverity[s]).map((s) => el("span", { class: "sev big sev-" + s.toLowerCase() }, scan.bySeverity[s] + " " + s.toLowerCase()))),
         para("Fixable, critical or high: ", el("strong", {}, String(scan.fixableCriticalHigh)), ". That is the line the build gate holds: a release with one of those is not published" + (temporary(image).length ? ", unless a named owner accepted it with a date (the exceptions below)" : "") + ". The daily re-scan opens an issue when a published release crosses it."),
       ] : para(notScannedText(scan)),
@@ -468,11 +537,15 @@ function cveTab(image, details, data, ref) {
           el("select", { id: "cve-s", onchange: (e) => { state.severity = e.target.value; draw(); } }, el("option", { value: "" }, "All"), SEVERITIES.filter((s) => scan.bySeverity[s]).map((s) => el("option", { value: s }, s.toLowerCase())))),
         el("label", { class: "check" }, el("input", { type: "checkbox", onchange: (e) => { state.fixable = e.target.checked; draw(); } }), "Only with a fix available")),
       count,
-      el("div", { class: "table-box" }, el("table", { class: "wide" }, el("thead", {}, el("tr", {}, ["Finding", "Severity", "Package", "Installed", "Fixed in", "About"].map((h) => el("th", { scope: "col" }, h)))), tbody))) : null,
+      el("div", { class: "table-box" }, el("table", { class: "wide" }, el("thead", {}, el("tr", {}, ["Finding", "Severity", "Package", "Installed", "Fixed in", "Found by", "About"].map((h) => el("th", { scope: "col" }, h)))), tbody))) : null,
     el("section", { class: "card" },
       el("h2", {}, "Scan it yourself, or report a problem"),
-      // The command that reads this image: trivy reads no OS packages of a Red Hat Hardened Images base.
-      ref ? el("pre", {}, (scanned && scan.scanner.startsWith("grype") ? "grype " : "trivy image ") + ref) : null,
+      // The build gate's two commands (scripts/scan-image.sh), on the registry's copy instead of a saved archive.
+      ref ? [el("pre", {}, "trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 2 " + ref + "\n" + "grype registry:" + ref + " --only-fixed --fail-on high"),
+        para("These are the build gate's two commands. trivy lists the fixable critical and high findings; grype lists every fixable finding and fails from high upwards. The gate fails if either fails. Leave out --ignore-unfixed, --severity and --only-fixed to see every finding, as this page counts them."
+          + (exceptions.length ? " The gate also gives both scanners this image's VEX file (--vex) and sets its temporary exceptions aside." : "")
+          + (scanned ? (scan.scanners || []).filter((s) => s.state === "no-os").map((s) => " " + s.name + " does not read the operating system packages of this image's base, so it reports none of their vulnerabilities.").join("") : "")
+          + (scan.grypeSources !== undefined ? " For the sources compiled into this image the gate also gives grype the list the image carries: grype sbom:/usr/share/" + image.name + "/sources.spdx.json, on a copy of that file." : ""))] : null,
       para("Found something we missed? ", el("a", { href: data.source + "/security/advisories/new" }, "Report a vulnerability privately"), " or ", el("a", { href: data.source + "/issues/new" }, "open an issue"), ".")),
   ];
 }
@@ -592,7 +665,9 @@ function renderImage(data, details, name, root, foot, crumb) {
   const panel = el("div", { class: "stack", role: "tabpanel", id: "panel", tabindex: "0" });
   const tablist = el("div", { class: "tabs", role: "tablist", "aria-label": "Sections of this image" });
   function show(id, focus) {
-    const current = tabs.find(([key]) => key === id) || tabs[0];
+    // #release-<tag>: one release's changes, shown under the Tags tab.
+    const release = id.startsWith("release-") ? decodeURIComponent(id.slice("release-".length)) : null;
+    const current = release !== null ? tabs.find(([key]) => key === "tags") : tabs.find(([key]) => key === id) || tabs[0];
     const go = (key) => { history.replaceState(null, "", "#" + key); show(key, true); };
     tablist.replaceChildren(...tabs.map(([key, label], i) => el("button", {
       type: "button", role: "tab", id: "tab-" + key, "aria-selected": String(key === current[0]), "aria-controls": "panel",
@@ -604,8 +679,9 @@ function renderImage(data, details, name, root, foot, crumb) {
       },
     }, label)));
     panel.setAttribute("aria-labelledby", "tab-" + current[0]);
-    panel.replaceChildren(...current[2]().flat(Infinity).filter(Boolean));
-    if (focus) document.getElementById("tab-" + current[0]).focus();
+    panel.replaceChildren(...(release !== null ? releaseView(image, details, data, release) : current[2]()).flat(Infinity).filter(Boolean));
+    if (release !== null && location.hash) document.getElementById("release-title").focus();
+    else if (focus) document.getElementById("tab-" + current[0]).focus();
   }
   const fromHash = () => (location.hash || "#overview").slice(1);
 
@@ -613,6 +689,7 @@ function renderImage(data, details, name, root, foot, crumb) {
     scan
       ? [el("div", { class: "cve-count" }, plural(scan.total, "CVE detected", "CVEs detected")),
         clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("div", { class: "strong" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
+        missing(scan) ? el("div", { class: "strong" }, missing(scan)) : null,
         exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, scan.scanner + " · last scanned " + when(scan.scannedAt))]
       : [el("div", { class: "cve-count" }, image.scan && image.scan.status === "not-assessed" ? "Not assessed" : "Not scanned"),

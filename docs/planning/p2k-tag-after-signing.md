@@ -2,7 +2,7 @@
 
 Story: `docs/roadmap.md` P.2k (👍 Approved by the owner, 2026-12-13). Driver:
 publish run 48767719087 (2026-12-11); Jira SA-10295, which closes SA-10264.
-Decision: ADR-002 revision 16, rule 3.
+Decision: ADR-002 revision 17, rule 3.
 
 ## Why (one paragraph)
 
@@ -20,7 +20,7 @@ image is signed and attested.
 
 ## Governing constraints
 
-- ADR-002 rule 3 (rev 16): a release tag is never overwritten or removed, and
+- ADR-002 rule 3 (rev 17): a release tag is never overwritten or removed, and
   now is created only after the signature and the attestations exist. GHCR is
   still the single source of release numbers: an untagged digest takes no
   number.
@@ -36,7 +36,7 @@ image is signed and attested.
 
 ## Prior art
 
-`docs/references.md` §27: the OCI spec's push by digest; crane's
+`docs/references.md` §29: the OCI spec's push by digest; crane's
 `digest --tarball` and push to a digest reference (tried locally on
 2026-12-13); cosign's sign-by-digest warning; Docker's push-by-digest then
 `imagetools create -t`; Chainguard's apko build by digest, sign, then
@@ -135,7 +135,7 @@ is `registry.connect.redhat.com` after the submission. But the owner's rule is
 that no tag exists unsigned, and the copy is ours. ⚠️ Two things only the
 first setup A publish can show: whether that registry accepts a manifest
 pushed by digest (OCI allows it; Quay keeps it under a hidden temporary tag
-that expires after hours, `docs/references.md` §27), and that the tag then
+that expires after hours, `docs/references.md` §29), and that the tag then
 lands within that window (it does in the same job, minutes later). If it
 refuses the push by digest, the job fails before any tag exists there, and
 the fallback is to copy with the tag first again, there only, recorded as a

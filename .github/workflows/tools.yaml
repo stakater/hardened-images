@@ -6,7 +6,7 @@
 # fixes the bug, fails here.
 # Merge to main (or a manual start on main): OUTWARD-FACING. Build, push to
 # ghcr.io/stakater/tools/hermeto by digest, sign with cosign, then tag it
-# <upstream version>-<n> (never an existing tag; ADR-002 rule 3, rev 16), and
+# <upstream version>-<n> (never an existing tag; ADR-002 rule 3, rev 17), and
 # print the digest. tools.env
 # is then switched to that digest by a pull request; nothing here edits it.
 name: tools
@@ -92,7 +92,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # By digest, with no tag: the tag comes after the signature (ADR-002
-      # rule 3, rev 16).
+      # rule 3, rev 17).
       - name: Push by digest (no tag)
         id: push
         env:

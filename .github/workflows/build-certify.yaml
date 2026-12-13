@@ -5,7 +5,7 @@
 #
 # With publish=true, two more stages (ADR-002 rev 8):
 #   1. GHCR:    push to ghcr.io/stakater/ubi/<name> by digest, sign, attest,
-#               and only then tag (ADR-002 rule 3, rev 16). Every image, with
+#               and only then tag (ADR-002 rule 3, rev 17). Every image, with
 #               the workflow's own token.
 #   2. Red Hat: only for an image with a Partner Connect component ID. Red Hat
 #               is asked how the component is distributed, and then either
@@ -229,7 +229,7 @@ jobs:
       # ------------------------------------------------- stage 1: GHCR
       # Outward-facing: pushes an image, by digest. No tag is written here:
       # the release job tags it once it is signed and attested (ADR-002
-      # rule 3, rev 16).
+      # rule 3, rev 17).
 
       - name: Push to GHCR by digest (no tag)
         id: stage
@@ -279,7 +279,7 @@ jobs:
 
   # ------------------------------------------- stage 1: sign, then tag
   # The digest build pushed is signed and attested, and only then tagged
-  # (ADR-002 rule 3, rev 16; story P.2k). A job of its own so that, when
+  # (ADR-002 rule 3, rev 17; story P.2k). A job of its own so that, when
   # Sigstore does not answer, "Re-run failed jobs" signs the same digest:
   # build's outputs and evidence stay from the run that pushed it.
   release:
@@ -661,7 +661,7 @@ jobs:
 
       # Copy by digest, with no tag: what was staged and tested is what gets
       # certified, and the tag comes last, once it is signed there too
-      # (ADR-002 rule 3, rev 16). A re-run copies the same digest again, a
+      # (ADR-002 rule 3, rev 17). A re-run copies the same digest again, a
       # no-op.
       - name: Copy the staged digest to Red Hat (no tag)
         id: redhat

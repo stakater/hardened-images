@@ -7,7 +7,7 @@
 # tested is byte for byte the image that is certified (ADR-002 rev 5). Fails
 # unless the destination ends up with exactly the source digest. With no tag
 # the copy is by digest only: the tag comes after signing (ADR-002 rule 3,
-# rev 16), from promote-image.sh.
+# rev 17), from promote-image.sh.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh

@@ -7,7 +7,7 @@
 # second repository, sign and tag it there (staging -> certified, ADR-002
 # rev 5). The first release must be 1 and the second 2.
 #
-# No tag before the signature (ADR-002 rule 3, rev 16): the first time, signing
+# No tag before the signature (ADR-002 rule 3, rev 17): the first time, signing
 # fails as it did when Sigstore did not answer (publish run 48767719087), and
 # the repository must hold no tag; the re-run pushes the same digest, signs it
 # and only then tags it. cosign is a stand-in here, so the order and the resume

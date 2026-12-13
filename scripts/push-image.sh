@@ -5,7 +5,7 @@
 # stdout: <repository>@sha256:<digest>   (everything else goes to stderr)
 #
 # No release tag exists until the image is signed and attested (ADR-002
-# rule 3, rev 16): the tag is made afterwards, by promote-image.sh. The engine
+# rule 3, rev 17): the tag is made afterwards, by promote-image.sh. The engine
 # cannot push without a tag, so the image is saved and crane pushes the
 # manifest by the digest it reads from the archive (OCI distribution allows a
 # PUT by digest). The same image saved again gives the same digest, so a

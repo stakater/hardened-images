@@ -1,6 +1,6 @@
 # Publishes images. OUTWARD-FACING.
 #   Stage 1, every image: push to GHCR (ghcr.io/stakater/ubi/<name>) by digest,
-#   sign, attest, then tag (ADR-002 rule 3, rev 16).
+#   sign, attest, then tag (ADR-002 rule 3, rev 17).
 #   Stage 2, when the image is ready for it: copy the same digest to Red Hat's
 #   partner registry, sign, attest, tag, submit for certification.
 #

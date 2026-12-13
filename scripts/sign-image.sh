@@ -5,7 +5,7 @@
 # The signature, then both SBOMs and the test result from <evidence-dir>, then
 # each extra test result (the OpenShift run's). Every call goes through
 # cosign-retry.sh. A release is tagged only after this succeeds (ADR-002
-# rule 3, rev 16), so it runs on a digest and refuses anything else.
+# rule 3, rev 17), so it runs on a digest and refuses anything else.
 set -euo pipefail
 
 REF=${1:?usage: sign-image.sh <repository@sha256:digest> <evidence-dir> [<test-result.json>...]}

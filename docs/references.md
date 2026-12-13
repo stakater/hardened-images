@@ -350,7 +350,32 @@ Read on 2026-12-11. §11 (the Kubernetes image promoter) stays the reference for
 - **Not copied:** admission-time enforcement itself. This story decides what the list says; SA-9811 enforces it on a cluster.
 - **What we add:** one file that approves third-party artifacts by digest and own artifacts by signer; upstream chart archives and their licences beside the images; a check script that answers for all of them.
 
-## 27. Sign by digest first, tag last (read 2026-12-13, story P.2k, ADR-002 rev 16)
+## 27. UBI packages from a lockfile, installed offline (added 2026-12-12, story U.1, ADR-003 decision 15)
+
+| Source | What it says | What we copy |
+|---|---|---|
+| Konflux, "Prefetching dependencies", section "Enabling prefetch builds for `rpm`" (konflux-ci.dev/docs/building/prefetching-dependencies/) ✅ read 2026-12-12 | Commit an `rpms.in.yaml`; resolve it with `rpm-lockfile-prototype --image $BASE_IMAGE rpms.in.yaml` into `rpms.lock.yaml`; the lockfile omits RPMs already installed in the base image; Hermeto fetches the locked RPMs so the build installs them without the network | The two files, their names, and resolving against the runtime base by `--image` |
+| `konflux-ci/rpm-lockfile-prototype` v0.31.0 (commit `f00029d3`, README, `Containerfile`, `pyproject.toml`) ✅ read 2026-12-12 | `rpms.in.yaml` keys (`contentOrigin.repos`, `packages`, `arches`); copies the base image's rpmdb and resolves against it with DNF; no published image: its `Containerfile` installs `python3-dnf`, `skopeo`, `rpm`, git and the tool with pip on Fedora | The tool, at a pinned tag and commit, and its own recipe, on UBI 9 instead of Fedora, with Red Hat's RPMs for its Python dependencies |
+| Hermeto, "RPM" (hermetoproject.github.io/hermeto/latest/rpm/) ✅ read 2026-12-12 | Lockfile format v1 (`lockfileVendor: redhat`, `arches[].packages[]` with `url`, `repoid`, `checksum`, `size`); `fetch-deps` checks checksums and sizes; `inject-files` runs `createrepo_c` and writes `repos.d/hermeto.repo` with `file://` URLs; the build points DNF at those repositories with the network off; "the RPM backend is best-effort" | All of it; the build reads the repositories through `--setopt=reposdir` instead of mounting over `/etc/yum.repos.d`, because `docker build` has no volumes |
+| Red Hat Jira tickets on Konflux builds (issues.redhat.com, found by search 2026-12-12) ⚠️ not read in full | The RPM lockfile must be updated every time a parent image is updated | Rule 27: the lock records the base it was resolved against, and a base bump fails until it is regenerated |
+
+**Tried 2026-12-12:** the generator ran in `ubi9/ubi` and locked `jq` with its dependency `oniguruma` against `ubi9/ubi-minimal`; our pinned Hermeto prefetched them; `microdnf` installed both with `--network=none` and `gpgcheck = 1`.
+
+**What we add:** a check that every locked package comes from UBI's repositories of the base's major version, with a checksum; the lock's header names its base, so a stale lock fails `make verify`; the base-bump fix relocks.
+
+## 28. Packaging an upstream that has no release (read 2026-12-13, story A.4, ADR-002 rev 16)
+Every major distribution packages projects that never tag, or stopped tagging, and names the build after the commit and its date. We copy Go's form, because the images it is first used for are Go programs and because Go also defines the checks.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Go Modules Reference, "Pseudo-versions" (go.dev/ref/mod) ✅ 2026-12-13 | `vX.0.0-yyyymmddhhmmss-abcdefabcdef` "when there is no known base version"; the timestamp is "the UTC time the revision was created. In Git, this is the commit time, not the author time"; the identifier is "a 12-character prefix of the commit hash". The go command checks that "the timestamp must match the revision's timestamp" and that "the revision must be an ancestor of one of the module repository's branches or tags. This prevents attackers from referring to unapproved changes or pull requests" | The form, `v0.0.0-<time>-<12>`, derived from the commit and never chosen; both checks, in `fetch-source.sh` (we require the default branch, which is stricter than "one of the branches") |
+| Debian, `dh-make-golang` (`version.go`, github.com/Debian/dh-make-golang) ✅ 2026-12-13; Debian Policy §5.6.12, "Version" ✅ 2026-12-13 | A package of an untagged upstream gets `0.0~git<yyyymmdd>.<short hash>`, from the committer date in UTC; with a release before it, `<release>+git…`. Policy: "a tilde sorts before anything", so the snapshot sorts before any real release | The same three facts (no release, the commit's date in UTC, the commit); and that a later real release must sort after the snapshot, which a Go pseudo-version also does |
+| Fedora Packaging Guidelines, "Versioning", snapshots ⚠️ from memory: the page refused an automated fetch on 2026-12-13 | A snapshot of an upstream with no release is `0^<yyyymmdd>git<short hash>`; the caret sorts after the base version and before the next one | Corroboration only. Verify by reading the page in a browser |
+| Alpine, APKBUILD reference, `pkgver` suffixes ⚠️ from memory: the wiki answered 403 to an automated fetch on 2026-12-13 | `_git<yyyymmdd>` as a version suffix, for example `0_git20231211` | Corroboration only. Verify the same way |
+
+- **What we add:** the admission exception itself. Distributions package whatever their maintainers choose and have no "maintained" rule to except. The exception's fields (reason, owner, decided, review) are copied from our own waivers (`test.functionalWaiver`, VEX `x-stakater-expires`), with the window of rule 1(c), 6 months.
+
+## 29. Sign by digest first, tag last (read 2026-12-13, story P.2k, ADR-002 rev 17)
 Read on 2026-12-13, after publish run 48767719087 (2026-12-11) left public release tags whose image Sigstore never signed.
 
 | Source | What it does | What we copy |
@@ -370,9 +395,10 @@ Read on 2026-12-13, after publish run 48767719087 (2026-12-11) left public relea
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
-- Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, the do-nothing-image control run through a chart value, and running the policy gate on both the plain and the patched render. Big Bang declares and enforces; none of the references checks these.
+- Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, and the do-nothing-image control run through a chart value. Big Bang declares and enforces; none of the references checks these. (Revision 2 of ADR-012 applies them in the product's own wrapper charts; the factory publishes none.)
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
+- The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§28).
 - A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.
