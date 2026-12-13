@@ -1,0 +1,7 @@
+# Flux: its source, kustomize, helm and notification controllers, each built
+# from its own repository at the version Flux v2.10.2 runs. They only work
+# together (SA-10289).
+flux-source-controller
+flux-kustomize-controller
+flux-helm-controller
+flux-notification-controller
