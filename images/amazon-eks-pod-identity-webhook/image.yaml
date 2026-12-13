@@ -1,0 +1,68 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-13 (owner's request of that day):
+#   (a) Red Hat ships the webhook only as part of OpenShift
+#       (registry.access.redhat.com/openshift4/ose-aws-pod-identity-webhook-rhel9,
+#       -rhel8, -rhel7, and openshift5/; the catalogue marks every one
+#       requires_terms, so pulling needs a Red Hat login). An image licensed
+#       as part of OpenShift does not count, and there is no
+#       registry.access.redhat.com/hi/ image of it;
+#   (b) Apache-2.0: LICENSE at v0.6.20, the only licence file in the tree
+#       (with NOTICE), one Go module (the root);
+#   (c) maintained: v0.6.20 released 2026-12-08;
+#   (d) consumer: see consumers below.
+# Upstream commits go.sum (ADR-003) and no vendor/ directory.
+kind: container
+name: amazon-eks-pod-identity-webhook
+displayName: Stakater build of the Amazon EKS Pod Identity Webhook
+summary: "Amazon EKS Pod Identity Webhook rebuilt from source on Red Hat UBI"
+description: >-
+  The Amazon EKS Pod Identity Webhook is a mutating admission webhook that gives pods AWS IAM roles: for a pod whose service account names a role, it injects the AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE environment variables and a projected service account token the AWS SDKs exchange for credentials. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [aws, iam, irsa, pod-identity, admission-webhook, kubernetes]
+
+upstream:
+  repo: https://github.com/aws/amazon-eks-pod-identity-webhook
+  # renovate: datasource=github-tags depName=aws/amazon-eks-pod-identity-webhook
+  version: v0.6.20
+  commit: 8f4079646a99eabc93316299483215dd6bea807d   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image (go-runner on Amazon Linux), on purpose:
+#   - UBI minimal, USER 1001, the binary at /usr/local/bin/webhook as the
+#     entrypoint, without go-runner. Upstream's image runs
+#     "/go-runner /webhook"; a deployment that sets command: [/webhook] must
+#     drop it, one that passes only args runs this image unchanged.
+#   - --version prints the upstream tag (v0.6.20). Upstream's build sets no
+#     version, so its binary prints the default in main.go, v0.1.0.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--version"]
+  # "v0.6.20" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A kubeconfig that does not exist must be refused, with a message (rule 23).
+  badConfig:
+    command: ["--kubeconfig=/no/such/kubeconfig"]
+    message: "/no/such/kubeconfig"
+
+# Smoke test: smoke/deploy.sh runs the webhook in the test namespace with a
+# serving certificate it makes with openssl (out of cluster TLS: the
+# in-cluster mode would ask the cluster to sign a CertificateSigningRequest),
+# and a ClusterRole to watch service accounts. functional/test.bats registers
+# a MutatingWebhookConfiguration for its own pods only and checks what the
+# webhook injects.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # ⚠️ SCO assumed; owner to confirm (the request of 2026-12-13 named no product)

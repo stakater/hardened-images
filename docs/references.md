@@ -363,6 +363,18 @@ Read on 2026-12-11. §11 (the Kubernetes image promoter) stays the reference for
 
 **What we add:** a check that every locked package comes from UBI's repositories of the base's major version, with a checksum; the lock's header names its base, so a stale lock fails `make verify`; the base-bump fix relocks.
 
+## 28. Packaging an upstream that has no release (read 2026-12-13, story A.4, ADR-002 rev 16)
+Every major distribution packages projects that never tag, or stopped tagging, and names the build after the commit and its date. We copy Go's form, because the images it is first used for are Go programs and because Go also defines the checks.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Go Modules Reference, "Pseudo-versions" (go.dev/ref/mod) ✅ 2026-12-13 | `vX.0.0-yyyymmddhhmmss-abcdefabcdef` "when there is no known base version"; the timestamp is "the UTC time the revision was created. In Git, this is the commit time, not the author time"; the identifier is "a 12-character prefix of the commit hash". The go command checks that "the timestamp must match the revision's timestamp" and that "the revision must be an ancestor of one of the module repository's branches or tags. This prevents attackers from referring to unapproved changes or pull requests" | The form, `v0.0.0-<time>-<12>`, derived from the commit and never chosen; both checks, in `fetch-source.sh` (we require the default branch, which is stricter than "one of the branches") |
+| Debian, `dh-make-golang` (`version.go`, github.com/Debian/dh-make-golang) ✅ 2026-12-13; Debian Policy §5.6.12, "Version" ✅ 2026-12-13 | A package of an untagged upstream gets `0.0~git<yyyymmdd>.<short hash>`, from the committer date in UTC; with a release before it, `<release>+git…`. Policy: "a tilde sorts before anything", so the snapshot sorts before any real release | The same three facts (no release, the commit's date in UTC, the commit); and that a later real release must sort after the snapshot, which a Go pseudo-version also does |
+| Fedora Packaging Guidelines, "Versioning", snapshots ⚠️ from memory: the page refused an automated fetch on 2026-12-13 | A snapshot of an upstream with no release is `0^<yyyymmdd>git<short hash>`; the caret sorts after the base version and before the next one | Corroboration only. Verify by reading the page in a browser |
+| Alpine, APKBUILD reference, `pkgver` suffixes ⚠️ from memory: the wiki answered 403 to an automated fetch on 2026-12-13 | `_git<yyyymmdd>` as a version suffix, for example `0_git20231211` | Corroboration only. Verify the same way |
+
+- **What we add:** the admission exception itself. Distributions package whatever their maintainers choose and have no "maintained" rule to except. The exception's fields (reason, owner, decided, review) are copied from our own waivers (`test.functionalWaiver`, VEX `x-stakater-expires`), with the window of rule 1(c), 6 months.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
@@ -371,5 +383,6 @@ Read on 2026-12-11. §11 (the Kubernetes image promoter) stays the reference for
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
+- The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§28).
 - A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.

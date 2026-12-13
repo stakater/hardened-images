@@ -544,5 +544,42 @@ if [ -f "$LOCK" ]; then
   fi
 fi
 
+# rule 28: admission exception (ADR-002 rev 16, rule 1(c)). An upstream with
+# no release in the last 6 months is admitted only by an exception the owner
+# recorded: a reason, the owner, the date decided, and a review date at most
+# 6 months ahead, on which this rule fails until it is renewed or the image
+# retired. An upstream with no release at all is pinned at a commit, with a Go
+# pseudo-version as upstream.version (v0.0.0-<commit time, UTC>-<first 12 of
+# the commit>); fetch-source.sh checks the time and that the commit is on the
+# default branch. Only that is visible offline: a stale tag is caught at
+# admission and on every bump (add-image skill), not here.
+exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
+if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
+  p_time=${BASH_REMATCH[1]}
+  p_hash=${BASH_REMATCH[2]}
+  [ "$p_hash" = "${commit:0:12}" ] ||
+    err 28 "upstream.version $version names commit $p_hash, but upstream.commit is ${commit:0:12}…"
+  [[ "$p_time" =~ ^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]$ ]] ||
+    err 28 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+fi
+if [ -n "$exception" ]; then
+  ex() { printf '%s' "$exception" | jq -r "$1 // \"\" | tostring"; }
+  [ -n "$(ex .reason)" ] || err 28 "admission.exception needs a reason: why the image is needed although upstream does not release"
+  [ -n "$(ex .owner)" ] || err 28 "admission.exception needs an owner: the person who decided it"
+  [[ "$(ex .decided)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 28 "admission.exception needs decided, the date (YYYY-MM-DD) it was decided, got '$(ex .decided)'"
+  e_review=$(ex .review)
+  e_state=$(jq -rn --arg r "$e_review" --argjson now "${NOW:-$(date +%s)}" '
+    (($r + "T23:59:59Z") | fromdateiso8601) as $end
+    | if $end < $now then "passed" elif ($end - $now) > (184 * 86400) then "far" else "ok" end' 2>/dev/null) || e_state=unreadable
+  case "$e_state" in
+    ok) ;;
+    passed) err 28 "admission.exception review date $e_review has passed: the owner renews the exception with a new review date, or the image is retired (ADR-002 rule 1, Exit)" ;;
+    far) err 28 "admission.exception review $e_review is more than 6 months ahead" ;;
+    *) err 28 "admission.exception needs review, a date (YYYY-MM-DD) at most 6 months ahead, got '$e_review'" ;;
+  esac
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"
