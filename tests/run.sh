@@ -374,7 +374,7 @@ publish_inherits() { grep -qE '^    secrets: inherit( #.*)?$' .github/workflows/
 expect_pass "publish: the pipeline is called with secrets: inherit, so the environment's key reaches the Red Hat job" publish_inherits
 no_key_fails() {
   local step
-  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Promote the staged digest/ { exit } on' .github/workflows/build-certify.yaml)
+  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Copy the staged digest to Red Hat/ { exit } on' .github/workflows/build-certify.yaml)
   grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step"
 }
 expect_pass "build-certify: a component with an ID and no registry key fails the Red Hat job, it does not skip" no_key_fails
@@ -1848,7 +1848,7 @@ site_deploys_queue() {
 }
 expect_pass "workflows: the site's deploys on main queue, only pull-request runs cancel each other" site_deploys_queue
 redhat_waits_for_openshift() {
-  grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, openshift\]'
+  grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, release, openshift\]'
 }
 expect_pass "workflows: the redhat job needs the openshift job, so a failed smoke test stops promotion" redhat_waits_for_openshift
 expect_fail "list-tags: success with output that is not a list of tags is an error" "could not list tags" \
@@ -2049,13 +2049,183 @@ expect_pass "promote-image: an existing tag whose digest cannot be read is refus
   promote_refuses 'could not read the digest' 'v1.2.3-1' 'connection refused' STUB_DIGEST_RC=1
 expect_pass "promote-image: an existing tag whose digest is not a digest is refused" \
   promote_refuses 'Refusing to overwrite' 'v1.2.3-1' ''
-promote_in_workflow() { # the Red Hat stage promotes through the script, and nothing else copies
-  local f=.github/workflows/build-certify.yaml
-  # shellcheck disable=SC2016 # literal text of the workflow
-  grep -q 'scripts/promote-image.sh "$STAGED" "$REPOSITORY" "$TAG"' "$f" &&
-    ! grep -n 'copy-image.sh' "$f"
+# job_block <workflow> <job>: the text of one job of a workflow.
+job_block() { awk -v j="  $2:" '$0 == j { on = 1; next } on && /^  [a-z]/ { exit } on' "$1"; }
+# in_order <text> <fixed string>...: each string is in the text, on a later
+# line than the one before it.
+in_order() {
+  local text=$1 at=0 n
+  shift
+  local s
+  for s in "$@"; do
+    n=$(grep -nF -- "$s" <<<"$text" | head -n1 | cut -d: -f1)
+    [ -n "$n" ] && [ "$n" -gt "$at" ] || {
+      echo "not found after line $at: $s"
+      return 1
+    }
+    at=$n
+  done
 }
-expect_pass "workflows: the Red Hat stage promotes with promote-image.sh" promote_in_workflow
+# shellcheck disable=SC2016 # literal text of the workflows
+copy_by_digest_in_workflow() { # the Red Hat stage copies by digest, signs, attests, and only then tags and submits
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml redhat)
+  in_order "$job" 'scripts/copy-image.sh "$STAGED" "$REPOSITORY")' 'scripts/sign-image.sh "$REF"' \
+    'stakater/actions/attest@' 'scripts/promote-image.sh "$REF" "$REPOSITORY" "$TAG"' 'scripts/preflight-submit.sh "$REPOSITORY:$TAG"'
+}
+expect_pass "workflows: the Red Hat stage copies by digest, signs and attests, then tags, then submits (ADR-002 rev 17)" copy_by_digest_in_workflow
+
+# ------------------------------------------------ no tag before the signature
+# ADR-002 rev 17 (story P.2k): publish run 48767719087 (2026-12-11) pushed
+# release tags, then Sigstore did not answer, and the tags stayed on unsigned
+# images for good. Now: push by digest in build, sign and attest in release,
+# tag last; nothing after needs less than the tag.
+# shellcheck disable=SC2016 # literal text of the workflows
+build_pushes_by_digest() {
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml build)
+  grep -qF 'ref=$(scripts/push-image.sh "localhost/stakater/$(basename "$IMAGE_DIR"):build" "$STAGING")' <<<"$job" &&
+    in_order "$job" 'scripts/assert-tag-free.sh "$STAGING" "$TAG"' 'scripts/push-image.sh' &&
+    ! grep -nE 'cosign|sign-image|promote-image|copy-image|stakater/actions/attest@' <<<"$job"
+}
+expect_pass "build-certify: the build job pushes by digest with no tag, and signs and tags nothing" build_pushes_by_digest
+# shellcheck disable=SC2016 # literal text of the workflows
+release_tags_last() {
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml release)
+  grep -qx '    needs: build' <<<"$job" &&
+    in_order "$job" 'scripts/sign-image.sh "$REF" "$evidence"' 'stakater/actions/attest@' \
+      'scripts/promote-image.sh "$REF" "$STAGING" "$TAG"' 'scripts/test-record.sh' 'scripts/notify-slack.sh' 'published/$name'
+}
+expect_pass "build-certify: the release job signs and attests, then tags, then announces" release_tags_last
+later_jobs_need_the_tag() {
+  local f=.github/workflows/build-certify.yaml
+  job_block "$f" openshift | grep -qx '    needs: \[build, release\]' &&
+    job_block "$f" redhat | grep -qx '    needs: \[build, release, openshift\]'
+}
+expect_pass "build-certify: the OpenShift run and Red Hat need the tagged release" later_jobs_need_the_tag
+# shellcheck disable=SC2016 # literal text of the workflows
+tools_tags_last() {
+  local job
+  job=$(job_block .github/workflows/tools.yaml publish)
+  in_order "$job" 'scripts/assert-tag-free.sh "$REPO" "$tag"' 'ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO")' \
+    'scripts/cosign-retry.sh sign --yes "$REF"' 'scripts/promote-image.sh "$REF" "$REPO" "$TAG"'
+}
+expect_pass "tools: the patched Hermeto is pushed by digest, signed, then tagged" tools_tags_last
+# Two publishes of one image must not both take release N: the first one's tag
+# now comes in a later job than its build, so one image's whole call queues.
+# shellcheck disable=SC2016 # literal text of the workflow
+publish_one_at_a_time() {
+  job_block .github/workflows/publish.yaml publish | grep -A3 '^    concurrency:$' >"$TMP/pub-conc"
+  grep -qF 'group: publish-${{ matrix.dir }}' "$TMP/pub-conc" &&
+    grep -qx '      cancel-in-progress: false' "$TMP/pub-conc" && grep -qx '      queue: max' "$TMP/pub-conc"
+}
+expect_pass "publish: one image's publishes run one at a time, queued" publish_one_at_a_time
+
+# push-image.sh: saves the image, reads its digest from the archive and
+# pushes by that digest with crane. The engine never tags or pushes.
+PUSH_ENGINE="$TMP/push-engine"
+cat >"$PUSH_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$1" in
+  save) [ "${STUB_SAVE_RC:-0}" = 0 ] && : >"$3"; exit "${STUB_SAVE_RC:-0}" ;;
+  tag | push) exit 0 ;;
+esac
+# crane runs as a non-root user (65532): the mounted archive must be readable
+# by others, or crane cannot open it (images run 49151479629, 2026-12-13).
+for a in "$@"; do
+  case "$a" in *:/work:ro)
+    d=${a%:/work:ro}
+    find "$d" -maxdepth 0 -perm -005 | grep -q . && find "$d/image.tar" -perm -004 | grep -q . || {
+      echo "crane (non-root) cannot read $d" >&2
+      exit 1
+    }
+    ;;
+  esac
+done
+case " $* " in
+  *" digest --tarball "*) printf '%s\n' "$STUB_DIGEST" ;;
+  *" push "*) exit "${STUB_PUSH_RC:-0}" ;;
+esac
+STUB
+chmod +x "$PUSH_ENGINE"
+# shellcheck disable=SC2120 # callers pass VAR=value or nothing
+push_image() { # [VAR=value...]
+  rm -f "$TMP/push.log"
+  env STUB_DIGEST="$D1" STUB_LOG="$TMP/push.log" ENGINE="$PUSH_ENGINE" REGISTRY_AUTH_FILE=/nonexistent "$@" \
+    scripts/push-image.sh localhost/stakater/x:build dst.example/repo
+}
+push_by_digest() {
+  local out
+  # shellcheck disable=SC2119 # no VAR=value here
+  out=$(push_image 2>/dev/null) || return 1
+  if [ "$out" != "dst.example/repo@$D1" ] || ! grep -qE " push /work/image.tar dst.example/repo@$D1\$" "$TMP/push.log" ||
+    grep -nE '^(tag|push) ' "$TMP/push.log"; then
+    echo "printed '$out'; calls:"
+    cat "$TMP/push.log"
+    return 1
+  fi
+}
+expect_pass "push-image: pushes by the archive's digest with crane (which can read it), prints it, and the engine tags nothing" push_by_digest
+expect_fail "push-image: a failed save fails" "" push_image STUB_SAVE_RC=1
+expect_fail "push-image: an answer that is not a digest fails, and nothing is pushed" "digest" push_image STUB_DIGEST=oops
+expect_fail "push-image: a failed push fails" "" push_image STUB_PUSH_RC=1
+expect_fail "push-image: a tag argument is refused" "usage" \
+  env ENGINE="$PUSH_ENGINE" STUB_LOG=/dev/null scripts/push-image.sh localhost/stakater/x:build dst.example/repo v1.2.3-1
+
+# copy-image.sh with no tag copies to the digest itself.
+COPY_ENGINE="$TMP/copy-engine"
+cat >"$COPY_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+printf '%s\n' "$STUB_OUT"
+STUB
+chmod +x "$COPY_ENGINE"
+copy_no_tag() {
+  local out
+  rm -f "$TMP/copy.log"
+  out=$(STUB_OUT=$D1 STUB_LOG="$TMP/copy.log" ENGINE="$COPY_ENGINE" REGISTRY_AUTH_FILE=/nonexistent \
+    scripts/copy-image.sh "src.example/repo@$D1" dst.example/repo 2>/dev/null) || return 1
+  if [ "$out" != "dst.example/repo@$D1" ] || ! grep -qE " copy src.example/repo@$D1 dst.example/repo@$D1\$" "$TMP/copy.log"; then
+    echo "printed '$out'; calls:"
+    cat "$TMP/copy.log"
+    return 1
+  fi
+}
+expect_pass "copy-image: with no tag it copies to the digest, and writes no tag" copy_no_tag
+
+# sign-image.sh: the signature, then every attestation, all on the digest.
+SIGN_BIN="$TMP/sign-bin"
+mkdir -p "$SIGN_BIN" "$TMP/sign-ev"
+cat >"$SIGN_BIN/cosign" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+exit "${STUB_RC:-0}"
+STUB
+chmod +x "$SIGN_BIN/cosign"
+sign_image() { # <ref> [extra predicates...]
+  rm -f "$TMP/sign.log"
+  STUB_LOG="$TMP/sign.log" COSIGN_RETRY_SECONDS=0 PATH="$SIGN_BIN:$PATH" scripts/sign-image.sh "$1" "$TMP/sign-ev" "${@:2}"
+}
+sign_order() {
+  local want
+  sign_image "dst.example/repo@$D1" "$TMP/os.json" >/dev/null 2>&1 || return 1
+  want="sign --yes dst.example/repo@$D1
+attest --yes --type spdxjson --predicate $TMP/sign-ev/sbom.image.spdx.json dst.example/repo@$D1
+attest --yes --type spdxjson --predicate $TMP/sign-ev/sbom.deps.spdx.json dst.example/repo@$D1
+attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate $TMP/sign-ev/test-result.json dst.example/repo@$D1
+attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate $TMP/os.json dst.example/repo@$D1"
+  [ "$(cat "$TMP/sign.log")" = "$want" ] || {
+    echo "calls:"
+    cat "$TMP/sign.log"
+    return 1
+  }
+}
+expect_pass "sign-image: signs, then attests both SBOMs, the test result and each extra result, all by digest" sign_order
+sign_refuses_tag() { ! sign_image dst.example/repo:v1.2.3-1 >/dev/null 2>&1 && [ ! -s "$TMP/sign.log" ]; }
+expect_pass "sign-image: a reference that is not a digest is refused, and nothing is signed" sign_refuses_tag
+expect_fail "sign-image: a failing cosign fails it" "" env STUB_RC=1 bash -c "$(declare -f sign_image); TMP='$TMP' SIGN_BIN='$SIGN_BIN' sign_image dst.example/repo@$D1"
 
 # ---------------------------------------------------------- cosign-retry.sh
 # Sigstore not answering is retried; a refusal is not. The stub cosign fails
@@ -2117,7 +2287,9 @@ expect_fail "cosign-retry: no cosign on the PATH is an error, not a skip" "cosig
   env PATH=/usr/bin:/bin scripts/cosign-retry.sh sign --yes "dst.example/repo@$D1"
 cosign_in_workflows() { # every signature and attestation a workflow makes goes through the retry
   ! grep -nE '(^|[^/a-z-])cosign (sign|attest)' .github/workflows/*.yaml &&
-    [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 10 ] &&
+    [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 1 ] &&
+    [ "$(grep -c 'scripts/sign-image.sh ' .github/workflows/build-certify.yaml)" = 2 ] &&
+    ! grep -nE '(^|[^/a-z-])cosign ' scripts/sign-image.sh &&
     grep -q 'scripts/cosign-retry.sh sign' .github/workflows/tools.yaml
 }
 expect_pass "workflows: every cosign sign and attest goes through cosign-retry.sh" cosign_in_workflows

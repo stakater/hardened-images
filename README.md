@@ -252,20 +252,23 @@ sequenceDiagram
   GH-->>WF: Existing tags
   WF->>WF: next-release.sh gives VERSION-N
   WF->>WF: Build with that release, then every PR check
-  Note over WF,SIG: Stage 1, every image
-  WF->>GH: assert-tag-free.sh, then push-image.sh
+  Note over WF,SIG: Stage 1, every image. No tag before the signature (ADR-002 rule 3)
+  WF->>GH: assert-tag-free.sh, then push-image.sh by digest, no tag
   GH-->>WF: Digest
-  WF->>SIG: cosign sign the digest, keyless
-  WF->>GH: Attest both SBOMs and the build provenance
+  Note over WF,SIG: release job. If signing fails, no tag exists; re-run the failed job, same digest
+  WF->>SIG: sign-image.sh, cosign sign the digest, keyless
+  WF->>GH: Attest both SBOMs, the test result and the build provenance
+  WF->>GH: promote-image.sh tags VERSION-N, or resumes if it already holds the digest
   alt no component ID, or Red Hat secrets missing
     WF-->>PUB: Staged only, report what is missing
   else ready for Red Hat
-    Note over WF,CAT: Stage 2, the same digest
+    Note over WF,CAT: Stage 2, the same digest, after the OpenShift run
     WF->>Q: Log in with the image's registry secrets
-    WF->>Q: promote-image.sh copies the staged digest, or resumes if the tag already holds it
+    WF->>Q: copy-image.sh copies the staged digest, by digest, no tag
     Q-->>WF: Same digest, or the step fails
-    WF->>SIG: cosign sign that reference
-    WF->>Q: Attest both SBOMs and the build provenance
+    WF->>SIG: sign-image.sh on that reference
+    WF->>Q: Attest both SBOMs, both test results and the build provenance
+    WF->>Q: promote-image.sh tags VERSION-N there
     WF->>PC: preflight-submit.sh with the shared API key
     PC-->>CAT: Certified image published
   end

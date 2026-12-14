@@ -122,6 +122,22 @@ images without waiting for Red Hat's manual steps.*
   against it from outside CI; the package is confirmed not public; the Red Hat
   stage receives the same digest by copy; ADR-002 rev 5 is merged.
 
+**Story P.2k — no release tag until the image is signed and attested** 👍 *(decided and approved by the owner 2026-12-13; Jira SA-10295, which closes SA-10264; planning: [p2k-tag-after-signing](planning/p2k-tag-after-signing.md); decision: ADR-002 rev 17)*
+*As a consumer of a release tag, I want every tag to name an image that is
+already signed and attested, so that an outage at Sigstore can never leave a
+public release that fails verification and that rule 3 forbids removing.*
+- **Why:** publish run 48767719087 (2026-12-11) pushed release tags first and
+  signed second; Sigstore did not answer, and public tags such as
+  `ghcr.io/stakater/ubi/api-syncagent:v0.9.0-2` were left on unsigned images.
+- **Done:** a publish pushes to GHCR by digest with no tag, signs it, attaches
+  both SBOMs, the test result and the build provenance, and only then creates
+  the release tag; the OpenShift run, the promotion to Red Hat and the approved
+  list need that tag; Red Hat's stage copies by digest, signs and attests there,
+  then tags, then submits; a failed signature leaves no tag and a re-run of the
+  failed job signs the same digest; `tests/run.sh` checks the order and
+  `scripts/publish-rehearsal.sh` shows it against a local registry; the
+  unsigned tags already published are listed, never removed.
+
 **Story P.2b — an image is proven to run on OpenShift before it is promoted** 🔨 *(approved 2026-11-26, level 1 first; planning: [p2b-smoke-test](planning/p2b-smoke-test.md))*
 *As a product team, I want every staged image deployed on a real OpenShift
 cluster under the default restricted security context and checked for doing its

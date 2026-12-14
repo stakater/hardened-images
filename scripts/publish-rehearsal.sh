@@ -3,11 +3,16 @@
 #   scripts/publish-rehearsal.sh <local-ref> images/<name>
 #
 # Against a throwaway local registry it runs the real scripts twice: list tags,
-# compute the release, push, read back the digest, then promote that digest to
-# a second repository (staging -> certified, ADR-002 rev 5). The first push must be
-# release 1 and the second release 2. Signing, attestations and submission to
-# Red Hat are NOT rehearsed: they need real credentials and write to public
-# services.
+# compute the release, push by digest, sign, tag, then copy that digest to a
+# second repository, sign and tag it there (staging -> certified, ADR-002
+# rev 5). The first release must be 1 and the second 2.
+#
+# No tag before the signature (ADR-002 rule 3, rev 17): the first time, signing
+# fails as it did when Sigstore did not answer (publish run 48767719087), and
+# the repository must hold no tag; the re-run pushes the same digest, signs it
+# and only then tags it. cosign is a stand-in here, so the order and the resume
+# are rehearsed, not cosign: real signing and submission to Red Hat need real
+# credentials and write to public services.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -20,7 +25,6 @@ PORT=${REHEARSAL_REGISTRY_PORT:-5056}
 REG=publish-rehearsal-registry
 NET=publish-rehearsal
 NAME=$(basename "${DIR%/}")
-REPO="localhost:$PORT/rehearsal/$NAME"
 
 VERSION=$("$ROOT/scripts/publish-plan.sh" "$DIR" | sed -n 's/^version=//p')
 [ -n "$VERSION" ] || {
@@ -28,10 +32,11 @@ VERSION=$("$ROOT/scripts/publish-plan.sh" "$DIR" | sed -n 's/^version=//p')
   exit 1
 }
 
+WORK=$(mktemp -d)
 cleanup() {
   "$ENGINE" rm -f "$REG" >/dev/null 2>&1 || true
   "$ENGINE" network rm "$NET" >/dev/null 2>&1 || true
-  "$ENGINE" rmi "$REPO:$VERSION-1" "$REPO:$VERSION-2" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 cleanup
@@ -42,12 +47,33 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 
-# The engine pushes to the published port on localhost. crane runs in a
-# container, so it reaches the same repository by the registry's network name.
-tags() {
-  REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-    "$ROOT/scripts/list-tags.sh" "$REG:5000/rehearsal/$NAME"
+# crane runs in a container, so it reaches the registry by its network name;
+# the engine pulls from the published port on localhost.
+run() { REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent "$@"; }
+STAGING="$REG:5000/rehearsal/$NAME"
+PROMOTED="$REG:5000/rehearsal-promoted/$NAME"
+tags() { run "$ROOT/scripts/list-tags.sh" "${1:-$STAGING}" 2>/dev/null; }
+
+# The stand-in for cosign: fails the way Sigstore did while $WORK/down exists,
+# and logs each call otherwise. The evidence files only need to exist.
+mkdir -p "$WORK/bin" "$WORK/evidence"
+cat >"$WORK/bin/cosign" <<'COSIGN'
+#!/usr/bin/env bash
+if [ -e "$REHEARSAL_DOWN" ]; then
+  echo 'Error: signing: Post "https://rekor.sigstore.dev/api/v1/log/entries": context deadline exceeded' >&2
+  exit 1
+fi
+echo "$*" >>"$REHEARSAL_SIGNED"
+COSIGN
+chmod +x "$WORK/bin/cosign"
+: >"$WORK/evidence/sbom.image.spdx.json"
+: >"$WORK/evidence/sbom.deps.spdx.json"
+: >"$WORK/evidence/test-result.json"
+sign() {
+  PATH="$WORK/bin:$PATH" REHEARSAL_DOWN="$WORK/down" REHEARSAL_SIGNED="$WORK/signed" COSIGN_RETRY_SECONDS=0 \
+    "$ROOT/scripts/sign-image.sh" "$1" "$WORK/evidence" >/dev/null 2>&1
 }
+has_tag() { tags "$1" | grep -qxF -- "$2"; }
 
 for expected in 1 2; do
   existing=$(tags)
@@ -56,28 +82,67 @@ for expected in 1 2; do
     echo "FAIL - expected release $expected, got $release. Tags the registry listed: '$(echo "$existing" | tr '\n' ' ')'" >&2
     exit 1
   }
-  REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-    "$ROOT/scripts/assert-tag-free.sh" "$REG:5000/rehearsal/$NAME" "$VERSION-$release" 2>/dev/null
-  digest=$("$ROOT/scripts/push-image.sh" "$REF" "$REPO" "$VERSION-$release" 2>/dev/null)
-  "$ENGINE" pull -q "$digest" >/dev/null
-  echo "ok   - release $release pushed as $VERSION-$release and pulled back by digest"
+  TAG="$VERSION-$release"
+  run "$ROOT/scripts/assert-tag-free.sh" "$STAGING" "$TAG" 2>/dev/null
+  digest=$(run "$ROOT/scripts/push-image.sh" "$REF" "$STAGING")
+  ! has_tag "$STAGING" "$TAG" || {
+    echo "FAIL - pushing by digest created the tag $TAG" >&2
+    exit 1
+  }
+  "$ENGINE" pull -q "localhost:$PORT/rehearsal/$NAME@${digest##*@}" >/dev/null
+  echo "ok   - release $release pushed by digest, with no tag, and pulled back by that digest"
 
-  # Promote the staged digest to a second repository, as the Red Hat stage does.
-  promoted=$(REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-    "$ROOT/scripts/promote-image.sh" "$REG:5000/rehearsal/$NAME@${digest##*@}" \
-    "$REG:5000/rehearsal-promoted/$NAME" "$VERSION-$release" 2>/dev/null)
+  # Sigstore does not answer: signing fails, and nothing tags.
+  touch "$WORK/down"
+  if sign "$digest"; then
+    echo "FAIL - signing passed while the stand-in for Sigstore was down" >&2
+    exit 1
+  fi
+  ! has_tag "$STAGING" "$TAG" || {
+    echo "FAIL - a failed signature left the tag $TAG" >&2
+    exit 1
+  }
+  echo "ok   - release $release: a failed signature leaves no tag"
+
+  # The re-run: the same image pushes to the same digest, is signed, then tagged.
+  rm -f "$WORK/down" "$WORK/signed"
+  again=$(run "$ROOT/scripts/push-image.sh" "$REF" "$STAGING")
+  [ "$again" = "$digest" ] || {
+    echo "FAIL - the re-run pushed $again, not $digest" >&2
+    exit 1
+  }
+  if ! sign "$digest" || ! grep -q "^sign --yes $digest\$" "$WORK/signed"; then
+    echo "FAIL - the re-run did not sign $digest" >&2
+    exit 1
+  fi
+  ! has_tag "$STAGING" "$TAG" || {
+    echo "FAIL - the tag $TAG existed before the tag step" >&2
+    exit 1
+  }
+  run "$ROOT/scripts/promote-image.sh" "$digest" "$STAGING" "$TAG" >/dev/null 2>&1
+  [ "$(run crane digest "$STAGING:$TAG" 2>/dev/null)" = "${digest##*@}" ] || {
+    echo "FAIL - $TAG does not hold the signed digest ${digest##*@}" >&2
+    exit 1
+  }
+  echo "ok   - release $release: the re-run pushes the same digest, signs it, and only then tags it"
+
+  # The Red Hat stage: copy by digest, sign there, then tag.
+  copied=$(run "$ROOT/scripts/copy-image.sh" "$digest" "$PROMOTED" 2>/dev/null)
+  if [ "${copied##*@}" != "${digest##*@}" ] || has_tag "$PROMOTED" "$TAG"; then
+    echo "FAIL - the copy to a second repository changed the digest (${copied##*@}) or wrote the tag" >&2
+    exit 1
+  fi
+  sign "$copied"
+  promoted=$(run "$ROOT/scripts/promote-image.sh" "$copied" "$PROMOTED" "$TAG" 2>/dev/null)
   [ "${promoted##*@}" = "${digest##*@}" ] || {
     echo "FAIL - promoted digest ${promoted##*@} differs from staged ${digest##*@}" >&2
     exit 1
   }
-  echo "ok   - release $release promoted to a second repository with the same digest"
+  echo "ok   - release $release copied to a second repository by digest, signed, then tagged, same digest"
 done
 # A promotion that already happened is resumed (a re-run after signing failed);
 # another digest is never written over the tag.
-promote() {
-  REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-    "$ROOT/scripts/promote-image.sh" "$REG:5000/rehearsal/$NAME@$1" "$REG:5000/rehearsal-promoted/$NAME" "$VERSION-2" 2>&1
-}
+promote() { run "$ROOT/scripts/promote-image.sh" "$STAGING@$1" "$PROMOTED" "$VERSION-2" 2>&1; }
 again=$(promote "${digest##*@}") || again="failed: $again"
 printf '%s\n' "$again" | grep -q 'already promoted: resuming' || {
   echo "FAIL - promoting the same digest to its own tag again was not resumed: $again" >&2
@@ -86,8 +151,7 @@ printf '%s\n' "$again" | grep -q 'already promoted: resuming' || {
 echo "ok   - promoting the same digest again resumes, and copies nothing"
 # Both releases are the same local image, so they share a digest. A different
 # one: the same image with one more label, made in the registry.
-other=$(REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-  crane mutate --label rehearsal=other -t "$REG:5000/rehearsal/$NAME:other" "$REG:5000/rehearsal/$NAME@${digest##*@}" 2>/dev/null)
+other=$(run crane mutate --label rehearsal=other -t "$STAGING:other" "$digest" 2>/dev/null)
 [[ "$other" =~ @sha256:[a-f0-9]{64}$ ]] && [ "${other##*@}" != "${digest##*@}" ] || {
   echo "FAIL - could not make a second digest to try overwriting with (got '$other')" >&2
   exit 1
@@ -102,10 +166,9 @@ printf '%s\n' "$refused" | grep -q 'Refusing to overwrite' || {
 }
 echo "ok   - another digest is never promoted over an existing tag"
 # The tag just pushed must now be refused.
-if REGISTRY_INSECURE=1 TOOL_NETWORK=$NET REGISTRY_AUTH_FILE=/nonexistent \
-  "$ROOT/scripts/assert-tag-free.sh" "$REG:5000/rehearsal/$NAME" "$VERSION-2" 2>/dev/null; then
+if run "$ROOT/scripts/assert-tag-free.sh" "$STAGING" "$VERSION-2" 2>/dev/null; then
   echo "FAIL - an existing tag was reported as free" >&2
   exit 1
 fi
 echo "ok   - an existing tag is refused"
-echo "publish-rehearsal: release numbering, push, promotion by digest and its resumption work (signing and submission not rehearsed)"
+echo "publish-rehearsal: release numbering, push by digest, no tag before the signature, a re-run on the same digest, promotion and its resumption work (cosign stood in for; submission not rehearsed)"
