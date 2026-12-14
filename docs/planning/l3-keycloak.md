@@ -628,6 +628,28 @@ artifact.
    - The package must be public so PR builds can fetch it without a login
      (owner's step).
 
+### Maven's core extension (2026-12-14)
+
+The PR's image build (job 151552029835) passed the whole UI stage offline:
+- pnpm 10.14.0 matched upstream's sha512;
+- Kiota was checked and used;
+- all 6 UI scripts built.
+
+Maven then stopped at once. It could not resolve
+`maven-build-cache-extension:1.2.0`, which upstream's `.mvn/extensions.xml`
+loads. That answers the spike's question 3: offline, the missing extension
+stops the build; it is not only a warning. maven-lockfile 5.19.2 records
+`mavenExtensions: []`, and Hermeto 0.64.0 does not read that field.
+
+Decision (agent, for review): Maven runs with `MAVEN_BASEDIR` set to an empty
+directory, so the launcher loads no `.mvn` configuration. No upstream file
+changes. It drops only a build cache, which `-Dmaven.build.cache.enabled=false`
+already turned off. The one side effect is that rest/admin-v2's copy of
+`openapi.yaml` into the JS client's directory lands in that empty directory;
+the UI stage has already built from the committed file. The alternative,
+prefetching the extension and its dependencies, would need maven-lockfile to
+record core extensions and Hermeto to fetch them.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:

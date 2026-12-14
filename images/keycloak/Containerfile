@@ -95,9 +95,18 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # upstream's released org.keycloak jars from Maven Central. They are deleted
 # first: every Keycloak jar in the image must come from this reactor
 # (invariant 1), and if the build needed one it did not build, it fails here.
+# Upstream's .mvn/extensions.xml loads maven-build-cache-extension, a core
+# extension maven-lockfile does not record and Hermeto does not fetch; offline,
+# Maven stops on it (seen 2026-12-14, job 151552029835). It only caches
+# builds, which is off here anyway, so Maven runs with an empty project base
+# directory (MAVEN_BASEDIR, read by the mvn launcher) and loads no .mvn
+# configuration; no upstream file is changed. The one copy upstream points at
+# that directory, rest/admin-v2's openapi.yaml for the JS client, then lands
+# there: the UI was built in its own stage from the committed file.
 RUN rm -rf /tmp/hermeto-output/deps/maven/org/keycloak && \
     . /tmp/hermeto.env && \
-    mvn -B -pl quarkus/deployment,quarkus/dist -am -DskipTests -DskipProtoLock=true \
+    mkdir -p /tmp/maven-base && \
+    MAVEN_BASEDIR=/tmp/maven-base mvn -B -pl quarkus/deployment,quarkus/dist -am -DskipTests -DskipProtoLock=true \
       -Dskip.installnodepnpm=true -Dskip.pnpm=true -Dmaven.build.cache.enabled=false install && \
     mkdir -p /tmp/dist && \
     kc="keycloak-${UPSTREAM_VERSION%-redhat*}" && \
