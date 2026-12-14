@@ -722,6 +722,37 @@ rest, not pulled from upstream.*
   both scanners and preflight, and replaces upstream's sidecar in the
   plugin's functional test; the fixture pin is removed.
 
+**Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 👍 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; approved by the owner 2026-12-14; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
+*As SCO, which runs every tenant database under our CloudNativePG, I want its
+PostgreSQL pods to run an image that pulls without a Red Hat login, is on
+Red Hat's base and is proven by our tests for every feature we use, so that
+no PostgreSQL comes from a public registry by tag.*
+- **Today:** SCO's composition runs the CNPG community image
+  (`ghcr.io/cloudnative-pg/postgresql:<major>`, default 16), by tag. Red Hat
+  ships PostgreSQL without a login only as `hi/postgresql`, majors 17 and 18;
+  its `rhel9`/`rhel10` images (13, 15, 16, 18) need a `registry.redhat.io`
+  login, which SCO on vanilla Kubernetes cannot assume.
+- **Spike (done, 2026-12-13):** `stacks/cnpg-redhat-postgres` runs our
+  CloudNativePG, plugin-barman-cloud and SeaweedFS with `hi/postgresql` 17 and
+  18, sixteen bats cases per major. In CI (amd64), 15 of 15 applicable features
+  pass on both majors (bootstrap, TLS, `-rw`/`-ro`, replication, declarative
+  role and `Database`, `pg_stat_statements`, minor update, switchover,
+  failover, scaling, backup, point-in-time recovery). The in-place major
+  upgrade 17 -> 18 fails: CNPG's upgrade job copies the old installation
+  with `pg_config`, which the image does not ship, and copies its whole
+  bindir, `/usr/bin`, which holds files UID 26 cannot read (SA-10304).
+- **Decided (owner, 2026-12-14):** CNPG runs `hi/postgresql` 17 and 18,
+  pinned by digest; no factory PostgreSQL now. Majors move by logical import
+  (`bootstrap.initdb.import`), which the stack tests (17 into 18); SCO leaves
+  the community 16 the same way. In-place major upgrades are a recorded known
+  gap (SA-10306): the stack asserts the failure and goes red when Red Hat's
+  image stops causing it. Exactly majors 17 and 18 (SA-10307): Renovate does
+  not move a pin to a new major; 19 needs its own decision.
+- **Done:** the stack passes in CI for every major Red Hat ships without a
+  login; `approved/images.yaml`'s `postgresql` entry names it as SCO's operand
+  for those majors; `approved/in-use/sco.yaml` records the decision for the
+  operand, with the move off 16 as SCO's own change.
+
 **Story J.1 — a JavaScript-only image: NetBird's dashboard** 👍 *(approved 2026-12-04 by the owner, who asked for the build; planning: [j1-netbird-dashboard](planning/j1-netbird-dashboard.md); decision: ADR-004 rev 3; tracking: issue #123)*
 *As SCO, which deploys NetBird, I want NetBird's web dashboard rebuilt from
 source here and served by Red Hat's nginx, so that the last NetBird image SCO

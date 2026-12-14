@@ -148,6 +148,20 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["kubernetes-sigs/external-dns"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The previous-minor PostgreSQL pins are where stacks/cnpg-redhat-postgres starts a minor update from; they stay put, or they would catch up with the newest (SA-10296)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
+      "matchCurrentVersion": "/^(17\\.11|18\\.6)$/",
+      "enabled": false
     }
   ]
 }

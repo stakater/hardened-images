@@ -69,17 +69,22 @@ echo "ok   - cert-manager is up (fixture)"
 # 2. CloudNativePG (a fixture): our build, at the newest digest the approved
 # list names (scripts/approved.sh newest), from upstream's release manifest at
 # the commit our image pins. A raw.githubusercontent.com address with a commit
-# in it cannot change.
-cnpg_image=$("$ROOT/scripts/approved.sh" newest cloudnative-pg)
-cnpg=$("$ROOT/scripts/yaml-to-json.sh" "$ROOT/images/cloudnative-pg/image.yaml" | jq -r '.upstream.commit + " " + (.upstream.version | ltrimstr("v"))')
-cnpg_src=$(mktemp -d)
-trap 'rm -rf "$cnpg_src"' EXIT
-mkdir -p "$cnpg_src/pkg/versions" "$cnpg_src/releases"
-raw="https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/${cnpg% *}"
-if ! { curl -fsSL "$raw/pkg/versions/versions.go" -o "$cnpg_src/pkg/versions/versions.go" &&
-  curl -fsSL "$raw/releases/cnpg-${cnpg#* }.yaml" -o "$cnpg_src/releases/cnpg-${cnpg#* }.yaml"; }; then
-  echo "deploy: could not fetch CloudNativePG ${cnpg#* }'s release manifest at ${cnpg% *}" >&2
-  exit 1
+# in it cannot change. A stack (stacks/cnpg-redhat-postgres) passes its own
+# build instead: CNPG_IMAGE, and CNPG_SOURCE, the pinned source the build left.
+if [ -n "${CNPG_IMAGE:-}" ]; then
+  cnpg_image=$CNPG_IMAGE cnpg_src=${CNPG_SOURCE:?CNPG_SOURCE must be set with CNPG_IMAGE}
+else
+  cnpg_image=$("$ROOT/scripts/approved.sh" newest cloudnative-pg)
+  cnpg=$("$ROOT/scripts/yaml-to-json.sh" "$ROOT/images/cloudnative-pg/image.yaml" | jq -r '.upstream.commit + " " + (.upstream.version | ltrimstr("v"))')
+  cnpg_src=$(mktemp -d)
+  trap 'rm -rf "$cnpg_src"' EXIT
+  mkdir -p "$cnpg_src/pkg/versions" "$cnpg_src/releases"
+  raw="https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/${cnpg% *}"
+  if ! { curl -fsSL "$raw/pkg/versions/versions.go" -o "$cnpg_src/pkg/versions/versions.go" &&
+    curl -fsSL "$raw/releases/cnpg-${cnpg#* }.yaml" -o "$cnpg_src/releases/cnpg-${cnpg#* }.yaml"; }; then
+    echo "deploy: could not fetch CloudNativePG ${cnpg#* }'s release manifest at ${cnpg% *}" >&2
+    exit 1
+  fi
 fi
 TEST_IMAGE="$cnpg_image" TEST_SOURCE="$cnpg_src" "$ROOT/images/cloudnative-pg/smoke/deploy.sh" | sed 's/$/ (CloudNativePG, fixture)/'
 echo "ok   - CloudNativePG is up (fixture: $cnpg_image)"
