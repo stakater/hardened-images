@@ -427,6 +427,15 @@ dir=$(admitted exc-pseudo-other-commit v0.0.0-20261130120000-ffffffffffff "${EXC
 expect_fail "check-image: a pseudo-version that names another commit fails rule 28" "rule 28:.*ffffffffffff.*0123456789ab" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-pseudo-bad-date v0.0.0-20261340120000-0123456789ab "${EXC}    review: 2027-05-30\n")
 expect_fail "check-image: a pseudo-version whose timestamp is not a time fails rule 28" "rule 28:.*timestamp" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# Upstream's own build version, v<major>.<minor>.<commits>-g<short commit>
+# (ADR-002 rev 18): accepted like a pseudo-version, with the same exception.
+BUILDV=v0.1.42-g0123456
+dir=$(admitted exc-buildv-ok "$BUILDV" "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged upstream named by its own build version, with an exception, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-buildv-none "$BUILDV" '')
+expect_fail "check-image: an upstream build version with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-buildv-other v0.1.42-gfffffff "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: an upstream build version that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-no-reason "$PSEUDO" '    owner: Example Owner\n    decided: 2026-11-30\n    review: 2027-05-30\n')
 expect_fail "check-image: an exception without a reason fails rule 28" "rule 28:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-no-owner "$PSEUDO" '    reason: needed\n    decided: 2026-11-30\n    review: 2027-05-30\n')
@@ -829,6 +838,18 @@ expect_fail "fetch-source: a pseudo-version whose time is not the commit's fails
 d=$(fs_image pseudo-other "$(pseudo "$SHA1")" "$SHA2")
 expect_fail "fetch-source: a pseudo-version that names another commit fails" "names commit" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-other/src"
+# Upstream's own build version: v<major>.<minor>.<commits since the root>-g<short
+# commit>, the formula of upstream's Makefile; the count and hash are checked.
+buildv() { printf 'v0.1.%s-g%s' "$(( $(git -C "$UP" rev-list --count "$1") - 1 ))" "$(printf '%s' "$1" | cut -c1-7)"; }
+d=$(fs_image buildv-ok "$(buildv "$SHA2")" "$SHA2")
+expect_pass "fetch-source: an untagged upstream is fetched from its own build version" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/buildv-ok/src' && [ \"\$(git -C '$TMP/fs/buildv-ok/src' rev-parse HEAD)\" = '$SHA2' ]"
+d=$(fs_image buildv-count "v0.1.999-g$(printf '%s' "$SHA2" | cut -c1-7)" "$SHA2")
+expect_fail "fetch-source: a build version with the wrong commit count fails" "commit count" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/buildv-count/src"
+d=$(fs_image buildv-other "$(buildv "$SHA1")" "$SHA2")
+expect_fail "fetch-source: a build version that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/buildv-other/src"
 d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
 expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"

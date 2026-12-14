@@ -550,8 +550,9 @@ fi
 # 6 months ahead, on which this rule fails until it is renewed or the image
 # retired. An upstream with no release at all is pinned at a commit, with a Go
 # pseudo-version as upstream.version (v0.0.0-<commit time, UTC>-<first 12 of
-# the commit>); fetch-source.sh checks the time and that the commit is on the
-# default branch. Only that is visible offline: a stale tag is caught at
+# the commit>), or by upstream's own build version (v<major>.<minor>.<commits
+# since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
+# the count, and that the commit is on the default branch. Only that is visible offline: a stale tag is caught at
 # admission and on every bump (add-image skill), not here.
 exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
 if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
@@ -563,6 +564,15 @@ if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
     err 28 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
   [ -n "$exception" ] ||
     err 28 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+elif [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-g([0-9a-f]{7,12})$ ]]; then
+  # Upstream's own build version (ADR-002 rev 18): v<major>.<minor>.<commits>-
+  # g<short commit>, computed as upstream's Makefile computes it; fetch-source.sh
+  # checks the count. Like a pseudo-version, it means upstream has no release.
+  b_hash=${BASH_REMATCH[1]}
+  [ "$b_hash" = "${commit:0:${#b_hash}}" ] ||
+    err 28 "upstream.version $version names commit $b_hash, but upstream.commit is ${commit:0:${#b_hash}}…"
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version is upstream's build version of an untagged commit: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 fi
 if [ -n "$exception" ]; then
   ex() { printf '%s' "$exception" | jq -r "$1 // \"\" | tostring"; }
