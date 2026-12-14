@@ -1,0 +1,5 @@
+Found while investigating SA-10284 (https://github.com/stakater/hardened-images/pull/424). It is a minor finding.
+
+On a heavily overloaded local kind cluster (load average about 650), Vector 0.63.0's aws_s3 sink sent a PutObject that the S3 store rejected with RequestTimeTooSkewed, because the signed request arrived more than 15 minutes late. Vector classed the error as non-retriable and dropped the 3 events, logging "Events dropped intentional=false". The http_server source had already been acknowledged, because the events were in the disk buffer.
+
+The cause here was the overloaded host, not Vector. The behaviour still matters for SCO: if a node's clock drifts, or a request is delayed past S3's skew window, audit events that were already acknowledged are dropped rather than retried. Check whether SCO's audit pipeline needs a guard against this, such as node time-sync monitoring or an alert on vector_component_discarded_events_total or errors for the S3 sink. Not verified on a real cluster.

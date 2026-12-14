@@ -1,0 +1,49 @@
+ok   - Vector is up (localhost/vector-repro:v0.63.0-6; UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)
+== main config run 1
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 2
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 3
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 4
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 5
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 6
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 7
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== main config run 8
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent

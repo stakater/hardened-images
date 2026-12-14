@@ -1,0 +1,1186 @@
+docker run --rm -v "/Users/rasheedamir/Projects/Stakater/certified-images/.claude/worktrees/agent-a9e06473efc591045":/work:ro -w /work docker.io/hadolint/hadolint:v2.15.1-alpine@sha256:a1d49ae1a4e83c1dbad26b8c1ad7588c8bd1e04f4866b34ad3cac50335198552 hadolint --config .hadolint.yaml images/amazon-eks-pod-identity-webhook/Containerfile images/api-syncagent/Containerfile images/cert-manager-acmesolver/Containerfile images/cert-manager-cainjector/Containerfile images/cert-manager-controller/Containerfile images/cert-manager-webhook/Containerfile images/cloudnative-pg/Containerfile images/crossplane/Containerfile images/dex/Containerfile images/etcd-backup-restore/Containerfile images/etcd-druid/Containerfile images/etcd-wrapper/Containerfile images/external-dns/Containerfile images/external-secrets/Containerfile images/flux-helm-controller/Containerfile images/flux-kustomize-controller/Containerfile images/flux-notification-controller/Containerfile images/flux-source-controller/Containerfile images/function-auto-ready/Containerfile images/function-environment-configs/Containerfile images/function-extra-resources/Containerfile images/function-go-templating/Containerfile images/function-kcl/Containerfile images/function-patch-and-transform/Containerfile images/group-sync-operator/Containerfile images/kcp-operator/Containerfile images/kcp/Containerfile images/kube-rbac-proxy/Containerfile images/kube-state-metrics/Containerfile images/kubectl/Containerfile images/netbird-dashboard/Containerfile images/netbird-management/Containerfile images/netbird-relay/Containerfile images/netbird-signal/Containerfile images/openbao-plugin-kms-aws/Containerfile images/openbao/Containerfile images/opencost/Containerfile images/patch-operator/Containerfile images/plugin-barman-cloud/Containerfile images/prometheus-config-reloader/Containerfile images/prometheus/Containerfile images/provider-helm/Containerfile images/provider-keycloak/Containerfile images/provider-kubernetes/Containerfile images/provider-vault/Containerfile images/pushgateway/Containerfile images/rbac-permissions-operator/Containerfile images/seaweedfs/Containerfile images/stunner-gateway-operator/Containerfile images/stunnerd/Containerfile images/traefik/Containerfile images/valkey/Containerfile images/vector/Containerfile tools/hermeto/Containerfile
+docker run --rm -v "/Users/rasheedamir/Projects/Stakater/certified-images/.claude/worktrees/agent-a9e06473efc591045":/work:ro -w /work docker.io/koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d scripts/approved-add.sh scripts/approved-pr.sh scripts/approved.sh scripts/assert-tag-free.sh scripts/assert-visibility.sh scripts/auto-fix.sh scripts/bats.sh scripts/build-image.sh scripts/build-tool.sh scripts/bump-base.sh scripts/changed-images.sh scripts/check-hygiene.sh scripts/check-image.sh scripts/check-labels.sh scripts/check-package.sh scripts/check-pages.sh scripts/check-public.sh scripts/check-secret-reads.sh scripts/check-tool.sh scripts/check-vex.sh scripts/cluster-hygiene.sh scripts/cluster-lock.sh scripts/copy-image.sh scripts/cosign-retry.sh scripts/daily-report.sh scripts/e2e.sh scripts/fetch-source.sh scripts/fix-go-deps.sh scripts/fix-targets.sh scripts/functional-helper-function.sh scripts/functional-lib.sh scripts/history-push.sh scripts/latest-release.sh scripts/lib.sh scripts/list-tags.sh scripts/maven-lockfile.sh scripts/new-image.sh scripts/next-release.sh scripts/notify-slack.sh scripts/platform-info.sh scripts/pr-images.sh scripts/prefetch.sh scripts/preflight-dry-run.sh scripts/preflight-submit.sh scripts/previous-release.sh scripts/promote-image.sh scripts/publish-plan.sh scripts/publish-rehearsal.sh scripts/push-image.sh scripts/pyxis-probe.sh scripts/report-findings.sh scripts/report-test.sh scripts/rescan-image.sh scripts/retest-image.sh scripts/retest-openshift.sh scripts/rh-component-info.sh scripts/rh-registry-login.sh scripts/rpm-lock.sh scripts/scan-findings.sh scripts/scan-image.sh scripts/site-data.sh scripts/smoke-kind.sh scripts/smoke-openshift.sh scripts/smoke-sweep.sh scripts/smoke-test.sh scripts/sources-sbom.sh scripts/stack-test.sh scripts/test-gate.sh scripts/test-hermetic.sh scripts/test-image.sh scripts/test-record.sh scripts/test-result.sh scripts/test-smoke.sh scripts/update-deviations.sh scripts/verify-hook.sh scripts/xpkg-smoke-cleanup.sh scripts/xpkg-smoke.sh scripts/yaml-to-json.sh tests/run.sh images/amazon-eks-pod-identity-webhook/functional/test.sh images/api-syncagent/functional/test.sh images/cert-manager-acmesolver/functional/test.sh images/cert-manager-cainjector/functional/test.sh images/cert-manager-controller/functional/test.sh images/cert-manager-webhook/functional/test.sh images/cloudnative-pg/functional/test.sh images/crossplane/functional/test.sh images/dex/functional/test.sh images/etcd-backup-restore/functional/test.sh images/etcd-druid/functional/test.sh images/etcd-wrapper/functional/test.sh images/external-dns/functional/test.sh images/external-secrets/functional/test.sh images/flux-helm-controller/functional/test.sh images/flux-kustomize-controller/functional/test.sh images/flux-notification-controller/functional/test.sh images/flux-source-controller/functional/test.sh images/function-auto-ready/functional/test.sh images/function-environment-configs/functional/test.sh images/function-extra-resources/functional/test.sh images/function-go-templating/functional/test.sh images/function-kcl/functional/test.sh images/function-patch-and-transform/functional/test.sh images/group-sync-operator/functional/test.sh images/kcp-operator/functional/test.sh images/kcp/functional/test.sh images/kube-rbac-proxy/functional/test.sh images/kube-state-metrics/functional/test.sh images/kubectl/functional/test.sh images/netbird-dashboard/functional/test.sh images/netbird-management/functional/test.sh images/openbao-plugin-kms-aws/functional/test.sh images/openbao/functional/test.sh images/opencost/functional/test.sh images/patch-operator/functional/test.sh images/plugin-barman-cloud/functional/test.sh images/prometheus-config-reloader/functional/test.sh images/prometheus/functional/test.sh images/provider-helm/functional/test.sh images/provider-keycloak/functional/test.sh images/provider-kubernetes/functional/test.sh images/provider-vault/functional/test.sh images/pushgateway/functional/test.sh images/rbac-permissions-operator/functional/test.sh images/seaweedfs/functional/test.sh images/stunner-gateway-operator/functional/test.sh images/stunnerd/functional/test.sh images/traefik/functional/test.sh images/valkey/functional/test.sh images/vector/functional/test.sh images/amazon-eks-pod-identity-webhook/smoke/cleanup.sh images/amazon-eks-pod-identity-webhook/smoke/deploy.sh images/api-syncagent/smoke/cleanup.sh images/api-syncagent/smoke/deploy.sh images/cert-manager-cainjector/smoke/cleanup.sh images/cert-manager-cainjector/smoke/deploy.sh images/cert-manager-controller/smoke/cleanup.sh images/cert-manager-controller/smoke/deploy.sh images/cert-manager-webhook/smoke/cleanup.sh images/cert-manager-webhook/smoke/deploy.sh images/cloudnative-pg/smoke/cleanup.sh images/cloudnative-pg/smoke/deploy.sh images/crossplane/smoke/cleanup.sh images/crossplane/smoke/deploy.sh images/etcd-backup-restore/smoke/deploy.sh images/etcd-druid/smoke/cleanup.sh images/etcd-druid/smoke/deploy.sh images/etcd-wrapper/smoke/deploy.sh images/external-secrets/smoke/cleanup.sh images/external-secrets/smoke/deploy.sh images/flux-helm-controller/smoke/cleanup.sh images/flux-helm-controller/smoke/deploy.sh images/flux-kustomize-controller/smoke/cleanup.sh images/flux-kustomize-controller/smoke/deploy.sh images/flux-notification-controller/smoke/cleanup.sh images/flux-notification-controller/smoke/deploy.sh images/flux-source-controller/smoke/cleanup.sh images/flux-source-controller/smoke/deploy.sh images/group-sync-operator/smoke/cleanup.sh images/group-sync-operator/smoke/deploy.sh images/kcp-operator/smoke/cleanup.sh images/kcp-operator/smoke/deploy.sh images/kcp/smoke/deploy.sh images/kube-rbac-proxy/smoke/deploy.sh images/kubectl/smoke/deploy.sh images/netbird-management/smoke/deploy.sh images/openbao-plugin-kms-aws/smoke/deploy.sh images/patch-operator/smoke/cleanup.sh images/patch-operator/smoke/deploy.sh images/plugin-barman-cloud/smoke/cleanup.sh images/plugin-barman-cloud/smoke/deploy.sh images/prometheus-config-reloader/smoke/deploy.sh images/prometheus/smoke/deploy.sh images/rbac-permissions-operator/smoke/cleanup.sh images/rbac-permissions-operator/smoke/deploy.sh images/stunner-gateway-operator/smoke/cleanup.sh images/stunner-gateway-operator/smoke/deploy.sh images/stunnerd/smoke/deploy.sh images/traefik/smoke/cleanup.sh images/traefik/smoke/deploy.sh images/valkey/smoke/deploy.sh images/vector/smoke/deploy.sh stacks/cert-manager/test.sh stacks/etcd/test.sh stacks/flux/test.sh stacks/stunner/test.sh
+docker run --rm -v "/Users/rasheedamir/Projects/Stakater/certified-images/.claude/worktrees/agent-a9e06473efc591045":/work:ro -w /work docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 .github/workflows/build-certify.yaml .github/workflows/cluster-hygiene.yaml .github/workflows/e2e.yaml .github/workflows/images.yaml .github/workflows/maven-lockfile.yaml .github/workflows/openshift-janitor.yaml .github/workflows/publish.yaml .github/workflows/pyxis-probe.yaml .github/workflows/rescan.yaml .github/workflows/retest.yaml .github/workflows/rh-login-check.yaml .github/workflows/rh-submit.yaml .github/workflows/scorecard.yaml .github/workflows/site.yaml .github/workflows/tools.yaml .github/workflows/verify.yaml
+docker run --rm -v "/Users/rasheedamir/Projects/Stakater/certified-images/.claude/worktrees/agent-a9e06473efc591045":/work:ro -w /work ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 --offline --no-progress --color never .github/workflows/build-certify.yaml .github/workflows/cluster-hygiene.yaml .github/workflows/e2e.yaml .github/workflows/images.yaml .github/workflows/maven-lockfile.yaml .github/workflows/openshift-janitor.yaml .github/workflows/publish.yaml .github/workflows/pyxis-probe.yaml .github/workflows/rescan.yaml .github/workflows/retest.yaml .github/workflows/rh-login-check.yaml .github/workflows/rh-submit.yaml .github/workflows/scorecard.yaml .github/workflows/site.yaml .github/workflows/tools.yaml .github/workflows/verify.yaml
+ INFO zizmor: 🌈 zizmor v1.33.1
+ INFO audit: zizmor: 🌈 completed .github/workflows/build-certify.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/cluster-hygiene.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/e2e.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/images.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/maven-lockfile.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/openshift-janitor.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/publish.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/pyxis-probe.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/rescan.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/retest.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/rh-login-check.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/rh-submit.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/scorecard.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/site.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/tools.yaml
+ INFO audit: zizmor: 🌈 completed .github/workflows/verify.yaml
+No findings to report. Good job! (4 ignored, 32 suppressed)
+docker run --rm -v "/Users/rasheedamir/Projects/Stakater/certified-images/.claude/worktrees/agent-a9e06473efc591045":/work:ro -w /work -w /work/tests/e2e -e GOTOOLCHAIN=local -e GOFLAGS=-mod=readonly -e GOFMT=1 \
+	  docker.io/library/golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62 sh -c 'if [ "$GOFMT" = 1 ] && [ -n "$(gofmt -l .)" ]; then echo "gofmt: not formatted: $(gofmt -l .)" >&2; exit 1; fi; go vet ./...'
+go: downloading k8s.io/api v0.35.3
+go: downloading sigs.k8s.io/e2e-framework v0.7.0
+go: downloading k8s.io/apimachinery v0.35.3
+go: downloading sigs.k8s.io/yaml v1.6.0
+go: downloading k8s.io/client-go v0.35.3
+go: downloading k8s.io/utils v0.0.0-20251002143259-bc988d571ff4
+go: downloading go.yaml.in/yaml/v2 v2.4.3
+go: downloading github.com/vladimirvivien/gexe v0.5.0
+go: downloading k8s.io/klog/v2 v2.140.0
+go: downloading sigs.k8s.io/controller-runtime v0.23.3
+go: downloading sigs.k8s.io/randfill v1.0.0
+go: downloading k8s.io/kube-openapi v0.0.0-20250910181357-589584f1c912
+go: downloading sigs.k8s.io/structured-merge-diff/v6 v6.3.2-0.20260122202528-d9cc6641c482
+go: downloading gopkg.in/inf.v0 v0.9.1
+go: downloading github.com/go-logr/logr v1.4.4
+go: downloading k8s.io/component-base v0.35.3
+go: downloading github.com/evanphx/json-patch/v5 v5.9.11
+go: downloading sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730
+go: downloading github.com/json-iterator/go v1.1.12
+go: downloading github.com/spf13/pflag v1.0.9
+go: downloading github.com/fxamacker/cbor/v2 v2.9.0
+go: downloading golang.org/x/net v0.55.0
+go: downloading github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd
+go: downloading github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee
+go: downloading github.com/google/gnostic-models v0.7.0
+go: downloading go.yaml.in/yaml/v3 v3.0.5
+go: downloading github.com/go-openapi/jsonreference v0.20.2
+go: downloading github.com/go-openapi/swag v0.23.0
+go: downloading github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
+go: downloading github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
+go: downloading golang.org/x/time v0.9.0
+go: downloading github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
+go: downloading google.golang.org/protobuf v1.36.8
+go: downloading golang.org/x/term v0.43.0
+go: downloading github.com/prometheus/client_golang v1.23.2
+go: downloading github.com/blang/semver/v4 v4.0.0
+go: downloading github.com/prometheus/client_model v0.6.2
+go: downloading github.com/prometheus/procfs v0.16.1
+go: downloading go.opentelemetry.io/otel/trace v1.47.0
+go: downloading github.com/x448/float16 v0.8.4
+go: downloading golang.org/x/oauth2 v0.30.0
+go: downloading github.com/go-openapi/jsonpointer v0.21.0
+go: downloading go.opentelemetry.io/otel v1.47.0
+go: downloading github.com/moby/spdystream v0.5.1
+go: downloading golang.org/x/sys v0.45.0
+go: downloading github.com/beorn7/perks v1.0.1
+go: downloading github.com/cespare/xxhash/v2 v2.3.0
+go: downloading github.com/prometheus/common v0.66.1
+go: downloading github.com/mailru/easyjson v0.7.7
+go: downloading gopkg.in/yaml.v3 v3.0.1
+go: downloading gopkg.in/evanphx/json-patch.v4 v4.13.0
+go: downloading github.com/google/uuid v1.6.0
+go: downloading github.com/mxk/go-flowrate v0.0.0-20140419014527-cca7078d478f
+go: downloading github.com/emicklei/go-restful/v3 v3.12.2
+go: downloading golang.org/x/text v0.37.0
+go: downloading github.com/josharian/intern v1.0.0
+docker run --rm -v "/Users/rasheedamir/Projects/Stakater/certified-images/.claude/worktrees/agent-a9e06473efc591045":/work:ro -w /work --entrypoint renovate-config-validator docker.io/renovate/renovate:44.263.3@sha256:7866a93dda59fff4f7d6ab500e1fdf9fe426f136e458fa2d123f0f2236c7c629 --strict renovate.json
+ INFO: Validating renovate.json as global config
+ INFO: Config validated successfully against 1 file(s)
+images/amazon-eks-pod-identity-webhook: ok
+images/api-syncagent: ok
+images/cert-manager-acmesolver: ok
+images/cert-manager-cainjector: ok
+images/cert-manager-controller: ok
+images/cert-manager-webhook: ok
+images/cloudnative-pg: ok
+images/crossplane: ok
+images/dex: ok
+images/etcd-backup-restore: ok
+images/etcd-druid: ok
+images/etcd-wrapper: ok
+images/external-dns: ok
+images/external-secrets: ok
+images/flux-helm-controller: ok
+images/flux-kustomize-controller: ok
+images/flux-notification-controller: ok
+images/flux-source-controller: ok
+images/function-auto-ready: ok
+images/function-environment-configs: ok
+images/function-extra-resources: ok
+images/function-go-templating: ok
+images/function-kcl: ok
+images/function-patch-and-transform: ok
+images/group-sync-operator: ok
+images/kcp-operator: ok
+images/kcp: ok
+images/kube-rbac-proxy: ok
+images/kube-state-metrics: ok
+images/kubectl: ok
+images/netbird-dashboard: ok
+images/netbird-management: ok
+images/netbird-relay: ok
+images/netbird-signal: ok
+images/openbao-plugin-kms-aws: ok
+images/openbao: ok
+images/opencost: ok
+images/patch-operator: ok
+images/plugin-barman-cloud: ok
+images/prometheus-config-reloader: ok
+images/prometheus: ok
+images/provider-helm: ok
+images/provider-keycloak: ok
+images/provider-kubernetes: ok
+images/provider-vault: ok
+images/pushgateway: ok
+images/rbac-permissions-operator: ok
+images/seaweedfs: ok
+images/stunner-gateway-operator: ok
+images/stunnerd: ok
+images/traefik: ok
+images/valkey: ok
+images/vector: ok
+check-tool: tools/hermeto ok
+ENGINE=docker scripts/approved.sh lint
+approved: 57 entries on the list; 2 in-use file(s) checked
+scripts/check-public.sh
+check-public: no private repository is named
+ENGINE=docker tests/run.sh
+ok   - tool pins: no image digest outside tools.env
+ok   - tool pins: every tools.env entry is tag@digest with a renovate comment
+ok   - tool pins: the RPM lock generator is pinned in tools.env (UBI image by digest, tool by tag and commit)
+ok   - tool pins: a tool pinned by tag with a short commit fails
+ok   - tool pins: a tool pinned by tag alone fails
+ok   - tool pins: the Maven lockfile generator is pinned in tools.env (JDK image by digest, tool by tag and commit)
+ok   - maven-lockfile check: a lockfile with every URL and checksum passes
+ok   - maven-lockfile check: an empty resolved URL fails
+ok   - maven-lockfile check: an empty checksum fails
+ok   - maven-lockfile check: no lockfile at all fails
+ok   - secrets: the Pyxis API key is one shared secret, never per image
+ok   - secrets: no secret is named per image
+ok   - hadolint rejects a bad Containerfile
+ok   - shellcheck rejects a bad script
+ok   - actionlint rejects a bad workflow
+ok   - zizmor rejects an insecure workflow
+ok   - renovate validator rejects a bad config
+ok   - gofmt rejects a badly formatted Go file
+ok   - go vet rejects a wrong format verb
+ok   - check-image: good fixture passes
+ok   - check-image: kind-bundle fails rule 1
+ok   - check-image: name-mismatch fails rule 2
+ok   - check-image: repo-not-https fails rule 3
+ok   - check-image: version-empty fails rule 3
+ok   - check-image: commit-short fails rule 3
+ok   - check-image: license-todo fails rule 4
+ok   - check-image: renovate-comment-missing fails rule 5
+ok   - check-image: prefetch-not-json fails rule 6
+ok   - check-image: prefetch-generic fails rule 6
+ok   - check-image: version-drift fails rule 8
+ok   - check-image: commit-drift fails rule 8
+ok   - check-image: base-arg-missing fails rule 9
+ok   - check-image: base-unpinned fails rule 10
+ok   - check-image: toolchain-unpinned fails rule 10
+ok   - check-image: from-literal-unpinned fails rule 10
+ok   - check-image: test-command-missing fails rule 11
+ok   - check-image: test-command-empty fails rule 11
+ok   - check-image: smoke-port-not-a-number fails rule 14
+ok   - check-image: smoke-port-out-of-range fails rule 14
+ok   - check-image: smoke-path-relative fails rule 14
+ok   - check-image: smoke-missing fails rule 14
+ok   - check-image: smoke-file-relative-path fails rule 14
+ok   - check-image: tags-missing fails rule 15
+ok   - check-image: visibility-unknown fails rule 16
+ok   - check-image: tags-not-slugs fails rule 15
+ok   - check-image: label-missing-in-containerfile fails rule 15
+ok   - check-image: base-registry-not-red-hat fails rule 26
+ok   - check-image: base-not-ubi fails rule 26
+ok   - check-image: base-hardened-image-of-another-product fails rule 26
+ok   - check-image: base-hardened-image-unpinned fails rule 10
+ok   - check-image: hi/<the image's name> from registry.access.redhat.com, by digest, passes rule 26
+ok   - check-image: a UBI application image (ubi9/nginx-126) still passes rule 26
+ok   - check-image: FROM <earlier stage> and FROM scratch need no digest
+ok   - check-image: a name that is not a lowercase slug fails rule 2
+ok   - check-image: a patch not listed in deviations fails rule 12
+ok   - check-image: a listed patch with reason and fixes passes
+ok   - check-image: a deviation whose patch file is missing fails rule 12
+ok   - check-image: a deviation that names no vulnerability fails rule 12
+ok   - check-image: missing directory fails
+ok   - check-image: an image with no functional test fails rule 21
+ok   - check-image: a waiver with a reason and a date within 30 days passes rule 21
+ok   - check-image: a waiver without a reason fails rule 21
+ok   - check-image: a waiver without a date fails rule 21
+ok   - check-image: a waiver whose date has passed fails rule 21
+ok   - check-image: a waiver more than 30 days ahead fails rule 21
+ok   - check-image: a waiver next to a functional test fails rule 21
+ok   - check-image: an OpenShift waiver with a reason and a date within 30 days passes rule 25
+ok   - retest-image: an OpenShift waiver is not run on OpenShift, and says why
+ok   - retest-openshift: a waived image is not run, says why in the log and the job summary, records nothing
+ok   - run_with_limit: a command past its limit is stopped, exits 124, says so
+ok   - run_with_limit: a command within its limit exits with its own status and leaves no watcher
+ok   - run_with_limit: a failing command's status is kept
+ok   - retest-image: a smoke test that hangs fails at RETEST_TIMEOUT, and the log says so
+ok   - retest-openshift: a failing image fails its job
+ok   - build-certify: the publish OpenShift job fetches the source and pulls the image before the test
+ok   - publish: the pipeline is called with secrets: inherit, so the environment's key reaches the Red Hat job
+ok   - build-certify: a component with an ID and no registry key fails the Red Hat job, it does not skip
+ok   - retest-openshift: a failing image still writes its record and its result
+ok   - check-image: an OpenShift waiver without a reason fails rule 25
+ok   - check-image: an OpenShift waiver whose date has passed fails rule 25
+ok   - check-image: an OpenShift waiver more than 30 days ahead fails rule 25
+ok   - check-image: an untagged upstream (pseudo-version) with no exception fails rule 28
+ok   - check-image: an untagged upstream with a complete exception passes rule 28
+ok   - check-image: a tagged upstream with an old release and a complete exception passes rule 28
+ok   - check-image: a pseudo-version that names another commit fails rule 28
+ok   - check-image: a pseudo-version whose timestamp is not a time fails rule 28
+ok   - check-image: an exception without a reason fails rule 28
+ok   - check-image: an exception without an owner fails rule 28
+ok   - check-image: an exception without the date it was decided fails rule 28
+ok   - check-image: an exception whose review date has passed fails rule 28
+ok   - check-image: an exception reviewed more than 6 months ahead fails rule 28
+ok   - check-image: an exception without a review date fails rule 28
+ok   - check-image: an image may say why its binary reports no version
+ok   - check-image: the version command may name another entrypoint
+ok   - check-image: an image that does not say how it reports its version fails rule 22
+ok   - check-image: an empty version command fails rule 22
+ok   - check-image: a version command next to a reason for none fails rule 22
+ok   - check-image: no version without a reason fails rule 22
+ok   - check-image: a bad-configuration check with a command and a message passes
+ok   - check-image: a bad-configuration check without a message fails rule 23
+ok   - check-image: a bad-configuration check without a command fails rule 23
+ok   - check-image: an xpkg with package.type and /package.yaml passes, without smoke.port
+ok   - check-image: an xpkg without package.type fails rule 19
+ok   - check-image: an xpkg of an unknown type fails rule 19
+ok   - check-image: an xpkg whose Containerfile writes no /package.yaml fails rule 19
+ok   - check-image: an xpkg may name writable paths for its smoke test
+ok   - check-image: a writable path that is not absolute fails rule 14
+ok   - check-image: smoke.writable that is not a list fails rule 14
+ok   - check-image: a container with a package block fails rule 19
+ok   - check-image: a Rust image (cargo prefetch of the main source) with cargo-auditable and a shipped Cargo.lock passes
+ok   - check-image: a Rust image that ships no Cargo.lock fails rule 25
+ok   - check-image: a Rust image that ships its Cargo.lock elsewhere fails rule 25
+ok   - check-image: a Rust image built without cargo-auditable fails rule 25
+ok   - check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25
+ok   - check-image: an image with a UBI lock, its input and an install from the prefetched repositories passes rule 27
+ok   - check-image: a lock without rpms.in.yaml fails rule 27
+ok   - check-image: rpms.in.yaml without a lock fails rule 27
+ok   - check-image: an RPM install without a lock fails rule 27
+ok   - check-image: a dnf install without a lock fails rule 27
+ok   - check-image: an install that does not name the prefetched repositories fails rule 27
+ok   - check-image: an install with --nogpgcheck fails rule 27
+ok   - check-image: an install with gpgcheck=0 fails rule 27
+ok   - check-image: an install that enables another repository fails rule 27
+ok   - check-image: a locked package from outside UBI's repositories fails rule 27
+ok   - check-image: a UBI 8 package on a UBI 9 base fails rule 27
+ok   - check-image: a locked package without a sha256 checksum fails rule 27
+ok   - check-image: a locked package without its size fails rule 27
+ok   - check-image: a lock for another architecture fails rule 27
+ok   - check-image: a lock with no package fails rule 27
+ok   - check-image: a lock resolved against another base digest fails rule 27
+ok   - check-image: a lock that does not record its base fails rule 27
+ok   - check-image: a lock on a base that is not UBI fails rule 27
+ok   - check-package: a provider with a CRD passes
+ok   - check-package: a function with an input type passes
+ok   - check-package: a function with no input type passes
+ok   - check-package: a dependency on one of our packages passes
+ok   - check-package: no meta object fails
+ok   - check-package: two meta objects fail
+ok   - check-package: a provider checked as a function fails
+ok   - check-package: a provider with no CRD fails
+ok   - check-package: an object that is not a CRD fails
+ok   - check-package: a dependency on an upstream package fails
+ok   - check-package: a missing file fails
+ok   - check-package: an unknown type fails
+ok   - check-tool: tools/hermeto passes
+ok   - check-tool: base not pinned by digest
+ok   - check-tool: patch not offered upstream
+ok   - check-tool: patch marked not forwarded
+ok   - check-tool: patch without a tracking issue
+ok   - check-tool: a tool directory without patches
+ok   - new-image: scaffolds an annotated tag
+ok   - new-image: annotated tag pins the dereferenced commit
+ok   - new-image: Containerfile carries the same commit
+ok   - new-image: no template placeholder is left behind
+ok   - new-image: the scaffolded Containerfile passes hadolint
+ok   - new-image: scaffolds a lightweight tag
+ok   - new-image: lightweight tag pins the tag's own commit
+ok   - new-image: refuses an existing directory
+ok   - new-image: fails on an unknown tag
+ok   - new-image: missing arguments fail
+ok   - new-image: refuses a name that is not a lowercase slug
+ok   - new-image: scaffolds a Rust upstream from the rust template
+ok   - new-image: a Rust scaffold prefetches the main source with cargo
+ok   - new-image: a Rust scaffold builds with cargo-auditable
+ok   - new-image: the Rust scaffold's Containerfile passes hadolint
+ok   - new-image: refuses a language it has no template for
+ok   - new-image: scaffold (annotated) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)
+ok   - new-image: scaffold (rusty) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)
+ok   - fetch-source: annotated tag at the pinned commit
+ok   - fetch-source: checked-out tree is the pinned commit, not the branch tip
+ok   - fetch-source: .git is kept for the prefetch
+ok   - fetch-source: lightweight tag at the pinned commit
+ok   - fetch-source: tag pointing at another commit fails
+ok   - fetch-source: unknown tag fails
+ok   - fetch-source: unknown commit fails
+ok   - fetch-source: refuses a non-empty output directory
+ok   - fetch-source: a dependency-only patch applies
+ok   - fetch-source: the patch changed go.mod
+ok   - fetch-source: a patch touching source code fails
+ok   - fetch-source: a patch that does not apply fails
+ok   - fetch-source: vendor/ is kept when the image does not ask to drop it
+ok   - fetch-source: build.dropVendor removes upstream's vendor/
+ok   - fetch-source: and leaves the rest of the source alone
+ok   - fetch-source: build.dropVendor with no vendor/ to drop fails
+ok   - fetch-source: an untagged upstream is fetched at its commit, from its pseudo-version
+ok   - fetch-source: a pseudo-version whose time is not the commit's fails
+ok   - fetch-source: a pseudo-version that names another commit fails
+ok   - fetch-source: a pseudo-version of a commit that is not on the default branch fails
+ok   - fetch-source: an extra source without a tag is fetched at its commit, when it says why
+ok   - fetch-source: the main source is still there, and the extra one carries no git history
+ok   - fetch-source: an extra source with a tag at the pinned commit
+ok   - fetch-source: an extra source whose tag points at another commit fails
+ok   - fetch-source: an extra source with neither a tag nor a reason for none fails
+ok   - fetch-source: an extra source may not be put outside the source directory
+ok   - fetch-source: a patch may add Cargo.lock to an extra source
+ok   - fetch-source: a patch may not add source code to an extra source
+ok   - fetch-source: a submodule at its parent's gitlink commit is fetched into the parent
+ok   - fetch-source: a submodule at another commit than its parent records fails
+ok   - fetch-source: a submodule on a path that is not a gitlink of its parent fails
+ok   - fetch-source: a submodule listed before its parent fails
+ok   - fetch-source: without submoduleOf, an extra source on an existing path still fails
+ok   - prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and removes .git
+ok   - prefetch: '[]' never runs Hermeto
+ok   - check-image: a well-formed extra source passes rule 20
+ok   - check-image: an extra source without a full commit fails rule 20
+ok   - check-image: an extra source with neither version nor untagged fails rule 20
+ok   - check-image: compiledIn true passes rule 20
+ok   - check-image: compiledIn that is not a boolean fails rule 20
+ok   - check-image: a submodule of an earlier entry, inside it, passes rule 20
+ok   - check-image: a submodule of the main source (.) passes rule 20
+ok   - check-image: submoduleOf naming no earlier entry fails rule 20
+ok   - check-image: a submodule outside its parent fails rule 20
+ok   - check-image: a compiled-in source with a purl and CPE at its version passes rule 20
+ok   - check-image: a purl on a source that is not compiled in fails rule 20
+ok   - check-image: a purl that is not pkg:<type>/... fails rule 20
+ok   - check-image: a purl at another version than the entry's fails rule 20
+ok   - check-image: a CPE at another version than the entry's fails rule 20
+ok   - check-image: a CPE that is not cpe:2.3:a: fails rule 20
+ok   - check-image: a list of CPEs at the entry's version passes rule 20
+ok   - check-image: one stale CPE in a list fails rule 20
+ok   - check-image: a purl on an untagged source fails rule 20 (no version a database knows)
+ok   - sources-sbom: one SPDX package per compiled-in source, none for a build tool
+ok   - sources-sbom: a declared purl and CPE are written as external references, with the version
+ok   - sources-sbom: a source without a declared purl gets its GitHub purl at its commit, and no CPE
+ok   - sources-sbom: an image with no compiled-in source writes no file
+ok   - check-image: prefetch '[]' with extraSources passes rule 6
+ok   - check-image: prefetch '[]' without extraSources fails rule 6
+ok   - check-image: a lockfile deviation needs a reason but no fixes
+ok   - check-image: a lockfile deviation without a reason fails rule 12
+ok   - check-image: a tool lockfile with upstream's checksum, checked in the Containerfile, passes rule 24
+ok   - check-image: a tool lockfile that does not say where upstream pins its checksum fails rule 24
+ok   - check-image: a tool lockfile the Containerfile never checks fails rule 24
+ok   - check-image: a tool without an exact version fails rule 24
+ok   - check-image: a version-only tool, registry integrity in our lockfile, version checked, upstream PR linked, passes rule 24
+ok   - check-image: a version-only tool with registry integrity and a version check passes rule 24 without an upstream pull request
+ok   - check-image: a version-only tool with upstreamPR none and a reason passes rule 24
+ok   - check-image: a version-only tool whose upstreamPR is neither a link nor none fails rule 24
+ok   - check-image: a version-only tool without an upstream PR whose lockfile has no registry integrity fails rule 24
+ok   - check-image: a version-only tool whose version the Containerfile never checks fails rule 24
+ok   - check-image: only a lockfile deviation may name a tool (rule 24)
+ok   - check-hygiene: a clean image passes
+ok   - check-hygiene: a user given by name fails
+ok   - check-hygiene: no user at all fails
+ok   - check-hygiene: neither an entrypoint nor a command fails
+ok   - check-hygiene: a PATH with the current directory in it fails
+ok   - check-hygiene: a PATH with an empty entry fails
+ok   - check-hygiene: a PATH with a relative entry fails
+ok   - check-hygiene: a password hash in /etc/shadow fails
+ok   - check-hygiene: an empty root password fails
+ok   - check-hygiene: a password hash in /etc/passwd fails
+ok   - check-hygiene: a setuid file the base image does not have fails
+ok   - check-hygiene: a setgid file the base image does not have fails
+ok   - check-hygiene: a git directory left in the image fails
+ok   - check-hygiene: build leftovers in /tmp fails
+ok   - check-hygiene: a missing file listing fails
+ok   - check-hygiene: a command without an entrypoint passes
+ok   - check-hygiene: an image with no /etc/shadow passes
+ok   - check-hygiene: a setuid file that comes with the base image passes
+ok   - check-vex: no VEX file passes
+ok   - check-vex: not_affected for the current upstream version passes
+ok   - check-vex: under_investigation with a future expiry passes
+ok   - check-vex: temporary lists an unexpired under_investigation statement, and only that
+ok   - check-vex: temporary prints nothing when there is no VEX file
+ok   - check-vex: temporary fails on an expired statement, it does not list it
+ok   - scan-image: unexpired temporary exceptions are set aside for trivy and grype, and named in the log
+ok   - check-vex: not_affected for another upstream version fails
+ok   - check-vex: not_affected without a justification fails
+ok   - check-vex: statement without an owner fails
+ok   - check-vex: under_investigation without an expiry fails
+ok   - check-vex: under_investigation past its expiry fails
+ok   - check-vex: expiry more than 30 days after the document timestamp fails
+ok   - check-vex: accepted-risk affected statement without an expiry fails
+ok   - check-vex: unknown status fails
+ok   - check-vex: a file that is not JSON fails
+ok   - check-vex: the documented example is valid in shape
+ok   - next-release: no tags gives 1
+ok   - next-release: after -1 and -2 comes 3
+ok   - next-release: numeric, not alphabetic (10 after 9)
+ok   - next-release: other versions are ignored
+ok   - next-release: a longer version with the same prefix is ignored
+ok   - next-release: signature and non-numeric tags are ignored
+ok   - next-release: a version is required
+ok   - rh-component-info: a component Red Hat does not host is reported hosted=false
+ok   - rh-component-info: a Red Hat-hosted component is reported hosted=true
+ok   - rh-component-info: it reports the repository customers pull
+ok   - rh-component-info: an answer without the hosting flag fails, it is not guessed
+ok   - rh-component-info: a refused request fails
+ok   - rh-component-info: a component distributed from our own registry is refused for now
+ok   - rh-component-info: the API key is not passed on curl's command line
+ok   - rh-component-info: refuses to run without the API key
+ok   - notify-slack: posts when Slack answers 200
+ok   - notify-slack: the webhook address is not passed on curl's command line
+ok   - notify-slack: never prints the webhook address
+ok   - notify-slack: an answer other than 200 fails
+ok   - notify-slack: an address that is not a Slack webhook is refused
+ok   - notify-slack: and it is not printed when refused
+ok   - notify-slack: no webhook configured exits 3 (not sent, not a failure)
+ok   - notify-slack: and says a person must add the secret
+ok   - notify-slack: the message names the image, the release and the digest reference
+ok   - notify-slack: the message links the image's page on the catalogue site
+ok   - notify-slack: a reference that is not by digest is refused
+ok   - pyxis-probe: reports the HTTP status
+ok   - pyxis-probe: lists the field names it got back
+ok   - pyxis-probe: never prints a value from the response
+ok   - pyxis-probe: never prints the API key
+ok   - pyxis-probe: the API key is not passed on curl's command line
+ok   - pyxis-probe: on a refusal it shows the API's own explanation
+ok   - pyxis-probe: and scrubs the API key out of that explanation
+ok   - pyxis-probe: on success it still shows no values
+ok   - pyxis-probe: an empty object is reported as empty, not as nothing
+ok   - pyxis-probe: an empty list is reported as empty
+ok   - pyxis-probe: an empty body is reported as empty
+ok   - pyxis-probe: fields that hold nothing are still listed
+ok   - pyxis-probe: shows the component's non-secret settings
+ok   - pyxis-probe: shows where Red Hat thinks the image lives
+ok   - pyxis-probe: shows nothing outside that short list
+ok   - pyxis-probe: refuses to run without the API key
+ok   - pyxis-probe: refuses a malformed component ID
+ok   - rh-registry-login: logs in with the environment's RH_REGISTRY_KEY
+ok   - rh-registry-login: the username is derived from the component ID
+ok   - rh-registry-login: the key goes to the engine on stdin, not the command line
+ok   - rh-registry-login: never prints the key
+ok   - rh-registry-login: no key exits 3 (skip, not failure)
+ok   - rh-registry-login: with no key, it names the environment and the secret to make
+ok   - rh-registry-login: a failed login is an error, not a skip
+ok   - rh-registry-login: the deleted RH_REGISTRY_KEYS is not read
+ok   - secrets: no workflow or script reads the deleted RH_REGISTRY_KEYS
+ok   - rh-registry-login: the to Red Hat job opens environment rh-<image> and passes its RH_REGISTRY_KEY
+ok   - rh-login-check: dispatched by hand only, opens rh-<image>, logs in and pushes nothing
+ok   - preflight-submit: a public source image needs no registry login
+ok   - preflight-submit: it submits to the component it was given
+ok   - preflight-submit: the API key is passed by name, never by value
+ok   - preflight-submit: no --docker-config when there is no login
+ok   - preflight-submit: a registry login, when present, is passed on
+ok   - preflight-submit: a relative output folder is mounted by its absolute path
+ok   - preflight-submit: checks that did not pass fail the run
+ok   - preflight-submit: refuses to run without the API key
+ok   - preflight-submit: refuses a malformed component ID
+ok   - list-tags: prints the tags the registry returns
+ok   - list-tags: an existing repository with no tags is empty
+ok   - list-tags: a repository the registry does not know is empty
+ok   - list-tags: connection refused is an error, not 'no tags'
+ok   - list-tags: DNS failure is an error, not 'no tags'
+ok   - list-tags: unauthorized is an error, not 'no tags'
+ok   - list-tags: a tool image that could not be pulled is an error, not 'no tags'
+ok   - list-tags: a timeout is an error, not 'no tags'
+ok   - list-tags: an empty error is an error, not 'no tags'
+ok   - list-tags: the engine's pull messages on stderr are not treated as output
+ok   - workflows: list-tags.sh is never piped, so its failure cannot be swallowed
+ok   - workflows: every workflow with run steps sets shell: bash (pipefail)
+ok   - workflows: every workflow declares top-level permissions, none write-all
+ok   - workflows: a workflow with write-all is rejected
+ok   - workflows: a workflow without top-level permissions is rejected
+ok   - workflows: every job's first step is harden-runner
+ok   - workflows: a job that does not start with harden-runner is rejected
+ok   - workflows: a job on the OpenShift runner (openshift-smoke) is exempt from harden-runner
+ok   - workflows: any other self-hosted runner still needs harden-runner first
+ok   - workflows: the Scorecard job (scorecard.yaml, analysis) is exempt from harden-runner
+ok   - workflows: a job named analysis in another workflow still needs harden-runner first
+ok   - workflows: any other job in scorecard.yaml still needs harden-runner first
+ok   - workflows: step-security/harden-runner no longer counts
+ok   - workflows: every action is pinned by commit SHA with a version comment
+ok   - workflows: an action used by tag is rejected
+ok   - workflows: every action comes from stakater/actions (or stakater/.github), pinned
+ok   - workflows: a third-party action is rejected
+ok   - workflows: stakater/actions and stakater/.github, pinned, are accepted
+ok   - workflows: a third-party action pinned by SHA is still rejected
+ok   - workflows: a stakater/actions action used by tag is rejected
+ok   - workflows: the Scorecard job keeps scorecard-action and upload-artifact
+ok   - workflows: the Scorecard job may not add another third-party action
+ok   - workflows: another job in scorecard.yaml may not use them
+ok   - workflows: a job named analysis in another workflow may not use them
+ok   - workflows: the Scorecard job's actions must still be pinned by SHA
+ok   - workflows: self-hosted jobs are unreachable from pull requests, hold no secret, read only, one queued concurrency group
+ok   - workflows: the self-hosted runner is used by build-certify (level 2), retest, the janitor and cluster hygiene only
+ok   - workflows: a self-hosted job in a workflow pull requests trigger is rejected
+ok   - workflows: a self-hosted job without the pull-request guard in its if: is rejected
+ok   - workflows: a self-hosted job whose concurrency group does not queue is rejected
+ok   - workflows: a self-hosted job that uses a secret is rejected
+ok   - workflows: a self-hosted job with more than a read token is rejected
+ok   - workflows: a self-hosted job outside the cluster's concurrency group is rejected
+ok   - workflows: a called workflow's self-hosted job still needs the pull-request guard
+ok   - workflows: the site's deploys on main queue, only pull-request runs cancel each other
+ok   - workflows: the redhat job needs the openshift job, so a failed smoke test stops promotion
+ok   - list-tags: success with output that is not a list of tags is an error
+ok   - assert-tag-free: a tag that does not exist is free
+ok   - assert-tag-free: an existing tag is refused
+ok   - assert-tag-free: a tag that only shares a prefix is free
+ok   - assert-tag-free: if the tags cannot be listed, it refuses
+ok   - publish-plan: a placeholder component ID is not publishable
+ok   - publish-plan: and it says why
+ok   - publish-plan: a real component ID is publishable
+ok   - publish-plan: repository is Red Hat's partner registry path
+ok   - publish-plan: version comes from image.yaml
+ok   - publish-plan: the registry username is derived from the component ID
+ok   - publish-plan: a malformed component ID fails
+ok   - publish-plan: an image without a component ID still has a staging repository
+ok   - publish-plan: an image with a component ID has the same staging repository
+ok   - publish-plan: the staging path does not say 'certified'
+ok   - publish-plan: staging is private unless image.yaml says otherwise
+ok   - publish-plan: a declared public image is reported as public
+ok   - assert-visibility: declared private, registry answers 401: passes
+ok   - assert-visibility: declared private, registry answers 403: passes
+ok   - assert-visibility: declared private, registry answers 404: passes
+ok   - assert-visibility: declared private, registry answers 200: fails
+ok   - assert-visibility: declared private, registry answers 500: fails
+ok   - assert-visibility: declared public, registry answers 200: passes
+ok   - assert-visibility: declared public, registry answers 404: passes
+ok   - assert-visibility: declared public, registry answers 401: passes
+ok   - assert-visibility: declared public, registry answers 500: fails
+ok   - assert-visibility: declared public but actually private is allowed, with a warning
+ok   - assert-visibility: a network failure fails, it is never assumed private
+ok   - assert-visibility: an unknown declaration is refused
+ok   - assert-visibility: a repository outside ghcr.io is refused
+ok   - copy-image: an unchanged digest prints the destination reference
+ok   - copy-image: a digest that changed in transit fails
+ok   - copy-image: a failed copy fails
+ok   - copy-image: a source without a digest is refused
+ok   - promote-image: a free tag is copied to, and the destination reference printed
+ok   - promote-image: a tag that already holds the staged digest is resumed, with no second copy
+ok   - promote-image: and says it is resuming
+ok   - promote-image: a tag that holds another digest is refused, and never overwritten
+ok   - promote-image: if the tags cannot be listed it fails, and the tag is never treated as free
+ok   - promote-image: an existing tag whose digest cannot be read is refused
+ok   - promote-image: an existing tag whose digest is not a digest is refused
+ok   - workflows: the Red Hat stage promotes with promote-image.sh
+ok   - cosign-retry: a first success is one call
+ok   - cosign-retry: cosign gets exactly the arguments
+ok   - cosign-retry: Rekor not answering twice, then answering, passes on the third call
+ok   - cosign-retry: Rekor never answering fails after four calls
+ok   - cosign-retry: and says how often it tried
+ok   - cosign-retry: cosign's own error is shown
+ok   - cosign-retry: a 503 from Fulcio is retried
+ok   - cosign-retry: a 502 from the registry is retried
+ok   - cosign-retry: a reset connection is retried
+ok   - cosign-retry: a timeout is retried
+ok   - cosign-retry: a registry that refuses the push fails at once, with one call
+ok   - cosign-retry: a job without an identity token fails at once, with one call
+ok   - cosign-retry: a predicate file that is missing fails at once, with one call
+ok   - cosign-retry: an error nobody has seen before fails at once, with one call
+ok   - cosign-retry: no cosign on the PATH is an error, not a skip
+ok   - workflows: every cosign sign and attest goes through cosign-retry.sh
+ok   - check-image: a malformed component ID fails rule 13
+ok   - check-image: a 24-hex component ID passes
+ok   - check-image: redhat.none with a reason passes rule 13
+ok   - publish-plan: redhat.none is not publishable, and its reason is given
+ok   - check-image: a missing component ID without redhat.none fails rule 13
+ok   - check-image: redhat.none next to a component ID fails rule 13
+ok   - fix-go-deps: the module at the root
+ok   - fix-go-deps: the module under cmd/, as cert-manager's
+ok   - fix-go-deps: the gomod entry of a list
+ok   - fix-go-deps: two Go modules is an error, not a guess
+ok   - fix-go-deps: no Go module is an error
+ok   - changed-images: a change inside one image lists that image
+ok   - changed-images: a docs-only change lists nothing
+ok   - changed-images: a deleted image is not listed
+ok   - changed-images: several changed images are listed, sorted
+ok   - changed-images: an all-zero before lists every image
+ok   - changed-images: a change to an image's tests only (functional/, smoke/) lists nothing
+ok   - changed-images: a change to the tests and the image lists the image
+ok   - changed-images: adding a waiver to image.yaml lists nothing
+ok   - changed-images: renewing a waiver lists nothing
+ok   - changed-images: any other image.yaml change lists the image
+ok   - changed-images: a waiver and another file changed lists the image
+ok   - pr-images: one image changed lists it and the stacks that run it
+ok   - pr-images: an image's test changed also lists the images whose tests read its directory
+ok   - pr-images: an image changed does not list the images that only use our published, pinned build of it
+ok   - pr-images: a stack-only change lists the stack and its images
+ok   - pr-images: a docs-only change lists nothing
+ok   - pr-images: a script change lists every image and stack
+ok   - pr-images: a tools.env change lists every image and stack
+ok   - pr-images: a change to any other file lists every image and stack
+ok   - pr-images: a removed image is not listed
+ok   - pr-images: an all-zero before lists every image and stack
+ok   - pr-images: an unknown commit fails
+ok   - check-labels: a correctly labelled image passes
+ok   - check-labels: a missing required label fails
+ok   - check-labels: a wrong image name fails
+ok   - check-labels: a Red Hat trademark in the vendor fails
+ok   - check-labels: a version that is not upstream's fails
+ok   - check-labels: the OCI source pointing at upstream fails
+ok   - check-labels: a revision that is not a commit fails
+ok   - check-labels: revision and vcs-ref disagreeing fails
+ok   - check-labels: vcs-ref inherited from the base (differs from revision) fails
+ok   - check-labels: a build date that is not RFC 3339 fails
+ok   - check-labels: build-date and created disagreeing fails
+ok   - check-labels: the url inherited from Red Hat fails
+ok   - check-labels: io.openshift.tags inherited from UBI fails
+ok   - check-labels: a missing upstream commit label fails
+ok   - check-labels: an upstream commit that is not the pinned one fails
+ok   - check-labels: a licence that differs from image.yaml fails
+ok   - check-labels: a missing base digest fails
+ok   - check-labels: a base digest that is not a digest fails
+ok   - check-labels: a missing base name fails
+ok   - check-labels: a description that differs from image.yaml fails
+ok   - check-labels: a title that does not say whose build it is fails
+ok   - check-labels: a release that is not the one this build was given fails
+ok   - check-labels: a build commit that is not this checkout fails
+ok   - check-labels: a base digest that is not the pinned one fails
+ok   - smoke-test: the pod runs the image under test
+ok   - smoke-test: the pod must run as non-root
+ok   - smoke-test: the pod runs as an arbitrary high UID
+ok   - smoke-test: the pod runs in group 0, as on OpenShift
+ok   - smoke-test: the pod uses the default seccomp profile
+ok   - smoke-test: the pod forbids privilege escalation
+ok   - smoke-test: the pod drops every capability
+ok   - smoke-test: the pod has a read-only root filesystem
+ok   - smoke-test: the pod does not mount an API token by default
+ok   - smoke-test: the pod probes the declared port
+ok   - smoke-test: the pod probes the declared path
+ok   - smoke-test: the pod passes the declared environment
+ok   - smoke-test: the pod passes the declared arguments
+ok   - smoke-test: the pod never restarts on its own, so a crash is visible
+ok   - smoke-test: the pod is told its namespace, for $(POD_NAMESPACE) in arguments
+ok   - smoke-test: the pod is marked as having no route to the internet
+ok   - smoke-test: the pod is given 30 seconds to stop when asked
+ok   - smoke-test: the network policy is a NetworkPolicy
+ok   - smoke-test: the network policy selects the pods marked for it
+ok   - smoke-test: the network policy restricts outgoing traffic
+ok   - smoke-test: the network policy allows every namespace of the cluster
+ok   - smoke-test: the network policy allows the Kubernetes API server it was given
+ok   - smoke-test: the network policy names no address outside the cluster
+ok   - smoke-test: declared writable paths are mounted
+ok   - smoke-test: declared writable paths are empty volumes
+ok   - check-image: a relative writable path fails rule 14 for a container too
+ok   - smoke-test: declared files are carried in a ConfigMap
+ok   - smoke-test: declared files keep their content
+ok   - smoke-test: declared files are mounted at the declared path
+ok   - smoke-test: declared files are mounted read-only
+ok   - smoke-test: on OpenShift the UID is left for the cluster to assign
+ok   - smoke-test: in a fixed namespace, no namespace is created, labelled or deleted, and the pod goes there
+ok   - smoke-test: a fixed namespace is emptied before and after, sparing the cluster's own ConfigMaps
+ok   - smoke-test: a pod admitted under another SCC than required fails
+ok   - smoke-test: a pod admitted under the required SCC passes
+ok   - smoke-test: __RUN_AS_USER__ in an extra manifest is the test's UID
+ok   - smoke-test: where the cluster assigns the UID, the extra manifest's runAsUser line is dropped
+ok   - smoke-test: by default each run makes its own namespace, labelled with the run, and deletes it
+ok   - smoke-test: on OpenShift the namespace is a ProjectRequest, deleted as a project
+ok   - smoke-test: an identity that can create no cluster-scoped object cannot leave one, and says so
+ok   - smoke-test: a new ClusterRole left after the run fails it, by name
+ok   - smoke-test: with nothing left behind, the run says the cluster is as it found it
+ok   - smoke-test: new objects that scripts/leftovers-allowed.txt lets stay (a node joined) do not fail the run
+ok   - smoke-test: on a throwaway cluster (SMOKE_LEFTOVERS=report) a leftover is reported, not failed
+ok   - smoke-test: an identity that may create cluster-scoped objects but list none fails, it is not skipped
+ok   - smoke-test: on a long-lived cluster, what earlier runs left (run label, smoke- namespaces) is swept first
+ok   - smoke-test: on a throwaway cluster (report) nothing is swept
+ok   - smoke-sweep: on OpenShift a namespace is swept as a project
+ok   - smoke-sweep: a kubectl warning on stderr is not read as objects to delete
+ok   - smoke-sweep: an object still there after its delete is 'still terminating', with its finalizers, not 'swept'
+ok   - smoke-sweep: an object whose kind went with its CRD is gone, not an error
+ok   - smoke-sweep: an identity that can list no cluster-scoped kind fails
+ok   - leftovers-allowed: every entry has a reason
+ok   - leftovers-allowed: an entry without a reason is rejected
+ok   - cluster_listable_kinds: a wildcard rule lists every kind, but not projectrequests (its list is a Status), nor the kinds that only mirror others (authorization.openshift.io, projects), nor node metrics (a reading, not an object)
+ok   - cluster_listable_kinds: exact and group rules, but not a rule limited to named objects or without list
+ok   - crossplane_remove: removes the packages, then its own CRDs and webhook configuration, nothing else
+ok   - crossplane_remove: the packages' custom resources are deleted first, and a finalizer nobody is left to release is removed, before the packages go
+ok   - crossplane_remove: the packages' revisions are deleted, and waited for, before Crossplane is uninstalled
+ok   - crossplane_remove: with no package CRDs, nothing is patched
+ok   - crossplane_remove: without the claim, only its release is uninstalled
+ok   - crossplane_claim: refuses a cluster that already has Crossplane
+ok   - crossplane_claim: a cluster it cannot ask fails
+ok   - smoke-test: cluster-scoped objects that appeared during the run get the run's label and the owner label (P.2i); older ones do not
+ok   - smoke-test: the runner's ClusterRole and binding appearing mid-run are neither labelled nor a leftover
+ok   - smoke-test: next to the runner's own RBAC, a real leftover ClusterRole still fails the run, by name
+ok   - smoke-test: if it cannot tell who the runner is, the run fails (it could not protect the runner's RBAC)
+ok   - smoke-sweep: the runner's own ClusterRole and binding are kept, even with a run label; a leftover is swept
+ok   - smoke-sweep: if it cannot tell who the runner is, it fails
+ok   - smoke-sweep: ... and deletes nothing
+ok   - rule 1: an object that was there before the run and was changed by it fails the run, by name
+ok   - rule 1: an object that was there before the run and is gone after it fails the run, by name
+ok   - rule 1: an object only re-read (new resourceVersion, new status) is not a change
+ok   - rule 1: on a throwaway cluster (report) a changed object is reported, not failed
+ok   - rule 1: an extra manifest naming a cluster-scoped object the cluster already has is refused, and nothing is applied or deleted
+ok   - rule 1: ... an extra manifest whose objects are new is applied as before
+ok   - rule 1: delete_run_objects deletes what this run created and matches, by name, nothing else
+ok   - rule 1: delete_run_objects without the run's ID refuses
+ok   - rule 1: no image's cleanup deletes a cluster-scoped object this run did not create
+ok   - rule 2: a CRD of a declared group (here a subgroup) already on the cluster fails the run, by name
+ok   - rule 2: ... and nothing is deployed
+ok   - rule 2: a CRD of a declared group from an earlier run of ours (its label) is not refused
+ok   - rule 2: a CRD of a declared group that an earlier run of ours left and that is still being deleted fails the run, with its finalizers
+ok   - rule 2: ... and nothing is deployed
+ok   - rule 2: a group the deploy installs only where unserved is not refused when present
+ok   - rule 2: a CRD of a group not declared is not refused (nothing says this test installs it)
+ok   - rule 2: a CRD the run installed whose group is not declared fails the run, even on a throwaway cluster
+ok   - rule 2: a CRD the run installed of a declared group passes (reported on a throwaway cluster)
+ok   - rule 2: every smoke/crd-groups.txt lists API groups, one per line
+ok   - rule 3: reading secrets only in the test namespace passes
+ok   - rule 3: -A is refused
+ok   - rule 3: --all-namespaces is refused
+ok   - rule 3: another namespace is refused
+ok   - rule 3: another namespace through oc is refused
+ok   - rule 3: no namespace (the runner's own) is refused
+ok   - rule 3: a variable that is not the test namespace is refused
+ok   - rule 3: secrets through the raw API are refused
+ok   - rule 3: $NS that is not set from TEST_NAMESPACE is refused
+ok   - rule 3: no test or smoke script reads a secret outside the test's own namespace
+ok   - runner: a bind mount in a script on the OpenShift runner is refused
+ok   - runner: no script on the OpenShift runner bind-mounts a file into a container
+ok   - cluster-hygiene: a dry run lists and exits 0
+ok   - cluster-hygiene: a dry run deletes nothing
+ok   - cluster-hygiene: a cert-manager CRD managed by OLM is never removable: listed for a person, with the reason
+ok   - cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is never removable: listed for a person, with the reason
+ok   - cluster-hygiene: an object that is being deleted and still there says since when, and which finalizers hold it
+ok   - cluster-hygiene: CRDs of groups no test installs (or only where unserved), OpenShift's own and others' RBAC are not listed
+ok   - cluster-hygiene: an unmarked leftover CRD of a group our tests install, with no custom resources, is removable
+ok   - cluster-hygiene: a CRD of a Helm release whose namespace is gone, its resources only in smoke-* namespaces, is removable
+ok   - cluster-hygiene: a CRD with custom resources outside smoke-* namespaces is in use: needs a person, with the namespace
+ok   - cluster-hygiene: a CRD with a cluster-scoped resource needs a person
+ok   - cluster-hygiene: a CRD whose resources cannot be listed needs a person
+ok   - cluster-hygiene: a CRD whose group a live webhook serves needs a person
+ok   - cluster-hygiene: a webhook configuration whose service is missing is removable, names the service and says whether it is ours
+ok   - cluster-hygiene: a webhook configuration whose service exists is not listed
+ok   - cluster-hygiene: a partly dead, or OLM-managed dead, webhook configuration needs a person
+ok   - cluster-hygiene: a webhook configuration named as ours whose service lives outside smoke-* needs a person
+ok   - cluster-hygiene: what carries our test labels is removable; another owner's, or what leftovers-allowed.txt names, is not listed
+ok   - cluster-hygiene: RBAC named as ours is removable, unless it binds a live namespace's service account or such a binding uses it
+ok   - cluster-hygiene: the runner's own ClusterRole and binding are never listed, even with a run label
+ok   - cluster-hygiene: --apply deletes exactly the removable objects, webhooks first, then CRDs, then RBAC
+ok   - cluster-hygiene: --apply fails, by name, when a listed object is still there afterwards
+ok   - cluster-hygiene: an unknown argument fails
+ok   - cluster-hygiene: every pattern in hygiene-ours.txt has a reason
+ok   - cluster-hygiene: a hygiene-ours.txt pattern without a reason is rejected
+ok   - cluster-hygiene: its workflow is dispatched by hand only, a dry run unless apply is chosen, the list in the job summary
+ok   - smoke-openshift: kubectl and helm from the pinned images,a fresh project, UID from the cluster, restricted-v2 required, leftovers fail
+ok   - smoke-openshift: SMOKE_NAMESPACE keeps the fixed-namespace mode, with no project made
+ok   - smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result
+ok   - smoke-openshift: a cluster that is not OpenShift is not level 2
+ok   - smoke-openshift: a failed test fails, and the platform is still written for its record
+ok   - cluster-lock: a free lock is taken, renewed while the command runs, and released (deleted) after; the renewer stops with it
+ok   - cluster-lock: the lock is Lease openshift-test-cluster in openshift-test-lock, holder <repo>/<run>/<attempt>/<job>
+ok   - cluster-lock: CLUSTER_LOCK_JOB names a matrix job's entry in the holder
+ok   - cluster-lock: the namespace openshift-test-lock is made when absent, and only then
+ok   - cluster-lock: the command's exit status is returned, and the lock released when it fails
+ok   - cluster-lock: a cancelled job (TERM) stops its command and releases the lock
+ok   - cluster-lock: a second taker waits while the first holds it past one duration, then takes it after the release
+ok   - cluster-lock: an expired lock of another holder is taken over
+ok   - cluster-lock: a lock another holds is waited for, up to the limit, then fails clearly
+ok   - cluster-lock: ... and the command never ran, and the other holder's lock is untouched
+ok   - cluster-lock: a lease with no renewTime or duration (another repository's first lock) under 2 h old is held
+ok   - cluster-lock: ... and is not taken over
+ok   - cluster-lock: a lease with no renewTime or duration over 2 h old is expired, and taken over
+ok   - cluster-lock: a create that loses the race reads the lock again and waits for the winner
+ok   - cluster-lock: ... never two holders: the winner keeps it
+ok   - cluster-lock: a takeover that conflicts reads the lock again and waits for the winner
+ok   - cluster-lock: ... never two holders: the winner keeps it
+ok   - cluster-lock: a run whose lock was taken from it fails
+ok   - cluster-lock: ... and does not delete a lock that is no longer its own
+ok   - cluster-lock: a lock that cannot be read fails at once, and the command does not run
+ok   - cluster-lock: run without a command is a usage error
+ok   - workflows: every self-hosted job runs its cluster step through the cluster lock
+ok   - workflows: a self-hosted job without the cluster lock is rejected
+ok   - latest-release: the highest release of the version
+ok   - latest-release: other versions and signature tags are ignored
+ok   - latest-release: nothing published prints nothing
+ok   - latest-release --any: the newest version wins, by version order, not text order
+ok   - latest-release --any: within a version, the highest release
+ok   - latest-release --any: a pre-release version is a version too
+ok   - latest-release --any: nothing published prints nothing
+ok   - scan-findings: every finding becomes a line
+ok   - scan-findings: a UBI package is class os
+ok   - scan-findings: a Go module is class gomod
+ok   - scan-findings: Go itself is class stdlib
+ok   - scan-findings: a clean report gives nothing
+ok   - scan-findings: a file that is not a trivy report fails
+ok   - fix-targets: one line per module, at its highest fixed version
+ok   - fix-targets: a fix in another major version is not chosen
+ok   - fix-targets: OS packages and Go itself are not module targets
+ok   - report-findings: findings and no open issue: opens one
+ok   - report-findings: the issue is labelled so it can be found again
+ok   - report-findings: findings and an open issue: updates it
+ok   - report-findings: and does not open a second one
+ok   - report-findings: no findings and an open issue: closes it
+ok   - report-findings: no findings and no issue: does nothing
+ok   - report-test: a failure and no open issue: opens one
+ok   - report-test: the issue is labelled so it can be found again
+ok   - report-test: the issue carries the test's own output
+ok   - report-test: and names the published tag
+ok   - report-test: a failure and an open issue: updates it
+ok   - report-test: and does not open a second one
+ok   - report-test: a pass and an open issue: closes it
+ok   - report-test: a pass and no issue: does nothing
+ok   - report-test: a result that is neither passed nor failed is refused
+ok   - check-pages: Pages off and no open issue: fails
+ok   - check-pages: and opens one issue
+ok   - check-pages: the issue says how to switch it back on
+ok   - check-pages: Pages off and an open issue: updates it, no second one
+ok   - check-pages: Pages on: passes
+ok   - check-pages: Pages back on closes the issue
+ok   - check-pages: the setting cannot be read: fails, never passes
+ok   - report-test: an OpenShift failure gets its own issue, titled for OpenShift
+ok   - report-test: an unknown platform is refused
+ok   - bats: a passed case is ok, a failed one FAIL
+ok   - bats: a skipped case is skip, with its reason, never ok
+ok   - openshift-runner RBAC: the runner, and only it, is cluster-admin (ADR-007 rev 6)
+ok   - openshift-runner RBAC: a ClusterRole or any other kind is rejected
+ok   - openshift-runner RBAC: more than one binding is rejected
+ok   - openshift-runner RBAC: binding a group or another account is rejected
+ok   - openshift-runner RBAC: a binding to another role is rejected
+ok   - openshift-runner RBAC: a header without the decision is rejected
+ok   - test-result: writes the predicate
+ok   - test-result: the result is PASSED
+ok   - test-result: every passed check is named, from both logs
+ok   - test-result: nothing failed and nothing is invented
+ok   - test-result: it says where the run can be read
+ok   - test-result: it names what the tests were, with checksums
+ok   - test-result: without a platform file, the platform is unknown
+ok   - test-result: a bats test's cases file is named with its checksum (T.2)
+ok   - test-result: it says the platform it ran on (T.2 step 6)
+ok   - test-result: an image under a waiver still gets a predicate
+ok   - test-result: and the result says WARNED, naming the waiver
+ok   - test-result: a log with a failure in it gives no predicate
+ok   - test-result: a missing log gives no predicate
+ok   - test-result: a log with no passed check gives no predicate
+ok   - bump-base: a newer base digest is written into the Containerfile
+ok   - bump-base: it says the base changed
+ok   - bump-base: an unchanged digest changes nothing
+ok   - bump-base: an answer that is not a digest fails
+ok   - rpm-lock: the lock is the generator's output under a header naming the Containerfile's base and the generator
+ok   - rpm-lock: a generator that fails writes no lock and fails
+ok   - rpm-lock: a failed run leaves the old lock as it was
+ok   - rpm-lock: an image without rpms.in.yaml fails
+ok   - rpm-lock: a base not pinned by digest fails
+ok   - bump-base: an image with a lock is relocked against the new base, and changed=true
+ok   - bump-base: an image with a lock is relocked even when the base did not move (a fixed RPM comes first)
+ok   - bump-base: a relock that fails fails the bump
+ok   - update-deviations: adds a deviation with the fixed IDs and the bumps
+ok   - update-deviations: the rest of image.yaml is untouched
+ok   - update-deviations: the result still passes the image rules (with the patch present)
+ok   - update-deviations: an existing entry keeps its fixed IDs and its upstream PR
+ok   - functional: an image without a functional test passes the smoke test as before
+ok   - functional: a passing functional test passes the smoke test
+ok   - functional: and the smoke test says it ran it
+ok   - shutdown: an image that stops at once passes
+ok   - shutdown: an image that does not stop in time fails the smoke test
+ok   - smoke: stopped by a time limit, it prints the namespace's pods, events and logs
+ok   - functional: a failing functional test fails the smoke test
+ok   - functional: and the test's own explanation is shown
+ok   - functional: the test is given the namespace, pod, image and timeout
+ok   - functional: a test that is not executable fails, it is not skipped
+ok   - mutation: a functional test that passes whatever runs fails the smoke test
+ok   - mutation: a test that fails once the image is replaced passes, and says so
+ok   - mutation: the test runs again on the real image, then on the stand-in (UBI minimal, tools.env) as TEST_IMAGE
+ok   - mutation: a test that cannot run twice on the real image fails, before the stand-in
+ok   - mutation: a test that passes twice on the real image says so
+ok   - upgrade: given a previous release, the upgrade test runs from it to the image under test, and passes
+ok   - upgrade: and upgrading to the stand-in must fail, and does
+ok   - upgrade: an upgrade test that passes whatever the new image is fails
+ok   - upgrade: a failing upgrade test fails the smoke test, with its reason
+ok   - upgrade: with no previous release, it says the upgrade was not tested, and why
+ok   - smoke deploy: an image with smoke/deploy.sh is deployed by it
+ok   - smoke deploy: the generic pod is not created
+ok   - smoke deploy: a failing deploy fails the smoke test
+ok   - smoke deploy: the script is given the namespace, image, timeout and UID
+ok   - smoke deploy: the functional test still runs afterwards and decides
+ok   - smoke deploy: a deploy.sh that is not executable fails, it is not skipped
+ok   - smoke deploy: cloudnative-pg's deploy.sh without its source says so
+ok   - mutation: an image that deploys itself, with a test that passes whatever runs, fails
+ok   - mutation: in an image that deploys itself, workloads running the image get the stand-in, and Recreate
+ok   - mutation: if nothing runs the image under test, the check fails, it is not skipped
+ok   - mutation: a Crossplane package whose test passes whatever runs fails
+ok   - mutation: for a Crossplane package the stand-in goes into its DeploymentRuntimeConfig, with Recreate
+ok   - mutation: for a Crossplane package, what the test made of its kinds is deleted while the package still runs, before the stand-in; no finalizer is removed
+ok   - mutation: ... and what the package does not release is named
+ok   - mutation: a Crossplane package with no DeploymentRuntimeConfig to change fails, it is not skipped
+ok   - smoke deploy: smoke/cleanup.sh runs afterwards
+ok   - check-image: with smoke/deploy.sh, smoke.port and smoke.path are not required
+ok   - check-image: a smoke/deploy.sh that is not executable fails rule 14
+ok   - check-image: functional/ without test.sh fails rule 17
+ok   - check-image: a functional/test.sh that is not executable fails rule 17
+ok   - check-image: an executable functional/test.sh passes
+ok   - check-image: build.dropVendor: true passes
+ok   - check-image: build.dropVendor that is not a boolean fails rule 18
+ok   - stack-test: a stack whose test passes, passes
+ok   - stack-test: the test is given every image, its source, the repository and a timeout
+ok   - stack-test: a failing test fails the stack
+ok   - stack-test: and the test's own explanation is shown
+ok   - stack-test: a stack without an images file fails
+ok   - stack-test: an image that does not exist fails
+ok   - stack-test: one image is not a stack
+ok   - stack-test: a line that is not an image name fails
+ok   - stack-test: a stack without test.sh fails, it is not skipped
+ok   - stack-test: a test.sh that is not executable fails, it is not skipped
+ok   - stack-test: stacks/cert-manager is well formed
+ok   - stack-test: stacks/etcd is well formed
+ok   - stack-test: stacks/flux is well formed
+ok   - stack-test: stacks/stunner is well formed
+ok   - scan-image: passes when neither scanner finds a fixable critical or high
+ok   - scan-image: both scanners are run
+ok   - scan-image: fails when trivy finds one, though grype is clean
+ok   - scan-image: fails when grype finds one, though trivy is clean
+ok   - scan-image: grype still runs after trivy has failed, so one run shows everything
+ok   - scan-image: trivy reports findings with exit status 2, the same as grype, so an error is told apart
+ok   - scan-image: a scanner that could not run once is retried, and the gate passes
+ok   - scan-image: a scanner that never runs fails the gate as could not run, not as findings
+ok   - scan-image: a scanner that never runs is tried three times, then given up
+ok   - scan-image: findings are not retried
+ok   - scan-image: one scanner could not run, the other found something: both are said
+ok   - scan-image: both reports are kept as evidence
+ok   - scan-image: grype looks only at fixable findings, and fails from high upwards
+ok   - scan-image: an image's VEX file is given to both scanners
+ok   - scan-image: compiled-in sources are taken out of the image and scanned by grype, the list kept as evidence
+ok   - scan-image: a fixable critical or high in the compiled-in sources fails the gate
+ok   - scan-image: an image with compiled-in sources that does not carry their list fails the gate
+ok   - scan-image: an image with no compiled-in source makes no sources pass
+ok   - scan-image: an image's VEX file is given to the compiled-in sources pass too
+ok   - site-data: writes catalog.json
+ok   - site-data: lists every image declared public
+ok   - site-data: an image not declared public is absent
+ok   - site-data: the upstream pin and licence are carried over
+ok   - site-data: consumers and deviations are carried over
+ok   - site-data: the address is the GHCR repository of the image
+ok   - site-data: the base image and its digest come from the Containerfile
+ok   - site-data: a placeholder component ID means not submitted to Red Hat
+ok   - site-data: a real component ID with no answer from Red Hat is unknown, never certified
+ok   - site-data: offline, no release is listed and none is marked verified
+ok   - site-data: the stacks an image is in are named
+ok   - site-data: images used from elsewhere are carried over
+ok   - site-data: it says when and from what it was generated
+ok   - site-data: every listed image has a details file
+ok   - site-data: offline, the scan is unknown and carries no counts, not zero findings
+ok   - site-data: offline, the SBOM is unknown, not an empty package list
+ok   - site-data: offline, the signature is unknown, never verified
+ok   - site-data: offline, the container configuration is absent
+ok   - site-data: the catalogue carries the scan summary of each image, unknown offline
+ok   - site-data: offline, an image used from elsewhere has an unknown scan with no counts
+ok   - site-data: an image used from elsewhere keeps its hand-written fields
+ok   - site-data: a manifest that cannot be read fails, the image is not skipped
+ok   - site-data: with a history, it writes catalog.json
+ok   - site-data: the last run is the newest, with its platform, result and cases
+ok   - site-data: runs and failures of the last 30 days are counted; older runs are not
+ok   - site-data: the details hold the runs of the kept period, newest first, with their cases
+ok   - site-data: the grid lists each check once, in the order it first appears, newest run first
+ok   - site-data: the grid has a cell per check per run, passed or failed as recorded
+ok   - site-data: a check a failed run did not record is not reached, and says where it stopped
+ok   - site-data: a check recorded only on OpenShift does not run on kind
+ok   - site-data: a check recorded only on kind does not run on OpenShift, even in a failed run
+ok   - site-data: a check recorded only when a release was published does not run in a daily re-test
+ok   - site-data: a check first recorded in a newer run was added later
+ok   - site-data: any other missing check is not recorded in this run
+ok   - site-data: checks whose names differ only in numbers are one check, shown in the newest wording
+ok   - site-data: without a history, the grid is empty
+ok   - site-data: the newest passing OpenShift run is kept, with its version, date and tag; a newer failing one is not it
+ok   - site-data: an image never passed on OpenShift has no OpenShift claim
+ok   - site-data: an image with no recorded run says none, not passed
+ok   - site-data: without a history (offline), the tests are unknown
+ok   - site-data: large values reach jq through files, not the command line
+ok   - site-data scan: writes catalog.json with a stub engine
+ok   - site-data scan: an image both scanners read is scanned with both, and says so with their versions
+ok   - site-data scan: every image is sent to both scanners
+ok   - site-data scan: grype's database is fetched once in a generation, and no scan fetches it again
+ok   - site-data merge: a finding is fixable if either scanner says a fix exists, and says which scanner does
+ok   - site-data merge: fixable critical or high counts what either scanner calls fixable
+ok   - site-data merge: the severity is the higher of the two
+ok   - site-data merge: one finding per vulnerability and package: the same vulnerability in another package is another finding
+ok   - site-data merge: a GHSA id grype relates to a CVE is the finding trivy reports under that CVE, and the other id is kept
+ok   - site-data merge: no finding is left under the GHSA id
+ok   - site-data merge: a finding only one scanner reports names that scanner
+ok   - site-data merge: a finding has the same shape whichever scanner reported it
+ok   - site-data merge: the catalogue says what each scanner counted alone, so a disagreement shows
+ok   - site-data scan: an image whose OS packages trivy cannot read is assessed from grype, and says trivy could not read it
+ok   - site-data scan: grype is given the compiled-in sources list the image carries, as the gate gives it
+ok   - site-data scan: what trivy read in that list and grype found in it are one finding, at the higher severity
+ok   - site-data scan: an image without compiled-in sources says nothing about a sources list
+ok   - site-data scan: a scanner that did not run is said not to have run; the other's result is shown, not called complete
+ok   - site-data scan: a sources list that could not be read from the image is said not to have been given to grype
+ok   - site-data scan: the catalogue carries the same numbers and scanners, without the findings
+ok   - site-data scan: when no scanner reads the OS packages it is not assessed, with no counts, never zero
+ok   - site-data scan: and the catalogue says not assessed too
+ok   - site-data scan: an image used from elsewhere is scanned with both scanners too, and says which one read it
+ok   - site-data exceptions: a temporary exception is listed with its expiry, severity (from the scan) and statement
+ok   - site-data exceptions: a not_affected statement is listed as not temporary, with its reason; a fixed one is not an exception
+ok   - site-data exceptions: the owner is said to be named; no address is published, not even from the statement
+ok   - site-data exceptions: the catalogue carries them too (the index needs them)
+ok   - site-data exceptions: an image without a VEX file has none
+ok   - site-data exceptions: offline they are still read (the file is in the checkout), without a severity
+ok   - site-data exceptions: a VEX file that cannot be read fails; the image is not shown without its exceptions
+ok   - site: no page says 'No fixable critical or high' without asking clean()
+ok   - site: an unguarded claim is caught
+ok   - site: the pages show exceptions and a scan that was not assessed
+ok   - site: clean() also needs every scanner to have run, and grype to have had the sources list
+ok   - site: a clean() that does not ask whether both scanners ran is caught
+ok   - site: the findings table says which scanner found each finding, in a column with a header
+ok   - site: 'Scan it yourself' gives both of the gate's commands
+ok   - site: the pages say how the two scanners' results are put together
+ok   - site-data releases: writes the details with a stub registry and a fixture history
+ok   - site-data releases: one record per release, newest first, each naming the one before
+ok   - site-data releases: a release whose inputs differ only in the base digest shows exactly that change, and its commit
+ok   - site-data releases: a rebuild with no change to the image's inputs says so, with no commits and no changes
+ok   - site-data releases: an added deviation shows its CVE, its bump, its patch and its exception, and the pull request
+ok   - site-data releases: the publish run recorded for a digest is linked; none is invented for the others
+ok   - site-data releases: an unsigned release says its provenance was not found, never verified
+ok   - site-data releases: a commit not in the history is unknown, never no change
+ok   - site-data releases: a release without a revision label is unknown, never no change
+ok   - site-data releases: the oldest release listed has nothing to compare with
+ok   - site-data releases: the catalogue's releases stay small, without labels
+ok   - site: each release tag links to its own view, which says when nothing changed
+ok   - workflows: the site checks out the whole history, so it can read what changed between releases
+ok   - platform-info: a kind cluster is kind, with kind's version, node image and the Kubernetes version
+ok   - platform-info: a cluster with a ClusterVersion is OpenShift, with its version
+ok   - platform-info: any other cluster is kubernetes, never kind
+ok   - platform-info: a cluster that cannot be read fails, and no platform is guessed
+ok   - test-record: writes a record
+ok   - test-record: a passing run is SUCCESS, with its platform
+ok   - test-record: every ok line is a passed case, named by its log
+ok   - test-record: started.json says which image, digest and why
+ok   - test-record: writes a failing re-test's record
+ok   - test-record: a FAIL line is a failed case and the run is FAILURE
+ok   - test-record: the failed case is named
+ok   - test-record: without a platform file the platform is unknown
+ok   - test-record: writes a record when the logs are missing
+ok   - test-record: no log means FAILURE with no cases, even with exit 0
+ok   - test-record: a non-zero exit is FAILURE even when every line passed
+ok   - test-record: a reference without a digest is refused
+ok   - test-record: an unknown trigger is refused
+ok   - history-push: creates the branch with the first record
+ok   - history-push: a second push adds, and keeps the first
+ok   - history-push: pushing a record that is there already changes nothing
+ok   - history-push: a refused push is fetched and retried, and no record is lost
+ok   - history-push: an unreachable history fails
+ok   - approved: lint passes on the good list and in-use file
+ok   - approved: lint fails when the list cannot be read
+ok   - approved: two entries for one job fail L1
+ok   - approved: one repository in two entries fails L2
+ok   - approved: an unknown source fails L3
+ok   - approved: a redhat entry outside Red Hat's registry fails L3
+ok   - approved: a redhat entry that needs a Red Hat login fails L3
+ok   - approved: a factory entry outside ghcr.io/stakater/ubi fails L3
+ok   - approved: a factory entry with no images/<name> fails L3
+ok   - approved: a stakater entry on the factory path fails L3
+ok   - approved: a digest that is not sha256 and 64 hex fails L4
+ok   - approved: an entry with no digest fails L4
+ok   - approved: a latest tag fails L5
+ok   - approved: a repository with a tag fails L6
+ok   - approved: an in-use target that is not on the list fails U2
+ok   - approved: an in-use group that is not one of six fails U1
+ok   - approved: a factory image in use with no target fails U3
+ok   - approved: an image to remove with nothing tracking it fails U4
+ok   - approved: a rebuild with nothing tracking it fails U4
+ok   - approved: an open image with no decision fails U5
+ok   - approved: check passes an approved repository at an approved digest
+ok   - approved: check passes a digest with no tag
+ok   - approved: check refuses an unapproved digest of an approved repository
+ok   - approved: check refuses a tag without a digest
+ok   - approved: check refuses latest
+ok   - approved: check refuses a reference with no registry
+ok   - approved: check refuses a repository not on the list
+ok   - approved: check fails if any one of several references fails
+ok   - approved: newest gives the digest of the highest release
+ok   - approved: newest compares release numbers as numbers (-10 after -9)
+ok   - approved: newest of a name not on the list fails
+ok   - approved: report gives each image in use its status, and the counts
+ok   - approved-add: a new digest is added to an existing factory entry, and the old ones stay
+ok   - approved-add: a factory image with no entry gets one, and the list passes lint
+ok   - approved-add: a redhat entry is never touched
+ok   - approved-add: a stakater entry is never touched
+ok   - approved-add: a malformed digest is refused
+ok   - approved-add: tag latest is refused
+ok   - approved-add: a name with no images/<name> is refused
+ok   - approved-add: a second run changes nothing
+ok   - approved-pr: the first publish branches auto/approved from main, opens the pull request and starts verify
+ok   - approved-pr: while its pull request is open, the next publish adds on top and comments, and opens none
+ok   - approved-pr: the rolling branch takes in main, so an image admitted since is there for the list's lint
+ok   - approved-pr: a branch left by a merged pull request is replaced from main, and a new one opened
+ok   - approved-pr: a branch another run pushed, before its pull request exists, is built on, not replaced
+ok   - approved-pr: a digest already on the branch changes nothing
+ok   - approved-pr: a refused push is fetched and retried, and no digest is lost
+ok   - approved-pr: a run that published nothing does nothing
+ok   - functional-lib: client_pod waits until an earlier client of the same name is gone, then makes its own
+ok   - functional-lib: unserved names only the resources the group/version does not serve
+ok   - functional-lib: unserved names nothing when every resource is served
+ok   - functional-lib: unserved names every resource when the group/version is not served at all
+ok   - functional-lib: unserved fails when discovery cannot be read, rather than calling everything unserved
+ok   - hook: runs verify after editing images/opencost/Containerfile
+ok   - hook: runs verify after editing images/opencost/image.yaml
+ok   - hook: runs verify after editing scripts/new-image.sh
+ok   - hook: runs verify after editing renovate.json
+ok   - hook: runs verify after editing Makefile
+ok   - hook: runs verify after editing .github/workflows/verify.yaml
+ok   - hook: runs verify after editing tests/run.sh
+ok   - hook: runs verify after editing .hadolint.yaml
+ok   - hook: runs verify after editing approved/images.yaml
+ok   - hook: runs verify after editing approved/in-use/sco.yaml
+ok   - hook: does nothing after editing docs/roadmap.md
+ok   - hook: does nothing after editing README.md
+ok   - hook: does nothing after editing CLAUDE.md
+ok   - hook: a failing verify fails the hook
+ok   - check-public: a Jira key and a generic description pass
+ok   - check-public: a private repository by name fails, with the file
+ok   - check-public: this repository names no private repository
+ok   - daily-report: all green says so, with the date and how many images
+ok   - daily-report: it names the kind version from the records
+ok   - daily-report: it names the OpenShift version from the records
+ok   - daily-report: it counts per platform
+ok   - daily-report: a waiver counts as not run
+ok   - daily-report: a waiver is listed with its reason
+ok   - daily-report: it links the run
+ok   - daily-report: it links the daily page
+ok   - daily-report: all green has no mention, even when one is configured
+ok   - daily-report: all green has no failure lines
+ok   - daily-report: a failure marks the message red
+ok   - daily-report: a failure line names the image, platform and stage (kind)
+ok   - daily-report: a failure line names the image, platform and stage (OpenShift)
+ok   - daily-report: a failure line links its issue
+ok   - daily-report: a failure line links the job's log
+ok   - daily-report: a failure mentions SLACK_FAILURE_MENTION when it is set
+ok   - daily-report: and has no mention when it is not set
+ok   - daily-report: one message for both platforms
+ok   - daily-report: a job that succeeded without a record is not published, not a failure
+ok   - daily-report: and that does not make it red
+ok   - daily-report: an image with no record and no successful job is no result, and red
+ok   - daily-report: results that cannot be read are said
+ok   - daily-report: and are never green
+ok   - daily-report: a record that cannot be read is said
+ok   - daily-report: and is never green
+ok   - daily-report: no image list is said, never green
+ok   - daily-report stage: the time limit wins
+ok   - daily-report stage: an undeclared CRD is the CRD guard
+ok   - daily-report stage: a do-nothing image passing is the control
+ok   - daily-report stage: a second run is the second run
+ok   - daily-report stage: anything before the functional test is deploy
+ok   - daily-report stage: a run that failed with no failed check says so
+ok   - daily-report: sends one message when a webhook is set
+ok   - daily-report: the webhook is neither on curl's command line nor printed
+ok   - daily-report: no webhook: says so, sends nothing, exits 0
+ok   - site-data daily: writes daily.json
+ok   - site-data daily: 30 days, newest first, from today (UTC)
+ok   - site-data daily: only public images
+ok   - site-data daily: a failed re-test is failed, with its stage and issue
+ok   - site-data daily: a passed re-test is passed, with its run
+ok   - site-data daily: a waived image is not run on OpenShift, with the reason
+ok   - site-data daily: no record on a day is not run, never passed
+ok   - site-data daily: yesterday's run is on yesterday
+ok   - site-data daily: a publish run is not a daily re-test
+ok   - site-data daily: counts per day and platform
+ok   - site-data daily: the failures of the day
+ok   - site-data daily: the versions of the day
+ok   - site-data daily: no check text, cluster object counts, node details or private images
+ok   - site-data daily: without a history it is unknown, with no days
+
+1040 passed, 0 failed
+verify: all checks passed
+exit 0

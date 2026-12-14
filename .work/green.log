@@ -1,0 +1,18 @@
+== fixed run 1
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== fixed run 2
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
+== fixed run 3
+ok   - control: the bucket holds nothing of this run before events are sent
+ok   - Vector accepts JSON audit events over HTTP
+ok   - the kept events arrive in the S3 bucket, transformed by the remap
+ok   - control: the events the filter drops never arrive
+ok   - Vector exposes its own metrics for Prometheus, counting what the S3 sink sent
