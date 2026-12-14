@@ -1,16 +1,19 @@
 #!/usr/bin/env bats
 # CloudNativePG (our build) running Red Hat's hardened PostgreSQL, one major
 # version per run (stacks/cnpg-redhat-postgres/test.sh starts one run per
-# major). Spike SA-10296; the findings are in
-# docs/planning/d1-cnpg-redhat-postgres.md.
+# major). Story D.1 (SA-10296, approved 2026-12-14): CNPG runs hi/postgresql
+# 17 and 18; docs/planning/d1-cnpg-redhat-postgres.md.
 #
 # Every feature a product uses is its own case, on a three-instance cluster
 # under restricted pod security with no route to the internet: bootstrap,
 # TLS, the -rw and -ro services, streaming replication, a declarative role
 # and Database, pg_stat_statements, a minor update, switchover, failover,
 # scaling, backup through our plugin-barman-cloud to our SeaweedFS,
-# point-in-time recovery, and an in-place major upgrade where Red Hat ships a
-# newer major. Controls: the namespace cannot reach the internet, a broken
+# point-in-time recovery, and a logical import into a new cluster on the next
+# major (the supported way to move majors). Then a recorded known gap
+# (SA-10306): an in-place major upgrade stops at CNPG's copy of the old
+# installation; that case fails when Red Hat's image stops blocking it.
+# Controls: the namespace cannot reach the internet, a broken
 # operand image never bootstraps, and the client checks the server's
 # certificate.
 # bats runs the cases in this order; each starts from what the last left.
@@ -21,7 +24,7 @@ setup_file() {
   export NS=${NS:?NS must be set} CNPG=${CNPG:?CNPG must be set} TIMEOUT=${TIMEOUT:-90}
   export MAJOR=${PG_MAJOR:?} IMAGE=${PG_IMAGE:?} PREVIOUS=${PG_PREVIOUS:?} NEXT=${PG_NEXT:-}
   export C="pg$MAJOR" CLIENT="client-$MAJOR"
-  export BROKEN="broken-$MAJOR" PITR="pitr-$MAJOR" STORE="store-$MAJOR" BACKUP="backup-$MAJOR"
+  export BROKEN="broken-$MAJOR" PITR="pitr-$MAJOR" IMPORT="import-$MAJOR" STORE="store-$MAJOR" BACKUP="backup-$MAJOR"
   kubectl -n "$NS" apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Secret
@@ -59,7 +62,7 @@ EOF
 }
 
 teardown_file() {
-  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$C" "$BROKEN" "$PITR" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$C" "$BROKEN" "$PITR" "$IMPORT" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n "$NS" delete databases.postgresql.cnpg.io "reports-$MAJOR" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n "$NS" delete imagecatalogs.postgresql.cnpg.io "$BROKEN" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n "$NS" delete backups.postgresql.cnpg.io "$BACKUP" --ignore-not-found --wait=false >/dev/null 2>&1 || true
@@ -115,6 +118,22 @@ archived() { # <WAL file name>: the primary reports it archived (names of one ti
 # "blocked" only from inside the pod: a failed kubectl exec is not a pass.
 no_internet() {
   [ "$(kubectl -n "$NS" exec "$CLIENT" -- bash -c 'if timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"; then echo reached; else echo blocked; fi' 2>/dev/null)" = blocked ]
+}
+upgrade_pods() { kubectl -n "$NS" get pods -l "cnpg.io/cluster=$C,cnpg.io/jobRole=major-upgrade" -o name 2>/dev/null; }
+# The upgrade job's "prepare" init container logged that it could not copy
+# the old installation.
+upgrade_copy_error() {
+  local p
+  for p in $(upgrade_pods); do
+    kubectl -n "$NS" logs "$p" -c prepare 2>/dev/null | grep -o '"error":"[^"]*' | head -n 1 | cut -c10-
+  done
+}
+upgrade_copy_failed() {
+  local p
+  for p in $(upgrade_pods); do
+    kubectl -n "$NS" logs "$p" -c prepare 2>/dev/null | grep -q 'Failed to copy the PostgreSQL installation' && return 0
+  done
+  return 1
 }
 # What a failed major upgrade left: the Cluster's phase and its upgrade job's
 # containers (the "prepare" init container copies the old installation,
@@ -311,14 +330,45 @@ EOF
   kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$PITR" --wait=false
 }
 
-@test "major upgrade in place: the cluster moves to the next major Red Hat ships here, and the data stays" {
-  [ -n "$NEXT" ] || skip "Red Hat ships no newer major of this image than $MAJOR"
-  next_major=$(tag_version "$NEXT")
-  next_major=${next_major%%.*}
+@test "logical import, the supported way to move a major: a new cluster on the next major (on the newest, the same) imports the database, and the data arrives" {
+  target=${NEXT:-$IMAGE}
+  target_major=$(tag_version "$target")
+  target_major=${target_major%%.*}
+  jq -n --arg name "$IMPORT" --arg pg "$target" --arg src "$C" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Cluster", metadata: { name: $name },
+    spec: { instances: 1, imageName: $pg, storage: { size: "1Gi" },
+      inheritedMetadata: { labels: { "stakater.com/no-internet": "true" } },
+      bootstrap: { initdb: { database: "app", owner: "app",
+        import: { type: "microservice", databases: [ "app" ], source: { externalCluster: "origin" } } } },
+      externalClusters: [ { name: "origin",
+        connectionParameters: { host: ($src + "-rw"), user: "app", dbname: "app", sslmode: "verify-full" },
+        password: { name: ($src + "-app"), key: "password" },
+        sslRootCert: { name: ($src + "-ca"), key: "ca.crt" } } ] } }' |
+    kubectl -n "$NS" apply -f -
+  eventually $((TIMEOUT * 8)) healthy "$IMPORT" 1
+  pod=$(field "$IMPORT" '{.status.currentPrimary}')
+  run sql "$pod" 'select current_setting($$server_version_num$$)::int / 10000'
+  assert_output "$target_major"
+  run sql "$pod" 'select string_agg(x::text, $$,$$ order by x) from stack'
+  assert_output "1,2,3,4,5,6"
+  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$IMPORT" --wait=false
+}
+
+# A recorded known gap (SA-10306), not a feature: an in-place major upgrade
+# does not complete on Red Hat's image. CloudNativePG's upgrade job first
+# copies the old installation out of the old image, finding it with pg_config
+# (which the image does not ship) and copying its whole bindir, /usr/bin,
+# which holds files UID 26 cannot read (chfn, chsh, unix_update; SA-10304).
+# This case passes while that stays true and FAILS the day the upgrade gets
+# past the copy, so we notice Red Hat's fix and can make in-place upgrades a
+# feature. Last on purpose: it leaves the cluster mid-upgrade.
+@test "known gap (SA-10306): an in-place major upgrade to the next major stops where CloudNativePG copies the old installation" {
+  [ -n "$NEXT" ] || skip "not applicable: Red Hat ships no newer major of this image than $MAJOR"
   kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p "{\"spec\":{\"imageName\":\"$NEXT\"}}"
-  eventually $((TIMEOUT * 10)) only_image "$NEXT" || { upgrade_state; false; }
-  run sql "$(primary)" 'select current_setting($$server_version_num$$)::int / 10000'
-  assert_output "$next_major"
-  run app "$C-rw" 'select count(*) from stack'
-  assert_output 6
+  eventually $((TIMEOUT * 4)) upgrade_copy_failed || { upgrade_state; false; }
+  run upgrade_copy_error
+  echo "the copy failed: $output"
+  assert_output --regexp 'pg_config|permission denied'
+  run pod_images
+  refute_output --partial "$NEXT"
 }
