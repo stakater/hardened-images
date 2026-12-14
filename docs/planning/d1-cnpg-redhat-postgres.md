@@ -187,11 +187,17 @@ CI, `stack (stacks/cnpg-redhat-postgres)`, GitHub-hosted `ubuntu-24.04`
 | 13 | scale 3 -> 4 -> 3 | pass | pass |
 | 14 | backup through our plugin to our SeaweedFS | pass | pass |
 | 15 | point-in-time recovery | pass | pass |
-| 16 | in-place major upgrade | **fail** (17 -> 18) | not applicable: no newer major (shown as skip) |
+| 16 | logical import (`bootstrap.initdb.import`) into a new cluster | pass (17 into 18) | pass (18 into 18) |
+| 17 | known gap (SA-10306): in-place major upgrade stops at CNPG's copy of the old installation | holds (the case passes) | not applicable: no newer major (shown as skip) |
 
 Under restricted pod security, with no route to the internet: every case
 above. **15 of 15 applicable features pass on both majors; the in-place
-major upgrade fails.**
+major upgrade fails** (first runs, when it was still written as a feature).
+After the decision (2026-12-14) the stack is green with the import case and
+the known-gap case:
+<https://github.com/stakater/hardened-images/actions/runs/49250386633>
+(job 151519062640), 2026-12-14: 17 cases on 17 pass, 16 pass and 1 visible
+skip on 18.
 
 Why the major upgrade fails: CNPG's upgrade job first runs a "prepare" init container in the **old**
 image, which asks `pg_config` for the binary, library and share directories
