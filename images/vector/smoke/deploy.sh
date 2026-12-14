@@ -184,6 +184,7 @@ YAML
         initContainers: $init,
         containers: [ { name: "vector", image: $image, imagePullPolicy: "IfNotPresent",
           args: [ "--config", "/etc/vector/smoke/vector.yaml" ],
+          env: [ { name: "VECTOR_LOG", value: "info,vector::sinks=debug,vector_buffers=debug,vector::topology=debug,vector_core::stream=debug" } ],
           ports: [ { containerPort: 8080 }, { containerPort: 9598 } ],
           readinessProbe: { httpGet: { path: "/metrics", port: 9598 }, periodSeconds: 2, failureThreshold: 100 },
           securityContext: $sc,

@@ -40,7 +40,7 @@ sink_state() {
   echo "# the objects in the bucket:"
   kubectl -n "$NS" exec "$NAME-s3" -- find /data/audit -type f | sed 's/^/#   /'
   echo "# Vector's log:"
-  kubectl -n "$NS" logs "$NAME" --tail=60 | sed 's/^/#   /'
+  kubectl -n "$NS" logs "$NAME" --tail=400 | sed 's/^/#   /'
 }
 
 @test "control: the bucket holds nothing of this run before events are sent" {
