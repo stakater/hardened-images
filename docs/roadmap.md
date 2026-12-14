@@ -775,6 +775,25 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
 - **First images:** patch-operator (SA-10292) and rbac-permissions-operator (SA-10294), each in its own pull request. nfs-server-provisioner (SA-10293) is admitted by the same rule; its image is a later pull request. It needs NFS-Ganesha, a C daemon. Story U.1 (SA-10277) installs UBI packages, but ⚠️ UBI 9's repositories carry no `nfs-ganesha*` package (`dnf list` in `ubi9/ubi`, 2026-12-13: BaseOS, AppStream and CodeReady Builder), so it is built from source (ADR-003 decision 14) with only its library dependencies from UBI, or a decision is needed first.
 - **Done:** rule 28 and the fetch check pass their unit cases, red first; ADR-002 revision 16 is merged; patch-operator and rbac-permissions-operator each pass their pull request's pipeline with a functional test and carry an exception.
 
+**Story W.1 — ReadWriteMany volumes for Stakater Cloud on bare-metal OpenShift** 📝 *(raised by the owner 2026-12-13; spike Jira SA-10303 under the decision SA-10302; planning and results: [w1-rwx-seaweedfs-csi](planning/w1-rwx-seaweedfs-csi.md))*
+*As Stakater Cloud, which runs on bare-metal OpenShift with no cloud file
+service, I want ReadWriteMany volumes that pods on several nodes mount at
+once, from storage we already run (our SeaweedFS), so that workloads that
+share files across replicas can run without a Red Hat storage subscription.*
+- **Spiked 2026-12-13:** `images/seaweedfs-csi-driver` (the SeaweedFS CSI
+  driver with `weed` built from the same SeaweedFS commit as
+  `images/seaweedfs`) and the stack `stacks/seaweedfs-rwx` on two kind nodes.
+  The results, the comparison with OpenShift Data Foundation (CephFS) and
+  JuiceFS, and what a privileged node plugin means on OpenShift and for Red
+  Hat certification are in the planning doc.
+- **Open, for the owner:** whether SeaweedFS CSI is the answer at all (the
+  comparison), the product name in `consumers`, the privileged node plugin on
+  OpenShift (an SCC), and whether `dlm: "true"` is the only class offered.
+- **Done (if approved):** the stack passes on kind and on the OpenShift test
+  cluster; the node plugin's OpenShift run, with the SCC it needs, is in the
+  test history; the driver image is published, and certified if Red Hat
+  accepts a privileged image for it.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
