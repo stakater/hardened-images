@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797230093,
+  "image": "external-dns",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/external-dns@sha256:468a747b80bc5a72aa7a294fa6d7f83213e83722ac3f7de0155cff08c3cacb86",
+  "tag": "v0.24.0-1",
+  "commit": "a70ced13f66e4e25bb20e1832a0ac4cdb696949d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49222775571"
+}
