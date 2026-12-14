@@ -87,8 +87,16 @@ sink_state() {
 }
 
 @test "Vector exposes its own metrics for Prometheus, counting what the S3 sink sent" {
-  run metrics
-  assert_success
-  sent=$(printf '%s\n' "$output" | awk '/^vector_component_sent_events_total\{/ && /component_id="audit_s3"/ { s += $NF } END { print s + 0 }')
-  [ "$sent" -ge 3 ] || fail "vector_component_sent_events_total for audit_s3 is $sent, expected at least 3"
+  # Vector samples its own metrics every few seconds, so the counter can trail
+  # the delivery just checked: wait for it, within the test's time limit
+  # (SA-10328). The count is checked against the same lower bound as before.
+  local deadline=$(($(date +%s) + WAIT)) sent=0
+  while :; do
+    run metrics
+    assert_success
+    sent=$(printf '%s\n' "$output" | awk '/^vector_component_sent_events_total\{/ && /component_id="audit_s3"/ { s += $NF } END { print s + 0 }')
+    [ "$sent" -lt 3 ] && [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 2
+  done
+  [ "$sent" -ge 3 ] || fail "vector_component_sent_events_total for audit_s3 is $sent, expected at least 3 within ${WAIT}s"
 }
