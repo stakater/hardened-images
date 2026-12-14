@@ -2100,10 +2100,28 @@ release_tags_last() {
 expect_pass "build-certify: the release job signs and attests, then tags, then announces" release_tags_last
 later_jobs_need_the_tag() {
   local f=.github/workflows/build-certify.yaml
-  job_block "$f" openshift | grep -qx '    needs: \[build, release\]' &&
-    job_block "$f" redhat | grep -qx '    needs: \[build, release, openshift\]'
+  # Captured first: under pipefail, grep -q exits at its match and awk then
+  # dies of SIGPIPE, which failed this case at random (SA-10320).
+  local os rh
+  os=$(job_block "$f" openshift) && rh=$(job_block "$f" redhat) &&
+    grep -qx '    needs: \[build, release\]' <<<"$os" &&
+    grep -qx '    needs: \[build, release, openshift\]' <<<"$rh"
 }
 expect_pass "build-certify: the OpenShift run and Red Hat need the tagged release" later_jobs_need_the_tag
+# SA-10320: a job block longer than a pipe's buffer, matched near its top, must
+# still pass: piping it into grep -q killed awk with SIGPIPE under pipefail.
+jb_big() {
+  local d f
+  d=$(mktemp -d) && f="$d/w.yaml"
+  { echo "jobs:"; echo "  openshift:"; echo "    needs: [build, release]"
+    for i in $(seq 1 20000); do echo "      - run: echo line $i padding padding"; done
+    echo "  redhat:"; echo "    needs: [build, release, openshift]"; } >"$f"
+  local os rh
+  os=$(job_block "$f" openshift) && rh=$(job_block "$f" redhat) &&
+    grep -qx '    needs: \[build, release\]' <<<"$os" &&
+    grep -qx '    needs: \[build, release, openshift\]' <<<"$rh"
+}
+expect_pass "build-certify: a long job block is matched without SIGPIPE (SA-10320)" jb_big
 # shellcheck disable=SC2016 # literal text of the workflows
 tools_tags_last() {
   local job
