@@ -125,7 +125,8 @@ upgrade_pods() { kubectl -n "$NS" get pods -l "cnpg.io/cluster=$C,cnpg.io/jobRol
 upgrade_copy_error() {
   local p
   for p in $(upgrade_pods); do
-    kubectl -n "$NS" logs "$p" -c prepare 2>/dev/null | grep -o '"error":"[^"]*' | head -n 1 | cut -c10-
+    kubectl -n "$NS" logs "$p" -c prepare 2>/dev/null |
+      jq -Rr 'fromjson? | select(.msg == "Failed to copy the PostgreSQL installation") | .error' | head -n 1
   done
 }
 upgrade_copy_failed() {
