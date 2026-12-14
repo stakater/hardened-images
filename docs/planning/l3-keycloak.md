@@ -571,6 +571,28 @@ artifact. A second run would show.
 3. **A fix in maven-lockfile**: omit reactor modules, or mark them so
    prefetchers skip them. Offered upstream; we wait for a release.
 
+**A second blocker, from the PR's image build (2026-12-14, job 151465930464).**
+The pnpm checksum check passed, and pnpm 10.14.0 installed offline. Then
+`pnpm build` stopped in `libs/keycloak-admin-client`, task `generate:openapi`.
+At this tag that task runs Microsoft's Kiota, a native .NET binary, which
+`@kiota-community/kiota-gen` downloads from GitHub at build time
+(`https://github.com/microsoft/kiota/releases/download/v1.32.4/linux-x64.zip`,
+`EAI_AGAIN github.com` with the network off). Upstream names it by version
+only (`KIOTA_VERSION: v1.32.4` in `package.json`, no checksum), and its output
+`src/generated` is gitignored, so every build runs it. Under ADR-003 this is
+not admitted:
+- decision 11 admits a build-time tool only when upstream pins its checksum;
+- the revision 10 exception covers npm-registry packages only;
+- a GitHub release zip would be a `generic` fetch (decision 4).
+
+Options:
+- build Kiota (MIT, C#) from its pinned source in its own stage (decision
+  13 b), which needs a .NET toolchain and NuGet packages. ⚠️ Not checked
+  whether Hermeto 0.64.0 has a NuGet fetcher;
+- an ADR exception for one checksummed `generic` download, with the checksum
+  we record;
+- ask upstream to pin Kiota's checksum.
+
 Not committed: the 49 lockfile patches (157 MB). They are not usable until
 one of the options is chosen. The size also needs the owner's agreement,
 because the repository is public and its history is permanent once merged.
