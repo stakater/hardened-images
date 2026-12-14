@@ -1,0 +1,16 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15,
+# story U.1). rpm-lockfile-prototype's input format; UBI's repositories only.
+#   fuse3            fusermount3 and /etc/fuse.conf: the FUSE userspace weed
+#                    mount falls back to when its direct mount is refused, as
+#                    upstream's images install fuse (Alpine's)
+#   util-linux-core  mount and umount: the node plugin bind-mounts a volume
+#                    into each pod and unmounts it with them (k8s.io/mount-utils
+#                    runs the binaries). UBI minimal has neither
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages: [fuse3, util-linux-core]
+arches: [x86_64]

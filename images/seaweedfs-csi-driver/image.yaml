@@ -1,0 +1,99 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-13 (SA-10303):
+#   (a) no Red Hat image: Red Hat's catalog API lists no repository matching
+#       "seaweed" (the same query for "noobaa" finds one, so it works). Red
+#       Hat's ReadWriteMany storage is OpenShift Data Foundation (CephFS),
+#       which we are not entitled to ship as an operand;
+#   (b) Apache-2.0 (LICENSE at the tag; no SPDX header or other licence text
+#       under cmd/ or pkg/). No NOTICE. weed, built in, is SeaweedFS:
+#       Apache-2.0 (images/seaweedfs);
+#   (c) maintained: v1.4.42 released 2026-12-07;
+#   (d) Stakater Cloud: ReadWriteMany volumes for SCO on bare-metal OpenShift
+#       (owner, 2026-12-13; a spike, SA-10303 under SA-10302).
+# Upstream commits go.sum, and so does SeaweedFS.
+kind: container
+name: seaweedfs-csi-driver
+displayName: Stakater build of the SeaweedFS CSI driver
+summary: "SeaweedFS CSI driver: ReadWriteMany volumes on a SeaweedFS filer, rebuilt from source on Red Hat UBI"
+description: >-
+  The SeaweedFS CSI driver provisions Kubernetes volumes as directories on a SeaweedFS filer and mounts them into pods with FUSE (weed mount), so one volume can be mounted read-write by pods on many nodes. One image holds the controller and node plugin (seaweedfs-csi-driver), the mount service (seaweedfs-mount) and the FUSE client (weed). Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [seaweedfs, csi, storage, rwx, fuse]
+
+upstream:
+  repo: https://github.com/seaweedfs/seaweedfs-csi-driver
+  # renovate: datasource=github-tags depName=seaweedfs/seaweedfs-csi-driver
+  version: v1.4.42
+  commit: ac82c6426e503929cddbe5e644cefd09a101419c   # tag must dereference to this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the driver's Go
+  # modules, and SeaweedFS's for weed. UBI packages: rpms.in.yaml.
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "gomod", "path": "_sources/seaweedfs"}]'
+  extraSources:
+    # The FUSE client, weed, built here from SeaweedFS at the commit the
+    # driver's go.mod requires (v0.0.0-20261207200242-7ccf7edddc94) and its
+    # seaweedfs-mount Dockerfile clones: 4.57, the same commit, toolchain
+    # and flags as images/seaweedfs. Built here rather than copied from our
+    # published seaweedfs image: the build then depends on no other image's
+    # release, and a bump of one moves the other in the same pull request.
+    # Keep the commit equal to images/seaweedfs's upstream.commit and to the
+    # driver's go.mod.
+    - path: _sources/seaweedfs
+      repo: https://github.com/seaweedfs/seaweedfs
+      version: "4.57"
+      commit: 7ccf7edddc94ae5a5a86ba8fa34acefbb8a706e1
+      compiledIn: true
+      # No purl or CPE: weed is Go, and both scanners read its module list
+      # from the binary itself.
+
+# Differences from upstream's images, on purpose:
+#   - one image in place of two (chrislusf/seaweedfs-csi-driver and
+#     chrislusf/seaweedfs-mount): the mount service runs this image with
+#     command /seaweedfs-mount. One component to patch and certify; the
+#     paths are upstream's.
+#   - UBI 9 minimal in place of Alpine; fuse3 (fusermount3) in place of
+#     Alpine's fuse 2, and util-linux-core for mount and umount, from UBI's
+#     repositories (rpms.lock.yaml). Their setuid bits are removed: only
+#     root uses them.
+#   - USER 1001 in place of root: the controller runs as an arbitrary UID.
+#     The node plugin and the mount service need root (they bind sockets in
+#     hostPath directories and mount): their containers must set
+#     runAsUser: 0. Upstream's chart does not (its Alpine images are root),
+#     so a deployment of this image with that chart sets it, and the mount
+#     service's command (stacks/seaweedfs-rwx/test.sh shows both).
+#   - -version names the release (driverVersion is set at build time;
+#     upstream sets only the commit).
+#
+# Where each part runs:
+#   controller  restricted pod security: smoke/deploy.sh runs it so, with
+#               the CSI provisioner and liveness probe sidecars.
+#   node, mount privileged, root, hostPath /var/lib/kubelet with Bidirectional
+#               mount propagation, /dev/fuse. Cannot run under restricted pod
+#               security or OpenShift's restricted-v2. Tested by the stack
+#               stacks/seaweedfs-rwx (kind, two nodes), not by the smoke test.
+test:
+  # Start-up test: the image must exit 0 with these arguments.
+  command: ["-version"]
+  # Prints JSON whose driverVersion is the pinned release (rule 22).
+  version:
+    command: ["-version"]
+  # No configuration file: everything is a flag.
+
+# Smoke test: smoke/deploy.sh runs a SeaweedFS filer (weed mini, from this
+# image) and the controller with the external provisioner under restricted
+# pod security; functional/test.sh provisions volumes through them.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # ⚠️ Stakater Cloud's ReadWriteMany volumes (owner, 2026-12-13); the exact product name, SCO or Stakater Cloud, is to be confirmed
