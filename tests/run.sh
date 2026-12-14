@@ -92,7 +92,7 @@ expect_pass "tool pins: the Maven lockfile generator is pinned in tools.env (JDK
   grep -qE '^MAVEN_LOCKFILE_COMMIT=[a-f0-9]{40}$' tools.env
 ml_fixture() { # <dir> <resolved> <checksum>
   mkdir -p "$1/mod"
-  printf '{"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
+  printf '{"metaData":{"config":{"checksumAlgorithm":"SHA-256","checksumMode":"remote"}},"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
 }
 ml_fixture "$TMP/ml-good" https://maven.repository.redhat.com/ga/g/d/1/d-1.jar ab
 expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-good"
@@ -102,6 +102,22 @@ ml_fixture "$TMP/ml-nosum" https://repo.maven.apache.org/maven2/g/d/1/d-1.jar ""
 expect_fail "maven-lockfile check: an empty checksum fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nosum"
 mkdir -p "$TMP/ml-none"
 expect_fail "maven-lockfile check: no lockfile at all fails" "no lockfile.json" scripts/maven-lockfile.sh check "$TMP/ml-none"
+# The reactor's own modules (owner, 2026-12-14): maven-lockfile records them
+# with no checksum, and an unpublished release has no URL for them either.
+# The generator drops them, and nothing else: what they depend on stays in
+# their place, and the same artifact at another version stays.
+ml_reactor() { # <dir>
+  mkdir -p "$1/a" "$1/b"
+  printf '%s\n' '{"groupId":"g","artifactId":"a","version":"1","dependencies":[{"groupId":"c","artifactId":"c","version":"1","checksumAlgorithm":"SHA-256","checksum":"ab","resolved":"https://r/c-1.jar","children":[]}]}' >"$1/a/lockfile.json"
+  printf '%s\n' '{"groupId":"g","artifactId":"b","version":"1","dependencies":[{"groupId":"g","artifactId":"a","version":"1","checksumAlgorithm":"SHA-256","checksum":"","resolved":"","children":[{"groupId":"x","artifactId":"x","version":"1","checksumAlgorithm":"SHA-256","checksum":"ab","resolved":"https://r/x-1.jar","children":[]}]},{"groupId":"g","artifactId":"a","version":"2","checksumAlgorithm":"SHA-256","checksum":"cd","resolved":"https://r/a-2.jar","children":[]}],"mavenPlugins":[]}' >"$1/b/lockfile.json"
+}
+ml_reactor "$TMP/ml-reactor"
+expect_fail "maven-lockfile check: a reactor module without URL or checksum fails as generated" "g:a:1" scripts/maven-lockfile.sh check "$TMP/ml-reactor"
+expect_pass "maven-lockfile reactor: drops the reactor's own modules" scripts/maven-lockfile.sh reactor "$TMP/ml-reactor"
+expect_pass "maven-lockfile reactor: ... and the lockfiles then pass the check" scripts/maven-lockfile.sh check "$TMP/ml-reactor"
+ml_deps() { jq -r '[.dependencies[] | "\(.groupId):\(.artifactId):\(.version)"] | join(" ")' "$1"; }
+expect_pass "maven-lockfile reactor: keeps what the module depended on in its place, the same artifact at another version, and the rest" \
+  test "$(ml_deps "$TMP/ml-reactor/b/lockfile.json") $(ml_deps "$TMP/ml-reactor/a/lockfile.json")" = "x:x:1 g:a:2 c:c:1"
 
 # -------------------------------------------------------------- secrets
 # One Partner Connect API key for every component (ADR-002 rule 5). A
