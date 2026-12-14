@@ -1,13 +1,27 @@
 # D.1 — PostgreSQL for CloudNativePG: Red Hat's image, or our own?
 
-Story: `docs/roadmap.md` D.1 (📝 Draft; the owner approves). Driver: the
+Story: `docs/roadmap.md` D.1 (👍 Approved 2026-12-14 by the owner, SA-10296).
+Driver: the
 owner's question of 2026-12-13 (Jira SA-10296): does our CloudNativePG
 operator work with Red Hat's PostgreSQL container images, across several
 major versions, for all of the operator's features, tested in bats; or must
 the factory build its own PostgreSQL operand image for CNPG?
 
 This doc is the spike's findings first (facts, then test results), then the
-story that follows from them.
+decision and the story that follows from them.
+
+## Decision (owner, 2026-12-14)
+
+- CloudNativePG runs Red Hat's `hi/postgresql`, majors **17 and 18**, pinned
+  by digest. No factory PostgreSQL now.
+- A cluster moves to another major by **logical import** into a new cluster
+  (`bootstrap.initdb.import`); the stack proves it (17 into 18). That is also
+  how SCO leaves the community image and its default 16.
+- In-place major upgrades are a **recorded known gap** (SA-10306): the stack
+  asserts they stop at CNPG's copy of the old installation, and goes red the
+  day they get past it, so Red Hat's fix is noticed.
+- Majors (SA-10307): exactly 17 and 18. Renovate bumps no `hi/postgresql`
+  pin to a new major (`renovate.json`); 19 needs its own decision.
 
 ## Why (one paragraph)
 
@@ -137,7 +151,8 @@ pinned in `tools.env`. Each feature is its own case, in this order:
 13. scale up to four (a new streaming replica with the data) and back to three;
 14. backup: a `Backup` through our plugin to our SeaweedFS completes;
 15. point-in-time recovery: a new cluster restored to a moment between two writes has the first and not the second;
-16. major upgrade in place (CNPG 1.26+, change `imageName`): 17 to 18; for 18 there is no newer major, and the case says so as a skip (shown, never counted as a pass).
+16. logical import (`bootstrap.initdb.import`, microservice, over TLS checked against the source's CA): a new cluster on the next major (17 into 18; on 18, into 18) has every row;
+17. known gap (SA-10306), last because it leaves the cluster mid-upgrade: an in-place major upgrade (CNPG 1.26+, change `imageName`) 17 to 18 stops where CNPG copies the old installation. The case passes while that is so and fails when it is not. For 18 there is no newer major, and the case says so as a skip (shown, never counted as a pass).
 
 Not done here: PostgreSQL pods as an arbitrary UID. On Kubernetes CNPG sets
 the pod's UID itself (`postgresUID`, default 26, which the bootstrap case
@@ -187,8 +202,17 @@ and copies them aside for `pg_upgrade`
 executable file not found in $PATH`. The cluster stays in "Upgrading
 Postgres major version" and the data stays on 17. The image keeps its
 binaries in `/usr/bin` (also `/usr/sbin`) and its libraries in
-`/usr/lib64/pgsql`, the same paths in both majors. ⚠️ Not tried: whether
-`pg_upgrade` would work once `pg_config` is present.
+`/usr/lib64/pgsql`, the same paths in both majors.
+
+**`pg_config` alone would not be enough** (SA-10304). The copy takes the
+whole bindir, and here that is `/usr/bin`, the system's own, which holds
+files UID 26 cannot read: `chfn` and `chsh` (`-rws--x--x`, root) and
+`unix_update` (`-rwx------`, root). Checked 2026-12-14 in
+`hi/postgresql` 17.12 as UID 26: those three are the unreadable files in
+`/usr/bin`. So in-place upgrades need Red Hat to ship `pg_config` and keep
+PostgreSQL's binaries in a directory of their own (as PGDG packages do,
+`/usr/pgsql-<major>/bin`), or CNPG to copy only what `pg_upgrade` needs.
+Recorded as SA-10306; the stack's known-gap case watches it.
 
 Two things found on the way, both fixed in the stack and worth knowing for
 anyone running this pairing:
@@ -218,7 +242,7 @@ What that choice does not give, and what each would cost:
 
 | Gap | Effect | Without a factory image | With a factory image |
 |---|---|---|---|
-| In-place major upgrade (no `pg_config`) | `imageName` 17 -> 18 does not complete | a major moves by logical import into a new cluster (`bootstrap.initdb.import`), which SCO needs anyway to leave the community image (different distribution); ask Red Hat to ship `pg_config` (human step) | `pg_config` in the image |
+| In-place major upgrade (no `pg_config`; `/usr/bin` not readable as UID 26) | `imageName` 17 -> 18 does not complete | a major moves by logical import into a new cluster (`bootstrap.initdb.import`), which SCO needs anyway to leave the community image (different distribution); ask Red Hat for `pg_config` and a bindir of its own (SA-10306, human step) | `pg_config` and PostgreSQL in its own bindir |
 | PostgreSQL 16 or older | not available without a login | SCO moves its default to 17 or 18 (by import, as above) | build 16 too |
 | pgvector, pgaudit, PostGIS | not in the image | nothing asks for them today | build them in (C, plus RPM dependencies for PostGIS) |
 | OpenShift arbitrary UID | `initdb` needs a passwd entry | namespace UID range 999 or 26 (SA-10153) | nss_wrapper or a writable passwd |
@@ -256,7 +280,7 @@ scaling, backup and PITR, major upgrade) against its community images
 EDB and Red Hat do not publish such a suite for `hi/postgresql`. Story E.1
 (`docs/planning/e1-stack-test.md`) for running our images together.
 
-## Design (the story, if approved)
+## Design (approved)
 
 - `stacks/cnpg-redhat-postgres` stays, and runs in CI on every pull request
   that touches its images or `tools.env` (so on every Renovate bump of
@@ -264,9 +288,10 @@ EDB and Red Hat do not publish such a suite for `hi/postgresql`. Story E.1
 - `tools.env` pins one `hi/postgresql` per major Red Hat ships without a
   login (`POSTGRESQL_IMAGE` the newest, `POSTGRESQL_OLDER_MAJOR_IMAGE` the
   one before), and the minor before each (`*_PREVIOUS_IMAGE`) as the start of
-  the minor-update case. `renovate.json` keeps the older major on its major
-  and leaves the previous minors alone. When Red Hat adds a major, it becomes
-  `POSTGRESQL_IMAGE` and the stack's upgrade case moves with it.
+  the minor-update case. `renovate.json` bumps no pin to a new major
+  (SA-10307) and leaves the previous minors alone. A new major is a decision:
+  it becomes `POSTGRESQL_IMAGE`, the older major moves down, and the import
+  and known-gap cases move with them.
 - `approved/images.yaml`: the `postgresql` entry's purpose names SCO's
   CloudNativePG operand, majors 17 and 18; `approved/in-use/sco.yaml` gets
   the operand as its own entry (`ghcr.io/cloudnative-pg/postgresql:16` ->
@@ -283,13 +308,16 @@ EDB and Red Hat do not publish such a suite for `hi/postgresql`. Story E.1
 
 The stack itself is the check: each case above is red until the feature works
 on that major. Its controls show it can fail: no internet, a broken operand,
-a certificate that does not match. `make verify` lints `test.sh`; the stack
+a certificate that does not match. The known-gap case is red the other way
+round: it fails when in-place upgrades start to work. `make verify` lints `test.sh`; the stack
 runs in CI (`images.yaml`, job `stack`) on every pull request that touches
 `stacks/cnpg-redhat-postgres`, any of its three images, or `tools.env`.
 
 ## Human steps and outward-facing actions
 
-- The owner decides the operand for SCO (below) and approves this story.
+- The owner decided the operand and approved this story (2026-12-14).
+- Asking Red Hat to ship `pg_config` and PostgreSQL's binaries in their own
+  directory (SA-10306) is a person's step.
 - The SCO team changes the composition's `imageName` (and its default major);
   that is a change in SCO's repository, made by SCO's team.
 - If a factory PostgreSQL is chosen: its licence (PostgreSQL License) needs
@@ -307,8 +335,8 @@ runs in CI (`images.yaml`, job `stack`) on every pull request that touches
 
 ## Done means
 
-- The stack passes in CI for majors 17 and 18 (every case, the upgrade case
-  for 17), with its run linked here.
+- The stack passes in CI for majors 17 and 18 (every case, the import case
+  included, and the known-gap case holding), with its run linked here.
 - `approved/images.yaml` and `approved/in-use/sco.yaml` updated as above;
   `make verify` green.
 - ⚠️ still open, each a follow-up of its own: OpenShift (P.2-style level 2

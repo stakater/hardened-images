@@ -722,7 +722,7 @@ rest, not pulled from upstream.*
   both scanners and preflight, and replaces upstream's sidecar in the
   plugin's functional test; the fixture pin is removed.
 
-**Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 📝 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; the owner approves; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
+**Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 👍 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; approved by the owner 2026-12-14; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
 *As SCO, which runs every tenant database under our CloudNativePG, I want its
 PostgreSQL pods to run an image that pulls without a Red Hat login, is on
 Red Hat's base and is proven by our tests for every feature we use, so that
@@ -738,13 +738,16 @@ no PostgreSQL comes from a public registry by tag.*
   pass on both majors (bootstrap, TLS, `-rw`/`-ro`, replication, declarative
   role and `Database`, `pg_stat_statements`, minor update, switchover,
   failover, scaling, backup, point-in-time recovery). The in-place major
-  upgrade 17 -> 18 fails: the image ships no `pg_config`, which CNPG's
-  upgrade job needs.
-- **Proposed:** use `hi/postgresql` as SCO's CNPG operand for 17 and 18,
-  pinned by digest; keep the stack in CI so every Red Hat bump is re-proven;
-  move majors (and SCO off the community 16) by logical import; ask Red Hat
-  for `pg_config`. No factory PostgreSQL unless SCO must have 16 without a
-  login, in-place major upgrades, or an extension Red Hat does not ship.
+  upgrade 17 -> 18 fails: CNPG's upgrade job copies the old installation
+  with `pg_config`, which the image does not ship, and copies its whole
+  bindir, `/usr/bin`, which holds files UID 26 cannot read (SA-10304).
+- **Decided (owner, 2026-12-14):** CNPG runs `hi/postgresql` 17 and 18,
+  pinned by digest; no factory PostgreSQL now. Majors move by logical import
+  (`bootstrap.initdb.import`), which the stack tests (17 into 18); SCO leaves
+  the community 16 the same way. In-place major upgrades are a recorded known
+  gap (SA-10306): the stack asserts the failure and goes red when Red Hat's
+  image stops causing it. Exactly majors 17 and 18 (SA-10307): Renovate does
+  not move a pin to a new major; 19 needs its own decision.
 - **Done:** the stack passes in CI for every major Red Hat ships without a
   login; `approved/images.yaml`'s `postgresql` entry names it as SCO's operand
   for those majors; `approved/in-use/sco.yaml` records the decision for the
