@@ -650,6 +650,38 @@ the UI stage has already built from the committed file. The alternative,
 prefetching the extension and its dependencies, would need maven-lockfile to
 record core extensions and Hermeto to fetch them.
 
+### Second lockfile run (2026-12-14): stopped at `asm-bom`
+
+Run 49162857167's successor, 49271963631
+(https://github.com/stakater/hardened-images/actions/runs/49271963631), on
+the branch at `c56cfed`:
+- Maven `BUILD SUCCESS` in 1 h 42 min (generation 6,168 s), with no
+  throttling.
+- 49 lockfiles, 97 MB after the reactor filter (49 GAVs dropped).
+- 1,960 distinct URLs: 1,089 from Red Hat's GA repository, 871 from Central;
+  725 are `redhat-` versions.
+- **One entry is still empty, `org.ow2.asm:asm-bom:9.5.0.redhat-00003`**, a
+  BOM that Red Hat's `h2:2.4.240.redhat-00001` imports. So the check refused
+  the set and **nothing was pushed**: there is no digest to pin yet.
+
+Cause: a maven-lockfile 5.19.2 bug, deterministic.
+`BomResolver.mavenProjectToBom` resolves a BOM through the project artifact,
+whose type is the BOM's packaging. asm-bom's POM declares none (neither Red
+Hat's nor ASM's 9.5), so Maven defaults it to `jar`, and maven-lockfile asks
+for a `.jar` that does not exist. The POM itself is on Red Hat's GA.
+
+Options (owner):
+1. A patched maven-lockfile, built from source at the pinned tag with the
+   one-line fix and offered upstream (as decision 12 does for Hermeto).
+2. The generator fills in an empty BOM entry's URL and checksum from the
+   `.pom` it fetches (a write into a generated lockfile).
+3. Wait for an upstream fix. Issue drafted.
+
+While the package stays private: PR builds log in to GHCR only when they
+stage, so a PR build of `keycloak` could not fetch the lockfile image and
+would fail at the prefetch. Publishing runs log in first and would read it
+with the repository's token. ⚠️ Not tried.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:
