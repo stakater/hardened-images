@@ -21,11 +21,31 @@ upstream:
   license: Apache-2.0
 
 build:
-  # Hermeto prefetch input (ADR-003). The UI's pnpm packages (js/pnpm-lock.yaml)
-  # and pnpm itself from our own lockfile (_tools/pnpm, patch 0002). The Maven
-  # artifacts (x-maven, one entry per module lockfile) are added with the
-  # lockfile patches written by .github/workflows/maven-lockfile.yaml.
-  prefetch: '[{"type": "pnpm", "path": "js"}, {"type": "npm", "path": "_tools/pnpm"}]'
+  # Hermeto prefetch input (ADR-003). The UI's pnpm packages (js/pnpm-lock.yaml),
+  # pnpm itself from our own lockfile (_tools/pnpm, patch 0002), and the Kiota
+  # binary by checksum (_tools/kiota, patch 0003; the exception in downloads).
+  # The Maven artifacts (x-maven, one entry per module) are added by
+  # scripts/prefetch.sh from the lockfile image in maven.lockfiles.
+  prefetch: '[{"type": "pnpm", "path": "js"}, {"type": "npm", "path": "_tools/pnpm"}, {"type": "generic", "path": "_tools/kiota"}]'
+  # A download the build may make only by recorded exception (ADR-003
+  # decision 16 f; check-image rule 28): fetched by Hermeto's generic fetcher
+  # with this checksum, never by the build itself.
+  downloads:
+    - url: https://github.com/microsoft/kiota/releases/download/v1.32.4/linux-x64.zip
+      sha256: a7748967fa17a0f8d5fa092891e190240663eb4d2b7cb132af4ab45eedcda92a
+      checksumSource: >-
+        computed from the release asset on 2026-12-14, and equal to the digest
+        GitHub publishes for it (API: releases/tags/v1.32.4, asset digest)
+      reason: >-
+        js/libs/keycloak-admin-client's generate:openapi runs Microsoft's Kiota
+        (MIT), a native binary that @kiota-community/kiota-gen downloads from
+        GitHub at build time. Upstream names it by version only
+        (KIOTA_VERSION v1.32.4) and gitignores the generated code, so every
+        build needs it. Build-only: it generates TypeScript, and is not shipped.
+      decidedBy: owner
+      decided: 2026-12-14
+      review: 2027-06-13   # at most 6 months; check-image fails after it
+      upstream: none yet; a request to Keycloak to pin Kiota's checksum is drafted (planning doc)
   # The modules and flags of upstream's server build (docs/building.md), used
   # by scripts/maven-lockfile.sh and by the Containerfile.
   maven:
@@ -54,6 +74,15 @@ deviations:
       prefetches it, and the build checks the tarball against the sha512 that
       js/package.json packageManager pins (ADR-003 decision 11).
     upstreamPR: none; upstream pins pnpm's checksum already, and the lockfile only lets an offline build install it
+
+  - patch: patches/0003-add-kiota-download-lock.patch
+    kind: lockfile
+    reason: >-
+      Adds _tools/kiota/artifacts.lock.yaml, naming only the Kiota binary in
+      build.downloads with its sha256, so Hermeto's generic fetcher prefetches
+      it and the build points kiota-gen at it (KIOTA_BINARY) instead of letting
+      it download.
+    upstreamPR: none; see build.downloads
 
 # Differences from upstream's image, on purpose:
 #   - Built from source here; upstream's image re-layers its release tarball.

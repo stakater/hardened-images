@@ -601,6 +601,33 @@ Licences: the Red Hat-built artifacts are Red Hat's builds of the same
 open-source projects, under their upstream licences. ⚠️ Not read per
 artifact.
 
+### The owner's decisions of 2026-12-14, and what was built
+
+1. **Empty lockfile URLs:** the generator drops the reactor's own modules
+   (`scripts/maven-lockfile.sh reactor`). Their GAVs come from the lockfiles,
+   and what each module depended on stays in its place. On the first run's
+   lockfiles this leaves one empty entry, `asm-bom`, and 93 MB. A second run
+   decides whether `asm-bom` was a one-off; if not, the work stops there. A
+   request to maven-lockfile upstream is drafted (in the PR).
+2. **Kiota:** one recorded exception, `build.downloads` in `image.yaml`
+   (ADR-003 decision 16 f, `check-image.sh` rule 28). Details:
+   - sha256 `a7748967…a92a`, computed from the release asset on 2026-12-14
+     and equal to GitHub's published asset digest;
+   - prefetched by Hermeto's `generic` fetcher (patch 0003), checked again in
+     the Containerfile, and given to `kiota-gen` as `KIOTA_BINARY`;
+   - it needs `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`: without ICU it
+     aborts (seen in UBI 9, 2026-12-14);
+   - review date 2027-06-13;
+   - a request to Keycloak to pin the checksum is drafted (in the PR).
+3. **Lockfiles not in git:** one OCI image, `ghcr.io/stakater/lockfiles/keycloak:<version>-<run id>`.
+   - It is pushed once by the workflow (PR #427, which the owner merges first;
+     `packages: write` on that job only).
+   - It is pinned by digest in `build.maven.lockfiles` (rule 29).
+   - `scripts/prefetch.sh` fetches it by digest, `maven-lockfile.sh unpack`
+     checks and places it, and the `x-maven` entries are made from it.
+   - The package must be public so PR builds can fetch it without a login
+     (owner's step).
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:

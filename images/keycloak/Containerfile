@@ -39,6 +39,25 @@ RUN pm=$(node -p "require('/src/js/package.json').packageManager") && \
     npm ci --offline --ignore-scripts --no-audit --no-fund && \
     test "$(node -p "require('./node_modules/pnpm/package.json').version")" = "$ver"
 ENV PATH=/src/_tools/pnpm/node_modules/.bin:$PATH
+# Kiota, the code generator js/libs/keycloak-admin-client runs (build only,
+# not shipped): Hermeto fetched it by the checksum in image.yaml
+# build.downloads (ADR-003 decision 16 f). Checked again here, unpacked, and
+# given to kiota-gen as KIOTA_BINARY, so it downloads nothing. The version
+# must be the one upstream asks for (KIOTA_VERSION).
+# Kiota is a .NET program: without ICU it aborts at start (seen in UBI 9,
+# 2026-12-14), so it runs in .NET's invariant globalization mode, the same
+# wherever it runs.
+ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+ARG KIOTA_SHA256=a7748967fa17a0f8d5fa092891e190240663eb4d2b7cb132af4ab45eedcda92a
+RUN echo "${KIOTA_SHA256}  /tmp/hermeto-output/deps/generic/kiota-v1.32.4-linux-x64.zip" | sha256sum -c - && \
+    mkdir -p /opt/kiota && \
+    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+      /tmp/hermeto-output/deps/generic/kiota-v1.32.4-linux-x64.zip /opt/kiota && \
+    chmod 0755 /opt/kiota/kiota && \
+    want=$(node -p "require('/src/js/libs/keycloak-admin-client/package.json').wireit['generate:openapi'].env.KIOTA_VERSION") && \
+    test "$want" = v1.32.4 && \
+    /opt/kiota/kiota --version | grep -q "^${want#v}"
+ENV KIOTA_BINARY=/opt/kiota/kiota
 WORKDIR /src/js
 # Upstream's two commands (js/pom.xml), offline. Vite and rollup write into
 # each module's target/classes, which Maven's jars pick up.

@@ -161,6 +161,7 @@ allowed() {
   case "$(basename "$1")" in
     go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json | Cargo.lock) return 0 ;;
     lockfile.json) return 0 ;; # maven-lockfile's file: a Maven lockfile of our own (story L.3)
+    artifacts.lock.yaml) return 0 ;; # Hermeto's generic lock: only downloads image.yaml lists (rule 28)
     pom.xml) return 0 ;;       # what may change in it is checked by pom_check
     *) return 1 ;;
   esac

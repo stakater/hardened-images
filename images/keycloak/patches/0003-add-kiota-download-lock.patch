@@ -1,0 +1,17 @@
+diff --git a/_tools/kiota/artifacts.lock.yaml b/_tools/kiota/artifacts.lock.yaml
+new file mode 100644
+index 0000000..94c12cb
+--- /dev/null
++++ b/_tools/kiota/artifacts.lock.yaml
+@@ -0,0 +1,11 @@
++---
++# Added by Stakater's image factory (ADR-003 decision 16 f, a recorded
++# exception): the Kiota binary that js/libs/keycloak-admin-client's
++# generate:openapi would download at build time (KIOTA_VERSION v1.32.4), for
++# Hermeto's generic fetcher to prefetch by checksum. Not part of Keycloak.
++metadata:
++  version: "1.0"
++artifacts:
++  - download_url: "https://github.com/microsoft/kiota/releases/download/v1.32.4/linux-x64.zip"
++    checksum: "sha256:a7748967fa17a0f8d5fa092891e190240663eb4d2b7cb132af4ab45eedcda92a"
++    filename: "kiota-v1.32.4-linux-x64.zip"

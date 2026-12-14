@@ -3,6 +3,7 @@
 #   scripts/maven-lockfile.sh images/<name> <out-dir>
 #   scripts/maven-lockfile.sh check <dir>
 #   scripts/maven-lockfile.sh reactor <dir>
+#   scripts/maven-lockfile.sh unpack <lockfiles.tar> <source-dir>
 #
 # The first form fetches the image's source at its pinned commit with its
 # patches (scripts/fetch-source.sh) and runs chains-project/maven-lockfile
@@ -34,8 +35,14 @@
 # come from the reactor anyway, never from a repository (invariant 1). The
 # list comes from the lockfiles, never by hand.
 #
-# Uses the network: run by .github/workflows/maven-lockfile.yaml, never in a
-# build. The tool is the Central release of MAVEN_LOCKFILE_VERSION (a
+# The unpack form is scripts/prefetch.sh's, after it fetched the lockfile
+# image by digest: the tar may hold only lockfile.json files and
+# PROVENANCE.json, as plain files at relative paths; every lockfile must pass
+# the check; each goes into a module of <source-dir> that has a pom.xml and
+# no lockfile.json yet. It prints those modules, one per line.
+#
+# The first form uses the network: run by
+# .github/workflows/maven-lockfile.yaml, never in a build. The tool is the Central release of MAVEN_LOCKFILE_VERSION (a
 # release on Central cannot be replaced); its tag must still point at
 # MAVEN_LOCKFILE_COMMIT. Maven and the JDK are MAVEN_IMAGE's.
 set -euo pipefail
@@ -92,6 +99,31 @@ reactor() {
   echo "maven-lockfile: dropped the reactor's own modules ($(jq 'length' <<<"$gavs") GAVs) from its lockfiles" >&2
 }
 
+unpack() {
+  local tar=$1 src=$2 t names bad m
+  t=$(mktemp -d)
+  names=$(tar -tf "$tar") || die "$tar is not a tar archive"
+  bad=$(printf '%s\n' "$names" | sed 's|^\./||' | grep -vE '^$|/$|^PROVENANCE\.json$|^([A-Za-z0-9._-]+/)*lockfile\.json$' || true)
+  bad="$bad$(printf '%s\n' "$names" | grep -E '(^|/)\.\.(/|$)|^/' || true)"
+  [ -z "$bad" ] || die "the lockfile image holds more than lockfiles: $(printf '%s ' "$bad")"
+  bad=$(tar -tvf "$tar" | grep -vE '^[-d]' || true)
+  [ -z "$bad" ] || die "the lockfile image holds something other than plain files: $bad"
+  tar -xf "$tar" -C "$t" || die "could not unpack $tar"
+  check "$t"
+  while IFS= read -r m; do
+    [ -f "$src/$m/pom.xml" ] || die "a lockfile for $m, but the source has no module $m (no $m/pom.xml)"
+    [ ! -e "$src/$m/lockfile.json" ] || die "the source already has $m/lockfile.json"
+    cp "$t/$m/lockfile.json" "$src/$m/lockfile.json"
+    echo "$m"
+  done < <(cd "$t" && find . -name lockfile.json | sed 's|^\./||; s|/\{0,1\}lockfile\.json$||; s|^$|.|' | LC_ALL=C sort)
+  [ ! -f "$t/PROVENANCE.json" ] || echo "maven-lockfile: provenance: $(jq -c . "$t/PROVENANCE.json")" >&2
+  rm -rf "$t"
+}
+
+if [ "${1:-}" = unpack ]; then
+  unpack "${2:?usage: maven-lockfile.sh unpack <lockfiles.tar> <source-dir>}" "${3:?usage: maven-lockfile.sh unpack <lockfiles.tar> <source-dir>}"
+  exit 0
+fi
 if [ "${1:-}" = reactor ]; then
   reactor "${2:?usage: maven-lockfile.sh reactor <dir>}"
   exit 0

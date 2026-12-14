@@ -78,8 +78,9 @@ if [ -z "$prefetch" ]; then
   err 6 "build.prefetch must be set"
 elif ! printf '%s' "$prefetch" | jq -e 'type == "object" or type == "array"' >/dev/null 2>&1; then
   err 6 "build.prefetch must be a JSON object or array, got '$prefetch'"
-elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")] | length > 0' >/dev/null; then
-  err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4)"
+elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")] | length > 0' >/dev/null &&
+  ! printf '%s' "$JSON" | jq -e '(.build.downloads // []) | length > 0' >/dev/null; then
+  err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4), unless each download is a recorded exception in build.downloads (rule 28)"
 elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
   ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null; then
   # Story L.2: '[]' is for an image whose every input is a pinned source.
@@ -425,6 +426,63 @@ if printf '%s' "$JSON" | jq -e '.test.badConfig != null' >/dev/null; then
     err 23 "test.badConfig.command must be a non-empty list of arguments that give the image a configuration that cannot work"
   [ -n "$(get .test.badConfig.message)" ] ||
     err 23 "test.badConfig.message must be set: what the image must say (an extended regular expression) when it refuses that configuration"
+fi
+
+# rule 28: a download the build needs, only by recorded exception (ADR-003
+# decision 16 f). Each entry of build.downloads names an https URL and its
+# sha256, why, who decided and when, and a review date at most 6 months
+# (183 days) after the decision; the rule fails after that date (NOW, epoch
+# seconds, overrides today for tests). Hermeto's generic fetcher takes it
+# from a lock of our own (artifacts.lock.yaml, in a kind: lockfile patch),
+# which may name only recorded URLs, each with its recorded sha256; and the
+# Containerfile checks the file again with sha256sum.
+dl_locks=$(cat "$DIR"/patches/*.patch 2>/dev/null | grep -E '^\+ *(- )?download_url:' | sed -E 's/.*download_url: *"?([^" ]+)"?.*/\1/' || true)
+while IFS= read -r dl; do
+  [ -n "$dl" ] || continue
+  dd() { printf '%s' "$dl" | jq -r "$1 // \"\""; }
+  url=$(dd .url) sum=$(dd .sha256)
+  [[ "$url" =~ ^https://[^[:space:]]+$ ]] || err 28 "build.downloads: url must be an https URL, got '$url'"
+  [[ "$sum" =~ ^[a-f0-9]{64}$ ]] || err 28 "build.downloads $url: sha256 must be 64 hex characters, got '$sum'"
+  for f in reason decidedBy; do [ -n "$(dd ".$f")" ] || err 28 "build.downloads $url: needs $f"; done
+  state=$(jq -rn --arg d "$(dd .decided)" --arg r "$(dd .review)" --argjson now "${NOW:-$(date +%s)}" '
+    (try (($d + "T00:00:00Z") | fromdateiso8601) catch null) as $dec
+    | (try (($r + "T23:59:59Z") | fromdateiso8601) catch null) as $rev
+    | if $dec == null or $rev == null then "dates"
+      elif $rev - $dec > 183 * 86400 then "far"
+      elif $now > $rev then "past" else "ok" end')
+  case "$state" in
+    dates) err 28 "build.downloads $url: needs decided and review, dates (YYYY-MM-DD)" ;;
+    far) err 28 "build.downloads $url: review $(dd .review) is more than 6 months after decided $(dd .decided)" ;;
+    past) err 28 "build.downloads $url: its review date $(dd .review) has passed; review the exception (ADR-003 decision 16 f)" ;;
+  esac
+  printf '%s\n' "$dl_locks" | grep -qxF "$url" ||
+    err 28 "build.downloads $url: no artifacts.lock.yaml in a kind: lockfile patch names it"
+  cat "$DIR"/patches/*.patch 2>/dev/null | grep -A3 -F "download_url: \"$url\"" | grep -qF "checksum: \"sha256:$sum\"" ||
+    err 28 "build.downloads $url: the lock must give it checksum sha256:$sum, the recorded sha256"
+  grep -v '^[[:space:]]*#' "$CF" | grep -F 'hermeto-output/deps/generic/' | grep -qF sha256sum ||
+    err 28 "build.downloads $url: the Containerfile must check the prefetched file with sha256sum (a line with sha256sum and hermeto-output/deps/generic/)"
+done <<EOF2
+$(printf '%s' "$JSON" | jq -c '(.build.downloads // [])[]')
+EOF2
+recorded=$(printf '%s' "$JSON" | jq -r '(.build.downloads // [])[].url')
+while IFS= read -r u; do
+  [ -n "$u" ] || continue
+  printf '%s\n' "$recorded" | grep -qxF "$u" || err 28 "a lock downloads $u, which build.downloads does not record"
+done <<<"$dl_locks"
+
+# rule 29: a Maven image (ADR-003 decision 16 c). Its lockfiles are one OCI
+# image, pinned by digest in build.maven.lockfiles; scripts/prefetch.sh makes
+# the x-maven entries from it, so build.prefetch never lists one by hand. The
+# build never runs Maven's wrapper (./mvnw downloads Maven).
+m_locks=$(get .build.maven.lockfiles)
+if [ -n "$m_locks" ] && ! [[ "$m_locks" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+  err 29 "build.maven.lockfiles must be the lockfile image by digest, <repository>@sha256:<64 hex>, got '$m_locks'"
+fi
+if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "x-maven")] | length > 0' >/dev/null 2>&1; then
+  err 29 "build.prefetch lists x-maven by hand; scripts/prefetch.sh adds one per lockfile of build.maven.lockfiles"
+fi
+if grep -v '^[[:space:]]*#' "$CF" | grep -qE '(^|[^[:alnum:]_])\./mvnw'; then
+  err 29 "the Containerfile runs ./mvnw, which downloads Maven; use the toolchain image's mvn"
 fi
 
 # rule 24: a build tool from a lockfile of our own (ADR-003 decision 11). A

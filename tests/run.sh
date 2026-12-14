@@ -118,6 +118,32 @@ expect_pass "maven-lockfile reactor: ... and the lockfiles then pass the check" 
 ml_deps() { jq -r '[.dependencies[] | "\(.groupId):\(.artifactId):\(.version)"] | join(" ")' "$1"; }
 expect_pass "maven-lockfile reactor: keeps what the module depended on in its place, the same artifact at another version, and the rest" \
   test "$(ml_deps "$TMP/ml-reactor/b/lockfile.json") $(ml_deps "$TMP/ml-reactor/a/lockfile.json")" = "x:x:1 g:a:2 c:c:1"
+# unpack (prefetch.sh, after fetching the lockfile image by digest): only
+# lockfile.json files and PROVENANCE.json, at relative paths, every artifact
+# with a URL and a checksum, each into a module of the source that has a
+# pom.xml and no lockfile.json yet. Prints the modules, one per line.
+ml_tar() { # <name> <files...>: a tar of the given files under $TMP/ml-tar/<name>/in
+  local d="$TMP/ml-tar/$1"
+  shift
+  (cd "$d/in" && tar -cf "$d/l.tar" "$@")
+  echo "$d/l.tar"
+}
+ml_src() { mkdir -p "$1/mod/a" && : >"$1/pom.xml" && : >"$1/mod/a/pom.xml"; }
+for c in good extra dotdot nopom; do mkdir -p "$TMP/ml-tar/$c/in/mod/a"; cp "$TMP/ml-good/mod/lockfile.json" "$TMP/ml-tar/$c/in/mod/a/lockfile.json"; echo '{}' >"$TMP/ml-tar/$c/in/PROVENANCE.json"; done
+ml_src "$TMP/ml-src-good"
+expect_pass "maven-lockfile unpack: lockfiles into their modules, which it lists" \
+  test "$(scripts/maven-lockfile.sh unpack "$(ml_tar good PROVENANCE.json mod/a/lockfile.json)" "$TMP/ml-src-good")" = mod/a
+expect_pass "maven-lockfile unpack: the lockfile is in place" test -s "$TMP/ml-src-good/mod/a/lockfile.json"
+echo 'echo pwned' >"$TMP/ml-tar/extra/in/mod/a/build.sh"
+ml_src "$TMP/ml-src-extra"
+expect_fail "maven-lockfile unpack: any other file fails" "build.sh" scripts/maven-lockfile.sh unpack "$(ml_tar extra mod/a/lockfile.json mod/a/build.sh)" "$TMP/ml-src-extra"
+ml_src "$TMP/ml-src-nopom" && rm "$TMP/ml-src-nopom/mod/a/pom.xml"
+expect_fail "maven-lockfile unpack: a lockfile for a module the source does not have fails" "mod/a" scripts/maven-lockfile.sh unpack "$(ml_tar nopom mod/a/lockfile.json)" "$TMP/ml-src-nopom"
+ml_src "$TMP/ml-src-twice" && echo '{}' >"$TMP/ml-src-twice/mod/a/lockfile.json"
+expect_fail "maven-lockfile unpack: a lockfile the source already has fails" "already" scripts/maven-lockfile.sh unpack "$(ml_tar good mod/a/lockfile.json)" "$TMP/ml-src-twice"
+cp "$TMP/ml-nourl/mod/lockfile.json" "$TMP/ml-tar/dotdot/in/mod/a/lockfile.json"
+ml_src "$TMP/ml-src-nourl"
+expect_fail "maven-lockfile unpack: a lockfile with an empty URL fails" "g:d:1" scripts/maven-lockfile.sh unpack "$(ml_tar dotdot mod/a/lockfile.json)" "$TMP/ml-src-nourl"
 
 # -------------------------------------------------------------- secrets
 # One Partner Connect API key for every component (ADR-002 rule 5). A
@@ -1217,6 +1243,73 @@ expect_fail "check-image: an alignment deviation without alignedTo fails rule 12
 dir=$(align_yaml align-not-redhat '    alignedTo: org.keycloak:keycloak-parent:26.6.9
 ')
 expect_fail "check-image: an alignment deviation whose alignedTo is not a Red Hat build fails rule 12" "rule 12:.*alignedTo" scripts/check-image.sh "$dir"
+
+# rule 28 (ADR-003 decision 16 f): a download the build needs, only by
+# recorded exception. Hermeto's generic fetcher takes it from a lock of our
+# own, by the sha256 image.yaml records, with a reason, who decided, when, and
+# a review date at most 6 months later; after that date the rule fails. The
+# Containerfile checks the file again. (NOW is RULE_NOW, 2026-12-01.)
+DL_URL=https://example.com/tool/v1/tool.zip
+DL_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+dl_yaml() { # <case> <downloads entry lines> [lock url] [lock sha] [Containerfile line]
+  local dir
+  dir=$(mutate "$1" image.yaml "s#\"type\": \"gomod\", \"path\": \".\"}#\"type\": \"gomod\", \"path\": \".\"}, {\"type\": \"generic\", \"path\": \"_tools/dl\"}]#; s#prefetch: '{#prefetch: '[{#")
+  mkdir -p "$dir/patches"
+  printf '+++ b/_tools/dl/artifacts.lock.yaml\n+  - download_url: "%s"\n+    checksum: "sha256:%s"\n' "${3:-$DL_URL}" "${4:-$DL_SHA}" >"$dir/patches/0001-dl.patch"
+  printf 'deviations:\n  - patch: patches/0001-dl.patch\n    kind: lockfile\n    reason: the lock of a recorded download\n' >>"$dir/image.yaml"
+  printf '%s\n' "$2" >"$dir/downloads.yaml"
+  sed -e "/^  prefetch:/r $dir/downloads.yaml" "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml" && rm -f "$dir/downloads.yaml"
+  printf '%s\n' "${5-RUN echo \"$DL_SHA  /tmp/hermeto-output/deps/generic/tool.zip\" | sha256sum -c -}" >>"$dir/Containerfile"
+  echo "$dir"
+}
+DL_GOOD="  downloads:
+    - url: $DL_URL
+      sha256: $DL_SHA
+      reason: upstream's build downloads this tool by version
+      decidedBy: owner
+      decided: 2026-11-20
+      review: 2027-05-01
+"
+dir=$(dl_yaml dl-good "$DL_GOOD")
+expect_pass "check-image: a generic download recorded in build.downloads, locked and checked, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-none "")
+expect_fail "check-image: a generic download not recorded in build.downloads fails" "rule (6|28):.*downloads" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-far "$(printf '%s' "$DL_GOOD" | sed 's/review: 2027-05-01/review: 2027-07-01/')")
+expect_fail "check-image: a review date more than 6 months after the decision fails rule 28" "rule 28:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-past "$(printf '%s' "$DL_GOOD" | sed 's/decided: 2026-11-20/decided: 2026-05-20/; s/review: 2027-05-01/review: 2026-11-19/')")
+expect_fail "check-image: a download past its review date fails rule 28" "rule 28:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-noreason "$(printf '%s' "$DL_GOOD" | sed '/reason:/d')")
+expect_fail "check-image: a download without a reason fails rule 28" "rule 28:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-othersum "$DL_GOOD" "$DL_URL" fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210)
+expect_fail "check-image: a lock whose checksum is not the recorded one fails rule 28" "rule 28:.*sha256" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-otherurl "$DL_GOOD" https://example.com/other.zip)
+expect_fail "check-image: a lock naming a URL not recorded fails rule 28" "rule 28:.*other.zip" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-unchecked "$DL_GOOD" "" "" "# no check")
+expect_fail "check-image: a download the Containerfile never checks fails rule 28" "rule 28:.*Containerfile" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
+# rule 29 (ADR-003 decision 16 c): a Maven image's lockfiles are one OCI image
+# pinned by digest (build.maven.lockfiles), which prefetch.sh turns into the
+# x-maven entries; nobody writes those by hand, and the build never runs
+# Maven's wrapper (it downloads Maven).
+mvn_yaml() { # <case> <build.maven lines> [prefetch sed] [Containerfile line]
+  local dir
+  dir=$(mutate "$1" image.yaml "${3:-s/^consumers: \[\]/consumers: []/}")
+  printf '%s\n' "$2" >"$dir/maven.yaml"
+  sed -e "/^  prefetch:/r $dir/maven.yaml" "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml" && rm -f "$dir/maven.yaml"
+  [ -z "${4:-}" ] || printf '%s\n' "$4" >>"$dir/Containerfile"
+  echo "$dir"
+}
+MVN_OK='  maven:
+    args: ["-pl", "server", "-am"]
+    lockfiles: ghcr.io/stakater/lockfiles/img@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+dir=$(mvn_yaml mvn-good "$MVN_OK")
+expect_pass "check-image: Maven lockfiles pinned by digest pass rule 29" scripts/check-image.sh "$dir"
+dir=$(mvn_yaml mvn-tag "$(printf '%s' "$MVN_OK" | sed 's/@sha256:.*/:26.6.9-1/')")
+expect_fail "check-image: Maven lockfiles by tag fail rule 29" "rule 29:.*digest" scripts/check-image.sh "$dir"
+dir=$(mvn_yaml mvn-byhand "$MVN_OK" 's/"type": "gomod", "path": "."}/"type": "x-maven", "path": "server"}/')
+expect_fail "check-image: an x-maven entry written by hand fails rule 29" "rule 29:.*x-maven" scripts/check-image.sh "$dir"
+dir=$(mvn_yaml mvn-wrapper "$MVN_OK" "" 'RUN ./mvnw -B install')
+expect_fail "check-image: a Containerfile running ./mvnw fails rule 29" "rule 29:.*mvnw" scripts/check-image.sh "$dir"
 
 # rule 24 (ADR-003 decision 11): a lockfile of our own for a build tool that
 # upstream fetches at build time. It must say where upstream pins the tool's
