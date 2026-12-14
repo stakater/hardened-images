@@ -40,7 +40,7 @@ sink_state() {
   echo "# the objects in the bucket:"
   kubectl -n "$NS" exec "$NAME-s3" -- find /data/audit -type f | sed 's/^/#   /'
   echo "# Vector's log:"
-  kubectl -n "$NS" logs "$NAME" --tail=400 | sed 's/^/#   /'
+  kubectl -n "$NS" logs "$NAME" --tail=60 | sed 's/^/#   /'
 }
 
 @test "control: the bucket holds nothing of this run before events are sent" {
@@ -57,8 +57,8 @@ sink_state() {
     printf '{"run":"%s","id":4,"level":"debug","user":"dave","verb":"list"}\n' "$RUN"
     printf '{"run":"%s","id":5,"level":"info","user":"erin","verb":"update"}\n' "$RUN"
   } >"$BATS_FILE_TMPDIR/events.ndjson"
-  # With acknowledgements on, the answer comes once the events are in the
-  # sink's buffer.
+  # With acknowledgements on and the sink's memory buffer (smoke/deploy.sh),
+  # the answer comes once the S3 store has the events.
   run send "$BATS_FILE_TMPDIR/events.ndjson"
   assert_success
 }
