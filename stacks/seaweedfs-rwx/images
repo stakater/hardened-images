@@ -1,0 +1,4 @@
+# ReadWriteMany volumes (story W.1, spike SA-10303): our SeaweedFS stores the
+# data, our SeaweedFS CSI driver provisions and mounts it with FUSE.
+seaweedfs
+seaweedfs-csi-driver

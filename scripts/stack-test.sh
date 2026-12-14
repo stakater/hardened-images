@@ -6,6 +6,8 @@
 # A stack directory holds:
 #   images    one image name per line (a directory under images/); # comments
 #   test.sh   executable; deploys the images together and exits 0 if they work
+#   kind.yaml optional: the kind cluster's configuration, for a stack that
+#             needs more than one node (stacks/seaweedfs-rwx)
 #
 # Each image's own smoke test runs it next to upstream's builds of its peers.
 # That cannot show that OUR builds work with each other; this does (story E.1).
@@ -77,7 +79,9 @@ if [ -z "${STACK_NO_CLUSTER:-}" ]; then
   }
   trap cleanup EXIT
   kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
-  kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s >&2
+  config=()
+  [ -f "$DIR/kind.yaml" ] && config=(--config "$DIR/kind.yaml")
+  kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" ${config[@]+"${config[@]}"} --wait 120s >&2
   kind load docker-image "${refs[@]}" --name "$CLUSTER" >&2
 fi
 

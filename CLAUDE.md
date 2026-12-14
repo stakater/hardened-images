@@ -244,7 +244,7 @@ images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.l
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
-stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
+stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other (kind.yaml: more than one node)
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>

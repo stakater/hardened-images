@@ -1,0 +1,7 @@
+# Two nodes, so that the two pods sharing a ReadWriteMany volume run on
+# different nodes, each through its own FUSE mount (scripts/stack-test.sh).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
