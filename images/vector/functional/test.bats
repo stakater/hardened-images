@@ -32,6 +32,16 @@ send() { # <file of newline-delimited JSON>: POST to Vector's http_server source
   kubectl create --raw "/api/v1/namespaces/$NS/pods/$NAME:8080/proxy/" -f "$1"
 }
 metrics() { kubectl get --raw "/api/v1/namespaces/$NS/pods/$NAME:9598/proxy/metrics"; }
+# Where the events are, for a failure message: the S3 sink's counters, the
+# objects in the bucket, and what Vector logged.
+sink_state() {
+  echo "# the S3 sink's counters:"
+  metrics | grep 'component_id="audit_s3"' | grep -E '^vector_(buffer_(events|received_events_total|sent_events_total)|component_(received|sent)_events_total|component_errors_total|component_discarded_events_total)' | sed 's/^/#   /'
+  echo "# the objects in the bucket:"
+  kubectl -n "$NS" exec "$NAME-s3" -- find /data/audit -type f | sed 's/^/#   /'
+  echo "# Vector's log:"
+  kubectl -n "$NS" logs "$NAME" --tail=60 | sed 's/^/#   /'
+}
 
 @test "control: the bucket holds nothing of this run before events are sent" {
   run count
@@ -47,8 +57,8 @@ metrics() { kubectl get --raw "/api/v1/namespaces/$NS/pods/$NAME:9598/proxy/metr
     printf '{"run":"%s","id":4,"level":"debug","user":"dave","verb":"list"}\n' "$RUN"
     printf '{"run":"%s","id":5,"level":"info","user":"erin","verb":"update"}\n' "$RUN"
   } >"$BATS_FILE_TMPDIR/events.ndjson"
-  # With acknowledgements on, the answer comes once the events are in the
-  # sink's buffer.
+  # With acknowledgements on and the sink's memory buffer (smoke/deploy.sh),
+  # the answer comes once the S3 store has the events.
   run send "$BATS_FILE_TMPDIR/events.ndjson"
   assert_success
 }
@@ -60,6 +70,7 @@ metrics() { kubectl get --raw "/api/v1/namespaces/$NS/pods/$NAME:9598/proxy/metr
     [ "$n" -ge 3 ] && break
     sleep 2
   done
+  [ "$n" -ge 3 ] || sink_state
   run delivered
   assert_success
   # ids 1, 3 and 5, each with the field the remap adds and the user it upper-cased.
