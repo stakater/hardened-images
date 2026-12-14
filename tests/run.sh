@@ -92,7 +92,7 @@ expect_pass "tool pins: the Maven lockfile generator is pinned in tools.env (JDK
   grep -qE '^MAVEN_LOCKFILE_COMMIT=[a-f0-9]{40}$' tools.env
 ml_fixture() { # <dir> <resolved> <checksum>
   mkdir -p "$1/mod"
-  printf '{"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
+  printf '{"metaData":{"config":{"checksumAlgorithm":"SHA-256","checksumMode":"remote"}},"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
 }
 ml_fixture "$TMP/ml-good" https://maven.repository.redhat.com/ga/g/d/1/d-1.jar ab
 expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-good"

@@ -36,9 +36,10 @@ check() {
   local f bad n=0
   while IFS= read -r f; do
     n=$((n + 1))
-    # Every artifact entry (it has a checksumAlgorithm) except the module's
-    # own POM (it has a relativePath) must name a URL and a checksum.
-    bad=$(jq -r '[.. | objects | select(has("checksumAlgorithm") and (has("relativePath") | not))
+    # Every artifact entry (coordinates and a checksumAlgorithm) except the
+    # module's own POM (it has a relativePath) must name a URL and a checksum.
+    # metaData.config has a checksumAlgorithm too, and no coordinates.
+    bad=$(jq -r '[.. | objects | select(has("groupId") and has("checksumAlgorithm") and (has("relativePath") | not))
         | select((.resolved // "") == "" or (.checksum // "") == "")
         | "\(.groupId // "?"):\(.artifactId // "?"):\(.version // "?")"] | unique | .[]' "$f") ||
       die "$f is not a lockfile"

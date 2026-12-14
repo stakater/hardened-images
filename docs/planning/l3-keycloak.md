@@ -523,17 +523,57 @@ Built (PR #419, on top of the workflow PR #423):
   (owner), consumer SCO, componentId TODO. It has no Maven lockfiles yet, so
   its image build fails until they are committed.
 
-### Lockfile generation (CI)
+### Lockfile generation (CI): first run, 2026-12-13, stopped at the empty URLs
 
-Not yet run: the workflow must be on `main` before it can be dispatched
-(PR #423), then:
-`gh workflow run maven-lockfile.yaml --ref feat/l3-keycloak-redhat-aligned -f image=keycloak`.
-Record here from its `summary.txt`:
-- the generation time;
-- the lockfile count and sizes;
-- URLs per host (Red Hat or Central);
-- whether Central throttled the run;
-- whether any URL was empty.
+Run 49162857167
+(https://github.com/stakater/hardened-images/actions/runs/49162857167):
+`maven-lockfile.yaml` on `feat/l3-keycloak-redhat-aligned` at `b8a594ea`,
+maven-lockfile v5.19.2, `ubi9/openjdk-21:1.24-6` (Maven 3.9.9, JDK
+21.0.13.1). Its artifact `maven-lockfile` is kept 30 days.
+
+| What | Result |
+|---|---|
+| Maven | `BUILD SUCCESS`, 49 reactor modules, **1 h 46 min**. Script time 6,428 s. Job time 20:57 → 22:46 UTC |
+| Throttling | **None.** No 429, `retry-after` or throttling message in the log. Red Hat GA was first, Central second, on a GitHub-hosted runner |
+| Lockfiles | **49** `lockfile.json`, **157,023,303 bytes** (157 MB, `-Dreduced=false`). Largest patch 8,254,528 bytes. 49 patches and their `deviations.yaml` entries, in the artifact |
+| Distinct URLs | **1,960**: **1,089 from `maven.repository.redhat.com`**, **871 from `repo.maven.apache.org`**. 725 of the URLs are `redhat-` versions |
+| Empty `resolved`/`checksum` | **38 distinct artifacts** (314 "resolved url not found" warnings): **37 are Keycloak's own modules at `26.6.9`** (keycloak-common, -core, -server-spi, ...). The other is `org.ow2.asm:asm-bom:9.5.0.redhat-00003` |
+| The check | Failed, as it should, but its first message was a false positive: it named `metaData.config` (it has a `checksumAlgorithm`, no coordinates) as `?:?:?`. Fixed: only entries with coordinates are checked (case added to `tests/run.sh`, seen red, then green). Run on the same 49 lockfiles, the corrected check finds the 38 above |
+
+**Why Keycloak's own modules are empty.** maven-lockfile records every
+reactor module that another module depends on. For any GAV of the reactor,
+it writes `checksum: ""` on purpose (v5.19.2
+`DependencyGraph.java:139-145`, its issue #1650). Its `resolved` is empty
+because no repository has them: upstream published 26.6.x to Maven Central
+only up to 26.6.4 (`keycloak-common/maven-metadata.xml`, read 2026-12-13),
+and Red Hat's versions are `redhat-`. That is right for invariant 1: these
+jars must come from this reactor, never from a repository. But Hermeto
+0.64.0 stops on an empty URL (reproduced 2026-12-07). **So these lockfiles
+cannot be prefetched as generated.** This is the point where the step stops
+inside the rules.
+
+**`asm-bom`.** Red Hat's GA has the POM (HEAD 200, 2026-12-13). From here,
+a HEAD for a `.jar` at that path did not answer (curl `000`). ⚠️ So the
+empty entry is probably one failed or slow HEAD in the run, not a missing
+artifact. A second run would show.
+
+**Options (owner's decision):**
+1. **Patch Hermeto (ADR-003 decision 12)** to skip a Maven entry with neither
+   URL nor checksum, and to fail later only if the build needs it. Offered
+   upstream, and checked by our offline build. Reactor modules are then never
+   fetched, and a truly missing artifact still fails at build time. Closest
+   to the rules we already have.
+2. **A scripted filter in `maven-lockfile.sh`** that drops the entries
+   whose GAV is a module of the reactor being locked (the list comes from
+   the reactor, not by hand). Their dependencies stay, as children lifted to
+   the parent. This edits a generated lockfile, which the brief rules out
+   unless the owner allows this one mechanical case.
+3. **A fix in maven-lockfile**: omit reactor modules, or mark them so
+   prefetchers skip them. Offered upstream; we wait for a release.
+
+Not committed: the 49 lockfile patches (157 MB). They are not usable until
+one of the options is chosen. The size also needs the owner's agreement,
+because the repository is public and its history is permanent once merged.
 
 Licences: the Red Hat-built artifacts are Red Hat's builds of the same
 open-source projects, under their upstream licences. ⚠️ Not read per
