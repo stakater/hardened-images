@@ -641,7 +641,7 @@ loads. That answers the spike's question 3: offline, the missing extension
 stops the build; it is not only a warning. maven-lockfile 5.19.2 records
 `mavenExtensions: []`, and Hermeto 0.64.0 does not read that field.
 
-Decision (agent, for review): Maven runs with `MAVEN_BASEDIR` set to an empty
+Decision (proposed by the agent, **accepted by the owner 2026-12-14**): Maven runs with `MAVEN_BASEDIR` set to an empty
 directory, so the launcher loads no `.mvn` configuration. No upstream file
 changes. It drops only a build cache, which `-Dmaven.build.cache.enabled=false`
 already turned off. The one side effect is that rest/admin-v2's copy of
@@ -681,6 +681,23 @@ While the package stays private: PR builds log in to GHCR only when they
 stage, so a PR build of `keycloak` could not fetch the lockfile image and
 would fail at the prefetch. Publishing runs log in first and would read it
 with the repository's token. ⚠️ Not tried.
+
+### asm-bom: a patched maven-lockfile (owner, 2026-12-14)
+
+Option 1 was chosen. `tools/maven-lockfile` follows `tools/hermeto` (ADR-003
+decision 12):
+- upstream's source at the v5.19.2 commit `7ae3711f`;
+- one DEP-3 patch: a BOM or parent is always resolved as its `.pom`;
+- built in the pinned JDK image as `5.19.2-stakater-1`, a version Central
+  does not have, so the generator can only ever run this build;
+- a self-test with the network off: a packaging-less BOM served on loopback.
+  Seen red without the patch ("the BOM has no URL or checksum") and green with
+  it (its `.pom` URL and sha256), 2026-12-14, natively on arm64; CI builds
+  amd64.
+
+`tools.yaml` builds and publishes each tool (a matrix), and a publish only
+touches a tool whose directory the push changed. The generator switches to
+`MAVEN_LOCKFILE_IMAGE` once that is published and pinned.
 
 ## Checks (red first)
 
