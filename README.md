@@ -82,6 +82,7 @@ Images:
 | `function-patch-and-transform` | crossplane-contrib/function-patch-and-transform, a Crossplane function (**Crossplane package**, `kind: xpkg`) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-patch-and-transform`, public by declaration; nothing published yet | No component yet |
 | `function-extra-resources` | crossplane-contrib/function-extra-resources, a Crossplane function (**Crossplane package**, `kind: xpkg`). Tested next to our own `function-kcl` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-extra-resources`, public by declaration; nothing published yet | No component yet |
 | `seaweedfs` | seaweedfs/seaweedfs (`weed`, one Go binary): an S3-compatible object store. Tested making buckets, putting, reading back and listing objects, and Object Lock (COMPLIANCE retention and legal hold refuse a delete) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/seaweedfs`, private; nothing published yet | No component yet |
+| `argocd` | argoproj/argo-cd: every Argo CD component in one image, the web UI built from source, git, ssh and Git LFS from UBI's packages (`rpms.lock.yaml`, the first image to use story U.1), Helm, Kustomize and tini built from pinned sources; SCO's back-office deployer (story B). Tested syncing Applications (plain, Kustomize, Helm, ApplicationSet) from a git server in the namespace, a change in git applied, and its cache in our Valkey, never Redis | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/argocd`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
 | `opencost` | opencost/opencost | Yes | `ghcr.io/stakater/ubi/opencost`, public by declaration | Submitted 2026-11-27: `v1.121.5-6` is on Red Hat's registry, signed, certification in progress. Not published until export approval; then `registry.connect.redhat.com/stakater/opencost` |
@@ -251,20 +252,23 @@ sequenceDiagram
   GH-->>WF: Existing tags
   WF->>WF: next-release.sh gives VERSION-N
   WF->>WF: Build with that release, then every PR check
-  Note over WF,SIG: Stage 1, every image
-  WF->>GH: assert-tag-free.sh, then push-image.sh
+  Note over WF,SIG: Stage 1, every image. No tag before the signature (ADR-002 rule 3)
+  WF->>GH: assert-tag-free.sh, then push-image.sh by digest, no tag
   GH-->>WF: Digest
-  WF->>SIG: cosign sign the digest, keyless
-  WF->>GH: Attest both SBOMs and the build provenance
+  Note over WF,SIG: release job. If signing fails, no tag exists; re-run the failed job, same digest
+  WF->>SIG: sign-image.sh, cosign sign the digest, keyless
+  WF->>GH: Attest both SBOMs, the test result and the build provenance
+  WF->>GH: promote-image.sh tags VERSION-N, or resumes if it already holds the digest
   alt no component ID, or Red Hat secrets missing
     WF-->>PUB: Staged only, report what is missing
   else ready for Red Hat
-    Note over WF,CAT: Stage 2, the same digest
+    Note over WF,CAT: Stage 2, the same digest, after the OpenShift run
     WF->>Q: Log in with the image's registry secrets
-    WF->>Q: promote-image.sh copies the staged digest, or resumes if the tag already holds it
+    WF->>Q: copy-image.sh copies the staged digest, by digest, no tag
     Q-->>WF: Same digest, or the step fails
-    WF->>SIG: cosign sign that reference
-    WF->>Q: Attest both SBOMs and the build provenance
+    WF->>SIG: sign-image.sh on that reference
+    WF->>Q: Attest both SBOMs, both test results and the build provenance
+    WF->>Q: promote-image.sh tags VERSION-N there
     WF->>PC: preflight-submit.sh with the shared API key
     PC-->>CAT: Certified image published
   end

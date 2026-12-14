@@ -5,8 +5,9 @@
 # tool's self-test offline, so a patch that no longer applies, or no longer
 # fixes the bug, fails here.
 # Merge to main (or a manual start on main): OUTWARD-FACING. Build, push to
-# ghcr.io/stakater/tools/hermeto under a new tag <upstream version>-<n>
-# (never an existing one), sign with cosign, and print the digest. tools.env
+# ghcr.io/stakater/tools/hermeto by digest, sign with cosign, then tag it
+# <upstream version>-<n> (never an existing tag; ADR-002 rule 3, rev 17), and
+# print the digest. tools.env
 # is then switched to that digest by a pull request; nothing here edits it.
 name: tools
 
@@ -90,7 +91,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push under a new tag
+      # By digest, with no tag: the tag comes after the signature (ADR-002
+      # rule 3, rev 17).
+      - name: Push by digest (no tag)
         id: push
         env:
           VERSION: ${{ steps.build.outputs.version }}
@@ -101,7 +104,7 @@ jobs:
           scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
           # A tag is never overwritten (ADR-002 rule 3).
           scripts/assert-tag-free.sh "$REPO" "$tag"
-          ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO" "$tag")
+          ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO")
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       # A new package gets the organisation's default visibility, which a
@@ -114,6 +117,13 @@ jobs:
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: scripts/cosign-retry.sh sign --yes "$REF"
+      # Last: the tag. A tag that already holds this digest (a re-run) carries
+      # on; one holding anything else is refused.
+      - name: Tag
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+          TAG: ${{ steps.push.outputs.tag }}
+        run: scripts/promote-image.sh "$REF" "$REPO" "$TAG"
       - name: The pin for tools.env
         env:
           REF: ${{ steps.push.outputs.ref }}

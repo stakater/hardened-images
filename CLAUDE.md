@@ -128,7 +128,8 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 ## Boundaries
 
 - **Merging to `main` publishes.** A merge that touches an image pushes it to
-  our registry (`ghcr.io/stakater/ubi/<name>`) and signs it. If the image has
+  our registry (`ghcr.io/stakater/ubi/<name>`) by digest, signs it, and only
+  then tags it (ADR-002 rule 3). If the image has
   a Partner Connect component ID, the pipeline then asks Red Hat how that
   component is distributed and either copies the same digest to Red Hat's
   registry or submits the GHCR image, and Red Hat lists it publicly
@@ -281,9 +282,10 @@ scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftove
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
-scripts/push-image.sh          pushes and prints the digest reference; assert-tag-free.sh refuses an existing tag
-scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged
-scripts/promote-image.sh       the promotion: copy-image.sh to a free tag; a tag that already holds the staged digest is resumed (a re-run); any other digest is refused
+scripts/push-image.sh          pushes by digest, with no tag, and prints the digest reference; assert-tag-free.sh refuses an existing tag
+scripts/sign-image.sh          signs a digest and attests both SBOMs and the test results; a release is tagged only after it (ADR-002 rule 3, rev 17)
+scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged; by digest, with no tag, unless one is given
+scripts/promote-image.sh       the tag, last: copy-image.sh to a free tag; a tag that already holds the digest is resumed (a re-run); any other digest is refused
 scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or the registry does not answer; a refusal fails at once
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR

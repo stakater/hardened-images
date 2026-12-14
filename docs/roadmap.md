@@ -122,6 +122,22 @@ images without waiting for Red Hat's manual steps.*
   against it from outside CI; the package is confirmed not public; the Red Hat
   stage receives the same digest by copy; ADR-002 rev 5 is merged.
 
+**Story P.2k — no release tag until the image is signed and attested** 👍 *(decided and approved by the owner 2026-12-13; Jira SA-10295, which closes SA-10264; planning: [p2k-tag-after-signing](planning/p2k-tag-after-signing.md); decision: ADR-002 rev 17)*
+*As a consumer of a release tag, I want every tag to name an image that is
+already signed and attested, so that an outage at Sigstore can never leave a
+public release that fails verification and that rule 3 forbids removing.*
+- **Why:** publish run 48767719087 (2026-12-11) pushed release tags first and
+  signed second; Sigstore did not answer, and public tags such as
+  `ghcr.io/stakater/ubi/api-syncagent:v0.9.0-2` were left on unsigned images.
+- **Done:** a publish pushes to GHCR by digest with no tag, signs it, attaches
+  both SBOMs, the test result and the build provenance, and only then creates
+  the release tag; the OpenShift run, the promotion to Red Hat and the approved
+  list need that tag; Red Hat's stage copies by digest, signs and attests there,
+  then tags, then submits; a failed signature leaves no tag and a re-run of the
+  failed job signs the same digest; `tests/run.sh` checks the order and
+  `scripts/publish-rehearsal.sh` shows it against a local registry; the
+  unsigned tags already published are listed, never removed.
+
 **Story P.2b — an image is proven to run on OpenShift before it is promoted** 🔨 *(approved 2026-11-26, level 1 first; planning: [p2b-smoke-test](planning/p2b-smoke-test.md))*
 *As a product team, I want every staged image deployed on a real OpenShift
 cluster under the default restricted security context and checked for doing its
@@ -774,6 +790,31 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
 - **Shape:** `admission.exception` in `image.yaml` (reason, owner, decided, review at most 6 months ahead), checked by `check-image.sh` rule 28; an untagged upstream's `upstream.version` is its Go pseudo-version, and `fetch-source.sh` checks the commit's time and that it is on the default branch.
 - **First images:** patch-operator (SA-10292) and rbac-permissions-operator (SA-10294), each in its own pull request. nfs-server-provisioner (SA-10293) is admitted by the same rule; its image is a later pull request. It needs NFS-Ganesha, a C daemon. Story U.1 (SA-10277) installs UBI packages, but ⚠️ UBI 9's repositories carry no `nfs-ganesha*` package (`dnf list` in `ubi9/ubi`, 2026-12-13: BaseOS, AppStream and CodeReady Builder), so it is built from source (ADR-003 decision 14) with only its library dependencies from UBI, or a decision is needed first.
 - **Done:** rule 28 and the fetch check pass their unit cases, red first; ADR-002 revision 16 is merged; patch-operator and rbac-permissions-operator each pass their pull request's pipeline with a functional test and carry an exception.
+
+**Story B — Argo CD, SCO's back-office deployer, on UBI with our Valkey** 👍 *(approved by the owner 2026-12-12/13; Jira SA-10278; planning: [b-argocd](planning/b-argocd.md); needs story U.1)*
+*As SCO's team, I want Argo CD rebuilt from source on UBI, with its cache in
+our Valkey, so that the tool that deploys SCO itself installs in air-gapped
+clusters from images we patch, and never pulls Redis.*
+- **Why:** SCO deploys itself with Argo CD (a back-office tool, not
+  customer-facing; Flux is the customer-facing GitOps, owner 2026-12-13).
+  Upstream's image is Ubuntu with release binaries downloaded at build time,
+  and upstream's install runs Redis 8, whose licences we do not accept
+  (`docs/licences.md`). A spike (2026-12-12) synced an Application with only
+  the Redis image swapped for our Valkey.
+- **Shape:** one image `argocd` for every component (server, repo server,
+  application controller, ApplicationSet controller, notifications, Dex
+  wrapper; Dex itself is `images/dex`). The UI built with pnpm 11 from
+  upstream's lockfile; its `argo-ui` archive, which has no checksum upstream,
+  compared file by file with the same commit fetched by git; git, ssh and
+  Git LFS from `rpms.lock.yaml`; Helm, Kustomize and tini built from pinned
+  sources at upstream's versions; setuid bits the RPMs add removed.
+- **Done:** the PR's CI builds `argocd` and passes the image test, the CVE
+  gate, preflight, and the smoke test on kind, where upstream's namespaced
+  install runs this image for every component and our Valkey for the cache,
+  and the functional test syncs plain, Kustomize, Helm and ApplicationSet
+  Applications from a git server in the namespace, applies a change from
+  git, finds Argo CD's keys in Valkey, and fails on a path not in git and
+  with the image replaced by one that does nothing.
 
 ## Backlog (one line each, all 📝 Draft)
 

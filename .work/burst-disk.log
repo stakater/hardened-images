@@ -1,0 +1,161 @@
+08:42:53 run-a1-12861 delivered
+08:42:56 run-b1-14911 delivered
+08:42:59 run-a2-28677 delivered
+08:43:40 run-b2-14586 NOT delivered
+vector_buffer_max_size_bytes{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 268435488 1797234219461
+vector_buffer_received_bytes_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 3008 1797234219461
+vector_buffer_received_events_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 12 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.000244140625",stage="0"} 0 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.00048828125",stage="0"} 2 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.0009765625",stage="0"} 2 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.001953125",stage="0"} 3 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.00390625",stage="0"} 3 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.0078125",stage="0"} 3 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.015625",stage="0"} 3 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.03125",stage="0"} 3 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.0625",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.125",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.25",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.5",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="1",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="2",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="4",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="8",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="16",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="32",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="64",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="128",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="256",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="512",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="1024",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="2048",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="4096",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="+Inf",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_sum{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 0.049021125 1797234219461
+vector_buffer_send_duration_seconds_count{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.000244140625",stage="0"} 3 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.00048828125",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.0009765625",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.001953125",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.00390625",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.0078125",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.015625",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.03125",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.0625",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.125",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.25",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.5",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="1",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="2",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="4",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="8",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="16",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="32",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="64",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="128",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="256",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="512",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="1024",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="2048",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="4096",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="+Inf",stage="0"} 4 1797234219461
+vector_buffer_send_duration_seconds_sum{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",stage="0"} 0.00036187499999999995 1797234219461
+vector_buffer_send_duration_seconds_count{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",stage="0"} 4 1797234219461
+vector_buffer_sent_bytes_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 2256 1797234219461
+vector_buffer_sent_events_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 9 1797234219461
+vector_buffer_size_bytes{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 752 1797234219461
+vector_buffer_size_events{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 3 1797234219461
+vector_component_received_events_total{component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke"} 9 1797234219461
+vector_component_received_events_total{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke"} 20 1797234219461
+vector_component_sent_events_total{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",output="_default"} 12 1797234219461
+vector_component_sent_events_total{component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke"} 9 1797234219461
+2026-12-14T07:42:46.461308Z DEBUG vector::topology::running: Adding component input to fanout. component_id=metrics_out fanout_id=vector_metrics
+2026-12-14T07:42:46.464600Z DEBUG vector::topology::running: Spawning new source. component_id=audit_in
+2026-12-14T07:42:46.467035Z DEBUG source{component_kind="source" component_id=audit_in component_type=http_server}: vector::topology::builder: Source pump supervisor starting.
+2026-12-14T07:42:46.468064Z DEBUG vector::topology::running: Spawning new source. component_id=vector_metrics
+2026-12-14T07:42:46.468527Z DEBUG vector::topology::running: Spawning new transform. component_id=audit_remap
+2026-12-14T07:42:46.469038Z DEBUG source{component_kind="source" component_id=audit_in component_type=http_server}: vector::topology::builder: Source starting.
+2026-12-14T07:42:46.469701Z DEBUG source{component_kind="source" component_id=vector_metrics component_type=internal_metrics}: vector::topology::builder: Source starting.
+2026-12-14T07:42:46.469800Z DEBUG source{component_kind="source" component_id=vector_metrics component_type=internal_metrics}: vector::topology::builder: Source pump supervisor starting.
+2026-12-14T07:42:46.470014Z DEBUG vector::topology::running: Spawning new transform. component_id=audit_filter
+2026-12-14T07:42:46.473933Z DEBUG source{component_kind="source" component_id=audit_in component_type=http_server}: vector::topology::builder: Source pump starting.
+2026-12-14T07:42:46.474285Z DEBUG source{component_kind="source" component_id=vector_metrics component_type=internal_metrics}: vector::topology::builder: Source pump starting.
+2026-12-14T07:42:46.474676Z  INFO source{component_kind="source" component_id=audit_in component_type=http_server}: vector::sources::util::http::prelude: Building HTTP server. address=0.0.0.0:8080
+2026-12-14T07:42:46.476671Z DEBUG sink{component_kind="sink" component_id=metrics_out component_type=prometheus_exporter}: vector::topology::builder: Sink starting.
+2026-12-14T07:42:46.476726Z DEBUG transform{component_kind="transform" component_id=audit_filter component_type=filter}: vector::topology::builder: Synchronous transform starting.
+2026-12-14T07:42:46.476945Z DEBUG transform{component_kind="transform" component_id=audit_remap component_type=remap}: vector::topology::builder: Synchronous transform starting.
+2026-12-14T07:42:46.476993Z DEBUG sink{component_kind="sink" component_id=audit_s3 component_type=aws_s3}: vector::topology::builder: Sink starting.
+2026-12-14T07:42:46.489388Z DEBUG sink{component_kind="sink" component_id=audit_s3 component_type=aws_s3}: vector_buffers::variants::disk_v2::reader: Opened data file for reading. data_file_path="/var/lib/vector/buffer/v2/audit_s3/buffer-data-0.dat"
+2026-12-14T07:42:46.490349Z  INFO sink{component_kind="sink" component_id=metrics_out component_type=prometheus_exporter}: vector::sinks::prometheus::exporter: Building HTTP server. address=0.0.0.0:9598
+2026-12-14T07:42:46.499612Z  INFO vector: Vector has started. debug="false" version="0.63.0" arch="x86_64" revision=""
+2026-12-14T07:42:46.499911Z  INFO vector::app: API is disabled, enable by setting `api.enabled` to `true` and use commands like `vector top`.
+08:43:43 run-poke-18299 delivered
+08:43:43 run-b2-14586 delivered
+vector_buffer_max_size_bytes{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 268435488 1797234223469
+vector_buffer_received_bytes_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 3768 1797234223469
+vector_buffer_received_events_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 15 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.000244140625",stage="0"} 0 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.00048828125",stage="0"} 2 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.0009765625",stage="0"} 3 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.001953125",stage="0"} 4 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.00390625",stage="0"} 4 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.0078125",stage="0"} 4 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.015625",stage="0"} 4 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.03125",stage="0"} 4 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.0625",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.125",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.25",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="0.5",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="1",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="2",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="4",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="8",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="16",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="32",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="64",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="128",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="256",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="512",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="1024",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="2048",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="4096",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",le="+Inf",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_sum{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 0.049818875 1797234223469
+vector_buffer_send_duration_seconds_count{buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.000244140625",stage="0"} 3 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.00048828125",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.0009765625",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.001953125",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.00390625",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.0078125",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.015625",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.03125",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.0625",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.125",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.25",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="0.5",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="1",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="2",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="4",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="8",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="16",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="32",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="64",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="128",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="256",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="512",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="1024",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="2048",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="4096",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_bucket{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",le="+Inf",stage="0"} 5 1797234223469
+vector_buffer_send_duration_seconds_sum{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",stage="0"} 0.000664792 1797234223469
+vector_buffer_send_duration_seconds_count{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",stage="0"} 5 1797234223469
+vector_buffer_sent_bytes_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 2256 1797234223469
+vector_buffer_sent_events_total{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 9 1797234223469
+vector_buffer_size_bytes{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 1512 1797234223469
+vector_buffer_size_events{buffer_id="audit_s3",buffer_type="disk",component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke",stage="0"} 6 1797234223469
+vector_component_received_events_total{component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke"} 15 1797234223469
+vector_component_received_events_total{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke"} 25 1797234223469
+vector_component_sent_events_total{component_id="audit_filter",component_kind="transform",component_type="filter",host="vector-smoke",output="_default"} 15 1797234223469
+vector_component_sent_events_total{component_id="audit_s3",component_kind="sink",component_type="aws_s3",host="vector-smoke"} 15 1797234223469
+exit 1
