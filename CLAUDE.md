@@ -256,7 +256,7 @@ scripts/check-public.sh        this public repository names no private repositor
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
 scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it; for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
-scripts/maven-lockfile.sh      writes a Maven image's lockfile.json patches with maven-lockfile (Red Hat GA, then Central; networked, never in a build); run by the manual workflow maven-lockfile.yaml; check <dir> refuses an empty URL or checksum (story L.3)
+scripts/maven-lockfile.sh      writes a Maven image's lockfiles with maven-lockfile (Red Hat GA, then Central; networked, never in a build), drops the reactor's own modules, and pushes them as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml; check <dir> refuses an empty URL or checksum (story L.3)
 scripts/maven-align.sh         writes a Maven image's kind: alignment patch from Red Hat's published POMs (alignedTo): versions, the Quarkus BOM, added managed dependencies (ADR-003 decision 16); fetch-source checks every pom.xml patch
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts

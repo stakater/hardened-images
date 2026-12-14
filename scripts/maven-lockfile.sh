@@ -1,22 +1,38 @@
 #!/usr/bin/env bash
-# Write an image's Maven lockfiles (story L.3, ADR-003 decision 10 a):
+# Write an image's Maven lockfiles (story L.3, ADR-003 decision 16):
 #   scripts/maven-lockfile.sh images/<name> <out-dir>
 #   scripts/maven-lockfile.sh check <dir>
+#   scripts/maven-lockfile.sh reactor <dir>
 #
 # The first form fetches the image's source at its pinned commit with its
-# patches (scripts/fetch-source.sh), except earlier lockfile patches
-# (patches/*-maven-lockfile-*.patch), and runs chains-project/maven-lockfile
+# patches (scripts/fetch-source.sh) and runs chains-project/maven-lockfile
 # there with the arguments in image.yaml build.maven.args. Repositories:
-# Red Hat's GA repository first, then Maven Central. It writes to <out-dir>:
-#   patches/NNNN-maven-lockfile-<module>.patch  one per lockfile.json, to commit
-#   deviations.yaml                             their image.yaml entries
-#   summary.txt                                 counts, sizes, time, hosts
-# The patches are what the tool wrote, never edited. -Dreduced=false keeps
+# Red Hat's GA repository first, then Maven Central. -Dreduced=false keeps
 # the versions that lose a conflict, whose POMs an offline Maven still reads.
+# Then the reactor form, then the check form, and it writes to <out-dir>:
+#   lockfiles/<module>/lockfile.json   what the tool wrote, less the reactor
+#   lockfiles.tar.gz                   the same, one file, with PROVENANCE.json
+#   summary.txt                        counts, sizes, time, hosts
+# With MAVEN_LOCKFILE_PUSH=<repository> it pushes lockfiles.tar.gz as the
+# one layer of an OCI image, tagged <upstream version>-<MAVEN_LOCKFILE_RUN, or
+# the time> (a tag never used before), and writes its digest reference to
+# <out-dir>/reference: that, in image.yaml
+# build.maven.lockfiles, is what scripts/prefetch.sh fetches. Lockfiles are
+# not kept in git (owner, 2026-12-14): 157 MB for Keycloak.
 #
-# The second form fails if any lockfile.json under <dir> has an artifact
+# The check form fails if any lockfile.json under <dir> has an artifact
 # without a resolved URL or a checksum. maven-lockfile writes "" when no
 # repository answered (README), and Hermeto then stops on an empty URL.
+#
+# The reactor form removes, from every lockfile.json under <dir>, the
+# dependencies that are modules of the reactor being locked (their
+# groupId:artifactId:version is one of the lockfiles' own). What such a
+# module depends on stays, in its place: this module's resolution of it may
+# differ from the module's own lockfile. maven-lockfile
+# records them with an empty checksum on purpose (its issue #1650), and they
+# have no URL when the release is not published (Keycloak 26.6.9); they must
+# come from the reactor anyway, never from a repository (invariant 1). The
+# list comes from the lockfiles, never by hand.
 #
 # Uses the network: run by .github/workflows/maven-lockfile.yaml, never in a
 # build. The tool is the Central release of MAVEN_LOCKFILE_VERSION (a
@@ -49,6 +65,37 @@ check() {
   echo "maven-lockfile: $n lockfiles; every artifact has a URL and a checksum" >&2
 }
 
+# pack <dir> <file.tar.gz>: GNU tar and gzip in the pinned UBI image, so the
+# same files give the same bytes here and on a runner.
+pack() {
+  local d f
+  d=$(cd "$1" && pwd) f=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+  # shellcheck disable=SC2016 # expanded inside the container
+  "$ENGINE" run --rm -v "$d:/in:ro" -v "$(dirname "$f"):/out" -w /in "$UBI_IMAGE" sh -c \
+    'find . -type f | LC_ALL=C sort | tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=1970-01-01 --no-recursion -cf - -T - | gzip -n >"/out/$1"' \
+    sh "$(basename "$f")" || die "could not pack $1"
+}
+
+reactor() {
+  local f gavs
+  gavs=$(find "$1" -name lockfile.json -not -path '*/node_modules/*' -exec jq -c '"\(.groupId):\(.artifactId):\(.version)"' {} + | jq -sc 'unique')
+  [ "$gavs" != "[]" ] || die "no lockfile.json under $1"
+  while IFS= read -r f; do
+    jq -c --argjson r "$gavs" '
+      def own: type == "object" and has("groupId") and has("artifactId") and has("version")
+        and ("\(.groupId):\(.artifactId):\(.version)" | IN($r[]));
+      # A module of the reactor gives way to what it depends on, in its place.
+      def drop: if type == "array" then [ .[] | if own then ((.children // []) | drop | .[]) else drop end ]
+        elif type == "object" then map_values(drop) else . end;
+      drop' "$f" >"$f.new" && mv "$f.new" "$f"
+  done < <(find "$1" -name lockfile.json -not -path '*/node_modules/*')
+  echo "maven-lockfile: dropped the reactor's own modules ($(jq 'length' <<<"$gavs") GAVs) from its lockfiles" >&2
+}
+
+if [ "${1:-}" = reactor ]; then
+  reactor "${2:?usage: maven-lockfile.sh reactor <dir>}"
+  exit 0
+fi
 if [ "${1:-}" = check ]; then
   check "${2:?usage: maven-lockfile.sh check <dir>}"
   exit 0
@@ -70,16 +117,20 @@ args=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.maven.args // []) | .[]' <"$DI
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$OUT/patches"
+mkdir -p "$OUT"
 start=$SECONDS
+push_ref=""
+if [ -n "${MAVEN_LOCKFILE_PUSH:-}" ]; then
+  [[ "$MAVEN_LOCKFILE_PUSH" =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]] ||
+    die "MAVEN_LOCKFILE_PUSH must be a repository (no tag, no digest), got '$MAVEN_LOCKFILE_PUSH'"
+  version=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.upstream.version' <"$DIR/image.yaml")
+  tag="${version}-${MAVEN_LOCKFILE_RUN:-$(date -u +%Y%m%d%H%M%S)}"
+  # Before an hour of generation: a used tag is never written again.
+  "$(dirname "$0")/assert-tag-free.sh" "$MAVEN_LOCKFILE_PUSH" "$tag"
+  push_ref="$MAVEN_LOCKFILE_PUSH:$tag"
+fi
 
-# The image, without its earlier lockfiles: those are what this replaces.
-cp -R "$DIR" "$WORK/img"
-rm -f "$WORK/img"/patches/*-maven-lockfile-*.patch
-"$(dirname "$0")/fetch-source.sh" "$WORK/img" "$WORK/src"
-# A baseline commit of the patched source, so the patches hold the lockfiles only.
-git -C "$WORK/src" -c user.name=factory -c user.email=factory@invalid add -A
-git -C "$WORK/src" -c user.name=factory -c user.email=factory@invalid commit -q -m patched
+"$(dirname "$0")/fetch-source.sh" "$DIR" "$WORK/src"
 
 cat >"$WORK/settings.xml" <<'EOF'
 <settings>
@@ -116,20 +167,7 @@ locks=$(cd "$WORK/src" && find . -name lockfile.json -not -path '*/node_modules/
 # Copy them out first, so a failed check still leaves them to read.
 while IFS= read -r l; do mkdir -p "$OUT/lockfiles/$(dirname "$l")" && cp "$WORK/src/$l" "$OUT/lockfiles/$l"; done <<<"$locks"
 
-n=100
-: >"$OUT/deviations.yaml"
-while IFS= read -r l; do
-  m=$(dirname "$l")
-  slug=root
-  [ "$m" = . ] || slug=$(echo "$m" | tr '/' '-')
-  p=$(printf '%04d-maven-lockfile-%s.patch' "$n" "$slug")
-  git -C "$WORK/src" add -N -- "$l"
-  git -C "$WORK/src" diff -- "$l" >"$OUT/patches/$p"
-  printf '  - patch: patches/%s\n    kind: lockfile\n    reason: Maven lockfile of module %s, written by scripts/maven-lockfile.sh (maven-lockfile %s)\n    upstreamPR: none; Keycloak does not use maven-lockfile\n' \
-    "$p" "$m" "$MAVEN_LOCKFILE_VERSION" >>"$OUT/deviations.yaml"
-  n=$((n + 1))
-done <<<"$locks"
-
+reactor "$OUT/lockfiles"
 urls=$(cd "$OUT/lockfiles" && find . -name lockfile.json -exec jq -r '.. | objects | .resolved? // empty' {} + | sort -u)
 {
   echo "image: $DIR"
@@ -139,7 +177,6 @@ urls=$(cd "$OUT/lockfiles" && find . -name lockfile.json -exec jq -r '.. | objec
   echo "generation seconds: $gen_seconds"
   echo "lockfiles: $(printf '%s\n' "$locks" | wc -l | tr -d ' ')"
   echo "lockfile bytes: $(find "$OUT/lockfiles" -name lockfile.json -exec cat {} + | wc -c | tr -d ' ')"
-  echo "patch bytes, largest: $(find "$OUT/patches" -name '*.patch' -exec wc -c {} + | awk '$2 != "total" { print $1 }' | sort -n | tail -n 1)"
   echo "distinct URLs: $(printf '%s\n' "$urls" | grep -c . || true)"
   echo "URLs by host:"
   printf '%s\n' "$urls" | awk -F/ 'NF > 2 { print $3 }' | sort | uniq -c
@@ -147,4 +184,26 @@ urls=$(cd "$OUT/lockfiles" && find . -name lockfile.json -exec jq -r '.. | objec
 } | tee "$OUT/summary.txt" >&2
 
 check "$OUT/lockfiles"
-echo "maven-lockfile: wrote $OUT/patches, $OUT/deviations.yaml and $OUT/summary.txt" >&2
+
+# One file, the same bytes for the same lockfiles: sorted, no owners, no times.
+commit=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.upstream.commit' <"$DIR/image.yaml")
+jq -n --arg image "$(basename "$DIR")" --arg commit "$commit" --arg tool "$MAVEN_LOCKFILE_VERSION" \
+  --arg tool_commit "$MAVEN_LOCKFILE_COMMIT" --arg maven "$MAVEN_IMAGE" --arg args "${mvn_args[*]}" \
+  --arg run "${RUN_URL:-local}" '{ image: $image, upstreamCommit: $commit, generator: "scripts/maven-lockfile.sh",
+    mavenLockfile: { version: $tool, commit: $tool_commit }, mavenImage: $maven, arguments: $args, run: $run }' \
+  >"$OUT/lockfiles/PROVENANCE.json"
+pack "$OUT/lockfiles" "$OUT/lockfiles.tar.gz"
+
+if [ -n "$push_ref" ]; then
+  # An image with this one layer and no base, pushed once; its digest is the
+  # reference image.yaml pins.
+  auth=${REGISTRY_AUTH_FILE:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+  [ -f "$auth" ] || die "no registry login ($auth) to push $push_ref"
+  "$ENGINE" run --rm -v "$auth:/auth/config.json:ro" -e DOCKER_CONFIG=/auth -v "$OUT:/out:ro" \
+    "$CRANE_IMAGE" append -f /out/lockfiles.tar.gz -t "$push_ref" >/dev/null ||
+    die "could not push $push_ref"
+  digest=$(crane digest "$push_ref") || die "could not read the digest of $push_ref"
+  echo "${push_ref}@${digest}" >"$OUT/reference"
+  echo "pushed: ${push_ref}@${digest}" | tee -a "$OUT/summary.txt" >&2
+fi
+echo "maven-lockfile: wrote $OUT/lockfiles, lockfiles.tar.gz and summary.txt" >&2
