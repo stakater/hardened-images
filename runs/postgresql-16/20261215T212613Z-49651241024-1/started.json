@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797369973,
+  "image": "postgresql-16",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/postgresql-16@sha256:492db8a9a721a19b20524f11499ccbde7884aa4faa9fe9179f10fd76a247f3cc",
+  "tag": "16.16-1",
+  "commit": "3619a63947f40f2b635de1b7dc90378f9eb2ca44",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49651241024"
+}
