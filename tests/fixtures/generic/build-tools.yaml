@@ -1,0 +1,7 @@
+  buildTools:
+    - name: tool
+      version: "1.0"
+      tarball: tool-1.0.tar.gz
+      key: keys/tool.asc
+      fingerprint: 0123456789ABCDEF0123456789ABCDEF01234567
+      reason: the fixture's build tool; no typed fetcher, no UBI package, and its git source needs itself to build
