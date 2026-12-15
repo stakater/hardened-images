@@ -595,6 +595,22 @@ expect_fail "check-image: a lock that does not record its base fails rule 27" "r
 dir=$(rpm_image rpm-hardened-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#'
 expect_fail "check-image: a lock on a base that is not UBI fails rule 27" "rule 27:.*UBI" scripts/check-image.sh "$dir"
 
+# rule 32: a consumer is a product under the one name the catalogue site
+# knows; "sco" next to "stakater-cloud-orchestrator" was shown as a second
+# product (owner, 2026-12-15).
+dir=$(mutate consumer-known image.yaml 's/^consumers: \[\]/consumers: [stakater-cloud-orchestrator, multi-tenant-operator]/')
+expect_pass "check-image: known products as consumers pass rule 32" scripts/check-image.sh "$dir"
+dir=$(mutate consumer-unknown image.yaml 's/^consumers: \[\]/consumers: [sco]/')
+expect_fail "check-image: a consumer under another name fails rule 32" "rule 32:.*sco" scripts/check-image.sh "$dir"
+consumers_on_site() { # every name rule 32 allows is one the site has a label for
+  local c
+  grep -q '^CONSUMERS="[a-z]' scripts/check-image.sh || return 1
+  while read -r c; do
+    grep -q "\"$c\":" site/app.js || { echo "$c has no label in site/app.js"; return 1; }
+  done < <(sed -n 's/^CONSUMERS="\(.*\)"$/\1/p' scripts/check-image.sh | tr ' ' '\n')
+}
+expect_pass "site: every consumer rule 32 allows has a label" consumers_on_site
+
 # rule 30 (story G.1, ADR-003 revision 14 (a)): a source used for the headers
 # of a UBI library (headersFor: <package>) is at the version the lock installs,
 # so the program is compiled against the headers of the library it runs with.
@@ -2610,7 +2626,14 @@ cp scripts/changed-images.sh "$CW/scripts/" 2>/dev/null
   git add . && git commit -q -m "change the start-up test"
   sed -i.bak 's/2027-02-01/2027-02-20/' images/a/image.yaml && rm images/a/image.yaml.bak && echo x >images/a/Containerfile
   git add . && git commit -q -m "renew, and change the Containerfile"
+  printf 'consumers:\n  - sco   # a product\n' >>images/a/image.yaml
+  git add . && git commit -q -m "name a consumer"
+  sed -i.bak 's/- sco/- stakater-cloud-orchestrator/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "rename it"
+  printf 'redhat:\n  componentId: x\n' >>images/a/image.yaml
+  git add . && git commit -q -m "a field after consumers"
 ) >/dev/null 2>&1
+CW_HEAD=$(git -C "$CW" rev-parse HEAD~3)
 cwaived() { # <before> <after> <expected-json>
   local got
   got=$(cd "$CW" && scripts/changed-images.sh "$1" "$2") || return 1
@@ -2620,12 +2643,17 @@ cwaived() { # <before> <after> <expected-json>
   }
 }
 expect_pass "changed-images: adding a waiver to image.yaml lists nothing" \
-  cwaived "$(git -C "$CW" rev-parse HEAD~4)" "$(git -C "$CW" rev-parse HEAD~3)" '[]'
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~4")" "$(git -C "$CW" rev-parse "$CW_HEAD~3")" '[]'
 expect_pass "changed-images: renewing a waiver lists nothing" \
-  cwaived "$(git -C "$CW" rev-parse HEAD~3)" "$(git -C "$CW" rev-parse HEAD~2)" '[]'
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~3")" "$(git -C "$CW" rev-parse "$CW_HEAD~2")" '[]'
 expect_pass "changed-images: any other image.yaml change lists the image" \
-  cwaived "$(git -C "$CW" rev-parse HEAD~2)" "$(git -C "$CW" rev-parse HEAD~1)" '["images/a"]'
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~2")" "$(git -C "$CW" rev-parse "$CW_HEAD~1")" '["images/a"]'
 expect_pass "changed-images: a waiver and another file changed lists the image" \
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~1")" "$CW_HEAD" '["images/a"]'
+# Who uses an image is not the image either (owner's catalogue, 2026-12-15).
+expect_pass "changed-images: naming or renaming a consumer lists nothing" \
+  cwaived "$CW_HEAD" "$(git -C "$CW" rev-parse HEAD~1)" '[]'
+expect_pass "changed-images: a field after the consumers lists the image" \
   cwaived "$(git -C "$CW" rev-parse HEAD~1)" "$(git -C "$CW" rev-parse HEAD)" '["images/a"]'
 
 # ------------------------------------------------------------ pr-images.sh

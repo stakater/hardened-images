@@ -700,5 +700,13 @@ if [ -n "$exception" ]; then
   esac
 fi
 
+# rule 32: consumers are products under the one name the catalogue site has a
+# label for (site/app.js PRODUCTS); another spelling shows as another product.
+CONSUMERS="multi-tenant-operator stakater-cloud-orchestrator reloader-enterprise"
+while IFS= read -r consumer; do
+  [ -z "$consumer" ] || [[ " $CONSUMERS " == *" $consumer "* ]] ||
+    err 32 "consumers: '$consumer' is not a product's name here; use one of: $CONSUMERS (a new product needs a label in site/app.js too)"
+done < <(printf '%s' "$JSON" | jq -r '(.consumers // [])[]')
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"
