@@ -2250,10 +2250,25 @@ expect_pass "tools: the patched Hermeto is pushed by digest, signed, then tagged
 # shellcheck disable=SC2016 # literal text of the workflow
 publish_one_at_a_time() {
   job_block .github/workflows/publish.yaml publish | grep -A3 '^    concurrency:$' >"$TMP/pub-conc"
-  grep -qF 'group: publish-${{ matrix.dir }}' "$TMP/pub-conc" &&
+  grep -qF 'group: publish-call-${{ matrix.dir }}' "$TMP/pub-conc" &&
     grep -qx '      cancel-in-progress: false' "$TMP/pub-conc" && grep -qx '      queue: max' "$TMP/pub-conc"
 }
 expect_pass "publish: one image's publishes run one at a time, queued" publish_one_at_a_time
+# The call's group must not be the build job's own group: a job that waits
+# for its caller's group waits for itself, and GitHub fails it at once, with
+# no runner and no log (every publish from 2026-12-14 to 2026-12-15).
+# shellcheck disable=SC2016 # literal text of the workflows
+publish_groups_differ() {
+  local call build
+  call=$(job_block .github/workflows/publish.yaml publish | sed -n 's/^      group: //p' | head -n 1)
+  build=$(sed -n 's/^      group: //p' .github/workflows/build-certify.yaml | head -n 1)
+  [ -n "$call" ] && [ -n "$build" ] || return 1
+  # The build job's group as it is when publishing: inputs.publish is true.
+  build=${build/\$\{\{ inputs.publish \&\& \'publish\' || github.ref \}\}/publish}
+  build=${build/\$\{\{ inputs.image-dir \}\}/\$\{\{ matrix.dir \}\}}
+  [ "$call" != "$build" ] || { echo "publish.yaml's group '$call' is build-certify's group when publishing"; return 1; }
+}
+expect_pass "publish: the call's concurrency group is not its build job's group (no deadlock)" publish_groups_differ
 
 # push-image.sh: saves the image, reads its digest from the archive and
 # pushes by that digest with crane. The engine never tags or pushes.
