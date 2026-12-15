@@ -122,6 +122,22 @@ images without waiting for Red Hat's manual steps.*
   against it from outside CI; the package is confirmed not public; the Red Hat
   stage receives the same digest by copy; ADR-002 rev 5 is merged.
 
+**Story P.2k — no release tag until the image is signed and attested** 👍 *(decided and approved by the owner 2026-12-13; Jira SA-10295, which closes SA-10264; planning: [p2k-tag-after-signing](planning/p2k-tag-after-signing.md); decision: ADR-002 rev 17)*
+*As a consumer of a release tag, I want every tag to name an image that is
+already signed and attested, so that an outage at Sigstore can never leave a
+public release that fails verification and that rule 3 forbids removing.*
+- **Why:** publish run 48767719087 (2026-12-11) pushed release tags first and
+  signed second; Sigstore did not answer, and public tags such as
+  `ghcr.io/stakater/ubi/api-syncagent:v0.9.0-2` were left on unsigned images.
+- **Done:** a publish pushes to GHCR by digest with no tag, signs it, attaches
+  both SBOMs, the test result and the build provenance, and only then creates
+  the release tag; the OpenShift run, the promotion to Red Hat and the approved
+  list need that tag; Red Hat's stage copies by digest, signs and attests there,
+  then tags, then submits; a failed signature leaves no tag and a re-run of the
+  failed job signs the same digest; `tests/run.sh` checks the order and
+  `scripts/publish-rehearsal.sh` shows it against a local registry; the
+  unsigned tags already published are listed, never removed.
+
 **Story P.2b — an image is proven to run on OpenShift before it is promoted** 🔨 *(approved 2026-11-26, level 1 first; planning: [p2b-smoke-test](planning/p2b-smoke-test.md))*
 *As a product team, I want every staged image deployed on a real OpenShift
 cluster under the default restricted security context and checked for doing its
@@ -706,6 +722,57 @@ rest, not pulled from upstream.*
   both scanners and preflight, and replaces upstream's sidecar in the
   plugin's functional test; the fixture pin is removed.
 
+**Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 👍 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; approved by the owner 2026-12-14; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
+*As SCO, which runs every tenant database under our CloudNativePG, I want its
+PostgreSQL pods to run an image that pulls without a Red Hat login, is on
+Red Hat's base and is proven by our tests for every feature we use, so that
+no PostgreSQL comes from a public registry by tag.*
+- **Today:** SCO's composition runs the CNPG community image
+  (`ghcr.io/cloudnative-pg/postgresql:<major>`, default 16), by tag. Red Hat
+  ships PostgreSQL without a login only as `hi/postgresql`, majors 17 and 18;
+  its `rhel9`/`rhel10` images (13, 15, 16, 18) need a `registry.redhat.io`
+  login, which SCO on vanilla Kubernetes cannot assume.
+- **Spike (done, 2026-12-13):** `stacks/cnpg-redhat-postgres` runs our
+  CloudNativePG, plugin-barman-cloud and SeaweedFS with `hi/postgresql` 17 and
+  18, sixteen bats cases per major. In CI (amd64), 15 of 15 applicable features
+  pass on both majors (bootstrap, TLS, `-rw`/`-ro`, replication, declarative
+  role and `Database`, `pg_stat_statements`, minor update, switchover,
+  failover, scaling, backup, point-in-time recovery). The in-place major
+  upgrade 17 -> 18 fails: CNPG's upgrade job copies the old installation
+  with `pg_config`, which the image does not ship, and copies its whole
+  bindir, `/usr/bin`, which holds files UID 26 cannot read (SA-10304).
+- **Decided (owner, 2026-12-14):** CNPG runs `hi/postgresql` 17 and 18,
+  pinned by digest; no factory PostgreSQL now. Majors move by logical import
+  (`bootstrap.initdb.import`), which the stack tests (17 into 18); SCO leaves
+  the community 16 the same way. In-place major upgrades are a recorded known
+  gap (SA-10306): the stack asserts the failure and goes red when Red Hat's
+  image stops causing it. Exactly majors 17 and 18 (SA-10307): Renovate does
+  not move a pin to a new major; 19 needs its own decision.
+- **Done:** the stack passes in CI for every major Red Hat ships without a
+  login; `approved/images.yaml`'s `postgresql` entry names it as SCO's operand
+  for those majors; `approved/in-use/sco.yaml` records the decision for the
+  operand, with the move off 16 as SCO's own change.
+
+**Story D.2 — a factory-built PostgreSQL operand for CloudNativePG** 👍 *(raised by the owner 2026-12-15, Jira SA-10360: "Red Hat's hi/postgresql moves on Red Hat's agenda; SCO sells databases, so the operand is part of the product"; approved by the owner 2026-12-15, with Bison and Flex from their signed release tarballs (ADR-003 decision 16) and the PostgreSQL License signed off (SA-10362); planning and spike findings: [d2-factory-postgres-operand](planning/d2-factory-postgres-operand.md))*
+*As SCO, which sells PostgreSQL databases on our CloudNativePG, I want an
+operand image the factory builds from PostgreSQL's source on UBI, with
+`pg_config`, PostgreSQL in a directory of its own, pgvector and pgaudit, so
+that clusters upgrade a major in place and tenants get the extensions we
+sell, on our schedule rather than Red Hat's.*
+- **Today:** D.1's `hi/postgresql` 17 and 18 pass every feature but the
+  in-place major upgrade (no `pg_config`, binaries in `/usr/bin`; SA-10306),
+  and have no pgvector or pgaudit.
+- **Unblocked (owner, 2026-12-15):** PostgreSQL needs GNU Bison and Flex,
+  which UBI does not carry and which do not build from git; they come from
+  their signed release tarballs through Hermeto's `generic` fetcher, checked
+  with `gpgv` in a tools stage that ships nothing (ADR-003 revision 13,
+  decision 16; check-image rule 29). Everything else is UBI's (libedit in
+  readline's place).
+- **Done:** `images/postgresql-17` and `images/postgresql-18` build offline,
+  pass the CVE gate and their functional tests (pgvector, pgaudit,
+  `pg_stat_statements`); `stacks/cnpg-factory-postgres` passes every D.1 case
+  plus pgvector, pgaudit and the in-place upgrade 17 → 18 in CI.
+
 **Story J.1 — a JavaScript-only image: NetBird's dashboard** 👍 *(approved 2026-12-04 by the owner, who asked for the build; planning: [j1-netbird-dashboard](planning/j1-netbird-dashboard.md); decision: ADR-004 rev 3; tracking: issue #123)*
 *As SCO, which deploys NetBird, I want NetBird's web dashboard rebuilt from
 source here and served by Red Hat's nginx, so that the last NetBird image SCO
@@ -774,6 +841,12 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
 - **Shape:** `admission.exception` in `image.yaml` (reason, owner, decided, review at most 6 months ahead), checked by `check-image.sh` rule 28; an untagged upstream's `upstream.version` is its Go pseudo-version, and `fetch-source.sh` checks the commit's time and that it is on the default branch.
 - **First images:** patch-operator (SA-10292) and rbac-permissions-operator (SA-10294), each in its own pull request. nfs-server-provisioner (SA-10293) is admitted by the same rule; its image is a later pull request. It needs NFS-Ganesha, a C daemon. Story U.1 (SA-10277) installs UBI packages, but ⚠️ UBI 9's repositories carry no `nfs-ganesha*` package (`dnf list` in `ubi9/ubi`, 2026-12-13: BaseOS, AppStream and CodeReady Builder), so it is built from source (ADR-003 decision 14) with only its library dependencies from UBI, or a decision is needed first.
 - **Done:** rule 28 and the fetch check pass their unit cases, red first; ADR-002 revision 16 is merged; patch-operator and rbac-permissions-operator each pass their pull request's pipeline with a functional test and carry an exception.
+
+**Story G.1 — nfs-server-provisioner: NFS-Ganesha and its RPC daemons built here, tested as root under a declared profile** 👍 *(approved by the owner 2026-12-15: "I want to have our own nfs-server-provisioner image because we have been using it for quite some time and it does work"; the owner chose to ship rpcbind and rpc.statd built from source, a declared security profile for the test, the default branch as the pin, `git://` for sources with no https, and signed off the LGPL and GPL licences; Jira SA-10293; planning: [g1-nfs-server-provisioner](planning/g1-nfs-server-provisioner.md))*
+*As a product team that serves ReadWriteMany volumes with nfs-server-provisioner, I want it rebuilt from source on UBI with NFS-Ganesha, rpcbind and rpc.statd built and patched by the factory, so that it installs air-gapped from an address we control instead of a Fedora image pulled by tag.*
+- **Why:** admitted by story A.4 and then blocked on what UBI lacks. UBI 9 and 10 carry no rpcbind, nfs-utils or the `-devel` headers of userspace-rcu, dbus and libtirpc (queried 2026-12-15). Ganesha runs as root with DAC_READ_SEARCH and SYS_RESOURCE.
+- **Shape:** ADR-003 revision 14: a UBI library's headers come from its source at the version UBI ships (rule 30), and `git://` is allowed for an extra source whose host serves no https (rule 20). ADR-010 revision 5: `test.securityProfile`, a declared root profile with named capabilities only, checked by rule 31 and applied by the smoke tests (a per-run SCC on OpenShift). ADR-002 revision 19: rule 1(c) lets an upstream whose last release is older than the commit the product needs be pinned at a default-branch commit. Then the image, with bison and flex from decision 16.
+- **Done:** rules 20, 30 and 31 pass their red-first cases; both ADR revisions are accepted; the image's pull request passes its pipeline, its functional test fails against the stand-in, and it passes on OpenShift under the per-run SCC with nothing left behind; the licence sign-off is recorded in `docs/licences.md`. No Red Hat submission in this story.
 
 **Story B — Argo CD, SCO's back-office deployer, on UBI with our Valkey** 👍 *(approved by the owner 2026-12-12/13; Jira SA-10278; planning: [b-argocd](planning/b-argocd.md); needs story U.1)*
 *As SCO's team, I want Argo CD rebuilt from source on UBI, with its cache in

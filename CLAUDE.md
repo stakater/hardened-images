@@ -128,7 +128,8 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 ## Boundaries
 
 - **Merging to `main` publishes.** A merge that touches an image pushes it to
-  our registry (`ghcr.io/stakater/ubi/<name>`) and signs it. If the image has
+  our registry (`ghcr.io/stakater/ubi/<name>`) by digest, signs it, and only
+  then tags it (ADR-002 rule 3). If the image has
   a Partner Connect component ID, the pipeline then asks Red Hat how that
   component is distributed and either copies the same digest to Red Hat's
   registry or submits the GHCR image, and Red Hat lists it publicly
@@ -240,6 +241,7 @@ images/<name>/image.yaml       one manifest per image: kind (container, or xpkg 
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
+images/<name>/artifacts.lock.yaml, keys/  optional: build tools from their signed release tarballs (Bison, Flex for PostgreSQL), declared in build.buildTools, never shipped (ADR-003 decision 16, rule 29)
 images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
@@ -256,7 +258,7 @@ scripts/check-public.sh        this public repository names no private repositor
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
 scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it; for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
-scripts/maven-lockfile.sh      writes a Maven image's lockfile.json patches with maven-lockfile (Red Hat GA, then Central; networked, never in a build); run by the manual workflow maven-lockfile.yaml; check <dir> refuses an empty URL or checksum (story L.3)
+scripts/maven-lockfile.sh      writes a Maven image's lockfiles with maven-lockfile (Red Hat GA, then Central; networked, never in a build), drops the reactor's own modules, and pushes them as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml; check <dir> refuses an empty URL or checksum (story L.3)
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
@@ -281,9 +283,10 @@ scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftove
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
-scripts/push-image.sh          pushes and prints the digest reference; assert-tag-free.sh refuses an existing tag
-scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged
-scripts/promote-image.sh       the promotion: copy-image.sh to a free tag; a tag that already holds the staged digest is resumed (a re-run); any other digest is refused
+scripts/push-image.sh          pushes by digest, with no tag, and prints the digest reference; assert-tag-free.sh refuses an existing tag
+scripts/sign-image.sh          signs a digest and attests both SBOMs and the test results; a release is tagged only after it (ADR-002 rule 3, rev 17)
+scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged; by digest, with no tag, unless one is given
+scripts/promote-image.sh       the tag, last: copy-image.sh to a free tag; a tag that already holds the digest is resumed (a re-run); any other digest is refused
 scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or the registry does not answer; a refusal fails at once
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR

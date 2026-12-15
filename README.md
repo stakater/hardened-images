@@ -83,6 +83,7 @@ Images:
 | `function-extra-resources` | crossplane-contrib/function-extra-resources, a Crossplane function (**Crossplane package**, `kind: xpkg`). Tested next to our own `function-kcl` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/function-extra-resources`, public by declaration; nothing published yet | No component yet |
 | `seaweedfs` | seaweedfs/seaweedfs (`weed`, one Go binary): an S3-compatible object store. Tested making buckets, putting, reading back and listing objects, and Object Lock (COMPLIANCE retention and legal hold refuse a delete) | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/seaweedfs`, private; nothing published yet | No component yet |
 | `argocd` | argoproj/argo-cd: every Argo CD component in one image, the web UI built from source, git, ssh and Git LFS from UBI's packages (`rpms.lock.yaml`, the first image to use story U.1), Helm, Kustomize and tini built from pinned sources; SCO's back-office deployer (story B). Tested syncing Applications (plain, Kustomize, Helm, ApplicationSet) from a git server in the namespace, a change in git applied, and its cache in our Valkey, never Redis | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/argocd`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
+| `postgresql-17`, `postgresql-18` | postgres/postgres 17.12 and 18.7 (PostgreSQL License): CloudNativePG's operand, with contrib, pgvector 1.0.0 and pgaudit, in `/usr/pgsql-<major>` with `pg_config` so CloudNativePG can upgrade 17 to 18 in place; Bison and Flex from their signed release tarballs, built and not shipped (ADR-003 decision 16; story D.2). Proven with our CloudNativePG by `stacks/cnpg-factory-postgres` | ⚠️ Not yet seen: first build is the pull request that adds them | `ghcr.io/stakater/ubi/postgresql-17` and `-18`, public by declaration (owner, 2026-12-15); nothing published yet | No component yet |
 | `pushgateway` | prometheus/pushgateway | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/pushgateway`, public by declaration; nothing published yet | No component yet |
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
 | `opencost` | opencost/opencost | Yes | `ghcr.io/stakater/ubi/opencost`, public by declaration | Submitted 2026-11-27: `v1.121.5-6` is on Red Hat's registry, signed, certification in progress. Not published until export approval; then `registry.connect.redhat.com/stakater/opencost` |
@@ -115,7 +116,7 @@ Images:
 | `flux-helm-controller` | fluxcd/helm-controller, the helm controller: installs and upgrades the Helm releases declared as HelmRelease objects. For SCO's headless GitOps; the four run together in the `flux` stack, at the versions Flux v2.10.2 runs | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/flux-helm-controller`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
 | `flux-notification-controller` | fluxcd/notification-controller, the notification controller: forwards Flux's events to webhook and chat providers, and receives webhooks. For SCO's headless GitOps; the four run together in the `flux` stack, at the versions Flux v2.10.2 runs | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/flux-notification-controller`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
 | `patch-operator` | redhat-cop/patch-operator v0.1.11 (Apache-2.0): applies declared patches to Kubernetes objects and keeps them applied. Admitted by an exception to ADR-002 rule 1(c), last release 2024-05-10 (owner, 2026-12-13); its old Go modules bumped by a dependency patch. Consumer ⚠️ assumed SCO, owner to confirm | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/patch-operator`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
-| `rbac-permissions-operator` | openshift/rbac-permissions-operator (Apache-2.0): binds a ClusterRole to a subject in the namespaces a SubjectPermission selects. Never released: pinned at a default-branch commit, version `v0.0.0-20261207152804-cd638fad1aed` (Go pseudo-version), admitted by an exception to ADR-002 rule 1(c) (owner, 2026-12-13). For SCO | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/rbac-permissions-operator`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
+| `rbac-permissions-operator` | openshift/rbac-permissions-operator (Apache-2.0): binds a ClusterRole to a subject in the namespaces a SubjectPermission selects. Never released: pinned at a default-branch commit, version `v0.1.679-gcd638fa` (Go pseudo-version), admitted by an exception to ADR-002 rule 1(c) (owner, 2026-12-13). For SCO | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/rbac-permissions-operator`, public by declaration (owner, 2026-12-13); nothing published yet | No component yet |
 
 For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
@@ -252,20 +253,23 @@ sequenceDiagram
   GH-->>WF: Existing tags
   WF->>WF: next-release.sh gives VERSION-N
   WF->>WF: Build with that release, then every PR check
-  Note over WF,SIG: Stage 1, every image
-  WF->>GH: assert-tag-free.sh, then push-image.sh
+  Note over WF,SIG: Stage 1, every image. No tag before the signature (ADR-002 rule 3)
+  WF->>GH: assert-tag-free.sh, then push-image.sh by digest, no tag
   GH-->>WF: Digest
-  WF->>SIG: cosign sign the digest, keyless
-  WF->>GH: Attest both SBOMs and the build provenance
+  Note over WF,SIG: release job. If signing fails, no tag exists; re-run the failed job, same digest
+  WF->>SIG: sign-image.sh, cosign sign the digest, keyless
+  WF->>GH: Attest both SBOMs, the test result and the build provenance
+  WF->>GH: promote-image.sh tags VERSION-N, or resumes if it already holds the digest
   alt no component ID, or Red Hat secrets missing
     WF-->>PUB: Staged only, report what is missing
   else ready for Red Hat
-    Note over WF,CAT: Stage 2, the same digest
+    Note over WF,CAT: Stage 2, the same digest, after the OpenShift run
     WF->>Q: Log in with the image's registry secrets
-    WF->>Q: promote-image.sh copies the staged digest, or resumes if the tag already holds it
+    WF->>Q: copy-image.sh copies the staged digest, by digest, no tag
     Q-->>WF: Same digest, or the step fails
-    WF->>SIG: cosign sign that reference
-    WF->>Q: Attest both SBOMs and the build provenance
+    WF->>SIG: sign-image.sh on that reference
+    WF->>Q: Attest both SBOMs, both test results and the build provenance
+    WF->>Q: promote-image.sh tags VERSION-N there
     WF->>PC: preflight-submit.sh with the shared API key
     PC-->>CAT: Certified image published
   end
@@ -462,7 +466,7 @@ make verify                  # checks on the repo: lint, image.yaml rules, scrip
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
 scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
-scripts/maven-lockfile.sh images/<name> <out>  # write a Maven image's lockfile patches (network; run by the manual workflow maven-lockfile.yaml, story L.3)
+scripts/maven-lockfile.sh images/<name> <out>  # write a Maven image's lockfiles, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)
 make test-smoke              # prove the smoke test rejects broken images

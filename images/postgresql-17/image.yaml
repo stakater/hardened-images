@@ -1,0 +1,122 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Story D.2 (docs/planning/d2-factory-postgres-operand.md; Jira SA-10360,
+# approved by the owner 2026-12-15): CloudNativePG's PostgreSQL operand, built
+# here, one image per major. PostgreSQL in /usr/pgsql-17 with pg_config, so
+# CloudNativePG can upgrade a cluster from it to 18 in place (Red Hat's
+# hi/postgresql cannot: SA-10306); pgvector and pgaudit, which Red Hat's
+# image does not ship.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-15:
+#   (a) Red Hat ships hi/postgresql 17 and 18, but it cannot be upgraded in
+#       place under CloudNativePG (no pg_config, PostgreSQL in the shared
+#       /usr/bin) and has neither pgvector nor pgaudit; SCO sells databases,
+#       so the operand is part of the product (the owner, 2026-12-15);
+#   (b) PostgreSQL, pgvector and pgaudit are under the PostgreSQL License,
+#       signed off by the owner (SA-10362; docs/licences.md);
+#   (c) maintained: PostgreSQL 17.12, pgvector 1.0.0, pgaudit 17.2;
+#   (d) SCO runs it under CloudNativePG.
+kind: container
+name: postgresql-17
+displayName: Stakater build of PostgreSQL 17
+summary: "PostgreSQL 17 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
+description: >-
+  PostgreSQL 17, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with contrib, pgvector and pgaudit, in /usr/pgsql-17 with pg_config, so CloudNativePG can run it and upgrade a cluster from it to the next major in place. CloudNativePG replaces the entrypoint with its instance manager; PostgreSQL runs as UID 26, CloudNativePG's default.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [postgresql, postgres, database, cloudnative-pg, pgvector, pgaudit]
+
+upstream:
+  repo: https://github.com/postgres/postgres
+  # renovate: datasource=github-tags depName=postgres/postgres
+  version: "17.12"
+  commit: 702b3dc86d35bcc08c8e23cffa3c4d9fe9d32c85
+  # PostgreSQL tags a release REL_<major>_<minor> (fetch-source.sh checks
+  # this tag; the version is what the server reports and what releases are
+  # tagged by).
+  tag: REL_17_12
+  license: PostgreSQL
+
+build:
+  # Nothing for a typed package-manager fetcher: the extensions are pinned
+  # sources below, the UBI packages come from rpms.lock.yaml, and Bison and
+  # Flex from artifacts.lock.yaml (build.buildTools).
+  prefetch: '[]'
+  extraSources:
+    - path: _sources/pgvector
+      repo: https://github.com/pgvector/pgvector
+      version: v1.0.0
+      commit: 5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc
+      compiledIn: true
+      purl: pkg:github/pgvector/pgvector@v1.0.0
+    - path: _sources/pgaudit
+      repo: https://github.com/pgaudit/pgaudit
+      version: "17.2"
+      commit: 0ba8e31123ee511850c78ab678de7f7706ba79dd
+      compiledIn: true
+      purl: pkg:github/pgaudit/pgaudit@17.2
+  # ADR-003 decision 16 (check-image rule 29): build tools from their signed
+  # release tarballs, built in the tools stage, never shipped.
+  buildTools:
+    - name: bison
+      version: 3.8.2
+      tarball: bison-3.8.2.tar.xz
+      key: keys/bison.asc
+      fingerprint: 7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E
+      reason: >-
+        PostgreSQL's grammar needs GNU Bison; UBI 9 and 10 do not carry it,
+        no typed fetcher has it, and its git source needs Flex, a newer
+        Autoconf than UBI's and Bison itself to build (README-hacking.md).
+        The signing key is Akim Demaille's, bison's maintainer.
+    - name: flex
+      version: 2.6.4
+      tarball: flex-2.6.4.tar.gz
+      key: keys/flex.asc
+      fingerprint: 56C67868E93390AA1039AD1CE4B29C8D64885307
+      reason: >-
+        PostgreSQL's scanners need Flex; UBI 9 and 10 do not carry it, no
+        typed fetcher has it, and its git source needs an existing flex to
+        build (INSTALL.md). 2.6.4 is the release RHEL 9 and Fedora ship. The
+        signing key is Will Estes', who released it.
+
+# Differences from upstream's images (cloudnative-pg/postgres-containers,
+# Debian with PGDG's packages), on purpose:
+#   - UBI 9 minimal, PostgreSQL built from source; in /usr/pgsql-17 (PGDG's
+#     RHEL layout), not Debian's /usr/lib/postgresql/17;
+#   - libedit, not readline: UBI has no readline-devel (psql keeps line
+#     editing);
+#   - no LLVM (JIT), GSSAPI, LDAP, PAM, SELinux or systemd support;
+#   - locales: C, C.UTF-8 and English (glibc-langpack-en), not locales-all;
+#   - no pg-failover-slots (nothing asks for it); no Barman Cloud (backups go
+#     through the plugin);
+#   - the run path of every program and library is $ORIGIN/../lib, so the
+#     programs run from CloudNativePG's copy during an in-place upgrade;
+#   - nss_wrapper is installed, so a pod under an arbitrary UID can give
+#     PostgreSQL the passwd entry it needs (as Red Hat's own PostgreSQL
+#     images do); CloudNativePG runs it as UID 26, which has one.
+
+test:
+  # Start-up test: the entrypoint is postgres.
+  command: ["--version"]
+  version:
+    command: ["--version"]
+  badConfig:
+    command: ["--config-file=/nonexistent/postgresql.conf"]
+    message: "could not access the server configuration file"
+
+# Smoke test: smoke/deploy.sh runs initdb and the server in one pod under
+# restricted pod security, with an emptyDir for the data.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-15: a rebuild of PostgreSQL-licensed software on UBI.
+# Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
+consumers:
+  - sco   # CloudNativePG's operand for SCO's databases (SA-10360)

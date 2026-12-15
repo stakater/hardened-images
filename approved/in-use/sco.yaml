@@ -216,9 +216,10 @@ images:
     tracking: SA-9828
   - reference: ghcr.io/cloudnative-pg/postgresql:18
     usedBy: netbird chart (postgres-cluster.yaml, the CloudNativePG cluster NetBird management stores its data in); started by the operator, so not in a chart render
-    group: open
-    decision: which PostgreSQL SCO runs. Proposed, Red Hat's hardened hi/postgresql, tested with the factory's CloudNativePG (functional test and upgrade test, postgresUID 999); not on the approved list until decided
-    tracking: SA-9827
+    group: redhat
+    target: postgresql
+    decision: Red Hat's hi/postgresql (18.7, by digest) as CloudNativePG's operand (owner, 2026-12-14, story D.1). An existing cluster on the community image moves by logical import (bootstrap.initdb.import), since CNPG upgrades in place only within one OS distribution. SCO's own PostgreSQL composition (community 16 today) moves the same way to 17 or 18
+    tracking: "SA-9827, SA-10296, SA-10324"
   - reference: docker.io/netbirdio/dashboard:v2.96.0
     usedBy: netbird chart (web UI)
     group: factory

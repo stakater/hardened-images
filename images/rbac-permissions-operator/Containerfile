@@ -15,7 +15,7 @@ ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a294238
 ########## build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
 # renovate: datasource=git-refs depName=https://github.com/openshift/rbac-permissions-operator
-ARG UPSTREAM_VERSION=v0.0.0-20261207152804-cd638fad1aed
+ARG UPSTREAM_VERSION=v0.1.679-gcd638fa
 ARG UPSTREAM_COMMIT=cd638fad1aedb40ce2a5865a985b2b256fcded77
 COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
@@ -31,7 +31,7 @@ RUN . /tmp/hermeto.env && \
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=git-refs depName=https://github.com/openshift/rbac-permissions-operator
-ARG UPSTREAM_VERSION=v0.0.0-20261207152804-cd638fad1aed
+ARG UPSTREAM_VERSION=v0.1.679-gcd638fa
 ARG UPSTREAM_COMMIT=cd638fad1aedb40ce2a5865a985b2b256fcded77
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009): the commit of this repository that

@@ -42,40 +42,62 @@ get() { printf '%s' "$JSON" | jq -r "$1 // \"\""; }
 REPO=$(get .upstream.repo)
 VERSION=$(get .upstream.version)
 COMMIT=$(get .upstream.commit)
+# upstream.tag, when upstream's tag is not its version (PostgreSQL tags 18.7
+# as REL_18_7; story D.2): the tag checked below. Otherwise the version is.
+TAG=$(get .upstream.tag)
+TAG=${TAG:-$VERSION}
 [ -n "$REPO" ] && [ -n "$VERSION" ] && [ -n "$COMMIT" ] || die "$YAML must set upstream.repo, upstream.version and upstream.commit"
 
 # An upstream with no release (ADR-002 rev 16) has a Go pseudo-version,
 # v0.0.0-<commit time, UTC>-<first 12 of the commit>, and no tag to check. It
 # is checked as the go command checks one: below, the time must be the
 # commit's and the commit must be on the default branch.
+# Or upstream's own build version (rev 18), v<major>.<minor>.<commits since the
+# root>-g<short commit>, as upstream's Makefile computes it: the hash must be the
+# commit's and the count, checked below on the full history, must match.
 pseudo_time=""
+build_count=""
+untagged=""
 if [[ "$VERSION" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   pseudo_time=${BASH_REMATCH[1]}
+  untagged=1
   [ "${BASH_REMATCH[2]}" = "${COMMIT:0:12}" ] ||
     die "pseudo-version $VERSION names commit ${BASH_REMATCH[2]}, not the pinned commit $COMMIT. Do not build."
+elif [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.([0-9]+)-g([0-9a-f]{7,12})$ ]]; then
+  build_count=${BASH_REMATCH[1]}
+  untagged=1
+  [ "${BASH_REMATCH[2]}" = "${COMMIT:0:${#BASH_REMATCH[2]}}" ] ||
+    die "build version $VERSION names commit ${BASH_REMATCH[2]}, not the pinned commit $COMMIT. Do not build."
 else
   # The tag must point at the pinned commit. Annotated tags are dereferenced
   # (the ^{} line); lightweight tags point at the commit directly.
-  refs=$(git ls-remote "$REPO" "refs/tags/$VERSION" "refs/tags/$VERSION^{}") || die "could not list tags of $REPO"
+  refs=$(git ls-remote "$REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}") || die "could not list tags of $REPO"
   tag_commit=$(printf '%s\n' "$refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
   [ -n "$tag_commit" ] || tag_commit=$(printf '%s\n' "$refs" | awk 'NF { print $1 }' | head -n1)
-  [ -n "$tag_commit" ] || die "tag $VERSION not found in $REPO"
+  [ -n "$tag_commit" ] || die "tag $TAG not found in $REPO"
   [ "$tag_commit" = "$COMMIT" ] ||
-    die "tag $VERSION points at $tag_commit, not the pinned commit $COMMIT. The tag moved, or image.yaml is wrong. Do not build."
+    die "tag $TAG points at $tag_commit, not the pinned commit $COMMIT. The tag moved, or image.yaml is wrong. Do not build."
 fi
 
 mkdir -p "$OUT"
 git -C "$OUT" init -q
+# No background gc or maintenance after a fetch: it rewrites .git/shallow
+# while the next fetch reads it ("shallow file has changed since we read it",
+# the --unshallow of a build version, SA-10372). A throwaway checkout needs neither.
+git -C "$OUT" config gc.auto 0
+git -C "$OUT" config maintenance.auto false
 git -C "$OUT" remote add origin "$REPO"
 git -C "$OUT" fetch -q --depth 1 origin "$COMMIT" || die "could not fetch commit $COMMIT from $REPO"
 git -C "$OUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 head=$(git -C "$OUT" rev-parse HEAD)
 [ "$head" = "$COMMIT" ] || die "checked out $head, expected $COMMIT"
 
-if [ -n "$pseudo_time" ]; then
-  commit_time=$(TZ=UTC git -C "$OUT" log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$COMMIT")
-  [ "$commit_time" = "$pseudo_time" ] ||
-    die "pseudo-version $VERSION: the timestamp $pseudo_time is not the commit's time, $commit_time (UTC). Do not build."
+if [ -n "$untagged" ]; then
+  if [ -n "$pseudo_time" ]; then
+    commit_time=$(TZ=UTC git -C "$OUT" log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$COMMIT")
+    [ "$commit_time" = "$pseudo_time" ] ||
+      die "pseudo-version $VERSION: the timestamp $pseudo_time is not the commit's time, $commit_time (UTC). Do not build."
+  fi
   # GitHub serves a fork's or a pull request's commit from the upstream's
   # address too, so a commit is only upstream's if its default branch has it.
   # The fetch brings the branch's history down to the commit (all of it, if
@@ -83,6 +105,15 @@ if [ -n "$pseudo_time" ]; then
   git -C "$OUT" fetch -q origin HEAD || die "could not fetch the default branch of $REPO"
   git -C "$OUT" merge-base --is-ancestor "$COMMIT" FETCH_HEAD ||
     die "commit $COMMIT is not on the default branch of $REPO. An untagged upstream is pinned at a commit of its default branch. Do not build."
+  if [ -n "$build_count" ]; then
+    # Upstream's formula: commits from the root (excluded) to the commit.
+    [ ! -f "$OUT/.git/shallow" ] || git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"
+    roots=$(git -C "$OUT" rev-list --parents "$COMMIT" | grep -E '^[0-9a-f]{40}$')
+    # shellcheck disable=SC2086 # roots is a list of commits
+    count=$(git -C "$OUT" rev-list --count $roots..$COMMIT)
+    [ "$count" = "$build_count" ] ||
+      die "build version $VERSION: the commit count $build_count is not the commit's, $count. Do not build."
+  fi
 fi
 
 # More pinned sources (ADR-003 decision 10): a part of the image that upstream

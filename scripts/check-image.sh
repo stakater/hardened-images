@@ -544,14 +544,88 @@ if [ -f "$LOCK" ]; then
   fi
 fi
 
+# rule 29: a build tool from its signed release tarball (ADR-003 decision 16,
+# story D.2). The one use of Hermeto's generic fetcher: a build tool that no
+# typed fetcher, no UBI repository and no git source can supply (Bison and
+# Flex for PostgreSQL). Each is declared in build.buildTools with its reason
+# and its signing key's fingerprint; artifacts.lock.yaml holds exactly each
+# tarball and its signature, pinned by sha256 and fetched over https; the
+# build checks the signature with gpgv against the committed key; and the
+# shipped (last) stage neither reads the artifacts nor copies from a stage
+# that does.
+GLOCK="$DIR/artifacts.lock.yaml"
+tools=$(printf '%s' "$JSON" | jq -c '(.build.buildTools // [])[]')
+if [ -f "$GLOCK" ] && [ -z "$tools" ]; then
+  err 29 "artifacts.lock.yaml needs build.buildTools: the generic fetcher is only for a declared build tool (ADR-003 decision 16)"
+fi
+if [ -n "$tools" ] && [ ! -f "$GLOCK" ]; then
+  err 29 "build.buildTools is set, but there is no artifacts.lock.yaml to fetch the tarballs from"
+fi
+if [ -f "$GLOCK" ] && [ -n "$tools" ]; then
+  if ! GJSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$GLOCK"); then
+    err 29 "could not read $GLOCK as YAML"
+  else
+    gj() { printf '%s' "$GJSON" | jq -r "$1"; }
+    [ "$(gj '.metadata.version // ""')" = 1.0 ] || err 29 "artifacts.lock.yaml must have metadata.version \"1.0\" (Hermeto's generic lockfile)"
+    allowed=" "
+    while IFS= read -r t; do
+      tj() { printf '%s' "$t" | jq -r "$1 // \"\""; }
+      t_name=$(tj .name) t_tarball=$(tj .tarball) t_key=$(tj .key)
+      for f in name version tarball key fingerprint reason; do
+        [ -n "$(tj ".$f")" ] || err 29 "build.buildTools entry '$t_name' needs $f"
+      done
+      [[ "$(tj .fingerprint)" =~ ^[0-9A-F]{40}$ ]] ||
+        err 29 "build.buildTools entry '$t_name': fingerprint must be the signing key's 40 hex digits (upper case), got '$(tj .fingerprint)'"
+      [ -z "$t_key" ] || [ -s "$DIR/$t_key" ] || err 29 "build.buildTools entry '$t_name': its key $t_key is not committed in $DIR"
+      [ -n "$t_tarball" ] || continue
+      allowed="$allowed$t_tarball $t_tarball.sig "
+      for f in "$t_tarball" "$t_tarball.sig"; do
+        [ "$(printf '%s' "$GJSON" | jq --arg f "$f" '[.artifacts[]? | select(.filename == $f)] | length')" = 1 ] ||
+          err 29 "artifacts.lock.yaml must list $f once (the build tool '$t_name' and its signature)"
+      done
+      # The build checks the signature: gpgv on the same line as both files.
+      awk '{ if (sub(/\\[[:space:]]*$/, "")) { buf = buf $0 " "; next } print buf $0; buf = "" }' "$CF" |
+        grep -E "(^|[[:space:]])gpgv[[:space:]]" | grep -F "$t_tarball.sig" | grep -qF "$t_tarball " ||
+        err 29 "the Containerfile must check $t_tarball.sig with gpgv against the committed key before using $t_tarball"
+    done <<<"$tools"
+    while IFS=$'\t' read -r url checksum filename; do
+      [[ "$url" =~ ^https://[^[:space:]]+$ ]] || err 29 "$filename: download_url must be https://, got '$url'"
+      [[ "$checksum" =~ ^sha256:[a-f0-9]{64}$ ]] || err 29 "$filename: checksum must be sha256:<64 hex>, got '$checksum'"
+      [[ "$allowed" == *" $filename "* ]] || err 29 "artifacts.lock.yaml lists $filename, which is not a declared build tool's tarball or signature"
+    done < <(gj '.artifacts[]? | [.download_url // "", .checksum // "", .filename // ""] | @tsv')
+  fi
+  # Nothing of it is shipped: the last stage neither reads deps/generic nor
+  # copies from a stage that does. (A later stage may use the built tool, as
+  # PostgreSQL's build stage runs bison; it ships only what that stage builds.)
+  last=$(grep -nE '^FROM[[:space:]]' "$CF" | tail -n 1 | cut -d: -f1)
+  tainted=" "
+  stage=""
+  n=0
+  while IFS= read -r line; do
+    n=$((n + 1))
+    if [[ "$line" =~ ^FROM[[:space:]]+[^[:space:]]+([[:space:]]+[Aa][Ss][[:space:]]+([^[:space:]]+))? ]]; then
+      stage=${BASH_REMATCH[2]:-}
+      continue
+    fi
+    if [[ "$line" == *deps/generic* ]] || { [[ "$line" =~ --from=([^[:space:]]+) ]] && [[ "$tainted" == *" ${BASH_REMATCH[1]} "* ]]; }; then
+      if [ "$n" -gt "$last" ]; then
+        err 29 "the shipped (last) stage must not read the build tools' tarballs or copy from a stage that does (line $n): nothing of them may ship"
+      elif [ -n "$stage" ] && [[ "$line" == *deps/generic* ]]; then
+        tainted="$tainted$stage "
+      fi
+    fi
+  done <"$CF"
+fi
+
 # rule 28: admission exception (ADR-002 rev 16, rule 1(c)). An upstream with
 # no release in the last 6 months is admitted only by an exception the owner
 # recorded: a reason, the owner, the date decided, and a review date at most
 # 6 months ahead, on which this rule fails until it is renewed or the image
 # retired. An upstream with no release at all is pinned at a commit, with a Go
 # pseudo-version as upstream.version (v0.0.0-<commit time, UTC>-<first 12 of
-# the commit>); fetch-source.sh checks the time and that the commit is on the
-# default branch. Only that is visible offline: a stale tag is caught at
+# the commit>), or by upstream's own build version (v<major>.<minor>.<commits
+# since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
+# the count, and that the commit is on the default branch. Only that is visible offline: a stale tag is caught at
 # admission and on every bump (add-image skill), not here.
 exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
 if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
@@ -563,6 +637,15 @@ if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
     err 28 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
   [ -n "$exception" ] ||
     err 28 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+elif [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-g([0-9a-f]{7,12})$ ]]; then
+  # Upstream's own build version (ADR-002 rev 18): v<major>.<minor>.<commits>-
+  # g<short commit>, computed as upstream's Makefile computes it; fetch-source.sh
+  # checks the count. Like a pseudo-version, it means upstream has no release.
+  b_hash=${BASH_REMATCH[1]}
+  [ "$b_hash" = "${commit:0:${#b_hash}}" ] ||
+    err 28 "upstream.version $version names commit $b_hash, but upstream.commit is ${commit:0:${#b_hash}}…"
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version is upstream's build version of an untagged commit: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 fi
 if [ -n "$exception" ]; then
   ex() { printf '%s' "$exception" | jq -r "$1 // \"\" | tostring"; }

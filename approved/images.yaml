@@ -37,11 +37,13 @@ images:
     dmap:
       "sha256:a5a661ee4bc296bd64aee0f7e9112d8ac6a8561c08129196261ae870b2cd3d59": ["7.15.6 (latest on 2026-12-02)"]
   - name: postgresql
-    purpose: One PostgreSQL server, for a product that needs a database and not an operator (MTO). SCO runs it under CloudNativePG.
+    purpose: PostgreSQL. For a product that needs one server (MTO), and as CloudNativePG's operand (SCO, story D.1, majors 17 and 18; a major moves by logical import, not in place, SA-10306).
     source: redhat
     repository: registry.access.redhat.com/hi/postgresql
     dmap:
       "sha256:03367bd6288c5fb4514cd87be7803f934876f7e0e8649987fe8d24d1e6ed704b": ["18 (18.7, latest on 2026-12-03)"]
+      "sha256:82aa15b3d6a770eac08bdb9ce9fd786527ddef4b3340b7758339136d95a7766e": ["18.7, the CloudNativePG operand (story D.1, SA-10296): all features tested with the factory's CloudNativePG on 2026-12-14"]
+      "sha256:c0bc271dbef64c59070fb81d006b717444a326d807b0a764c218b6c9b56bc68f": ["17.12, the CloudNativePG operand (story D.1, SA-10296): all features tested, incl. a logical import into 18, on 2026-12-14"]
   - name: pgbouncer
     purpose: Connection pooler in front of PostgreSQL. CloudNativePG starts it for every Pooler resource, from the image it is given (spec.pgbouncer.image of the Pooler, or the operator's PGBOUNCER_IMAGE_NAME).
     source: redhat

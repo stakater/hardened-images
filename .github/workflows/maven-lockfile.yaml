@@ -1,7 +1,10 @@
 # Manual: writes an image's Maven lockfiles (scripts/maven-lockfile.sh, story
-# L.3) and uploads them, with the patches to commit and a summary, as the
-# artifact "maven-lockfile". A person commits the patches as the image's
-# prefetch input; nothing here writes to the repository.
+# L.3) and pushes them, as one OCI image, to ghcr.io/stakater/lockfiles/<image>
+# with a tag never used before (<upstream version>-<run id>). The summary
+# names its digest; a person pins that in images/<image>/image.yaml
+# (build.maven.lockfiles), and scripts/prefetch.sh fetches exactly that. The
+# lockfiles and summary are also uploaded as the run's artifact
+# "maven-lockfile". Nothing here writes to the git repository.
 #
 # Why a workflow: one generation downloads about 2 GB from Red Hat's Maven
 # repository and Maven Central, and Central throttled a laptop for 24 hours
@@ -30,6 +33,11 @@ defaults:
 jobs:
   generate:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To push the lockfile image to ghcr.io/stakater/lockfiles/<image>, and
+      # nothing else: it is the only package this job writes.
+      packages: write
     # The 2026-12-07 local generation took 1 h 33 min; leave room for a slower
     # runner and -Dreduced=false.
     timeout-minutes: 300
@@ -40,16 +48,25 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+      - name: Log in to GHCR (to push the lockfile image)
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Generate
         env:
           IMAGE: ${{ inputs.image }}
+          MAVEN_LOCKFILE_RUN: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if ! [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "images/$IMAGE/image.yaml" ]; then
             echo "::error::No such image: $IMAGE"
             exit 1
           fi
           status=0
-          scripts/maven-lockfile.sh "images/$IMAGE" "$RUNNER_TEMP/maven-lockfile" || status=$?
+          MAVEN_LOCKFILE_PUSH="ghcr.io/stakater/lockfiles/$IMAGE" \
+            scripts/maven-lockfile.sh "images/$IMAGE" "$RUNNER_TEMP/maven-lockfile" || status=$?
           if [ -f "$RUNNER_TEMP/maven-lockfile/summary.txt" ]; then
             { echo '```'; cat "$RUNNER_TEMP/maven-lockfile/summary.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           fi

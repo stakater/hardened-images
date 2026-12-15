@@ -1,0 +1,11 @@
+# Hermeto's generic fetcher (ADR-003 decision 16): build tools only, each
+# release tarball with its signature, pinned by sha256.
+metadata:
+  version: "1.0"
+artifacts:
+  - download_url: https://example.org/tool/tool-1.0.tar.gz
+    checksum: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    filename: tool-1.0.tar.gz
+  - download_url: https://example.org/tool/tool-1.0.tar.gz.sig
+    checksum: sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
+    filename: tool-1.0.tar.gz.sig

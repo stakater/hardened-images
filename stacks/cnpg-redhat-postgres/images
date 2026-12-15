@@ -1,0 +1,6 @@
+# CloudNativePG running Red Hat's hardened PostgreSQL (registry.access.redhat.com/hi/postgresql,
+# not built here: POSTGRESQL_*_IMAGE in tools.env), with our backup plugin
+# and our S3 store. Spike SA-10296: docs/planning/d1-cnpg-redhat-postgres.md.
+cloudnative-pg
+plugin-barman-cloud
+seaweedfs

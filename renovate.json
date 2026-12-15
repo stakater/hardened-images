@@ -121,9 +121,9 @@
       "automerge": false
     },
     {
-      "description": "An upstream with no release is pinned by Go pseudo-version (ADR-002 rev 16). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
+      "description": "An upstream with no release is pinned by Go pseudo-version or by its own build version (ADR-002 rev 16, 18). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
       "matchManagers": ["custom.regex"],
-      "matchCurrentValue": "/^v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}$/",
+      "matchCurrentValue": "/^(v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}|v[0-9]+\\.[0-9]+\\.[0-9]+-g[0-9a-f]{7,12})$/",
       "enabled": false
     },
     {
@@ -148,6 +148,20 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["kubernetes-sigs/external-dns"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The previous-minor PostgreSQL pins are where stacks/cnpg-redhat-postgres starts a minor update from; they stay put, or they would catch up with the newest (SA-10296)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
+      "matchCurrentVersion": "/^(17\\.11|18\\.6)$/",
+      "enabled": false
     }
   ]
 }

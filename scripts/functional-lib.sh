@@ -163,3 +163,53 @@ valkey_cli() {
   shift 2
   kubectl -n "$ns" exec "$pod" -c valkey -- valkey-cli "$@"
 }
+
+# postgres_pod <namespace> <pod> <label> <image>
+# Start PostgreSQL (images/postgresql-<major>) as one pod under restricted pod
+# security, no route to the internet, read-only root filesystem: initdb into
+# an emptyDir, then the server with pgaudit (pgaudit.log = ddl) and
+# pg_stat_statements preloaded, listening on its socket in /tmp only. The UID
+# is TEST_RUN_AS_USER, or the cluster's: PostgreSQL needs a passwd entry for
+# it, which the pod gives through nss_wrapper, installed in the image for
+# this. Ready once pg_isready answers.
+postgres_pod() {
+  local ns=$1 pod=$2 label=$3 image=$4 init_list
+  init_list=$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)
+  # shellcheck disable=SC2016 # expanded by the pod's shell, not this one
+  local script='set -e
+echo "postgres:x:$(id -u):0:PostgreSQL:/var/lib/postgresql/data:/bin/bash" >/tmp/passwd
+export NSS_WRAPPER_PASSWD=/tmp/passwd NSS_WRAPPER_GROUP=/etc/group LD_PRELOAD=libnss_wrapper.so
+initdb -D /var/lib/postgresql/data/pgdata -U postgres --auth=trust >/dev/null
+exec postgres -D /var/lib/postgresql/data/pgdata -c listen_addresses= -c unix_socket_directories=/tmp \
+  -c shared_preload_libraries=pgaudit,pg_stat_statements -c pgaudit.log=ddl'
+  jq -n --arg pod "$pod" --arg label "$label" --arg image "$image" --arg script "$script" \
+    --arg uid "${TEST_RUN_AS_USER:-}" --argjson init "$init_list" '
+    {
+    apiVersion: "v1", kind: "Pod",
+    metadata: { name: $pod, labels: { "stakater.com/functional": $label, "stakater.com/no-internet": "true" } },
+    spec: {
+      restartPolicy: "Never", automountServiceAccountToken: false, terminationGracePeriodSeconds: 2,
+      securityContext: ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0, fsGroup: 0 } end)),
+      volumes: [ { name: "data", emptyDir: {} }, { name: "tmp", emptyDir: {} } ],
+      initContainers: $init,
+      containers: [ {
+        name: "postgres", image: $image, imagePullPolicy: "IfNotPresent",
+        command: [ "/bin/bash", "-c", $script ],
+        volumeMounts: [ { name: "data", mountPath: "/var/lib/postgresql/data" }, { name: "tmp", mountPath: "/tmp" } ],
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+        readinessProbe: { exec: { command: [ "pg_isready", "-h", "/tmp", "-U", "postgres" ] }, periodSeconds: 2, failureThreshold: 90 }
+      } ]
+    } }' | kubectl -n "$ns" apply -f - >/dev/null || return 1
+  if ! kubectl -n "$ns" wait --for=condition=Ready "pod/$pod" --timeout="$((${TEST_TIMEOUT:-90} * 2))s" >/dev/null 2>&1; then
+    echo "postgres_pod: $pod did not become Ready: PostgreSQL did not start" >&2
+    kubectl -n "$ns" logs "$pod" --all-containers --tail=20 >&2 || true
+    return 1
+  fi
+}
+
+# psql_in <namespace> <pod> <sql> [database]: one statement as the superuser,
+# over the pod's socket; unaligned, tuples only.
+psql_in() {
+  kubectl -n "$1" exec "$2" -c postgres -- psql -X -v ON_ERROR_STOP=1 -h /tmp -U postgres -d "${4:-postgres}" -tAc "$3"
+}

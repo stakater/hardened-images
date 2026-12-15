@@ -30,11 +30,14 @@ tags: [rbac-permissions-operator, operator, rbac, permissions, kubernetes, opens
 upstream:
   repo: https://github.com/openshift/rbac-permissions-operator
   # No release and no tag: a commit of the default branch (master), named by
-  # its Go pseudo-version, v0.0.0-<commit time, UTC>-<commit> (ADR-002 rev
-  # 16). fetch-source.sh checks the time and that master has the commit.
-  # Renovate leaves pseudo-versions alone; a newer commit is a change by hand.
+  # upstream's own build version, v<major>.<minor>.<commits since the root>-
+  # g<short commit>, as its Makefile computes it (boilerplate standard.mk;
+  # major.minor 0.1 from project.mk). SCO runs upstream's build of an older
+  # commit under the same scheme. fetch-source.sh checks the hash, the count
+  # and that master has the commit (ADR-002 rev 18). Renovate leaves it alone;
+  # a newer commit is a change by hand.
   # renovate: datasource=git-refs depName=https://github.com/openshift/rbac-permissions-operator
-  version: v0.0.0-20261207152804-cd638fad1aed
+  version: v0.1.679-gcd638fa
   commit: cd638fad1aedb40ce2a5865a985b2b256fcded77
   license: Apache-2.0
 
