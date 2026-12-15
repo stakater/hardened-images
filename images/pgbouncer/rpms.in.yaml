@@ -1,0 +1,28 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build (nothing shipped): the C toolchain, CMake (c-ares), the Autotools
+# (PgBouncer's git source has no configure) and the -devel packages.
+# Runtime (installed in the shipped image): libevent, openssl-libs.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - cmake
+  - autoconf
+  - automake
+  - libtool
+  - pkgconf-pkg-config
+  - python3
+  - findutils
+  - diffutils
+  - binutils
+  - libevent-devel
+  - openssl-devel
+  - libevent
+  - openssl-libs
+arches: [x86_64]
