@@ -1,0 +1,188 @@
+# Stakater build of PostgreSQL 18 for CloudNativePG, with pgvector and
+# pgaudit. Story D.2 (docs/planning/d2-factory-postgres-operand.md, Jira
+# SA-10360). PostgreSQL from its pinned commit, pgvector and pgaudit from
+# theirs (build.extraSources), on UBI 9 minimal, with the network off:
+# scripts/build-image.sh fetches the sources, Hermeto prefetches the UBI
+# packages of rpms.lock.yaml and the build tools of artifacts.lock.yaml.
+#
+# PostgreSQL lives in /usr/pgsql-18 alone (PGDG's RHEL layout), and
+# pg_config reports that prefix: CloudNativePG's in-place major upgrade
+# copies pg_config's bindir, pkglibdir and sharedir out of the old image and
+# runs the old programs from the copy, under another path, in the new one.
+# PostgreSQL finds its share and lib directories relative to its programs;
+# for the shared libraries (libpq, which psql and pg_dump link), the run path is
+# $ORIGIN/../lib instead of the absolute prefix. Both are checked below.
+
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+
+########## tools stage (not shipped): Bison and Flex ##########
+# PostgreSQL's grammar and scanners need GNU Bison and Flex, from git and
+# from the release tarball alike (17 removed the prebuilt files). UBI has
+# neither, and neither builds from git without the other (ADR-003 decision
+# 16): each comes from its release tarball, its signature checked here
+# against the committed key, whose fingerprint image.yaml names.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS tools
+ARG BISON_VERSION=3.8.2
+ARG BISON_KEY=7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E
+ARG FLEX_VERSION=2.6.4
+ARG FLEX_KEY=56C67868E93390AA1039AD1CE4B29C8D64885307
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d gcc make m4 tar xz gzip diffutils && \
+    microdnf clean all
+COPY keys/ /tools-keys/
+# Flex 2.6.4 is built with _GNU_SOURCE: without it, glibc 2.26 and later
+# do not declare reallocarray to it (a known issue of that release). Only its
+# program is built: PostgreSQL needs no libfl.
+# hadolint ignore=DL3003
+RUN --mount=type=bind,source=hermeto-output/deps/generic,target=/tmp/generic \
+    export GNUPGHOME=/tmp/gnupg && mkdir -m 0700 "${GNUPGHOME}" && \
+    gpg --dearmor </tools-keys/bison.asc >/tmp/bison.gpg && gpg --dearmor </tools-keys/flex.asc >/tmp/flex.gpg && \
+    gpgv --status-fd 1 --keyring /tmp/bison.gpg /tmp/generic/bison-3.8.2.tar.xz.sig /tmp/generic/bison-3.8.2.tar.xz | grep -qE "VALIDSIG .* ${BISON_KEY}$" && \
+    gpgv --status-fd 1 --keyring /tmp/flex.gpg /tmp/generic/flex-2.6.4.tar.gz.sig /tmp/generic/flex-2.6.4.tar.gz | grep -qE "VALIDSIG .* ${FLEX_KEY}$" && \
+    mkdir /tmp/bison /tmp/flex && \
+    tar -xJf "/tmp/generic/bison-${BISON_VERSION}.tar.xz" -C /tmp/bison --strip-components=1 && \
+    tar -xzf "/tmp/generic/flex-${FLEX_VERSION}.tar.gz" -C /tmp/flex --strip-components=1 && \
+    cd /tmp/bison && ./configure --prefix=/opt/tools --disable-nls >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null && \
+    cd /tmp/flex && ./configure --prefix=/opt/tools --disable-nls --disable-shared CFLAGS="-O2 -D_GNU_SOURCE" >/dev/null && \
+    make -j"$(nproc)" -C src flex >/dev/null && install -m 0755 src/flex /opt/tools/bin/flex && \
+    /opt/tools/bin/bison --version | grep -q "^bison (GNU Bison) ${BISON_VERSION}$" && \
+    /opt/tools/bin/flex --version | grep -qx "flex ${FLEX_VERSION}" && \
+    rm -rf /tmp/bison /tmp/flex /tmp/gnupg /tmp/*.gpg
+
+########## build stage (not shipped): PostgreSQL, pgvector, pgaudit ##########
+# On the runtime base itself, so the programs link against the very
+# libraries they run with.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS build
+ARG UPSTREAM_VERSION=18.7
+ARG PG_MAJOR=18
+ARG PGVECTOR_VERSION=1.0.0
+ARG PGAUDIT_VERSION=18.1
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      gcc make m4 diffutils findutils binutils pkgconf-pkg-config \
+      perl-interpreter perl-lib perl-FindBin perl-Getopt-Long perl-Getopt-Std perl-File-Path perl-File-Copy perl-File-Compare \
+      perl-File-Basename perl-File-Find perl-File-stat perl-Time-HiRes perl-Carp perl-Exporter perl-PathTools perl-Fcntl perl-Data-Dumper \
+      libedit-devel openssl-devel libxml2-devel libxslt-devel lz4-devel libzstd-devel libicu-devel zlib-devel libuuid-devel && \
+    microdnf clean all
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/ /src/
+WORKDIR /src
+ENV PATH=/opt/tools/bin:${PATH}
+# configure as PGDG's RHEL packages, but: libedit for readline (UBI has no
+# readline-devel), no LLVM (JIT), no GSSAPI, LDAP, PAM, SELinux or systemd
+# (nothing in CloudNativePG uses them). world-bin is the server, the client
+# programs and contrib, without the documentation.
+# hadolint ignore=SC2016
+RUN grep -q "^PACKAGE_VERSION='${UPSTREAM_VERSION}'$" configure && \
+    ./configure --prefix="/usr/pgsql-${PG_MAJOR}" --with-libedit-preferred --with-openssl --with-icu \
+      --with-lz4 --with-zstd --with-libxml --with-libxslt --with-uuid=e2fs --without-llvm \
+      BISON=/opt/tools/bin/bison FLEX=/opt/tools/bin/flex >/dev/null && \
+    make -j"$(nproc)" world-bin rpathdir='$$ORIGIN/../lib' >/dev/null && \
+    make install-world-bin rpathdir='$$ORIGIN/../lib' >/dev/null && \
+    pg_config="/usr/pgsql-${PG_MAJOR}/bin/pg_config" && \
+    [ "$("${pg_config}" --bindir)" = "/usr/pgsql-${PG_MAJOR}/bin" ] && \
+    [ "$("${pg_config}" --pkglibdir)" = "/usr/pgsql-${PG_MAJOR}/lib" ] && \
+    [ "$("${pg_config}" --sharedir)" = "/usr/pgsql-${PG_MAJOR}/share" ] && \
+    readelf -d "/usr/pgsql-${PG_MAJOR}/bin/psql" | grep -E 'R(UN)?PATH' | grep -qF '[$ORIGIN/../lib]' && \
+    grep -q "^default_version = '${PGVECTOR_VERSION}'$" _sources/pgvector/vector.control && \
+    make -C _sources/pgvector USE_PGXS=1 PG_CONFIG="${pg_config}" OPTFLAGS="" >/dev/null && \
+    make -C _sources/pgvector USE_PGXS=1 PG_CONFIG="${pg_config}" OPTFLAGS="" install >/dev/null && \
+    grep -q "^default_version = '${PGAUDIT_VERSION}'$" _sources/pgaudit/pgaudit.control && \
+    make -C _sources/pgaudit USE_PGXS=1 PG_CONFIG="${pg_config}" >/dev/null && \
+    make -C _sources/pgaudit USE_PGXS=1 PG_CONFIG="${pg_config}" install >/dev/null && \
+    rm -rf "/usr/pgsql-${PG_MAJOR}/include" && \
+    find "/usr/pgsql-${PG_MAJOR}" -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file="$1"; head -c4 "$file" | grep -q ELF && strip --strip-debug "$file" || true' _ {} \; && \
+    mkdir -p /licenses/postgresql /licenses/pgvector /licenses/pgaudit && \
+    cp COPYRIGHT /licenses/postgresql/ && cp _sources/pgvector/LICENSE /licenses/pgvector/ && cp _sources/pgaudit/LICENSE /licenses/pgaudit/
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=postgres/postgres
+ARG UPSTREAM_VERSION=18.7
+ARG UPSTREAM_COMMIT=f5c41f6681c910b3f69951bf6fb97c6d74605d25
+ARG PG_MAJOR=18
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/postgresql-18" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="PostgreSQL 18 with pgvector and pgaudit, built from source on UBI for CloudNativePG" \
+      description="PostgreSQL 18, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with contrib, pgvector and pgaudit, in /usr/pgsql-18 with pg_config, so CloudNativePG can run it and upgrade a cluster from the previous major in place. CloudNativePG replaces the entrypoint with its instance manager; PostgreSQL runs as UID 26, CloudNativePG's default." \
+      io.k8s.display-name="Stakater build of PostgreSQL 18" \
+      io.k8s.description="PostgreSQL 18, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with contrib, pgvector and pgaudit, in /usr/pgsql-18 with pg_config, so CloudNativePG can run it and upgrade a cluster from the previous major in place. CloudNativePG replaces the entrypoint with its instance manager; PostgreSQL runs as UID 26, CloudNativePG's default." \
+      io.openshift.tags="postgresql,postgres,database,cloudnative-pg,pgvector,pgaudit" \
+      org.opencontainers.image.title="Stakater build of PostgreSQL 18" \
+      org.opencontainers.image.description="PostgreSQL 18, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with contrib, pgvector and pgaudit, in /usr/pgsql-18 with pg_config, so CloudNativePG can run it and upgrade a cluster from the previous major in place. CloudNativePG replaces the entrypoint with its instance manager; PostgreSQL runs as UID 26, CloudNativePG's default." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="PostgreSQL" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/postgresql-18" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/postgresql-18" \
+      com.stakater.upstream.repo="https://github.com/postgres/postgres" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# The shared libraries PostgreSQL was built with (most are in the base
+# already), English locales, and nss_wrapper for an arbitrary UID. Versions
+# are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      libedit libxml2 libxslt lz4-libs libzstd libicu zlib libuuid openssl-libs glibc-langpack-en nss_wrapper-libs && \
+    microdnf clean all
+
+COPY --from=build /usr/pgsql-${PG_MAJOR}/ /usr/pgsql-${PG_MAJOR}/
+COPY --from=build /licenses/ /licenses/
+COPY sources.spdx.json /usr/share/postgresql-${PG_MAJOR}/sources.spdx.json
+
+# CloudNativePG's user: postgres, UID and GID 26 (its default postgresUID and
+# postgresGID, and upstream's images'). Every program and library resolves in
+# this image (the loader lists none "not found"), and the run path is the
+# relative one CloudNativePG's upgrade copy needs.
+RUN echo "postgres:x:26:26:PostgreSQL Server:/var/lib/postgresql:/bin/bash" >>/etc/passwd && \
+    echo "postgres:x:26:" >>/etc/group && \
+    mkdir -p /var/lib/postgresql /var/run/postgresql && \
+    chown 26:0 /var/lib/postgresql /var/run/postgresql && chmod 0775 /var/lib/postgresql /var/run/postgresql && \
+    missing="" && \
+    for f in "/usr/pgsql-${PG_MAJOR}"/bin/* "/usr/pgsql-${PG_MAJOR}"/lib/*.so*; do \
+      [ -L "${f}" ] && continue; \
+      if out=$(/lib64/ld-linux-x86-64.so.2 --list "${f}" 2>&1 | grep "not found"); then missing="${missing}${f}: ${out} "; fi; \
+    done && \
+    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; }
+
+ENV PATH=/usr/pgsql-${PG_MAJOR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+USER 26
+ENTRYPOINT ["/usr/pgsql-18/bin/postgres"]

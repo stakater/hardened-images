@@ -1,17 +1,19 @@
 # D.2 — a factory-built PostgreSQL operand for CloudNativePG
 
-Story: `docs/roadmap.md` D.2 (📝 Draft; the owner approves the outcome).
+Story: `docs/roadmap.md` D.2 (👍 Approved by the owner 2026-12-15).
 Driver: the owner, 2026-12-15 (Jira SA-10360): Red Hat's `hi/postgresql`
 moves on Red Hat's agenda. It has no `pg_config` and keeps PostgreSQL in the
 shared `/usr/bin`, which blocks CloudNativePG's in-place major upgrade
 (SA-10304, SA-10306); it has no pgvector and no pgaudit; and major 16 needs a
 Red Hat login. SCO sells databases, so the operand is part of the product.
 
-**Status: blocked before the first image file, on two build tools UBI does
-not carry (Bison and Flex).** The spike stopped there, as its brief said to.
-The facts are below; the way out is an owner decision and an ADR revision
-(see "Decision needed"). The design after that is written so that a cold
-session can build it once the decision is made.
+**Status (2026-12-15):** the spike first stopped on two build tools UBI does
+not carry, Bison and Flex (facts below). The owner then decided: (1) option
+(a), both from their signed release tarballs through Hermeto's `generic`
+fetcher, recorded as ADR-003 revision 13, decision 16, enforced by
+check-image rule 29; (2) the PostgreSQL License is signed off (SA-10362,
+`docs/licences.md`); (3) the story is approved. The design below is what was
+built.
 
 ## Why (one paragraph)
 
@@ -105,7 +107,7 @@ readline-devel either.
 - `scripts/check-image.sh` rule 27 accepts only UBI's own repository URLs in
   `rpms.lock.yaml`, so the `rpm` fetcher cannot bring them in as things stand.
 
-## Decision needed (owner)
+## Decision (owner, 2026-12-15): option (a), licence signed off
 
 1. **How Bison and Flex reach the build stage.** Both are build tools: they
    turn `gram.y` and `scan.l` into C, and nothing of them is shipped. Options:
@@ -163,6 +165,16 @@ pins one. A new major is a new directory (a decision, as SA-10307 already
 has for `hi/postgresql`). Tags come from `upstream.version` (`18.7-<n>`), so
 they start with the major as CNPG needs.
 
+### Build tools (ADR-003 decision 16)
+
+Bison 3.8.2 (GNU's release, from kernel.org's GNU mirror because `ftp.gnu.org` refused connections on 2026-12-15; signed by Akim Demaille,
+`7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E`) and Flex 2.6.4 (flex's GitHub
+release, signed by Will Estes, `56C67868E93390AA1039AD1CE4B29C8D64885307`;
+the version RHEL 9 and Fedora ship; the 2.7 line had three releases in the
+week before, too new for a build tool). Tarball, signature and sha256 in
+`artifacts.lock.yaml`; keys in `keys/`; both signatures checked by hand on
+2026-12-15 and by `gpgv` in every build.
+
 ### Pins (newest on 2026-12-15)
 
 | Source | Tag | Commit |
@@ -176,9 +188,8 @@ they start with the major as CNPG needs.
 ⚠️ Each tag's commit read with `git ls-remote` on 2026-12-15; that each
 pgaudit tag supports its major (pgaudit branches per major) is from its
 README, not built. `upstream.version` is `17.12` / `18.7`;
-`fetch-source.sh` needs the tag named `REL_<major>_<minor>`: if it cannot be
-told the tag separately from the version, that is a small change to it, made
-red-first in `tests/run.sh`.
+`upstream.tag` (new, optional) names the tag `REL_<major>_<minor>` for
+`fetch-source.sh`, red-first in `tests/run.sh`.
 
 ### Layout: why CNPG's in-place upgrade works with it
 
@@ -191,11 +202,13 @@ red-first in `tests/run.sh`.
   only, all readable by UID 26) into the volume. In the 18 image the old
   binaries run from that copy, under another path. Two things make them run:
   PostgreSQL finds its `share` and `lib` relative to its own binary
-  (relocatable installs); and `pg_ctl`, which links `libpq`, must find the
-  copied `lib/` too, so the build sets `rpathdir='$ORIGIN/../lib'` instead of
-  the absolute `/usr/pgsql-17/lib`. ⚠️ Not tried: the stack's upgrade case is
-  the proof, and `ldd` of the copied `pg_ctl` in the new image is what to
-  read if it fails.
+  (relocatable installs); and a program that links `libpq` (`psql`,
+  `pg_dump`; in 17 and 18 `pg_ctl` does not) must find the copied `lib/` too,
+  so the build sets `rpathdir='$ORIGIN/../lib'` instead of the absolute
+  `/usr/pgsql-17/lib`. Tried natively (arm64, UBI 9) on 2026-12-15: 17 and
+  18 built this way, the 17 installation copied elsewhere and the original
+  removed, `pg_upgrade` from 18 with the copy as the old bindir. The stack's
+  upgrade case is the proof under CloudNativePG.
 - Both majors are built on the same base digest with the same
   `rpms.lock.yaml` packages, so the old binaries find the same system
   libraries (ICU 67 in particular) in the new image.
@@ -206,8 +219,9 @@ red-first in `tests/run.sh`.
    Flex from the source the decision allows, installed into `/opt/tools`,
    not shipped.
 2. `build` stage (`ubi9/ubi-minimal`): `microdnf install` from the prefetched
-   repositories (rule 27) of `gcc make perl-interpreter perl-FindBin
-   pkgconf-pkg-config libedit-devel openssl-devel libxml2-devel
+   repositories (rule 27) of `gcc make` Perl (the interpreter and the
+   modules PostgreSQL's build scripts use: `perl-lib`, `perl-FindBin`,
+   `perl-Getopt-Long` and others) `pkgconf-pkg-config libedit-devel openssl-devel libxml2-devel
    libxslt-devel lz4-devel libzstd-devel libicu-devel zlib-devel
    libuuid-devel`; then
    `./configure --prefix=/usr/pgsql-<major> --with-libedit-preferred
