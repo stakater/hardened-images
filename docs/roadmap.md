@@ -753,6 +753,29 @@ no PostgreSQL comes from a public registry by tag.*
   for those majors; `approved/in-use/sco.yaml` records the decision for the
   operand, with the move off 16 as SCO's own change.
 
+**Story D.2 — a factory-built PostgreSQL operand for CloudNativePG** 📝 *(raised by the owner 2026-12-15, Jira SA-10360: "Red Hat's hi/postgresql moves on Red Hat's agenda; SCO sells databases, so the operand is part of the product"; the owner approves the outcome; planning and spike findings: [d2-factory-postgres-operand](planning/d2-factory-postgres-operand.md))*
+*As SCO, which sells PostgreSQL databases on our CloudNativePG, I want an
+operand image the factory builds from PostgreSQL's source on UBI, with
+`pg_config`, PostgreSQL in a directory of its own, pgvector and pgaudit, so
+that clusters upgrade a major in place and tenants get the extensions we
+sell, on our schedule rather than Red Hat's.*
+- **Today:** D.1's `hi/postgresql` 17 and 18 pass every feature but the
+  in-place major upgrade (no `pg_config`, binaries in `/usr/bin`; SA-10306),
+  and have no pgvector or pgaudit.
+- **Blocked (spike, 2026-12-15):** PostgreSQL needs GNU Bison and Flex to
+  build, from git and, since PostgreSQL 17, from the release tarball too.
+  Neither is in UBI 9 or UBI 10 (all repositories queried), neither builds
+  from git without itself or the other, and no pinned toolchain image has
+  them. Everything else is in UBI (readline's place taken by libedit).
+- **Decision needed (owner):** how Bison and Flex reach the build stage:
+  signed release tarballs through Hermeto's `generic` fetcher (recommended;
+  an ADR-003 decision 4 exception), CentOS Stream RPMs (an ADR-003 decision
+  15 change), or a request to Red Hat; and the PostgreSQL License sign-off.
+- **Done:** `images/postgresql-17` and `images/postgresql-18` build offline,
+  pass the CVE gate and their functional tests (pgvector, pgaudit,
+  `pg_stat_statements`); `stacks/cnpg-factory-postgres` passes every D.1 case
+  plus pgvector, pgaudit and the in-place upgrade 17 → 18 in CI.
+
 **Story J.1 — a JavaScript-only image: NetBird's dashboard** 👍 *(approved 2026-12-04 by the owner, who asked for the build; planning: [j1-netbird-dashboard](planning/j1-netbird-dashboard.md); decision: ADR-004 rev 3; tracking: issue #123)*
 *As SCO, which deploys NetBird, I want NetBird's web dashboard rebuilt from
 source here and served by Red Hat's nginx, so that the last NetBird image SCO
