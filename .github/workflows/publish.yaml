@@ -78,9 +78,10 @@ jobs:
     # One image's publishes, one at a time, queued: the release number is
     # computed in the build job and tagged in the later release job, so a
     # second publish of the same image must not compute it in between
-    # (story P.2k).
+    # (story P.2k). Its own name: build-certify's build job is in group
+    # publish-<dir>, and a job waiting for its caller's group never starts.
     concurrency:
-      group: publish-${{ matrix.dir }}
+      group: publish-call-${{ matrix.dir }}
       cancel-in-progress: false
       queue: max
     permissions:
