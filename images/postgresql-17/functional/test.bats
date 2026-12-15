@@ -76,8 +76,10 @@ in_pod() { kubectl -n "$NS" exec "$POD" -c postgres -- bash -c "$1"; }
   run sql "select id from items_$RUN order by embedding <-> '[4,4,7]' limit 1"
   assert_output 2
   sql "create index on items_$RUN using hnsw (embedding vector_l2_ops)"
+  # psql prints SET for the first statement, then the row.
   run sql "set enable_seqscan = off; select id from items_$RUN order by embedding <-> '[0,1,1]' limit 1"
-  assert_output 3
+  assert_output "SET
+3"
 }
 
 @test "pgaudit: a DDL statement is logged as AUDIT: SESSION; control: a plain SELECT is not" {
@@ -108,5 +110,6 @@ in_pod() { kubectl -n "$NS" exec "$POD" -c postgres -- bash -c "$1"; }
   run sql "select attcompression from pg_attribute where attrelid = 'compressed_$RUN'::regclass and attname = 'x'"
   assert_output l
   run sql 'set wal_compression = zstd; show wal_compression'
-  assert_output zstd
+  assert_output "SET
+zstd"
 }
