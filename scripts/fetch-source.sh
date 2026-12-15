@@ -77,6 +77,11 @@ fi
 
 mkdir -p "$OUT"
 git -C "$OUT" init -q
+# No background gc or maintenance after a fetch: it rewrites .git/shallow
+# while the next fetch reads it ("shallow file has changed since we read it",
+# the --unshallow of a build version, SA-10372). A throwaway checkout needs neither.
+git -C "$OUT" config gc.auto 0
+git -C "$OUT" config maintenance.auto false
 git -C "$OUT" remote add origin "$REPO"
 git -C "$OUT" fetch -q --depth 1 origin "$COMMIT" || die "could not fetch commit $COMMIT from $REPO"
 git -C "$OUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
