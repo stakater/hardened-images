@@ -29,6 +29,9 @@ mkdir -p "$CTX"
 # Containerfile copies sources.spdx.json to /usr/share/<name>/.
 "$ROOT/scripts/sources-sbom.sh" "$DIR" "$CTX/sources.spdx.json" >&2
 cp "$DIR/Containerfile" "$CTX/Containerfile"
+# The signing keys of build tools fetched as release tarballs (ADR-003
+# decision 16, check-image rule 29): the build checks each signature offline.
+[ ! -d "$DIR/keys" ] || cp -R "$DIR/keys" "$CTX/keys"
 
 # What built it, when, and on what base (ADR-009). The commit is this
 # repository's; "-dirty" marks a build from uncommitted changes.

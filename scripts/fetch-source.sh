@@ -42,6 +42,10 @@ get() { printf '%s' "$JSON" | jq -r "$1 // \"\""; }
 REPO=$(get .upstream.repo)
 VERSION=$(get .upstream.version)
 COMMIT=$(get .upstream.commit)
+# upstream.tag, when upstream's tag is not its version (PostgreSQL tags 18.7
+# as REL_18_7; story D.2): the tag checked below. Otherwise the version is.
+TAG=$(get .upstream.tag)
+TAG=${TAG:-$VERSION}
 [ -n "$REPO" ] && [ -n "$VERSION" ] && [ -n "$COMMIT" ] || die "$YAML must set upstream.repo, upstream.version and upstream.commit"
 
 # An upstream with no release (ADR-002 rev 16) has a Go pseudo-version,
@@ -67,12 +71,12 @@ elif [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.([0-9]+)-g([0-9a-f]{7,12})$ ]]; then
 else
   # The tag must point at the pinned commit. Annotated tags are dereferenced
   # (the ^{} line); lightweight tags point at the commit directly.
-  refs=$(git ls-remote "$REPO" "refs/tags/$VERSION" "refs/tags/$VERSION^{}") || die "could not list tags of $REPO"
+  refs=$(git ls-remote "$REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}") || die "could not list tags of $REPO"
   tag_commit=$(printf '%s\n' "$refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
   [ -n "$tag_commit" ] || tag_commit=$(printf '%s\n' "$refs" | awk 'NF { print $1 }' | head -n1)
-  [ -n "$tag_commit" ] || die "tag $VERSION not found in $REPO"
+  [ -n "$tag_commit" ] || die "tag $TAG not found in $REPO"
   [ "$tag_commit" = "$COMMIT" ] ||
-    die "tag $VERSION points at $tag_commit, not the pinned commit $COMMIT. The tag moved, or image.yaml is wrong. Do not build."
+    die "tag $TAG points at $tag_commit, not the pinned commit $COMMIT. The tag moved, or image.yaml is wrong. Do not build."
 fi
 
 mkdir -p "$OUT"

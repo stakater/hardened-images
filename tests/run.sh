@@ -595,6 +595,54 @@ expect_fail "check-image: a lock that does not record its base fails rule 27" "r
 dir=$(rpm_image rpm-hardened-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#'
 expect_fail "check-image: a lock on a base that is not UBI fails rule 27" "rule 27:.*UBI" scripts/check-image.sh "$dir"
 
+# rule 29 (story D.2, ADR-003 decision 16): a build tool that no typed
+# fetcher, no UBI repository and no git source can supply (PostgreSQL's Bison
+# and Flex) comes from its signed release tarball: declared in
+# build.buildTools, fetched by Hermeto's generic fetcher from
+# artifacts.lock.yaml (sha256), its signature checked in the build with gpgv
+# against a committed key, in a stage the shipped image copies nothing from.
+gen_image() { # <case-name>: the good fixture with one such build tool
+  local dir
+  # shellcheck disable=SC2016 # the Containerfile's own ${...}, not the shell's
+  dir=$(mutate "$1" Containerfile 's#^FROM docker.io/library/golang:#FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS tools\
+COPY hermeto-output/deps/generic/ /tmp/generic/\
+COPY keys/ /tmp/keys/\
+RUN gpg --dearmor </tmp/keys/tool.asc >/tmp/keys.gpg \&\& gpgv --keyring /tmp/keys.gpg /tmp/generic/tool-1.0.tar.gz.sig /tmp/generic/tool-1.0.tar.gz \&\& mkdir /opt/tools\
+\
+FROM docker.io/library/golang:#')
+  sed -i.bak -e '/^  prefetch: /r '"$FIX/generic/build-tools.yaml" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  cp "$FIX/generic/artifacts.lock.yaml" "$dir/" && cp -R "$FIX/generic/keys" "$dir/"
+  echo "$dir"
+}
+gen_sed() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; } # <file> <sed expression>
+dir=$(gen_image gen-good)
+expect_pass "check-image: a declared build tool from its signed tarball, checked with gpgv in a stage nothing is shipped from, passes rule 29" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-undeclared) && gen_sed "$dir/image.yaml" '/^  buildTools:/,/^      reason:/d'
+expect_fail "check-image: artifacts.lock.yaml without build.buildTools fails rule 29" "rule 29:.*buildTools" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-extra) && printf '  - download_url: https://example.org/other.tar.gz\n    checksum: sha256:%s\n    filename: other.tar.gz\n' "$(printf '0%.0s' $(seq 64))" >>"$dir/artifacts.lock.yaml"
+expect_fail "check-image: a generic artifact that is not a declared build tool or its signature fails rule 29" "rule 29:.*other.tar.gz" scripts/check-image.sh "$dir"
+# shellcheck disable=SC2016 # a sed address, not a shell expression
+dir=$(gen_image gen-no-sig) && gen_sed "$dir/artifacts.lock.yaml" '/tool-1.0.tar.gz.sig$/,$d'
+expect_fail "check-image: a build tool without its signature in the lock fails rule 29" "rule 29:.*tool-1.0.tar.gz.sig" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-md5) && gen_sed "$dir/artifacts.lock.yaml" 's#checksum: sha256:0123[a-f0-9]*#checksum: md5:0123456789abcdef0123456789abcdef#'
+expect_fail "check-image: a generic artifact without a sha256 checksum fails rule 29" "rule 29:.*sha256" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-http) && gen_sed "$dir/artifacts.lock.yaml" 's#https://example.org/tool/tool-1.0.tar.gz$#http://example.org/tool/tool-1.0.tar.gz#'
+expect_fail "check-image: a generic artifact not fetched over https fails rule 29" "rule 29:.*https" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-key) && rm -r "$dir/keys"
+expect_fail "check-image: a build tool whose key is not committed fails rule 29" "rule 29:.*keys/tool.asc" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-fingerprint) && gen_sed "$dir/image.yaml" '/fingerprint:/d'
+expect_fail "check-image: a build tool without its key's fingerprint fails rule 29" "rule 29:.*fingerprint" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-reason) && gen_sed "$dir/image.yaml" '/      reason:/d'
+expect_fail "check-image: a build tool without a reason fails rule 29" "rule 29:.*reason" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-gpgv) && gen_sed "$dir/Containerfile" 's#gpgv --keyring /tmp/keys.gpg /tmp/generic/tool-1.0.tar.gz.sig /tmp/generic/tool-1.0.tar.gz#true#'
+expect_fail "check-image: a build tool whose signature the build does not check fails rule 29" "rule 29:.*gpgv" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-shipped) && gen_sed "$dir/Containerfile" 's#^COPY --from=build /out /out#COPY --from=tools /opt/tools /opt/tools#'
+expect_fail "check-image: the shipped image copying from the stage that unpacks a build tool fails rule 29" "rule 29:.*ship" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-runtime-generic) && printf 'COPY hermeto-output/deps/generic/ /opt/\n' >>"$dir/Containerfile"
+expect_fail "check-image: the shipped stage reading the generic artifacts fails rule 29" "rule 29:.*ship" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-tools-no-lock) && rm "$dir/artifacts.lock.yaml"
+expect_fail "check-image: build.buildTools without artifacts.lock.yaml fails rule 29" "rule 29:.*artifacts.lock.yaml" scripts/check-image.sh "$dir"
+
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
 PKG="$TMP/pkg" && mkdir -p "$PKG"
@@ -767,6 +815,14 @@ expect_fail "fetch-source: tag pointing at another commit fails" "tag v1.0.0 .* 
   scripts/fetch-source.sh "$d" "$TMP/fs/moved/src"
 d=$(fs_image no-tag v9.9.9 "$SHA1")
 expect_fail "fetch-source: unknown tag fails" "tag v9.9.9 not found" scripts/fetch-source.sh "$d" "$TMP/fs/no-tag/src"
+# upstream.tag (story D.2): a tag that is not the version (PostgreSQL's
+# REL_18_7 for 18.7) is checked instead of the version.
+d=$(fs_image tag-differs 1.0 "$SHA1") && printf '  tag: v1.0.0\n' >>"$d/image.yaml"
+expect_pass "fetch-source: upstream.tag, when set, is the tag that must point at the pinned commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/tag-differs/src"
+d=$(fs_image tag-differs-moved 1.1 "$SHA2") && printf '  tag: v1.0.0\n' >>"$d/image.yaml"
+expect_fail "fetch-source: upstream.tag pointing at another commit fails" "tag v1.0.0 .* not .*$SHA2" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/tag-differs-moved/src"
 d=$(fs_image no-commit v1.0.0 ffffffffffffffffffffffffffffffffffffffff)
 expect_fail "fetch-source: unknown commit fails" "" scripts/fetch-source.sh "$d" "$TMP/fs/no-commit/src"
 d=$(fs_image exists v1.0.0 "$SHA1")
@@ -981,6 +1037,28 @@ expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env
     jq -e '.spdxVersion == \"SPDX-2.3\" and (.packages | length) == 0' '$PF/ctx/hermeto-output/bom.json' >/dev/null &&
     [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
 expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
+
+# prefetch.sh with artifacts.lock.yaml (story D.2, ADR-003 decision 16): the
+# lock goes into the source as .hermeto-generic/, and Hermeto runs with a
+# generic entry for it, even when build.prefetch is '[]'.
+PG="$TMP/prefetch-generic"
+mkdir -p "$PG/bin" "$PG/ctx/src" "$PG/img"
+git -C "$PG/ctx/src" init -q
+printf 'build:\n  prefetch: "[]"\n' >"$PG/img/image.yaml"
+cp "$FIX/generic/artifacts.lock.yaml" "$PG/img/"
+cat >"$PG/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$PF_LOG"
+case "$*" in
+  *fetch-deps*) mkdir -p "$PF_CTX/hermeto-output" && echo '{"spdxVersion":"SPDX-2.3"}' >"$PF_CTX/hermeto-output/bom.json" ;;
+  *.build.prefetch*) printf '[]\n' ;;
+esac
+STUB
+chmod +x "$PG/bin/engine"
+expect_pass "prefetch: artifacts.lock.yaml is placed in the source and fetched with Hermeto's generic fetcher" \
+  bash -c "PF_LOG='$PG/log' PF_CTX='$PG/ctx' ENGINE='$PG/bin/engine' scripts/prefetch.sh '$PG/img' '$PG/ctx' &&
+    cmp -s '$PG/img/artifacts.lock.yaml' '$PG/ctx/src/.hermeto-generic/artifacts.lock.yaml' &&
+    grep 'fetch-deps' '$PG/log' | grep -qF '{\"type\":\"generic\",\"path\":\".hermeto-generic\"}'"
 
 # rule 20: the shape of build.extraSources, and rule 12's one exception: a
 # deviation that only adds a lockfile fixes no vulnerability.

@@ -45,6 +45,19 @@ fi
 # there is nothing to prefetch. Hermeto refuses an empty list ("at least one
 # package must be defined", 0.64.0), so it does not run; the steps after this
 # one still find a dependency SBOM (with no packages) and an environment file.
+# Build tools from their signed release tarballs (ADR-003 decision 16, story
+# D.2): the image's artifacts.lock.yaml, fetched by Hermeto's generic fetcher
+# into hermeto-output/deps/generic/. check-image.sh rule 29 limits what it may
+# hold; build.prefetch itself never names the generic fetcher (rule 6).
+GENERIC_PATH=.hermeto-generic
+if [ -f "$DIR/artifacts.lock.yaml" ]; then
+  [ ! -e "$CTX/src/$GENERIC_PATH" ] || die "the upstream source already has $GENERIC_PATH; cannot place the generic lock there"
+  mkdir "$CTX/src/$GENERIC_PATH"
+  cp "$DIR/artifacts.lock.yaml" "$CTX/src/$GENERIC_PATH/artifacts.lock.yaml"
+  PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$GENERIC_PATH" '(if type == "array" then . else [.] end) + [{type: "generic", path: $p}]') ||
+    die "build.prefetch is not JSON: '$PREFETCH'"
+fi
+
 if printf '%s' "$PREFETCH" | jq -e '. == []' >/dev/null 2>&1; then
   mkdir -p "$CTX/hermeto-output"
   jq -n --arg name "$(basename "$DIR")" --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
