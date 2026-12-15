@@ -385,8 +385,14 @@ replica_has_items() { [ "$(sql "$1" "select id from items order by embedding <->
 }
 
 audit_preloaded() { [[ "$(sql "$(primary)" 'show shared_preload_libraries')" == *pgaudit* ]] && healthy "$C" 3; }
-audited() { # <text>: the primary's log has an AUDIT: SESSION line naming it
-  kubectl -n "$NS" logs "$(primary)" -c postgres 2>/dev/null | grep 'AUDIT: SESSION' | grep -q "$1"
+# CloudNativePG parses pgaudit's lines into JSON (logger "pgaudit", the
+# fields under record.audit; its logpipe/pgaudit.go), so the log holds no
+# literal "AUDIT: SESSION" (seen in CI run 49534886333).
+audited() { # <object name>: the primary's log has a SESSION audit record of a DDL statement naming it
+  kubectl -n "$NS" logs "$(primary)" -c postgres 2>/dev/null |
+    jq -Rr --arg obj "$1" 'fromjson? | select(.logger == "pgaudit") | .record.audit
+      | select(.audit_type == "SESSION" and .class == "DDL" and ((.object_name // "") + (.statement // "") | contains($obj))) | .command' |
+    grep -q 'CREATE TABLE'
 }
 
 @test "pgaudit: with pgaudit.log set, the operator preloads it, the instances roll, and a DDL statement is audited" {
