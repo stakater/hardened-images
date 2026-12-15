@@ -293,7 +293,18 @@ else
       fi
     fi
     earlier="$earlier$x_path "
-    [[ "$(x .repo)" =~ ^https://[^[:space:]]+$ ]] || err 20 "build.extraSources repo must be an https:// URL, got '$(x .repo)'"
+    # ADR-003 rev 14 (b), story G.1: git:// only where the host serves no
+    # https, with the reason as noHttps; fetch-source.sh checks the commit.
+    x_repo=$(x .repo)
+    if [[ "$x_repo" =~ ^git://[^[:space:]]+$ ]]; then
+      [ -n "$(x .noHttps)" ] ||
+        err 20 "build.extraSources entry '$x_path': a git:// repo needs noHttps, the reason its host serves no https (ADR-003 revision 14)"
+    elif [[ "$x_repo" =~ ^https://[^[:space:]]+$ ]]; then
+      [ -z "$(x .noHttps)" ] ||
+        err 20 "build.extraSources entry '$x_path': noHttps is only for a git:// repo; this one is https"
+    else
+      err 20 "build.extraSources repo must be an https:// URL (or git:// with noHttps), got '$x_repo'"
+    fi
     [[ "$(x .commit)" =~ ^[a-f0-9]{40}$ ]] || err 20 "build.extraSources commit must be 40 hex characters, got '$(x .commit)'"
     if [ -z "$(x .version)" ] && [ -z "$(x .untagged)" ]; then
       err 20 "build.extraSources entry '$x_path' needs version (the tag at that commit) or untagged (why there is no tag, and what identifies the commit)"
@@ -544,6 +555,30 @@ if [ -f "$LOCK" ]; then
   fi
 fi
 
+# rule 30: the headers of a UBI library (ADR-003 rev 14 (a), story G.1). An
+# extra source with headersFor: <package> is compiled against, and the program
+# runs with UBI's package, so its tag must be at the version the lock installs
+# (epoch and release aside). A base bump that moves the library fails here.
+while IFS=$'\t' read -r h_path h_pkg h_version; do
+  if [ -z "$h_version" ]; then
+    err 30 "build.extraSources entry '$h_path': headersFor needs version, the tag at the version of $h_pkg"
+  elif [ ! -f "$LOCK" ] || [ -z "${LJSON:-}" ]; then
+    err 30 "build.extraSources entry '$h_path': headersFor $h_pkg needs rpms.lock.yaml installing $h_pkg"
+  else
+    h_evr=$(printf '%s' "$LJSON" | jq -r --arg p "$h_pkg" '[.arches[]?.packages[]? | select(.name == $p) | .evr] | first // ""')
+    if [ -z "$h_evr" ]; then
+      err 30 "build.extraSources entry '$h_path': headersFor $h_pkg, but rpms.lock.yaml does not install $h_pkg"
+    else
+      h_rpm=${h_evr#*:}
+      h_rpm=${h_rpm%%-*}
+      want=$(printf '%s' "$h_rpm" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      got=$(printf '%s' "$h_version" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      [[ " $got" == *" $want" ]] ||
+        err 30 "build.extraSources entry '$h_path': $h_version is not the version of $h_pkg the lock installs ($h_rpm)"
+    fi
+  fi
+done < <(printf '%s' "$JSON" | jq -r '(.build.extraSources // [])[] | select(.headersFor) | [.path // "-", .headersFor, .version // ""] | @tsv')
+
 # rule 29: a build tool from its signed release tarball (ADR-003 decision 16,
 # story D.2). The one use of Hermeto's generic fetcher: a build tool that no
 # typed fetcher, no UBI repository and no git source can supply (Bison and
@@ -621,7 +656,8 @@ fi
 # no release in the last 6 months is admitted only by an exception the owner
 # recorded: a reason, the owner, the date decided, and a review date at most
 # 6 months ahead, on which this rule fails until it is renewed or the image
-# retired. An upstream with no release at all is pinned at a commit, with a Go
+# retired. An upstream with no release at all (or, rev 19, none recent enough
+# to build from) is pinned at a commit, with a Go
 # pseudo-version as upstream.version (v0.0.0-<commit time, UTC>-<first 12 of
 # the commit>), or by upstream's own build version (v<major>.<minor>.<commits
 # since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
@@ -636,7 +672,7 @@ if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   [[ "$p_time" =~ ^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]$ ]] ||
     err 28 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
   [ -n "$exception" ] ||
-    err 28 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+    err 28 "upstream.version $version is a pseudo-version: upstream has no release to build from, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 elif [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-g([0-9a-f]{7,12})$ ]]; then
   # Upstream's own build version (ADR-002 rev 18): v<major>.<minor>.<commits>-
   # g<short commit>, computed as upstream's Makefile computes it; fetch-source.sh

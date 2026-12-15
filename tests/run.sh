@@ -595,6 +595,34 @@ expect_fail "check-image: a lock that does not record its base fails rule 27" "r
 dir=$(rpm_image rpm-hardened-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#'
 expect_fail "check-image: a lock on a base that is not UBI fails rule 27" "rule 27:.*UBI" scripts/check-image.sh "$dir"
 
+# rule 30 (story G.1, ADR-003 revision 14 (a)): a source used for the headers
+# of a UBI library (headersFor: <package>) is at the version the lock installs,
+# so the program is compiled against the headers of the library it runs with.
+headers_image() { # <case> <version> [package, default jq]
+  local dir
+  dir=$(rpm_image "$1")
+  awk -v v="$2" -v p="${3:-jq}" '{ print } /^  prefetch:/ {
+    print "  extraSources:"; print "    - path: _sources/jq"
+    print "      repo: https://github.com/jqlang/jq"
+    print "      commit: 0123456789abcdef0123456789abcdef01234567"
+    print "      version: " v; print "      headersFor: " p }' "$dir/image.yaml" >"$dir/image.yaml.new" &&
+    mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(headers_image headers-good jq-1.6)
+expect_pass "check-image: headers at the locked package's version pass rule 30" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-newer jq-1.7.1)
+expect_fail "check-image: headers at another version than the locked package fail rule 30" "rule 30:.*1\.6" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-unlocked v1.0 libfoo)
+expect_fail "check-image: headers for a package the lock does not install fail rule 30" "rule 30:.*libfoo" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-epoch jq-1.6) && rpm_sed "$dir/rpms.lock.yaml" 's#evr: 1.6-21.el9_9#evr: 1:1.6-21.el9_9#'
+expect_pass "check-image: a locked package's epoch is not part of its version for rule 30" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-no-lock jq-1.6) && rm "$dir/rpms.lock.yaml" "$dir/rpms.in.yaml" &&
+  rpm_sed "$dir/Containerfile" '/microdnf install/d'
+expect_fail "check-image: headers with no rpms.lock.yaml fail rule 30" "rule 30:.*rpms.lock.yaml" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-untagged jq-1.6) && rpm_sed "$dir/image.yaml" 's#      version: jq-1.6#      untagged: no tag#'
+expect_fail "check-image: headers from an untagged source fail rule 30" "rule 30:.*version" scripts/check-image.sh "$dir"
+
 # rule 29 (story D.2, ADR-003 decision 16): a build tool that no typed
 # fetcher, no UBI repository and no git source can supply (PostgreSQL's Bison
 # and Flex) comes from its signed release tarball: declared in
@@ -1108,6 +1136,26 @@ dir=$(sub_yaml sub-rule-unknown _sources/other _sources/other/zlib)
 expect_fail "check-image: submoduleOf naming no earlier entry fails rule 20" "rule 20:.*submoduleOf" scripts/check-image.sh "$dir"
 dir=$(sub_yaml sub-rule-outside _sources/engine _sources/zlib)
 expect_fail "check-image: a submodule outside its parent fails rule 20" "rule 20:.*inside" scripts/check-image.sh "$dir"
+# Story G.1, ADR-003 revision 14 (b): git:// only for a host that serves no
+# https, and only with the reason, as noHttps. The commit is the pin either way.
+transport_yaml() { # <case> <repo> [noHttps reason]
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+  sed -i.bak -e "s#repo: https://github.com/example/engine#repo: $2#" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  if [ -n "${3:-}" ]; then
+    awk -v r="$3" '{ print } /^      untagged: no tag$/ { print "      noHttps: " r }' "$dir/image.yaml" >"$dir/image.yaml.new" &&
+      mv "$dir/image.yaml.new" "$dir/image.yaml"
+  fi
+  echo "$dir"
+}
+dir=$(transport_yaml git-no-reason git://git.example.org/engine.git)
+expect_fail "check-image: a git:// source without noHttps fails rule 20" "rule 20:.*noHttps" scripts/check-image.sh "$dir"
+dir=$(transport_yaml git-reason git://git.example.org/engine.git 'the host serves git:// only; https returns 403')
+expect_pass "check-image: a git:// source with noHttps passes rule 20" scripts/check-image.sh "$dir"
+dir=$(transport_yaml http-reason http://git.example.org/engine.git 'the host serves no https')
+expect_fail "check-image: an http:// source fails rule 20, even with noHttps" "rule 20:.*https://" scripts/check-image.sh "$dir"
+dir=$(transport_yaml https-reason https://github.com/example/engine 'no reason to be here')
+expect_fail "check-image: noHttps on an https:// source fails rule 20" "rule 20:.*noHttps" scripts/check-image.sh "$dir"
 
 # Story L.2, ADR-008 rev 4: a compiled-in source names the purl and CPE the
 # vulnerability databases know it by, at the version the entry pins. A stale
