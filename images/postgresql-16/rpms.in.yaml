@@ -1,0 +1,59 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build (the tools and build stages, nothing shipped): the C toolchain, m4
+# (Bison and Flex run it), Perl (PostgreSQL's build scripts) and the -devel
+# packages of the libraries PostgreSQL is configured with. libedit, not
+# readline: UBI has no readline-devel (story D.2).
+# Runtime (installed in the shipped image): those libraries, English locales
+# (as hi/postgresql), and nss_wrapper (PostgreSQL needs a passwd entry for
+# the UID it runs as; under an arbitrary UID a pod provides one through it,
+# as Red Hat's own PostgreSQL images do).
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - m4
+  - tar
+  - xz
+  - gzip
+  - diffutils
+  - findutils
+  - binutils
+  - perl-interpreter
+  - perl-lib
+  - perl-FindBin
+  - perl-Getopt-Long
+  - perl-Getopt-Std
+  - perl-File-Path
+  - perl-File-Copy
+  - perl-File-Compare
+  - perl-File-Basename
+  - perl-File-Find
+  - perl-File-stat
+  - perl-Time-HiRes
+  - perl-Carp
+  - perl-Exporter
+  - perl-PathTools
+  - perl-Fcntl
+  - perl-Data-Dumper
+  - pkgconf-pkg-config
+  - libedit-devel
+  - openssl-devel
+  - libxml2-devel
+  - libxslt-devel
+  - lz4-devel
+  - libzstd-devel
+  - libicu-devel
+  - zlib-devel
+  - libuuid-devel
+  - libedit
+  - libxslt
+  - libicu
+  - glibc-langpack-en
+  - nss_wrapper-libs
+arches: [x86_64]
