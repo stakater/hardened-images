@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797313947,
+  "image": "cert-manager-webhook",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/cert-manager-webhook@sha256:abf59c17ea8681932bdf589b66ab0975d1edeae2672844aa8626e941fa3dd674",
+  "tag": "v1.21.3-6",
+  "commit": "367783673d06372d30e9bafcdbd0f11c08407748",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49474443268"
+}
