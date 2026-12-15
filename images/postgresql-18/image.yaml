@@ -119,4 +119,4 @@ staging:
   visibility: public
 
 consumers:
-  - sco   # CloudNativePG's operand for SCO's databases (SA-10360)
+  - stakater-cloud-orchestrator   # CloudNativePG's operand for SCO's databases (SA-10360)
