@@ -20,14 +20,14 @@
 #
 # PG_OPERAND=factory (stacks/cnpg-factory-postgres, story D.2) runs the same
 # cases with our own PostgreSQL images, plus what only they can pass:
-# pgvector, pgaudit, and the in-place major upgrade 17 -> 18 in place of the
-# known gap. With Red Hat's images those cases are shown as skips.
+# pgvector, pgaudit, and the in-place major upgrades (16 -> 18, 16 -> 17 and
+# 17 -> 18) instead of the known gap. With Red Hat's images those cases are shown as skips.
 
 PLUGIN=barman-cloud.cloudnative-pg.io
 
 setup_file() {
   export NS=${NS:?NS must be set} CNPG=${CNPG:?CNPG must be set} TIMEOUT=${TIMEOUT:-90}
-  export MAJOR=${PG_MAJOR:?} IMAGE=${PG_IMAGE:?} PREVIOUS=${PG_PREVIOUS:?} NEXT=${PG_NEXT:-} OPERAND=${PG_OPERAND:-redhat}
+  export MAJOR=${PG_MAJOR:?} IMAGE=${PG_IMAGE:?} PREVIOUS=${PG_PREVIOUS:?} NEXT=${PG_NEXT:-} VIA=${PG_VIA:-} STEP="step-$PG_MAJOR" OPERAND=${PG_OPERAND:-redhat}
   export C="pg$MAJOR" CLIENT="client-$MAJOR"
   export BROKEN="broken-$MAJOR" PITR="pitr-$MAJOR" IMPORT="import-$MAJOR" STORE="store-$MAJOR" BACKUP="backup-$MAJOR"
   kubectl -n "$NS" apply -f - >/dev/null <<EOF
@@ -67,7 +67,7 @@ EOF
 }
 
 teardown_file() {
-  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$C" "$BROKEN" "$PITR" "$IMPORT" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$C" "$BROKEN" "$PITR" "$IMPORT" "$STEP" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n "$NS" delete databases.postgresql.cnpg.io "reports-$MAJOR" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n "$NS" delete imagecatalogs.postgresql.cnpg.io "$BROKEN" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n "$NS" delete backups.postgresql.cnpg.io "$BACKUP" --ignore-not-found --wait=false >/dev/null 2>&1 || true
@@ -422,6 +422,37 @@ audited() { # <object name>: the primary's log has a SESSION audit record of a D
   assert_output --regexp 'pg_config|permission denied'
   run pod_images
   refute_output --partial "$NEXT"
+}
+
+# A major between this one and the next (16 -> 17, where the case below goes
+# 16 -> 18), on a cluster of one instance of its own.
+step_on() { # <major>
+  local pod
+  healthy "$STEP" 1 || return 1
+  pod=$(field "$STEP" '{.status.currentPrimary}')
+  [ "$(sql "$pod" 'select current_setting($$server_version_num$$)::int / 10000')" = "$1" ]
+}
+
+@test "in-place major upgrade to the major in between: a cluster of one keeps its rows and its vector data" {
+  factory "Red Hat's image cannot (the known gap above)"
+  [ -n "$VIA" ] || skip "not applicable: no major between $MAJOR and the next one is built here"
+  jq -n --arg name "$STEP" --arg pg "$IMAGE" '{
+    apiVersion: "postgresql.cnpg.io/v1", kind: "Cluster", metadata: { name: $name },
+    spec: { instances: 1, imageName: $pg, storage: { size: "1Gi" },
+      inheritedMetadata: { labels: { "stakater.com/no-internet": "true" } } } }' |
+    kubectl -n "$NS" apply -f -
+  eventually $((TIMEOUT * 4)) step_on "$MAJOR" || { C=$STEP upgrade_state; false; }
+  pod=$(field "$STEP" '{.status.currentPrimary}')
+  sql "$pod" 'create extension vector; create table step (x int, v vector(3)); insert into step values (1, $$[1,2,3]$$), (2, $$[9,9,9]$$)'
+  via_major=$(tag_version "$VIA")
+  via_major=${via_major%%.*}
+  kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$STEP" --type=merge -p "{\"spec\":{\"imageName\":\"$VIA\"}}"
+  eventually $((TIMEOUT * 8)) step_on "$via_major" || { C=$STEP upgrade_state; false; }
+  pod=$(field "$STEP" '{.status.currentPrimary}')
+  run sql "$pod" 'select count(*) from step'
+  assert_output 2
+  run sql "$pod" 'select x from step order by v <-> $$[1,2,4]$$ limit 1'
+  assert_output 1
 }
 
 # Story D.2, the reason for the factory's image: the same change of

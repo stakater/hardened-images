@@ -66,7 +66,7 @@ because our rule names three licences and this is not one of them. A person
 confirms it once and it is done.
 
 **Signed off by the owner on 2026-12-15 (SA-10362)** for PostgreSQL, pgvector
-and pgaudit, built here as `images/postgresql-17` and `images/postgresql-18`
+and pgaudit, built here as `images/postgresql-16`, `-17` and `-18`
 (story D.2). What we owe: the licence files, in `/licenses` of each image.
 The build tools those images use (Bison, GPL-3.0 with its exception for the
 parsers it writes; Flex, BSD-style) are not shipped, and neither licence
@@ -280,7 +280,7 @@ Needing the owner, in short: **openbao** (MPL-2.0 chart: confirm), **vault**
 | Image | Licence | Status |
 |---|---|---|
 | Every other image built here | Apache-2.0 | Admitted |
-| PostgreSQL, pgvector, pgaudit (`postgresql-17`, `postgresql-18`) | PostgreSQL License | Approved by the owner on 2026-12-15 (SA-10362), story D.2. Red Hat's `hi/postgresql` is still used where D.1 decided |
+| PostgreSQL, pgvector, pgaudit (`postgresql-16`, `postgresql-17`, `postgresql-18`) | PostgreSQL License | Approved by the owner on 2026-12-15 (SA-10362), story D.2. Red Hat's `hi/postgresql` is still used where D.1 decided |
 | OpenBao | MPL-2.0 | Approved by the owner on 2026-11-28 |
 | OpenBao's AWS KMS plugin (openbao/openbao-plugins, `kms/aws`) | MPL-2.0 | Same project and licence as OpenBao; added on the owner's decision on 2026-12-05. We change no upstream file |
 | provider-vault, provider-keycloak (Crossplane) | Apache-2.0, with MPL-2.0 Terraform libraries compiled in, unchanged | provider-vault approved by the owner on 2026-11-29 |

@@ -3,11 +3,11 @@
 # Story D.2 (SA-10360): docs/planning/d2-factory-postgres-operand.md.
 #
 # The same harness and cases as stacks/cnpg-redhat-postgres (D.1), with our
-# postgresql-17 and postgresql-18 as the operand instead of Red Hat's, and
+# postgresql-16, -17 and -18 as the operand instead of Red Hat's, and
 # PG_OPERAND=factory, which turns on the cases only they can pass: pgvector,
-# pgaudit, and the in-place major upgrade 17 -> 18 (the known-gap case is a
-# skip here). One minor per major is built from a checkout, so the
-# minor-update case is a skip too.
+# pgaudit, and the in-place major upgrades 16 -> 18, 16 -> 17 and 17 -> 18
+# (the known-gap case is a skip here). One minor per major is built from a
+# checkout, so the minor-update case is a skip too.
 #
 # CloudNativePG reads the major from the image's tag, which must start with
 # it; stack-test.sh tags our builds ":build". So each is tagged again on the
@@ -19,7 +19,7 @@ ROOT=${TEST_ROOT:?}
 . "$ROOT/scripts/lib.sh"
 
 version() { "$ENGINE" run --rm -i "$YQ_IMAGE" '.upstream.version' <"$ROOT/images/postgresql-$1/image.yaml"; }
-for major in 17 18; do
+for major in 16 17 18; do
   var=TEST_IMAGE_POSTGRESQL_$major
   built=${!var:?}
   ref=localhost/stakater/postgresql:$(version "$major")
@@ -37,6 +37,7 @@ done
 
 # tools.env's names for the operand images; set here, they win (lib.sh).
 export POSTGRESQL_OLDER_MAJOR_IMAGE=$PG_REF_17 POSTGRESQL_OLDER_MAJOR_PREVIOUS_IMAGE=$PG_REF_17
+export POSTGRESQL_OLDEST_MAJOR_IMAGE=$PG_REF_16
 export POSTGRESQL_IMAGE=$PG_REF_18 POSTGRESQL_PREVIOUS_IMAGE=$PG_REF_18
 export PG_OPERAND=factory STACK_REPORT_NAME=stack-cnpg-factory-postgres STACK_NAMESPACE=${STACK_NAMESPACE:-stack-cnpg-factory}
 exec "$ROOT/stacks/cnpg-redhat-postgres/test.sh"
