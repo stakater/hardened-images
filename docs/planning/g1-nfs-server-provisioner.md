@@ -161,6 +161,26 @@ test:
     decided: 2026-12-15   # owner
 ```
 
+⚠️ **The two capabilities are not enough (tried 2026-12-15); the owner
+decides the wider list before this step is built.** Upstream's chart adds the
+two to the runtime's default set; this profile drops that set. Upstream's
+image (`nfs-provisioner:v4.0.8`, in Docker, with `no-new-privileges`) was
+started with everything dropped but the two: rpcbind, rpc.statd and Ganesha
+all failed. With nine, all start. Leaving out one at a time:
+
+| Left out | What fails |
+|---|---|
+| `DAC_OVERRIDE` | rpcbind, rpc.statd, Ganesha |
+| `SETUID`, or `SETGID` | rpcinfo, rpc.statd, Ganesha |
+| `SETPCAP`, or `NET_BIND_SERVICE` | rpc.statd |
+| `CHOWN` | changing a file's owner on the export |
+| `FOWNER`, `DAC_READ_SEARCH`, or `SYS_RESOURCE` | nothing at start-up |
+
+Only start-up was tried, with Ganesha 4.0.8, not V6.5, and no client. The last
+three are kept until client reads and writes pass without them:
+`DAC_READ_SEARCH` is for `open_by_handle_at`. All but `DAC_READ_SEARCH` and
+`SYS_RESOURCE` are in the container runtime's default set.
+
 - **check-image rule 31.** `securityProfile` needs `reason` and `decided`.
   The capabilities must come from an allowlist that excludes `SYS_ADMIN`,
   `NET_ADMIN` and `ALL`. A wider profile is a new owner decision and an
