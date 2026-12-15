@@ -143,12 +143,14 @@ upgrade_copy_failed() {
 }
 # What a failed major upgrade left: the Cluster's phase and its upgrade job's
 # containers (the "prepare" init container copies the old installation,
-# found with pg_config, from the old image).
+# found with pg_config, from the old image). With C set to another cluster
+# (the import's), that cluster's phase and all its pods.
 upgrade_state() {
-  field '{.status.phase}: {.status.phaseReason}'
+  field "$C" '{.status.phase}: {.status.phaseReason}'
   echo
-  local p
-  for p in $(kubectl -n "$NS" get pods -l "cnpg.io/cluster=$C,cnpg.io/jobRole=major-upgrade" -o name 2>/dev/null); do
+  local p sel="cnpg.io/cluster=$C,cnpg.io/jobRole=major-upgrade"
+  [ "$C" = "pg$MAJOR" ] || sel="cnpg.io/cluster=$C"
+  for p in $(kubectl -n "$NS" get pods -l "$sel" -o name 2>/dev/null); do
     echo "--- $p"
     kubectl -n "$NS" logs "$p" --all-containers --tail=15 2>&1 | cut -c1-400
   done
@@ -270,11 +272,14 @@ nearest() { # <cluster's pod>: the row nearest to [3,1,2], through pgvector
 }
 replica_has_items() { [ "$(sql "$1" "select id from items order by embedding <-> '[4,4,7]' limit 1")" = 2 ]; }
 
+# The table belongs to the application's owner, as an application's data
+# does: the logical import dumps the database as that user (it could not read
+# a table of the superuser's; seen in CI run 49515868883).
 @test "pgvector: CREATE EXTENSION vector, and a nearest-neighbour query returns the expected row" {
   factory "Red Hat's image has no pgvector (D.1)"
   run sql "$(primary)" "create extension vector; create table items (id int, embedding vector(3));
     insert into items values (1, '[1,2,3]'), (2, '[4,5,6]'), (3, '[0,0,1]');
-    create index on items using hnsw (embedding vector_l2_ops)"
+    create index on items using hnsw (embedding vector_l2_ops); alter table items owner to app"
   assert_success
   run nearest "$(primary)"
   assert_output 1
@@ -370,7 +375,7 @@ replica_has_items() { [ "$(sql "$1" "select id from items order by embedding <->
         password: { name: ($src + "-app"), key: "password" },
         sslRootCert: { name: ($src + "-ca"), key: "ca.crt" } } ] } }' |
     kubectl -n "$NS" apply -f -
-  eventually $((TIMEOUT * 8)) healthy "$IMPORT" 1
+  eventually $((TIMEOUT * 8)) healthy "$IMPORT" 1 || { C=$IMPORT upgrade_state; false; }
   pod=$(field "$IMPORT" '{.status.currentPrimary}')
   run sql "$pod" 'select current_setting($$server_version_num$$)::int / 10000'
   assert_output "$target_major"

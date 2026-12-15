@@ -209,6 +209,14 @@ README, not built. `upstream.version` is `17.12` / `18.7`;
   18 built this way, the 17 installation copied elsewhere and the original
   removed, `pg_upgrade` from 18 with the copy as the old bindir. The stack's
   upgrade case is the proof under CloudNativePG.
+- Data checksums: PostgreSQL 18's `initdb` turns them on by default, and
+  `pg_upgrade` refuses two clusters that differ. CloudNativePG handles it:
+  its upgrade job reads the old cluster's `pg_controldata` and gives the new
+  `initdb` `--no-data-checksums` when the old one has none
+  (`internal/cmd/manager/instance/upgrade/execute/cmd.go`,
+  `tryAddDataChecksums`, at our pinned `30cca36d`; read 2026-12-15). So a 17
+  cluster made without checksums upgrades as it is, and stays without them;
+  the stack's 17 cluster is made that way on purpose (CNPG's default).
 - Both majors are built on the same base digest with the same
   `rpms.lock.yaml` packages, so the old binaries find the same system
   libraries (ICU 67 in particular) in the new image.

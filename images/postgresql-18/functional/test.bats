@@ -95,9 +95,13 @@ in_pod() { kubectl -n "$NS" exec "$POD" -c postgres -- bash -c "$1"; }
 
 @test "pg_stat_statements records a query, and contrib (pgcrypto) answers" {
   sql 'create extension if not exists pg_stat_statements'
-  sql "select 7$RUN as marked"
-  run sql "select count(*) > 0 from pg_stat_statements where query like '%as marked%'"
-  assert_output t
+  # A query of its own table: pg_stat_statements groups statements by their
+  # normalised shape, which ignores column aliases, so 'select <constant> as
+  # marked' would be counted under the pgaudit case's 'select $1 as
+  # not_audited' and its text never stored (seen in CI run 49515868883).
+  sql "create table marked_$RUN (x int); select count(*) from marked_$RUN"
+  run sql "select calls from pg_stat_statements where query = 'select count(*) from marked_$RUN'"
+  assert_output 1
   sql 'create extension if not exists pgcrypto'
   run sql "select encode(digest('abc', 'sha256'), 'hex')"
   assert_output ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
