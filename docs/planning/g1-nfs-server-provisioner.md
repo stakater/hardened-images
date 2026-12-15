@@ -129,7 +129,7 @@ Two decisions:
   and does not drift. userspace-rcu's headers are mostly inline code that ends
   up in Ganesha, so that entry is `compiledIn: true`.
 - **(b) `git://` is allowed for an extra source only when its host serves no
-  https**, recorded per entry as `transport: git` with the reason. The commit
+  https**, recorded per entry as `noHttps: <the reason>`. The commit
   SHA is the pin, and `fetch-source.sh` already fails if the fetched commit is
   not the pinned one. ⚠️ The ADR revision records why that is enough:
   content-addressed and checked after fetch. It also records the risk: no
@@ -141,9 +141,10 @@ Two decisions:
   tarballs means widening decision 16 to shipped content, which is a bigger
   change than (b). **Decided by the owner on 2026-12-15: (b).**
 
-`scripts/check-image.sh` rule 20 accepts `git://` only with `transport: git`
-and a reason. `scripts/fetch-source.sh` needs no change if `git clone` already
-takes the URL. ⚠️ Check that.
+`scripts/check-image.sh` rule 20 accepts `git://` only with `noHttps`.
+`scripts/fetch-source.sh` needs no change: a fetch by commit over `git://`
+from git.linux-nfs.org was tried on 2026-12-15 and works. A header source is
+marked `headersFor: <UBI package>` (rule 30). Done in PR 2.
 
 ### Step 2: ADR-010 revision 5: a declared security profile
 
@@ -253,9 +254,8 @@ affect certification. ⚠️ Ask Red Hat before submitting it.
 
 All of these go in `tests/run.sh` (unit/static), before the rule:
 
-- **Rule 20.** A `git://` source without `transport: git` fails. With it and
-  no reason, it fails. With it and a reason, it passes. `http://` always
-  fails.
+- **Rule 20.** A `git://` source without `noHttps` fails. With it, it
+  passes. `noHttps` on an https source fails. `http://` always fails.
 - **Rule 30.** A header source whose version differs from its UBI package in
   `rpms.lock.yaml` fails. A matching one passes. A header source with no
   matching locked package fails.
