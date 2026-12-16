@@ -1,6 +1,6 @@
--- What must be dealt with before a CloudNativePG cluster on the community's
--- PostgreSQL 16 image (Debian) runs on images/postgresql-16 (UBI 9) instead,
--- on the same data. Story D.2; stacks/cnpg-community-swap proves each answer.
+-- What must be dealt with before a PostgreSQL 16, 17 or 18 server on a Debian
+-- image (CloudNativePG's community image, or Docker's official one) runs on the
+-- factory's image of the same major (UBI 9) instead, on the same data. Story D.2; stacks/cnpg-community-swap proves each answer.
 --
 -- Read-only. Run it as the superuser in EVERY database of the cluster,
 -- template1 too, before the swap:
@@ -13,18 +13,21 @@
 --   upgrade  harmless to the swap, but stops the later in-place upgrade to 17
 --            or 18
 WITH
--- The extensions of images/postgresql-16; the stack's test fails if this list
--- and the image's pg_available_extensions differ.
+-- The extensions of our image of this server's major; the stack's test fails
+-- if this list and the image's pg_available_extensions differ.
 ours(name) AS (
   SELECT unnest(string_to_array(
-    'adminpack amcheck autoinc bloom btree_gin btree_gist citext cube dblink dict_int dict_xsyn earthdistance '
-    'file_fdw fuzzystrmatch hstore insert_username intagg intarray isn lo ltree moddatetime old_snapshot '
+    'amcheck autoinc bloom btree_gin btree_gist citext cube dblink dict_int dict_xsyn earthdistance '
+    'file_fdw fuzzystrmatch hstore insert_username intagg intarray isn lo ltree moddatetime '
     'pageinspect pg_buffercache pg_freespacemap pg_prewarm pg_stat_statements pg_surgery pg_trgm pg_visibility '
     'pg_walinspect pgaudit pgcrypto pgrowlocks pgstattuple plpgsql postgres_fdw refint seg sslinfo tablefunc '
     'tcn tsm_system_rows tsm_system_time unaccent uuid-ossp vector xml2', ' '))
+  UNION ALL
+  SELECT name FROM (VALUES ('adminpack', 0, 16), ('old_snapshot', 0, 16), ('pg_logicalinspect', 18, 99)) v(name, first, last)
+  WHERE current_setting('server_version_num')::int / 10000 BETWEEN first AND last
 ),
 preloadable(name) AS (
-  VALUES ('auth_delay'), ('auto_explain'), ('passwordcheck'), ('pg_prewarm'), ('pg_stat_statements'), ('pgaudit')
+  VALUES ('auth_delay'), ('auto_explain'), ('passwordcheck'), ('pg_overexplain'), ('pg_prewarm'), ('pg_stat_statements'), ('pgaudit')
 ),
 -- The image has the locales C, POSIX, C.UTF-8 and English (glibc-langpack-en).
 locale_ok(pattern) AS (VALUES ('^(C|POSIX)$|^C\.|^en_')),

@@ -164,9 +164,9 @@
       "enabled": false
     },
     {
-      "description": "The community's PostgreSQL 16 is what stacks/cnpg-community-swap moves a cluster from (story D.2); it stays on 16",
+      "description": "The Debian PostgreSQL 16 and 18 images are what stacks/cnpg-community-swap moves a server from (story D.2); each stays on its major",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql", "docker.io/library/postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     }

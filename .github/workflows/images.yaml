@@ -132,7 +132,9 @@ jobs:
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.stacks) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # cnpg-factory-postgres took 40 minutes on 2026-12-15: three PostgreSQL
+    # majors, five images built first.
+    timeout-minutes: 80
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
