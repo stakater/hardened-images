@@ -1,13 +1,13 @@
 # What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
 # rpm-lockfile-prototype's input format; UBI's repositories only.
-# Argo CD's repo-server runs git (git-core), git over ssh (openssh-clients)
-# and Git LFS (git-lfs) for the repositories it reads. gpg, gpg-agent and the
-# CA bundle are already in ubi-minimal.
+# Argo CD's repo-server runs git (git-core) and git over ssh (openssh-clients)
+# for the repositories it reads. Git LFS is built from source (image.yaml).
+# gpg, gpg-agent and the CA bundle are already in ubi-minimal.
 contentOrigin:
   repos:
     - repoid: ubi-9-baseos-rpms
       baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
     - repoid: ubi-9-appstream-rpms
       baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
-packages: [git-core, openssh-clients, git-lfs]
+packages: [git-core, openssh-clients]
 arches: [x86_64]
