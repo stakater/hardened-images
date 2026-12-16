@@ -1,8 +1,8 @@
 # Stakater build of Keycloak: rebuilt from upstream source on Red Hat UBI.
 # Story L.3: docs/planning/l3-keycloak.md.
 # Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
-# applies our patches (the alignment to Red Hat's builds, a Maven lockfile.json
-# per module from maven-lockfile, and pnpm itself in _tools/pnpm),
+# applies our patches (the alignment to Red Hat's builds, and pnpm itself in
+# _tools/pnpm),
 # Hermeto-prefetches the Maven artifacts (x-maven),
 # the UI's pnpm packages and pnpm into ./hermeto-output, then builds with the
 # network off. Base images are parameterised and digest-pinned (ADR-004).
@@ -89,11 +89,10 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The frontend plugin's downloads are skipped by property; the proto-lock
 # check is skipped as upstream advises; the build cache extension is off so
 # nothing is restored from a cache. The same flags as build.maven.args in
-# image.yaml, which the lockfiles were generated with. The distribution is
+# image.yaml, which the lockfile was recorded with. The distribution is
 # named after Keycloak's own version (26.6.9), not the tag.
-# maven-lockfile records Keycloak's own modules too, so Hermeto fetches
-# upstream's released org.keycloak jars from Maven Central. They are deleted
-# first: every Keycloak jar in the image must come from this reactor
+# No org.keycloak jar may come from the prefetch. The recorded lockfile names
+# none; should one ever be there, it is deleted first: every Keycloak jar in the image must come from this reactor
 # (invariant 1), and if the build needed one it did not build, it fails here.
 # Upstream's .mvn/extensions.xml loads maven-build-cache-extension, a core
 # extension maven-lockfile does not record and Hermeto does not fetch; offline,
@@ -106,7 +105,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN rm -rf /tmp/hermeto-output/deps/maven/org/keycloak && \
     . /tmp/hermeto.env && \
     mkdir -p /tmp/maven-base && \
-    MAVEN_BASEDIR=/tmp/maven-base mvn -B -pl quarkus/deployment,quarkus/dist -am -DskipTests -DskipProtoLock=true \
+    MAVEN_BASEDIR=/tmp/maven-base mvn -B -pl quarkus/deployment,quarkus/dist -am -DskipTestsuite -DskipExamples -DskipTests -Dmaven.test.skip=false -DskipProtoLock=true \
       -Dskip.installnodepnpm=true -Dskip.pnpm=true -Dmaven.build.cache.enabled=false install && \
     mkdir -p /tmp/dist && \
     kc="keycloak-${UPSTREAM_VERSION%-redhat*}" && \

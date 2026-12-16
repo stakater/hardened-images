@@ -46,14 +46,16 @@ build:
       decided: 2026-12-14
       review: 2027-06-13   # at most 6 months; check-image fails after it
       upstream: none yet; a request to Keycloak to pin Kiota's checksum is drafted (planning doc)
-  # The modules and flags of upstream's server build (docs/building.md), used
-  # by scripts/maven-lockfile.sh and by the Containerfile.
+  # The modules and flags of upstream's server build (docs/building.md,
+  # quarkus/README.md), used by scripts/maven-lockfile.sh and, the same, by the
+  # Containerfile. maven.test.skip=false undoes Hermeto's setting: modules need
+  # others' test jars, which are then built (no test runs: skipTests).
   maven:
     # The lockfiles, one per module, as one OCI image (ADR-003 decision 18 c):
     # written by the workflow maven-lockfile, run 49787444889, 2026-12-16. The
     # tag is <version>-<run id>; a new upstream tag needs a new run.
     lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:f489039d09918900d6cbc5473764cbe94115b69c7cf2d360223530811b2db00f
-    args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTests", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
+    args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTestsuite", "-DskipExamples", "-DskipTests", "-Dmaven.test.skip=false", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
 
 deviations:
   - patch: patches/0001-align-to-red-hat-builds.patch
