@@ -86,80 +86,46 @@ printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1
 expect_fail "tool pins: a tool pinned by tag with a short commit fails" "40 hex" tools_env_shape "$TMP/tools-short.env"
 printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1.0.0\n' >"$TMP/tools-nocommit.env"
 expect_fail "tool pins: a tool pinned by tag alone fails" "without its NAME_COMMIT" tools_env_shape "$TMP/tools-nocommit.env"
-# The Maven lockfile generator (story L.3): its
-# check refuses a lockfile Hermeto could not fetch (an empty URL or checksum).
-expect_pass "tool pins: the Maven lockfile generator is our patched build, pinned by digest in tools.env" \
-  grep -qE '^MAVEN_LOCKFILE_IMAGE=ghcr\.io/stakater/tools/maven-lockfile:[^@]+@sha256:[a-f0-9]{64}$' tools.env
-ml_fixture() { # <dir> <resolved> <checksum>
-  mkdir -p "$1/mod"
-  printf '{"metaData":{"config":{"checksumAlgorithm":"SHA-256","checksumMode":"remote"}},"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
-}
-ml_fixture "$TMP/ml-good" https://maven.repository.redhat.com/ga/g/d/1/d-1.jar ab
-expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-good"
-ml_fixture "$TMP/ml-nourl" "" ab
-expect_fail "maven-lockfile check: an empty resolved URL fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nourl"
-ml_fixture "$TMP/ml-nosum" https://repo.maven.apache.org/maven2/g/d/1/d-1.jar ""
-expect_fail "maven-lockfile check: an empty checksum fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nosum"
-mkdir -p "$TMP/ml-none"
-expect_fail "maven-lockfile check: no lockfile at all fails" "no lockfile.json" scripts/maven-lockfile.sh check "$TMP/ml-none"
-# The reactor's own modules (owner, 2026-12-14): maven-lockfile records them
-# with no checksum, and an unpublished release has no URL for them either.
-# The generator drops them, and nothing else: what they depend on stays in
-# their place, and the same artifact at another version stays.
-ml_reactor() { # <dir>
-  mkdir -p "$1/a" "$1/b"
-  printf '%s\n' '{"groupId":"g","artifactId":"a","version":"1","dependencies":[{"groupId":"c","artifactId":"c","version":"1","checksumAlgorithm":"SHA-256","checksum":"ab","resolved":"https://r/c-1.jar","children":[]}]}' >"$1/a/lockfile.json"
-  printf '%s\n' '{"groupId":"g","artifactId":"b","version":"1","dependencies":[{"groupId":"g","artifactId":"a","version":"1","checksumAlgorithm":"SHA-256","checksum":"","resolved":"","children":[{"groupId":"x","artifactId":"x","version":"1","checksumAlgorithm":"SHA-256","checksum":"ab","resolved":"https://r/x-1.jar","children":[]}]},{"groupId":"g","artifactId":"a","version":"2","checksumAlgorithm":"SHA-256","checksum":"cd","resolved":"https://r/a-2.jar","children":[]}],"mavenPlugins":[]}' >"$1/b/lockfile.json"
-}
-ml_reactor "$TMP/ml-reactor"
-expect_fail "maven-lockfile check: a reactor module without URL or checksum fails as generated" "g:a:1" scripts/maven-lockfile.sh check "$TMP/ml-reactor"
-expect_pass "maven-lockfile reactor: drops the reactor's own modules" scripts/maven-lockfile.sh reactor "$TMP/ml-reactor"
-expect_pass "maven-lockfile reactor: ... and the lockfiles then pass the check" scripts/maven-lockfile.sh check "$TMP/ml-reactor"
-ml_deps() { jq -r '[.dependencies[] | "\(.groupId):\(.artifactId):\(.version)"] | join(" ")' "$1"; }
-expect_pass "maven-lockfile reactor: keeps what the module depended on in its place, the same artifact at another version, and the rest" \
-  test "$(ml_deps "$TMP/ml-reactor/b/lockfile.json") $(ml_deps "$TMP/ml-reactor/a/lockfile.json")" = "x:x:1 g:a:2 c:c:1"
-# unpack (prefetch.sh, after fetching the lockfile image by digest): only
-# lockfile.json files and PROVENANCE.json, at relative paths, every artifact
-# with a URL and a checksum, each for a module of the source that has a
-# pom.xml and no lockfile.json. Merged into one, every URL once, because
-# Hermeto downloads per lockfile: Keycloak's 49 ask 36,392 times for 1,961
-# files (2026-12-16). Prints its directory.
-ml_tar() { # <name> <files...>: a tar of the given files under $TMP/ml-tar/<name>/in
-  local d="$TMP/ml-tar/$1"
-  shift
-  (cd "$d/in" && tar -cf "$d/l.tar" "$@")
-  echo "$d/l.tar"
-}
-ml_src() { mkdir -p "$1/mod/a" && : >"$1/pom.xml" && : >"$1/mod/a/pom.xml"; }
-for c in good extra dotdot nopom; do mkdir -p "$TMP/ml-tar/$c/in/mod/a"; cp "$TMP/ml-good/mod/lockfile.json" "$TMP/ml-tar/$c/in/mod/a/lockfile.json"; echo '{}' >"$TMP/ml-tar/$c/in/PROVENANCE.json"; done
-ml_src "$TMP/ml-src-good"
-mkdir -p "$TMP/ml-tar/good/in/mod/b" "$TMP/ml-tar/clash/in/mod/a" "$TMP/ml-tar/clash/in/mod/b" "$TMP/ml-src-good/mod/b"
-: >"$TMP/ml-src-good/mod/b/pom.xml"
-# b depends on what a does, and on a child, with a parent POM, of its own.
-jq '.dependencies[0].children = [{groupId: "g", artifactId: "e", version: "2", checksumAlgorithm: "SHA-256", checksum: "cd", resolved: "https://r/e-2.jar", children: [],
-    parentPom: {groupId: "g", artifactId: "p", version: "3", checksumAlgorithm: "SHA-256", checksum: "ef", resolved: "https://repo.maven.apache.org/maven2/g/p/3/p-3.pom"}}]' \
-  "$TMP/ml-good/mod/lockfile.json" >"$TMP/ml-tar/good/in/mod/b/lockfile.json"
-expect_pass "maven-lockfile unpack: several lockfiles become one, whose directory it prints" \
-  test "$(scripts/maven-lockfile.sh unpack "$(ml_tar good PROVENANCE.json mod/a/lockfile.json mod/b/lockfile.json)" "$TMP/ml-src-good")" = .hermeto-maven
-expect_pass "maven-lockfile unpack: the merged lockfile names each URL once, nested ones too" \
-  test "$(jq -r '[.dependencies[] | .artifactId] | sort | join(" ")' "$TMP/ml-src-good/.hermeto-maven/lockfile.json")" = "d e p"
-expect_pass "maven-lockfile unpack: Maven Central's files come from Google's mirror, every other URL as it is" \
-  test "$(jq -r '[.dependencies[] | select(.artifactId != "d") | .resolved] | sort | join(" ")' "$TMP/ml-src-good/.hermeto-maven/lockfile.json")" = "https://maven-central.storage-download.googleapis.com/maven2/g/p/3/p-3.pom https://r/e-2.jar"
-expect_pass "maven-lockfile unpack: no lockfile is left in a module" test ! -e "$TMP/ml-src-good/mod/a/lockfile.json"
-cp "$TMP/ml-good/mod/lockfile.json" "$TMP/ml-tar/clash/in/mod/a/"
-jq '.dependencies[0].checksum = "ffff"' "$TMP/ml-good/mod/lockfile.json" >"$TMP/ml-tar/clash/in/mod/b/lockfile.json"
-ml_src "$TMP/ml-src-clash" && mkdir -p "$TMP/ml-src-clash/mod/b" && : >"$TMP/ml-src-clash/mod/b/pom.xml"
-expect_fail "maven-lockfile unpack: two lockfiles that disagree on a file's checksum fail" "different checksums" scripts/maven-lockfile.sh unpack "$(ml_tar clash mod/a/lockfile.json mod/b/lockfile.json)" "$TMP/ml-src-clash"
-echo 'echo pwned' >"$TMP/ml-tar/extra/in/mod/a/build.sh"
-ml_src "$TMP/ml-src-extra"
-expect_fail "maven-lockfile unpack: any other file fails" "build.sh" scripts/maven-lockfile.sh unpack "$(ml_tar extra mod/a/lockfile.json mod/a/build.sh)" "$TMP/ml-src-extra"
-ml_src "$TMP/ml-src-nopom" && rm "$TMP/ml-src-nopom/mod/a/pom.xml"
-expect_fail "maven-lockfile unpack: a lockfile for a module the source does not have fails" "mod/a" scripts/maven-lockfile.sh unpack "$(ml_tar nopom mod/a/lockfile.json)" "$TMP/ml-src-nopom"
-ml_src "$TMP/ml-src-twice" && echo '{}' >"$TMP/ml-src-twice/mod/a/lockfile.json"
-expect_fail "maven-lockfile unpack: a lockfile the source already has fails" "already" scripts/maven-lockfile.sh unpack "$(ml_tar good mod/a/lockfile.json)" "$TMP/ml-src-twice"
-cp "$TMP/ml-nourl/mod/lockfile.json" "$TMP/ml-tar/dotdot/in/mod/a/lockfile.json"
-ml_src "$TMP/ml-src-nourl"
-expect_fail "maven-lockfile unpack: a lockfile with an empty URL fails" "g:d:1" scripts/maven-lockfile.sh unpack "$(ml_tar dotdot mod/a/lockfile.json)" "$TMP/ml-src-nourl"
+# The Maven lockfile generator (story L.3, ADR-003 decision 18 c): it records
+# what one build of the image downloaded. Maven notes per directory which
+# repository each file came from, and none for a file it built itself.
+ML="$TMP/ml-m2"
+mkdir -p "$ML/org/x/lib/1.0" "$ML/org/y/plug/2.redhat-1" "$ML/org/own/mod/3"
+printf 'jar' >"$ML/org/x/lib/1.0/lib-1.0.jar" && printf 'pom' >"$ML/org/x/lib/1.0/lib-1.0.pom" && printf 'idx' >"$ML/org/x/lib/1.0/lib-1.0-jar.idx"
+printf '#NOTE: internal\n#Wed Dec 16\nlib-1.0.jar>central=\nlib-1.0.pom>central=\n' >"$ML/org/x/lib/1.0/_remote.repositories"
+printf 'plug' >"$ML/org/y/plug/2.redhat-1/plug-2.redhat-1.jar" && printf 'plug-2.redhat-1.jar>redhat-ga=\n' >"$ML/org/y/plug/2.redhat-1/_remote.repositories"
+printf 'own' >"$ML/org/own/mod/3/mod-3.jar" && printf 'mod-3.jar>=\n' >"$ML/org/own/mod/3/_remote.repositories"
+mkdir -p "$TMP/ml-rec"
+expect_pass "maven-lockfile record: writes a lockfile" bash -c "scripts/maven-lockfile.sh record '$ML' x 1.0 >'$TMP/ml-rec/lockfile.json'"
+expect_pass "maven-lockfile record: names every downloaded file at its repository, and none built here or made by a plugin" \
+  test "$(jq -r '[.dependencies[].resolved] | join(" ")' "$TMP/ml-rec/lockfile.json")" = "https://maven-central.storage-download.googleapis.com/maven2/org/x/lib/1.0/lib-1.0.jar https://maven-central.storage-download.googleapis.com/maven2/org/x/lib/1.0/lib-1.0.pom https://maven.repository.redhat.com/ga/org/y/plug/2.redhat-1/plug-2.redhat-1.jar"
+expect_pass "maven-lockfile record: coordinates and sha256 of each" \
+  test "$(jq -r '.dependencies[0] | [.groupId, .artifactId, .version, .checksumAlgorithm, .checksum] | join(" ")' "$TMP/ml-rec/lockfile.json")" = "org.x lib 1.0 SHA-256 $(printf jar | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+cp -R "$ML" "$TMP/ml-m2-other" && printf 'plug-2.redhat-1.jar>evil=\n' >"$TMP/ml-m2-other/org/y/plug/2.redhat-1/_remote.repositories"
+expect_fail "maven-lockfile record: a file from a repository it does not know fails" "evil" scripts/maven-lockfile.sh record "$TMP/ml-m2-other" x 1.0
+cp -R "$ML" "$TMP/ml-m2-gone" && rm "$TMP/ml-m2-gone/org/x/lib/1.0/lib-1.0.pom"
+expect_fail "maven-lockfile record: a noted file that is missing fails" "" scripts/maven-lockfile.sh record "$TMP/ml-m2-gone" x 1.0
+mkdir -p "$TMP/ml-m2-empty"
+expect_fail "maven-lockfile record: a repository with no download fails" "nothing" scripts/maven-lockfile.sh record "$TMP/ml-m2-empty" x 1.0
+# check and unpack (prefetch.sh, after fetching the lockfile image by digest):
+# only lockfile.json and PROVENANCE.json, every artifact with a URL and a
+# checksum. unpack prints the directory Hermeto reads.
+expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-rec"
+for f in resolved checksum; do
+  mkdir -p "$TMP/ml-no-$f" && jq --arg f "$f" '.dependencies[0][$f] = ""' "$TMP/ml-rec/lockfile.json" >"$TMP/ml-no-$f/lockfile.json"
+  expect_fail "maven-lockfile check: an empty $f fails" "org.x:lib:1.0" scripts/maven-lockfile.sh check "$TMP/ml-no-$f"
+done
+expect_fail "maven-lockfile check: no lockfile at all fails" "no lockfile.json" scripts/maven-lockfile.sh check "$TMP/ml-m2-empty"
+echo '{}' >"$TMP/ml-rec/PROVENANCE.json" && echo 'echo pwned' >"$TMP/ml-rec/build.sh"
+(cd "$TMP/ml-rec" && tar -cf "$TMP/ml-ok.tar" lockfile.json PROVENANCE.json && tar -cf "$TMP/ml-extra.tar" lockfile.json build.sh && ln -s /etc/passwd PROVENANCE.lnk && rm PROVENANCE.json && mv PROVENANCE.lnk PROVENANCE.json && tar -cf "$TMP/ml-link.tar" lockfile.json PROVENANCE.json)
+(cd "$TMP/ml-no-checksum" && tar -cf "$TMP/ml-nosum.tar" lockfile.json)
+mkdir -p "$TMP/ml-src" "$TMP/ml-src2"
+expect_pass "maven-lockfile unpack: prints the directory it made" test "$(scripts/maven-lockfile.sh unpack "$TMP/ml-ok.tar" "$TMP/ml-src")" = .hermeto-maven
+expect_pass "maven-lockfile unpack: the lockfile is in it" test -s "$TMP/ml-src/.hermeto-maven/lockfile.json"
+expect_fail "maven-lockfile unpack: a source that already has the directory fails" "already" scripts/maven-lockfile.sh unpack "$TMP/ml-ok.tar" "$TMP/ml-src"
+expect_fail "maven-lockfile unpack: any other file fails" "build.sh" scripts/maven-lockfile.sh unpack "$TMP/ml-extra.tar" "$TMP/ml-src2"
+expect_fail "maven-lockfile unpack: a link fails" "plain files" scripts/maven-lockfile.sh unpack "$TMP/ml-link.tar" "$TMP/ml-src2"
+expect_fail "maven-lockfile unpack: a lockfile without a checksum fails" "org.x:lib:1.0" scripts/maven-lockfile.sh unpack "$TMP/ml-nosum.tar" "$TMP/ml-src2"
 
 # -------------------------------------------------------------- secrets
 # One Partner Connect API key for every component (ADR-002 rule 5). A
@@ -820,7 +786,6 @@ expect_fail "check-package: an unknown type fails" "provider or function" script
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
 expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
-expect_pass "check-tool: tools/maven-lockfile passes" scripts/check-tool.sh tools/maven-lockfile
 
 # mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
 mutate_tool() {

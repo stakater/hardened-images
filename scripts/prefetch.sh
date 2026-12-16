@@ -45,20 +45,19 @@ if [ -f "$DIR/rpms.lock.yaml" ]; then
     die "build.prefetch is not JSON: '$PREFETCH'"
 fi
 
-# A Maven image's lockfiles (ADR-003 decision 18 c): one OCI image, pinned by
+# A Maven image's lockfile (ADR-003 decision 18 c): one OCI image, pinned by
 # digest in build.maven.lockfiles and fetched by that digest (crane checks
-# what it reads against it). scripts/maven-lockfile.sh unpack checks it holds
-# only lockfiles, every artifact with a URL and a checksum, and merges them
-# into one, so each file is downloaded once: one x-maven entry of this fetch.
+# what it reads against it). scripts/maven-lockfile.sh unpack checks it and
+# puts it in the source, for one x-maven entry of this same fetch.
 if [ -n "$LOCKS" ]; then
   [[ "$LOCKS" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]] || die "build.maven.lockfiles must be <repository>@sha256:<digest>, got '$LOCKS'"
   ltmp=$(mktemp -d)
   crane export "$LOCKS" - >"$ltmp/lockfiles.tar" || die "could not fetch the lockfile image $LOCKS"
-  modules=$("$(dirname "$0")/maven-lockfile.sh" unpack "$ltmp/lockfiles.tar" "$CTX/src") || die "the lockfile image $LOCKS was refused"
+  mdir=$("$(dirname "$0")/maven-lockfile.sh" unpack "$ltmp/lockfiles.tar" "$CTX/src") || die "the lockfile image $LOCKS was refused"
   rm -rf "$ltmp"
-  PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --argjson m "$(printf '%s\n' "$modules" | jq -Rsc 'split("\n") | map(select(. != ""))')" \
-    '(if type == "array" then . else [.] end) + ($m | map({type: "x-maven", path: .}))') || die "build.prefetch is not JSON: '$PREFETCH'"
-  echo "prefetch: Maven lockfiles from $LOCKS" >&2
+  PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$mdir" \
+    '(if type == "array" then . else [.] end) + [{type: "x-maven", path: $p}]') || die "build.prefetch is not JSON: '$PREFETCH'"
+  echo "prefetch: the Maven lockfile from $LOCKS" >&2
 fi
 # '[]' (story L.2): every input is a pinned source (build.extraSources), so
 # there is nothing to prefetch. Hermeto refuses an empty list ("at least one
