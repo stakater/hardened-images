@@ -436,6 +436,24 @@ dir=$(admitted exc-buildv-none "$BUILDV" '')
 expect_fail "check-image: an upstream build version with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-buildv-other v0.1.42-gfffffff "${EXC}    review: 2027-05-30\n")
 expect_fail "check-image: an upstream build version that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# The version of what upstream packages, read from a file of its source at the
+# pinned commit (upstream.versionFrom, ADR-002 rev 20): v<appVersion>-g<short commit>.
+from_chart() { # <case-name> <version> <versionFrom> <exception lines>
+  local dir
+  dir=$(admitted "$1" "$2" "$4")
+  awk -v v="$3" '{ print } /^  commit: / && !d { print "  versionFrom: " v; d = 1 }' "$dir/image.yaml" >"$dir/i" && mv "$dir/i" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(from_chart exc-chart-ok v6.5-g0123456 charts/x/Chart.yaml "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged commit named by its chart's appVersion, with an exception, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(from_chart exc-chart-none v6.5-g0123456 charts/x/Chart.yaml '')
+expect_fail "check-image: a version from a chart with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(from_chart exc-chart-other v6.5-gfffffff charts/x/Chart.yaml "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a version from a chart that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(from_chart exc-chart-nohash v6.5 charts/x/Chart.yaml "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a version from a chart without the commit fails rule 28" "rule 28:.*versionFrom" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(from_chart exc-chart-path v6.5-g0123456 ../Chart.yaml "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: versionFrom outside the source fails rule 28" "rule 28:.*versionFrom" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-no-reason "$PSEUDO" '    owner: Example Owner\n    decided: 2026-11-30\n    review: 2027-05-30\n')
 expect_fail "check-image: an exception without a reason fails rule 28" "rule 28:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-no-owner "$PSEUDO" '    reason: needed\n    decided: 2026-11-30\n    review: 2027-05-30\n')
@@ -987,6 +1005,35 @@ expect_fail "fetch-source: a build version with the wrong commit count fails" "c
 d=$(fs_image buildv-other "$(buildv "$SHA1")" "$SHA2")
 expect_fail "fetch-source: a build version that names another commit fails" "names commit" \
   scripts/fetch-source.sh "$d" "$TMP/fs/buildv-other/src"
+# The version of what upstream packages, from its chart at the pinned commit
+# (upstream.versionFrom, ADR-002 rev 20): v<appVersion>-g<short commit>.
+(
+  cd "$UP" || exit 1
+  git checkout -q -b chart main
+  mkdir -p charts/x && printf 'apiVersion: v1\nappVersion: 6.5\nversion: 1.8.0\n' >charts/x/Chart.yaml
+  git add . && git commit -q -m chart
+  git checkout -q main && git merge -q --ff-only chart
+) >/dev/null 2>&1
+CHART=$(git -C "$UP" rev-parse main)
+chart_image() { # <case> <version> <versionFrom>
+  local d
+  d=$(fs_image "$1" "$2" "$CHART")
+  awk -v v="$3" '{ print } /^  commit: / && !d { print "  versionFrom: " v; d = 1 }' "$d/image.yaml" >"$d/i" && mv "$d/i" "$d/image.yaml"
+  echo "$d"
+}
+short=$(printf '%s' "$CHART" | cut -c1-7)
+d=$(chart_image chart-ok "v6.5-g$short" charts/x/Chart.yaml)
+expect_pass "fetch-source: an untagged upstream is fetched when its chart's appVersion is the version" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/chart-ok/src' && [ \"\$(git -C '$TMP/fs/chart-ok/src' rev-parse HEAD)\" = '$CHART' ]"
+d=$(chart_image chart-wrong "v6.6-g$short" charts/x/Chart.yaml)
+expect_fail "fetch-source: a version that is not the chart's appVersion fails" "appVersion.*6\.5" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/chart-wrong/src"
+d=$(chart_image chart-other v6.5-gfffffff charts/x/Chart.yaml)
+expect_fail "fetch-source: a version from a chart that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/chart-other/src"
+d=$(chart_image chart-missing "v6.5-g$short" charts/y/Chart.yaml)
+expect_fail "fetch-source: a versionFrom file the source does not have fails" "charts/y/Chart.yaml" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/chart-missing/src"
 d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
 expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"
