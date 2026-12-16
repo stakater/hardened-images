@@ -1,0 +1,13 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# expat: already in ubi9/nginx-126, but at 2.5.0-9.el9_9.8, which has
+# CVE-2026-137992 (High). UBI's repository has the fix and the base does not
+# yet. Remove this file, the lock and the install in the Containerfile when
+# Red Hat rebuilds the base with expat 2.5.0-9.el9_9.11 or later.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+packages: []
+upgradePackages: [expat]
+arches: [x86_64]
