@@ -10,7 +10,7 @@
 #       too). The tools built into the image: Helm and Kustomize Apache-2.0,
 #       tini MIT. Redis is not used: Argo CD's cache is our Valkey
 #       (BSD-3-Clause), never Redis 8 (RSALv2/SSPLv1/AGPLv3, docs/licences.md);
-#   (c) maintained: v3.6.6 released 2026-12-10;
+#   (c) maintained: v3.6.7 released 2026-12-15;
 #   (d) SCO deploys it (owner, 2026-12-12): its back-office tool that deploys
 #       SCO itself, not customer-facing (Flux is the customer-facing GitOps).
 # Upstream commits its lockfiles: go.sum and ui/pnpm-lock.yaml (ADR-003).
@@ -25,8 +25,8 @@ tags: [argocd, gitops, continuous-delivery, kubernetes, helm, kustomize]
 upstream:
   repo: https://github.com/argoproj/argo-cd
   # renovate: datasource=github-tags depName=argoproj/argo-cd
-  version: v3.6.6
-  commit: 3d73af9026d331c8f939192cf76d7114dd39d8b7 # tag must dereference to this (ADR-003)
+  version: v3.6.7
+  commit: 803c55c4f03d8800ec228b9c24dd302c23df2ec1 # tag must dereference to this (ADR-003)
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only: Argo CD's Go
@@ -98,7 +98,7 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["argocd", "version", "--client"]
-  # "argocd: v3.6.6+3d73af9" (ADR-010, rule 22).
+  # "argocd: v3.6.7+803c55c" (ADR-010, rule 22).
   version:
     command: ["argocd", "version", "--client", "--short"]
 # Smoke test: smoke/deploy.sh applies upstream's namespace-install.yaml from
