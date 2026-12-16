@@ -51,10 +51,11 @@ build:
   # Containerfile. maven.test.skip=false undoes Hermeto's setting: modules need
   # others' test jars, which are then built (no test runs: skipTests).
   maven:
-    # The lockfiles, one per module, as one OCI image (ADR-003 decision 18 c):
-    # written by the workflow maven-lockfile, run 49787444889, 2026-12-16. The
-    # tag is <version>-<run id>; a new upstream tag needs a new run.
-    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:f489039d09918900d6cbc5473764cbe94115b69c7cf2d360223530811b2db00f
+    # Every file one build of this image downloaded, with its sha256, as one
+    # OCI image (ADR-003 decision 18 c): recorded by the workflow
+    # maven-lockfile, run 49851665105, 2026-12-16. A new version, patch,
+    # toolchain or argument below needs a new recording.
+    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:481c77b99939402adb0ebe91bdaa5b8f3079cf722bef0b761e0302a037475462
     args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTestsuite", "-DskipExamples", "-DskipTests", "-Dmaven.test.skip=false", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
 
 deviations:

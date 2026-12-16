@@ -714,6 +714,23 @@ pipeline: one merged lockfile (1,961 requests for artifacts, not 36,392), and
 Central's files from Google's mirror, against the same checksums. Hermeto then
 fetched everything in 4 minutes locally.
 
+### The offline build, and a recorded lockfile (2026-12-16)
+
+Tried on a laptop (arm64) with `--network none`, on the files above:
+
+1. Maven reads every module's POM, so `testsuite` needed files nobody listed.
+   Upstream's own server build skips it: `-DskipTestsuite -DskipExamples`.
+2. Hermeto's `settings.xml` sets `maven.test.skip`, so the test jars other
+   modules depend on were not built. `-Dmaven.test.skip=false` undoes it.
+3. `keycloak-services` then needed annotation processors that maven-lockfile
+   does not record. One build with the network showed 214 such files.
+
+So the lockfile is now recorded from a build (ADR-003 decision 18 c; the
+owner's decision of 2026-12-16). The offline build passed on the recording,
+and the distribution has the same 503 files as the online one. In CI (run
+49851665105, linux/amd64) the recording took 375 s and names 3,142 files:
+1,921 from Red Hat GA, 1,221 from Central by Google's mirror.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:
