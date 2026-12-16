@@ -344,6 +344,11 @@ UBI image (⚠️ expected to fail on library versions, not tried).
   database in `sv_SE.UTF-8` must fail to open, as it says: ours has only `C`
   and English locales, and such a database moves by logical import.
   Tried first in Docker on 2026-12-15, with the same result from both.
+  **18 as well (owner, 2026-12-16):** the same cases from the community's 18
+  (what SCO's NetBird database runs), ending in a failover instead of an
+  upgrade; and `official.bats`, without CloudNativePG, from Docker's official
+  18.2 (what MTO runs a copy of), whose databases are in `en_US.utf8`, so
+  every text index is rebuilt.
   ⚠️ Not yet run on a real SCO cluster. Not covered by preflight: text
   ordered into check constraints or materialised views.
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # bats file_tags=stack
 #
-# One cluster's move from the community's PostgreSQL 16 (COMMUNITY, on its
-# old or new Debian) to our 16 and then our 18, on the same volumes. The cases run in
+# One cluster's move from the community's PostgreSQL MAJOR (COMMUNITY, on its
+# old or new Debian) to ours (OURS), on the same volumes; then, from 16, to our
+# 18 in place (NEXT). The cases run in
 # this order; each starts from what the last left. Three databases:
 #   app  CloudNativePG's default, locale C: nothing about its sorting changes
 #   en   en_US.UTF-8, and an ICU column: its text indexes must be rebuilt
@@ -11,8 +12,8 @@
 # beforehand, and say nothing where there is nothing to do.
 
 setup_file() {
-  export NS=${NS:?} TIMEOUT=${TIMEOUT:-90} DEBIAN=${DEBIAN:?} COMMUNITY=${COMMUNITY:?} OURS_16=${OURS_16:?} OURS_18=${OURS_18:?}
-  export C="swap-$DEBIAN" ROWS=20000
+  export NS=${NS:?} TIMEOUT=${TIMEOUT:-90} MAJOR=${MAJOR:?} DEBIAN=${DEBIAN:?} COMMUNITY=${COMMUNITY:?} OURS=${OURS:?} NEXT=${NEXT:-}
+  export C="swap-$MAJOR-$DEBIAN" ROWS=20000
 }
 
 teardown_file() {
@@ -83,14 +84,18 @@ indexes_sound() { # <database>
   [ -s "$BATS_FILE_TMPDIR/app" ] && [ -s "$BATS_FILE_TMPDIR/en" ]
 }
 
-@test "preflight: names the database that would not open, the indexes to rebuild and the extensions 17 removed" {
+@test "preflight: names the database that would not open, the indexes to rebuild and, on 16, the extensions 17 removed" {
   run preflight en
   assert_success
   assert_line --partial "blocker|database sv (sv_SE.UTF-8, sv_SE.UTF-8)|"
   assert_line --partial 'reindex|index words_w (pg_catalog."default")|'
   assert_line --partial 'reindex|index words_icu (pg_catalog."en-x-icu")|'
-  assert_line --partial "upgrade|extension adminpack|"
-  assert_line --partial "upgrade|extension old_snapshot|"
+  if [ "$MAJOR" = 16 ]; then
+    assert_line --partial "upgrade|extension adminpack|"
+    assert_line --partial "upgrade|extension old_snapshot|"
+  else
+    refute_line --partial "upgrade|"
+  fi
   assert_equal "$(grep -c '^blocker' <<<"$output")" 1
 }
 
@@ -117,10 +122,10 @@ indexes_sound() { # <database>
   assert_line --partial 'blocker|partitioned table parts (pg_catalog."default")|'
 }
 
-@test "the swap: the same cluster rolls to our 16, both instances, with no bootstrap of new data" {
+@test "the swap: the same cluster rolls to our image, both instances, with no bootstrap of new data" {
   before=$(sql postgres "select system_identifier from pg_control_system()")
-  set_image "$OURS_16"
-  eventually $((TIMEOUT * 6)) moved_to "$OURS_16" 16 || { state; false; }
+  set_image "$OURS"
+  eventually $((TIMEOUT * 6)) moved_to "$OURS" "$MAJOR" || { state; false; }
   run sql postgres "select system_identifier from pg_control_system()"
   assert_output "$before"
   run sql postgres "select version()"
@@ -181,17 +186,27 @@ indexes_sound() { # <database>
   run sql postgres "show shared_preload_libraries"
   assert_output --partial pgaudit
   offered=$(sql postgres "select name from pg_available_extensions" | sort)
-  listed=$(sed -n "/string_to_array(\$/,/' ')/p" "$BATS_TEST_DIRNAME/preflight.sql" | sed "s/, ' '))\$//" | grep -o "'[^']*'" | tr -d "'" | tr ' ' '\n' | grep . | sort)
+  listed=$(sql postgres "with $(sed -n '/^ours(name) AS (/,/^),/p' "$BATS_TEST_DIRNAME/preflight.sql" | sed '$s/),/)/') select name from ours" | sort)
   assert_equal "$listed" "$offered"
 }
 
-@test "then in place to our 18: the cluster that began on the community's 16 has every row, sound indexes and its vectors" {
+@test "then the next step: from 16, in place to our 18 with every row, sound indexes and its vectors; from 18, a failover" {
+  if [ -z "$NEXT" ]; then
+    # The newest major: what is left to show is that the swapped cluster
+    # survives a failover, the old primary coming back as a replica.
+    old=$(primary)
+    kubectl -n "$NS" delete pod "$old" --wait=false
+    moved() { [ "$(primary)" != "$old" ] && [ -n "$(primary)" ] && healthy; }
+    eventually $((TIMEOUT * 4)) moved || { state; false; }
+    for db in app en; do assert_equal "$(digest "$db")" "$(cat "$BATS_FILE_TMPDIR/$db")"; done
+    return 0
+  fi
   # What preflight said: these two are gone since 17, and pg_upgrade needs
   # every database to open.
   sql postgres "drop database sv"
   for db in app en; do sql "$db" "drop extension adminpack; drop extension old_snapshot"; done
-  set_image "$OURS_18"
-  eventually $((TIMEOUT * 12)) moved_to "$OURS_18" 18 || { state; false; }
+  set_image "$NEXT"
+  eventually $((TIMEOUT * 12)) moved_to "$NEXT" 18 || { state; false; }
   for db in app en; do
     assert_equal "$(digest "$db")" "$(cat "$BATS_FILE_TMPDIR/$db")"
     run indexes_sound "$db"

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# An existing CloudNativePG cluster leaves the community's PostgreSQL 16 for
-# ours, on the same data (scripts/stack-test.sh). Story D.2, the owner's
-# route for SCO: docs/planning/d2-factory-postgres-operand.md.
+# An existing server leaves a Debian PostgreSQL image for ours of the same
+# major, on the same data (scripts/stack-test.sh). Story D.2, the owner's route
+# for SCO and MTO: docs/planning/d2-factory-postgres-operand.md.
 #
-# test.bats runs once per Debian release the community's 16 is found on: 11,
-# where its plain "16" tag stopped, and 13, its newest. Their C library and ICU
+# test.bats runs a CloudNativePG cluster of the community's 16 and 18 (what SCO
+# runs), each from Debian 11, where the plain "16" and "18" tags stopped, and
+# from 13, its newest. official.bats runs Docker's official 18 (what MTO
+# runs), without CloudNativePG. Their C library and ICU
 # are older and newer than UBI 9's, so the swap goes both ways.
 set -euo pipefail
 
@@ -38,10 +40,18 @@ TEST_NAMESPACE=$NS TEST_IMAGE=$CNPG TEST_SOURCE=${TEST_SOURCE_CLOUDNATIVE_PG:?} 
   "$ROOT/images/cloudnative-pg/smoke/deploy.sh"
 
 rc=0
-for debian in old new; do
-  var=COMMUNITY_POSTGRESQL_$(tr '[:lower:]' '[:upper:]' <<<"$debian")_DEBIAN_IMAGE
-  echo "--- from the community's PostgreSQL 16 on its ${debian}est Debian: ${!var:?}"
-  DEBIAN=$debian COMMUNITY=${!var} TEST_REPORT_DIR="$ROOT/.ctx/test-reports/stack-cnpg-community-swap-$debian" \
+swap() { # <major> <old|new> <the community's image>
+  local ours=OURS_$1 next=""
+  [ "$1" = 18 ] || next=$OURS_18
+  echo "--- from the community's PostgreSQL $1 on its $2est Debian: $3"
+  MAJOR=$1 DEBIAN=$2 COMMUNITY=$3 OURS=${!ours} NEXT=$next TEST_REPORT_DIR="$ROOT/.ctx/test-reports/stack-cnpg-community-swap-$1-$2" \
     "$ROOT/scripts/bats.sh" "$HERE/test.bats" || rc=1
-done
+}
+swap 16 old "${COMMUNITY_POSTGRESQL_OLD_DEBIAN_IMAGE:?}"
+swap 16 new "${COMMUNITY_POSTGRESQL_NEW_DEBIAN_IMAGE:?}"
+swap 18 old "${COMMUNITY_POSTGRESQL_NEWEST_MAJOR_OLD_DEBIAN_IMAGE:?}"
+swap 18 new "${COMMUNITY_POSTGRESQL_NEWEST_MAJOR_NEW_DEBIAN_IMAGE:?}"
+echo "--- from Docker's official PostgreSQL 18: ${DOCKER_POSTGRESQL_IMAGE:?}"
+OURS=$OURS_18 TEST_REPORT_DIR="$ROOT/.ctx/test-reports/stack-cnpg-community-swap-official" \
+  "$ROOT/scripts/bats.sh" "$HERE/official.bats" || rc=1
 exit "$rc"
