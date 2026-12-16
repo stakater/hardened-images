@@ -14,13 +14,13 @@ arches:
     name: git-core
     evr: 2.52.1-1.el9_9
     sourcerpm: git-2.52.1-1.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/git-lfs-3.7.1-6.el9_9.2.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/git-lfs-3.7.1-6.el9_9.1.x86_64.rpm
     repoid: ubi-9-appstream-rpms
-    size: 5058193
-    checksum: sha256:11c8d99aeec92417c3888fe7cd71ed2cb167507d226270a7b3acea06a57aa645
+    size: 5056191
+    checksum: sha256:b92a685de4881928101f815000642d1d87cb69c95be26eea2b617727fda6ebc9
     name: git-lfs
-    evr: 3.7.1-6.el9_9.2
-    sourcerpm: git-lfs-3.7.1-6.el9_9.2.src.rpm
+    evr: 3.7.1-6.el9_9.1
+    sourcerpm: git-lfs-3.7.1-6.el9_9.1.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/c/cracklib-2.9.6-28.el9.x86_64.rpm
     repoid: ubi-9-baseos-rpms
     size: 102444
@@ -35,13 +35,13 @@ arches:
     name: cracklib-dicts
     evr: 2.9.6-28.el9
     sourcerpm: cracklib-2.9.6-28.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/e/expat-2.5.0-9.el9_9.11.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/e/expat-2.5.0-9.el9_9.8.x86_64.rpm
     repoid: ubi-9-baseos-rpms
-    size: 133111
-    checksum: sha256:e3e3460ef658d0d867275ffd2a1a7d1f886bb8d92ce769a0f755410d0628f800
+    size: 132507
+    checksum: sha256:86b667aa4d1254fe4fbc0dd2febadba3e020f40e5c460d3245c606397eedcbfe
     name: expat
-    evr: 2.5.0-9.el9_9.11
-    sourcerpm: expat-2.5.0-9.el9_9.11.src.rpm
+    evr: 2.5.0-9.el9_9.8
+    sourcerpm: expat-2.5.0-9.el9_9.8.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/g/gzip-1.12-2.el9_8.x86_64.rpm
     repoid: ubi-9-baseos-rpms
     size: 172571

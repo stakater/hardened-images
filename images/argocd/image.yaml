@@ -115,29 +115,3 @@ staging:
   visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO's back-office deployer of SCO itself (owner, 2026-12-12)
-
-deviations:
-  - patch: patches/0001-bump-vulnerable-go-modules.patch
-    reason: Fixable HIGH vulnerabilities in Argo CD's Go modules, not yet fixed in the pinned upstream release. Made with "go get" only on 2026-12-16; drop when an upstream release carries the fixes.
-    fixes:
-      - CVE-2026-97044
-      - CVE-2026-97047
-    bumps:
-      - golang.org/x/crypto v0.58.0 -> v0.60.0
-      - golang.org/x/net v0.62.0 -> v0.64.0
-      - golang.org/x/sys v0.49.0 -> v0.50.0
-      - golang.org/x/term v0.47.0 -> v0.48.0
-      - golang.org/x/text v0.43.0 -> v0.44.0
-    upstreamPR: none yet
-  - patch: patches/0002-bump-helm-vulnerable-go-modules.patch
-    reason: Fixable HIGH vulnerabilities in the Go modules of Helm, which the image builds, not yet fixed in the pinned upstream release. Made with "go get" only on 2026-12-16; drop when an upstream release carries the fixes.
-    fixes:
-      - CVE-2026-97044
-      - CVE-2026-97047
-    bumps:
-      - golang.org/x/crypto v0.58.0 -> v0.60.0
-      - golang.org/x/net v0.62.0 -> v0.64.0
-      - golang.org/x/sys v0.49.0 -> v0.50.0
-      - golang.org/x/term v0.47.0 -> v0.48.0
-      - golang.org/x/text v0.43.0 -> v0.44.0
-    upstreamPR: none yet
