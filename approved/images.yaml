@@ -556,18 +556,21 @@ images:
     repository: ghcr.io/stakater/ubi/postgresql-17
     dmap:
       "sha256:820c6b4562e58c025e927f08537cf4ee645beb3db6de2fa1cca3eff3cc94be54": ["17.12-1"]
+      "sha256:79e53fed166af04cf81de9442486d9efbb36eb268f09dfd1a3f2167ba4f84e0e": ["17.12-2"]
   - name: postgresql-18
     purpose: "PostgreSQL 18 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
     source: factory
     repository: ghcr.io/stakater/ubi/postgresql-18
     dmap:
       "sha256:eb1cc84e770913be103a72e61f2ef383f26b4a6e8974c33151c44fcb7a9898e0": ["18.7-1"]
+      "sha256:721c9de9c22e7bcc1daeb9c7356884e7d1ec43f04d77f22d23c94c1b60e65110": ["18.7-2"]
   - name: postgresql-16
     purpose: "PostgreSQL 16 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
     source: factory
     repository: ghcr.io/stakater/ubi/postgresql-16
     dmap:
       "sha256:492db8a9a721a19b20524f11499ccbde7884aa4faa9fe9179f10fd76a247f3cc": ["16.16-1"]
+      "sha256:c8abac7a612e4af6327246a2ffcc50534dd7b5e6573e9d5fa351bec57c36ab04": ["16.16-2"]
   - name: nfs-server-provisioner
     purpose: "Dynamic NFS volumes for Kubernetes, with their NFS server (NFS-Ganesha), rebuilt from source on Red Hat UBI"
     source: factory
@@ -575,6 +578,7 @@ images:
     dmap:
       "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
       "sha256:569ff1507de5ab196513a7a93d7a55a6c3a23a92c5912ea04a987622ca3f9914": ["v6.5-gb8617ca-1"]
+      "sha256:a39556d536b9d1e279a4d78dd9fc8b43055007f646e29e0762157df9bdcbdb8d": ["v6.5-gb8617ca-2"]
   - name: seaweedfs
     purpose: "SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI"
     source: factory
