@@ -162,6 +162,13 @@
       "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
       "matchCurrentVersion": "/^(17\\.11|18\\.6)$/",
       "enabled": false
+    },
+    {
+      "description": "The community's PostgreSQL 16 is what stacks/cnpg-community-swap moves a cluster from (story D.2); it stays on 16",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }

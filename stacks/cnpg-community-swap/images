@@ -1,0 +1,5 @@
+# A CloudNativePG cluster on the community's PostgreSQL 16 moves to ours, then
+# to 18 in place (story D.2): docs/planning/d2-factory-postgres-operand.md.
+cloudnative-pg
+postgresql-16
+postgresql-18

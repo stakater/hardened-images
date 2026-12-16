@@ -772,6 +772,15 @@ sell, on our schedule rather than Red Hat's.*
   pass the CVE gate and their functional tests (pgvector, pgaudit,
   `pg_stat_statements`); `stacks/cnpg-factory-postgres` passes every D.1 case
   plus pgvector, pgaudit and the in-place upgrade 17 → 18 in CI.
+- **Extended (owner, 2026-12-15): PostgreSQL 16**, SCO's default major, as
+  `images/postgresql-16`. A cluster on the community's 16 (Debian) first
+  moves to our 16, then upgrades in place between our images. **Done:** it
+  passes the same gates, and the stack passes every case on 16 plus the
+  in-place upgrades 16 → 18 and 16 → 17.
+- **And the swap itself (owner, 2026-12-15: "write tests to validate it"):**
+  `stacks/cnpg-community-swap` moves a cluster from the community's 16, on
+  its oldest and newest Debian, to ours and on to 18, and proves
+  `preflight.sql`, the read-only check SCO runs on a real cluster first.
 
 **Story J.1 — a JavaScript-only image: NetBird's dashboard** 👍 *(approved 2026-12-04 by the owner, who asked for the build; planning: [j1-netbird-dashboard](planning/j1-netbird-dashboard.md); decision: ADR-004 rev 3; tracking: issue #123)*
 *As SCO, which deploys NetBird, I want NetBird's web dashboard rebuilt from
