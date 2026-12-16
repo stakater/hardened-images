@@ -708,6 +708,12 @@ URLs (1,090 Red Hat GA, 871 Central), 726 `redhat-` versions, and no entry
 without a URL or checksum. `image.yaml` pins the pushed image by digest. The
 offline Maven build is next; it has not run yet.
 
+The first two builds (run 49813996612) stopped in the prefetch: Maven Central
+answered 404 with `Retry-After: 86362` after a burst of requests. Fixed in the
+pipeline: one merged lockfile (1,961 requests for artifacts, not 36,392), and
+Central's files from Google's mirror, against the same checksums. Hermeto then
+fetched everything in 4 minutes locally.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:

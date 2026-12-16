@@ -24,7 +24,7 @@ build:
   # Hermeto prefetch input (ADR-003). The UI's pnpm packages (js/pnpm-lock.yaml),
   # pnpm itself from our own lockfile (_tools/pnpm, patch 0002), and the Kiota
   # binary by checksum (_tools/kiota, patch 0003; the exception in downloads).
-  # The Maven artifacts (x-maven, one entry per module) are added by
+  # The Maven artifacts (one x-maven entry) are added by
   # scripts/prefetch.sh from the lockfile image in maven.lockfiles.
   prefetch: '[{"type": "pnpm", "path": "js"}, {"type": "npm", "path": "_tools/pnpm"}, {"type": "generic", "path": "_tools/kiota"}]'
   # A download the build may make only by recorded exception (ADR-003
