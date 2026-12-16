@@ -662,6 +662,11 @@ dir=$(headers_image headers-newer jq-1.7.1)
 expect_fail "check-image: headers at another version than the locked package fail rule 30" "rule 30:.*1\.6" scripts/check-image.sh "$dir"
 dir=$(headers_image headers-unlocked v1.0 libfoo)
 expect_fail "check-image: headers for a package the lock does not install fail rule 30" "rule 30:.*libfoo" scripts/check-image.sh "$dir"
+# A package the base already has is not in the lock: the build checks it.
+dir=$(headers_image headers-in-base v2.4.0 libacl) && printf "RUN [ \"\$(rpm -q --qf '%%{VERSION}' libacl)\" = 2.4.0 ]\n" >>"$dir/Containerfile"
+expect_pass "check-image: headers of a package the base has pass rule 30 when the build checks its version" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-in-base-other v2.4.0 libacl) && printf "RUN [ \"\$(rpm -q --qf '%%{VERSION}' libacl)\" = 2.3.1 ]\n" >>"$dir/Containerfile"
+expect_fail "check-image: headers of a package the base has fail rule 30 when the build checks another version" "rule 30:.*libacl" scripts/check-image.sh "$dir"
 dir=$(headers_image headers-epoch jq-1.6) && rpm_sed "$dir/rpms.lock.yaml" 's#evr: 1.6-21.el9_9#evr: 1:1.6-21.el9_9#'
 expect_pass "check-image: a locked package's epoch is not part of its version for rule 30" scripts/check-image.sh "$dir"
 dir=$(headers_image headers-no-lock jq-1.6) && rm "$dir/rpms.lock.yaml" "$dir/rpms.in.yaml" &&
@@ -2720,6 +2725,18 @@ cp scripts/pr-images.sh "$PR/scripts/" 2>/dev/null
   echo x >>tools.env && git commit -qam tools && git tag tools
   echo '{"x":1}' >renovate.json && git commit -qam other && git tag other
   git rm -q -r images/g && git commit -qm "remove g" && git tag rm-g
+  # What a shared file can reach. U: no test names it; S: a pipeline script does.
+  mkdir -p tests/e2e .github/workflows && echo x >tests/run.sh && echo x >tests/e2e/a_test.go && echo x >scripts/check-image.sh
+  echo x >.github/workflows/retest.yaml && echo x >scripts/site-data.sh && echo '{"x":2}' >renovate.json
+  git add . && git commit -qm "nothing a built image holds" && git tag static
+  printf 'U_IMAGE=u:1\nS_IMAGE=s:1\n' >>tools.env && echo "run \$S_IMAGE" >>scripts/x.sh && git commit -qam pins && git tag pins
+  sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-2@sha256:11/' tools.env && rm -f tools.env.bak && git commit -qam "bump e" && git tag bump-e
+  sed -i.bak 's/^U_IMAGE=.*/U_IMAGE=u:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump u" && git tag bump-u
+  sed -i.bak 's/^S_IMAGE=.*/S_IMAGE=s:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump s" && git tag bump-s
+  echo '. scripts/functional-lib.sh' >>images/f/functional/test.sh && echo "# uses \$E_IMAGE" >scripts/functional-lib.sh && git add . && git commit -qm "f uses the library" && git tag lib
+  echo x >>scripts/functional-lib.sh && git commit -qam "library" && git tag lib2
+  sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
+  echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -2742,12 +2759,35 @@ expect_pass "pr-images: a docs-only change lists nothing" \
   pr_images stack docs '{"dirs":[],"stacks":[]}'
 expect_pass "pr-images: a script change lists every image and stack" \
   pr_images docs script "$PR_ALL"
-expect_pass "pr-images: a tools.env change lists every image and stack" \
+expect_pass "pr-images: a tools.env line that is no pin lists every image and stack" \
   pr_images script tools "$PR_ALL"
-expect_pass "pr-images: a change to any other file lists every image and stack" \
-  pr_images tools other "$PR_ALL"
+expect_pass "pr-images: renovate.json lists nothing" pr_images tools other '{"dirs":[],"stacks":[]}'
 expect_pass "pr-images: a removed image is not listed" \
   pr_images other rm-g '{"dirs":[],"stacks":[]}'
+PR_ALL2=$(jq -c '.dirs -= ["images/g"]' <<<"$PR_ALL")
+expect_pass "pr-images: the rules, their tests, the Go tests and other workflows list nothing" \
+  pr_images rm-g static '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a pin in tools.env lists what names it" pr_images pins bump-e '{"dirs":["images/d"],"stacks":[]}'
+expect_pass "pr-images: a pin no image, stack or shared script names lists nothing" pr_images bump-e bump-u '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a pin a pipeline script names lists every image and stack" pr_images bump-u bump-s "$PR_ALL2"
+expect_pass "pr-images: the test library lists the images whose tests use it" pr_images lib lib2 '{"dirs":["images/f"],"stacks":[]}'
+expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[]}'
+expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
+# The list of scripts that cannot change an image must stay true: nothing the
+# image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
+# the script says why).
+static_scripts_stay_static() {
+  local names f hit bad=0
+  names=$(sed -n "s/^STATIC_SCRIPTS='\(.*\)'$/\1/p" scripts/pr-images.sh)
+  [ -n "$names" ] || return 1
+  for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
+    case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
+  done
+  return "$bad"
+}
+expect_pass "pr-images: nothing the image and stack jobs run calls a script listed as unable to change an image" static_scripts_stay_static
 expect_pass "pr-images: an all-zero before lists every image and stack" \
   pr_images 0000000000000000000000000000000000000000 base "$PR_ALL"
 expect_fail "pr-images: an unknown commit fails" "" \

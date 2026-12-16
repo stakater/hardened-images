@@ -566,8 +566,11 @@ while IFS=$'\t' read -r h_path h_pkg h_version; do
     err 30 "build.extraSources entry '$h_path': headersFor $h_pkg needs rpms.lock.yaml installing $h_pkg"
   else
     h_evr=$(printf '%s' "$LJSON" | jq -r --arg p "$h_pkg" '[.arches[]?.packages[]? | select(.name == $p) | .evr] | first // ""')
+    # Not locked: the base has it already. Then the build itself must check
+    # the version: [ "$(rpm -q --qf '%{VERSION}' <package>)" = <version> ].
+    [ -n "$h_evr" ] || h_evr=$(sed -n "s/^[^#]*rpm -q --qf '%{VERSION}' $h_pkg)\" = \([0-9.]*\) .*/\1/p" "$CF" | head -n 1)
     if [ -z "$h_evr" ]; then
-      err 30 "build.extraSources entry '$h_path': headersFor $h_pkg, but rpms.lock.yaml does not install $h_pkg"
+      err 30 "build.extraSources entry '$h_path': headersFor $h_pkg, but rpms.lock.yaml does not install $h_pkg, and the Containerfile does not check the base's: [ \"\$(rpm -q --qf '%{VERSION}' $h_pkg)\" = <version> ]"
     else
       h_rpm=${h_evr#*:}
       h_rpm=${h_rpm%%-*}
