@@ -49,11 +49,11 @@ deviations:
       in the signal and relay servers (first build, 2026-11-28); go-jose is
       only in this server and was reported by both scanners on its first
       build (2026-11-29). Not fixed in v0.84.0, upstream's latest release.
-    fixes: [CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, CVE-2026-116587, GHSA-hrxh-6v49-42gf, GO-2026-6865]
+    fixes: [CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, CVE-2026-116587, GHSA-hrxh-6v49-42gf, GO-2026-6865, CVE-2026-97044, CVE-2026-97047]
     bumps:
       - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
       - github.com/klauspost/compress v1.18.7 -> v1.20.2
-      - golang.org/x/net v0.58.0 -> v0.62.0
+      - golang.org/x/net v0.58.0 -> v0.64.0
       - google.golang.org/grpc v1.80.0 -> v1.83.2
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
 

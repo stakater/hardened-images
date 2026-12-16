@@ -42,9 +42,9 @@ deviations:
       image, 2026-12-12). Bumped to v0.62.0 in go.mod; nothing else moves.
       Upstream's default branch already requires v0.65.0 (2026-12-12), so
       drop this when the next release carries it.
-    fixes: [CVE-2026-78661]
+    fixes: [CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
     bumps:
-      - golang.org/x/net v0.61.0 -> v0.62.0
+      - golang.org/x/net v0.61.0 -> v0.64.0
     upstreamPR: none yet   # fixed on upstream's default branch, not yet released
 
 # Differences from upstream's image (built with ko on distroless), on purpose:

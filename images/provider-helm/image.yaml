@@ -88,7 +88,7 @@ deviations:
       A fixable HIGH vulnerability in golang.org/x/net, reported by trivy on
       the first build (2026-11-29). Not fixed in v1.5.0, upstream's latest
       release.
-    fixes: [CVE-2026-78661]
+    fixes: [CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
     bumps:
-      - golang.org/x/net v0.60.0 -> v0.62.0
+      - golang.org/x/net v0.60.0 -> v0.64.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
