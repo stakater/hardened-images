@@ -22,7 +22,7 @@ ARG GCC_TAG=14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb5
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=hi/valkey
 # renovate: datasource=docker depName=registry.access.redhat.com/hi/valkey
-ARG BASE_TAG=9.2.1@sha256:b54361331040e6cc394e98168d2bd2c53656c8bfb6580f29481b8fc880065493
+ARG BASE_TAG=9.2.2@sha256:886e3eb282c7f47e6903c014a03862e773f198934398438ca61b926acf89aa78
 
 ########## tools stage (not shipped): cmake, from its own source ##########
 # As Vector's: CMake's bootstrap builds it with its bundled libraries.
@@ -40,9 +40,9 @@ RUN ./bootstrap --parallel="$(nproc)" --prefix=/opt/tools -- \
 FROM docker.io/library/gcc:${GCC_TAG} AS json
 # image.yaml, build.extraSources _sources/valkey-json.
 ARG JSON_VERSION=1.1.0
-# The server the module loads into is this image's: Valkey 9.2.1. Its module
+# The server the module loads into is this image's: Valkey 9.2.2. Its module
 # header comes from the main source, Valkey at that tag.
-ARG UPSTREAM_VERSION=9.2.1
+ARG UPSTREAM_VERSION=9.2.2
 COPY --from=tools /opt/tools/ /opt/tools/
 COPY src/src/ /valkey/src/
 COPY src/_sources/valkey-json/ /json/
@@ -202,7 +202,7 @@ RUN start=$(date +%s) && \
 # version a module's symbols need. Red Hat's Valkey has bash (/bin is /usr/bin), sort, sed and grep.
 # The runtime stage copies the modules from here, so this stage always runs.
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS checked
-ARG UPSTREAM_VERSION=9.2.1
+ARG UPSTREAM_VERSION=9.2.2
 COPY --from=json /out/ /checks/
 COPY --from=search /out/ /checks/
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -247,8 +247,8 @@ COPY --from=search --chmod=0555 /out/modules/ /rootfs/usr/lib64/valkey/modules/
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=github-tags depName=valkey-io/valkey
-ARG UPSTREAM_VERSION=9.2.1
-ARG UPSTREAM_COMMIT=d1a551720f5feb1a2ff5b9a7b5e22520ae77eeef
+ARG UPSTREAM_VERSION=9.2.2
+ARG UPSTREAM_COMMIT=c949477343c6fcdd984530d905f8b73f35951da8
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009): the commit of this repository that
 # built the image, when, and the digest of the base it sits on.
