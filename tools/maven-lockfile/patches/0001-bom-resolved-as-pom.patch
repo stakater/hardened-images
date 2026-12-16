@@ -1,0 +1,49 @@
+Description: resolve a BOM or parent as its .pom, whatever its packaging
+ BomResolver.mavenProjectToBom looked a BOM up through project.getArtifact(),
+ whose type is the POM's packaging. A BOM that declares no <packaging>
+ (org.ow2.asm:asm-bom 9.5, and Red Hat's 9.5.0.redhat-00003) defaults to
+ "jar", so maven-lockfile asked for a .jar that does not exist and wrote an
+ empty resolved and checksum. Offline prefetchers (Hermeto x-maven) stop on
+ that. Keycloak's lockfiles (story L.3) cannot be prefetched without this.
+Origin: vendor, Stakater
+Bug: https://github.com/chains-project/maven-lockfile/issues/1841
+Forwarded: https://github.com/chains-project/maven-lockfile/pull/1842
+Bug-Stakater: https://github.com/stakater/hardened-images/issues/430
+Last-Update: 2026-12-16
+
+diff --git a/src/main/java/io/github/chains_project/maven_lockfile/resolvers/BomResolver.java b/src/main/java/io/github/chains_project/maven_lockfile/resolvers/BomResolver.java
+index 70be244..184751d 100644
+--- a/src/main/java/io/github/chains_project/maven_lockfile/resolvers/BomResolver.java
++++ b/src/main/java/io/github/chains_project/maven_lockfile/resolvers/BomResolver.java
+@@ -13,6 +13,9 @@ import java.util.Set;
+ import java.util.TreeSet;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
++import org.apache.maven.artifact.Artifact;
++import org.apache.maven.artifact.DefaultArtifact;
++import org.apache.maven.artifact.handler.DefaultArtifactHandler;
+ import org.apache.maven.artifact.repository.ArtifactRepository;
+ import org.apache.maven.execution.MavenSession;
+ import org.apache.maven.model.Dependency;
+@@ -149,8 +152,19 @@ public class BomResolver {
+             MavenProject project, AbstractChecksumCalculator checksumCalculator, Pom parent) {
+         var dependency = project.getModel();
+ 
+-        var repoInfo = checksumCalculator.getArtifactResolvedField(project.getArtifact());
+-        var checksum = checksumCalculator.calculateArtifactChecksum(project.getArtifact());
++        // A BOM or parent is always the .pom file. project.getArtifact() has the
++        // type of the POM's packaging, which defaults to "jar" when the POM
++        // declares none (org.ow2.asm:asm-bom), and no such jar exists.
++        Artifact pom = new DefaultArtifact(
++                project.getGroupId(),
++                project.getArtifactId(),
++                project.getVersion(),
++                null,
++                "pom",
++                null,
++                new DefaultArtifactHandler("pom"));
++        var repoInfo = checksumCalculator.getArtifactResolvedField(pom);
++        var checksum = checksumCalculator.calculateArtifactChecksum(pom);
+         var checksumAlgorithm = checksumCalculator.getChecksumAlgorithm();
+ 
+         return new Pom(

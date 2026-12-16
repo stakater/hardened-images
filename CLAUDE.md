@@ -309,6 +309,7 @@ scripts/retest-openshift.sh    one image's daily re-test on OpenShift (one job p
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
+tools/maven-lockfile/          a patched maven-lockfile (ADR-003 decision 12; issue #430): upstream source at the pinned commit, one DEP-3 patch (a BOM resolved as its .pom), built as 5.19.2-stakater-1 with an offline self-test; published by tools.yaml
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)

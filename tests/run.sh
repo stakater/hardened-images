@@ -754,6 +754,7 @@ expect_fail "check-package: an unknown type fails" "provider or function" script
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
 expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
+expect_pass "check-tool: tools/maven-lockfile passes" scripts/check-tool.sh tools/maven-lockfile
 
 # mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
 mutate_tool() {
