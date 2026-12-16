@@ -49,6 +49,10 @@ build:
   # The modules and flags of upstream's server build (docs/building.md), used
   # by scripts/maven-lockfile.sh and by the Containerfile.
   maven:
+    # The lockfiles, one per module, as one OCI image (ADR-003 decision 18 c):
+    # written by the workflow maven-lockfile, run 49787444889, 2026-12-16. The
+    # tag is <version>-<run id>; a new upstream tag needs a new run.
+    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:f489039d09918900d6cbc5473764cbe94115b69c7cf2d360223530811b2db00f
     args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTests", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
 
 deviations:

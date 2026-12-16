@@ -701,6 +701,13 @@ as `5.19.2-1`; the generator runs it (`MAVEN_LOCKFILE_IMAGE` in `tools.env`).
 Checked on `org.ow2.asm:asm-bom:9.5`, which now gets its URL and checksum.
 Upstream: chains-project/maven-lockfile issue 1841, pull request 1842.
 
+### Third lockfile run (2026-12-16): complete
+
+Run 49787444889, with the patched tool: 2 h 18 min, 49 lockfiles (97 MB), 1,961
+URLs (1,090 Red Hat GA, 871 Central), 726 `redhat-` versions, and no entry
+without a URL or checksum. `image.yaml` pins the pushed image by digest. The
+offline Maven build is next; it has not run yet.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:
