@@ -136,7 +136,7 @@ function footer(data) {
     el("span", {}, "Generated " + when(data.generated)),
     el("span", {}, "from ", el("a", { href: data.source + "/tree/" + data.commit }, "commit " + data.commit.slice(0, 7))),
     data.offline ? el("span", { class: "bad" }, "Generated without the registry, GitHub or Red Hat: releases and statuses are not shown.") : null,
-    el("span", {}, "Every release is tested under restricted pod security on a test cluster; an image says it ran on OpenShift only when a recorded run passed there."),
+    el("span", {}, "Every release is tested under restricted pod security, or the security profile its page names, on a test cluster; an image says it ran on OpenShift only when a recorded run passed there."),
   ].filter(Boolean);
 }
 
@@ -264,7 +264,9 @@ function overviewTab(image, rel) {
   const checks = [
     ["Built from the pinned source, with the network off", "Upstream " + image.upstream.version + " at commit " + image.upstream.commit.slice(0, 12) + ". Dependencies were fetched and hash-checked first; the build itself could not download anything."],
     ["Image test", "Labels, licence files, a non-root user, and it starts as an arbitrary user in group 0."],
-    [image.checks.smoke === "own-deployment" ? "Deployed and brought up under restricted pod security" : "Runs as a pod under restricted pod security",
+    image.checks.securityProfile ? ["Runs under a declared security profile, not restricted pod security",
+      "It needs root and these capabilities: " + image.checks.securityProfile.capabilities.join(", ") + ". " + image.checks.securityProfile.reason + " The test allows exactly that and checks every pod for more: no privilege escalation, a read-only root filesystem, nothing of the node."]
+      : [image.checks.smoke === "own-deployment" ? "Deployed and brought up under restricted pod security" : "Runs as a pod under restricted pod security",
       image.checks.smoke === "own-deployment"
         ? "This image cannot be tested as one bare pod, so it is deployed the way it is meant to run, in a namespace that enforces restricted pod security."
         : "Arbitrary UID, read-only root filesystem, no capabilities; it becomes ready, answers its health endpoint and does not restart."],
@@ -273,10 +275,10 @@ function overviewTab(image, rel) {
     !temporary(image).length && (!scan || clean(scan, image)) ? ["CVE gate", "No fixable critical or high vulnerability when the release was built."]
       : temporary(image).length ? ["CVE gate, with an exception", "The gate refuses a fixable critical or high vulnerability unless a named owner accepted it, with a date, in the image's VEX file. This release was published with such an exception; it is listed below."] : null,
     ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
-    os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned. See the Tests tab."] : null,
+    os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + (image.checks.securityProfile ? ": admitted under a security context constraint of the test's own that allows its declared profile and no more." : ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned.") + " See the Tests tab."] : null,
   ].filter(Boolean);
   const gaps = [
-    !os ? "It has not passed on OpenShift yet. The tests run under restricted pod security on a test cluster, which approximates it." : null,
+    !os ? "It has not passed on OpenShift yet. The tests run " + (image.checks.securityProfile ? "" : "under restricted pod security ") + "on a test cluster, which approximates it." : null,
     !image.checks.functional ? "It has no test of what it does, only that it starts and answers." : null,
     image.redhat.status !== "listed" ? "It is not certified by Red Hat." : null,
     rel && rel.provenance !== "verified" ? "The newest release's build provenance did not verify when this page was generated." : null,
@@ -742,7 +744,7 @@ function renderDaily(daily, data, root, foot) {
   foot.replaceChildren(...footer(data));
   const intro = el("section", { class: "hero" }, el("div", {},
     el("h1", {}, "Daily tests"),
-    el("p", { class: "lede" }, "Every day the newest published release of every image is pulled and tested again, without rebuilding, on kind and on an OpenShift cluster: deployed under restricted pod security with no route to the internet, its functional test run twice, and run once more against an image that does nothing, which must fail.")));
+    el("p", { class: "lede" }, "Every day the newest published release of every image is pulled and tested again, without rebuilding, on kind and on an OpenShift cluster: deployed under restricted pod security, or the security profile its page names, with no route to the internet, its functional test run twice, and run once more against an image that does nothing, which must fail.")));
   if (daily.status === "unknown") {
     root.replaceChildren(intro, el("section", { class: "card" }, el("h2", {}, "Results"),
       para("The test history could not be read when this page was generated. That is not a passing result.")));

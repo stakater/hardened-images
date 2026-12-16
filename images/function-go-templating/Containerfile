@@ -7,7 +7,7 @@
 # Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
 # Upstream's go.mod says go 1.26.11.
 # renovate: datasource=docker depName=docker.io/library/golang
-ARG GO_TAG=1.26.11@sha256:6e59e17a20f13c102e49d82dffab66d41cffe6c266b225d82794328aea859ab5
+ARG GO_TAG=1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal

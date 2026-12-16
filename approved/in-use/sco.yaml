@@ -216,9 +216,10 @@ images:
     tracking: SA-9828
   - reference: ghcr.io/cloudnative-pg/postgresql:18
     usedBy: netbird chart (postgres-cluster.yaml, the CloudNativePG cluster NetBird management stores its data in); started by the operator, so not in a chart render
-    group: open
-    decision: which PostgreSQL SCO runs. Proposed, Red Hat's hardened hi/postgresql, tested with the factory's CloudNativePG (functional test and upgrade test, postgresUID 999); not on the approved list until decided
-    tracking: SA-9827
+    group: factory
+    target: postgresql-18
+    decision: "the factory's PostgreSQL as CloudNativePG's operand (owner, 2026-12-15, story D.2), no longer Red Hat's. A cluster moves to our image of its own major first (a rolling restart on the same volumes), then upgrades in place between ours. First run stacks/cnpg-community-swap/preflight.sql in every database: it names what would break and which indexes to rebuild. ⚠️ That swap is tested from the community's 16, not from its 18, which NetBird's cluster runs. SCO's own composition (community 16 today) moves to postgresql-16, then to 18"
+    tracking: "SA-9827, SA-10360, SA-10381"
   - reference: docker.io/netbirdio/dashboard:v2.96.0
     usedBy: netbird chart (web UI)
     group: factory

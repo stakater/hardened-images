@@ -37,11 +37,13 @@ images:
     dmap:
       "sha256:a5a661ee4bc296bd64aee0f7e9112d8ac6a8561c08129196261ae870b2cd3d59": ["7.15.6 (latest on 2026-12-02)"]
   - name: postgresql
-    purpose: One PostgreSQL server, for a product that needs a database and not an operator (MTO). SCO runs it under CloudNativePG.
+    purpose: PostgreSQL. For a product that needs one server (MTO), and as CloudNativePG's operand (SCO, story D.1, majors 17 and 18; a major moves by logical import, not in place, SA-10306).
     source: redhat
     repository: registry.access.redhat.com/hi/postgresql
     dmap:
       "sha256:03367bd6288c5fb4514cd87be7803f934876f7e0e8649987fe8d24d1e6ed704b": ["18 (18.7, latest on 2026-12-03)"]
+      "sha256:82aa15b3d6a770eac08bdb9ce9fd786527ddef4b3340b7758339136d95a7766e": ["18.7, the CloudNativePG operand (story D.1, SA-10296): all features tested with the factory's CloudNativePG on 2026-12-14"]
+      "sha256:c0bc271dbef64c59070fb81d006b717444a326d807b0a764c218b6c9b56bc68f": ["17.12, the CloudNativePG operand (story D.1, SA-10296): all features tested, incl. a logical import into 18, on 2026-12-14"]
   - name: pgbouncer
     purpose: Connection pooler in front of PostgreSQL. CloudNativePG starts it for every Pooler resource, from the image it is given (spec.pgbouncer.image of the Pooler, or the operator's PGBOUNCER_IMAGE_NAME).
     source: redhat
@@ -450,6 +452,79 @@ images:
     repository: ghcr.io/stakater/ubi/external-dns
     dmap:
       "sha256:468a747b80bc5a72aa7a294fa6d7f83213e83722ac3f7de0155cff08c3cacb86": ["v0.24.0-1"]
+  - name: flux-helm-controller
+    purpose: "Flux helm-controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/flux-helm-controller
+    dmap:
+      "sha256:255b4c18a60f57861990bafb3d121a07c6c9c5adb50f85ec6351171e1e267783": ["v1.7.3-1"]
+  - name: flux-kustomize-controller
+    purpose: "Flux kustomize-controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/flux-kustomize-controller
+    dmap:
+      "sha256:f013f883295d97f9476f4c65504782853b8283e720e22d947d2725004365254f": ["v1.10.3-1"]
+  - name: flux-notification-controller
+    purpose: "Flux notification-controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/flux-notification-controller
+    dmap:
+      "sha256:57cdc5d4243dc3c4ad0f5ac9d001f537cb1004ef11da3dfc4faa0cb9085079d9": ["v1.10.2-1"]
+  - name: flux-source-controller
+    purpose: "Flux source-controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/flux-source-controller
+    dmap:
+      "sha256:599351db06e8bd0b001c2e9737a645617189f4fd1f11d32a8c1c1e948fc9cb35": ["v1.10.3-1"]
+  - name: amazon-eks-pod-identity-webhook
+    purpose: "Amazon EKS Pod Identity Webhook rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/amazon-eks-pod-identity-webhook
+    dmap:
+      "sha256:d4f4bbf13e997d358f6f147171059ca6a1e2228f9f12843b0ca9dc57be15d4aa": ["v0.6.20-1"]
+  - name: patch-operator
+    purpose: "patch-operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/patch-operator
+    dmap:
+      "sha256:9fcace1e1e5983b50b6cb60e7f8c66507c07a3eddd89fbb2cacf595e345ff0cc": ["v0.1.11-1"]
+  - name: rbac-permissions-operator
+    purpose: "rbac-permissions-operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rbac-permissions-operator
+    dmap:
+      "sha256:a1f24aa1bf5b5682a6026ba8b0f6df5212e18b47bb03bb8a8b026dacd11a2904": ["v0.0.0-20261207152804-cd638fad1aed-1"]
+      "sha256:c69eb31d914f89435ac7c8a68d727a9aae099f5600eb17a85cc9fe66b0bf77da": ["v0.1.679-gcd638fa-1"]
+  - name: argocd
+    purpose: "Argo CD, declarative GitOps continuous delivery for Kubernetes, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/argocd
+    dmap:
+      "sha256:c1f0ad25455624be1c548f92d6be3c7c17ef3be70c1e121ac5279ee34e630d8e": ["v3.6.6-1"]
+  - name: postgresql-17
+    purpose: "PostgreSQL 17 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
+    source: factory
+    repository: ghcr.io/stakater/ubi/postgresql-17
+    dmap:
+      "sha256:820c6b4562e58c025e927f08537cf4ee645beb3db6de2fa1cca3eff3cc94be54": ["17.12-1"]
+  - name: postgresql-18
+    purpose: "PostgreSQL 18 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
+    source: factory
+    repository: ghcr.io/stakater/ubi/postgresql-18
+    dmap:
+      "sha256:eb1cc84e770913be103a72e61f2ef383f26b4a6e8974c33151c44fcb7a9898e0": ["18.7-1"]
+  - name: postgresql-16
+    purpose: "PostgreSQL 16 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
+    source: factory
+    repository: ghcr.io/stakater/ubi/postgresql-16
+    dmap:
+      "sha256:492db8a9a721a19b20524f11499ccbde7884aa4faa9fe9179f10fd76a247f3cc": ["16.16-1"]
+  - name: nfs-server-provisioner
+    purpose: "Dynamic NFS volumes for Kubernetes, with their NFS server (NFS-Ganesha), rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/nfs-server-provisioner
+    dmap:
+      "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

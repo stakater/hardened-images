@@ -47,7 +47,8 @@ scripts/new-image.sh <name> <owner/repo> <tag> [go|rust]
 It resolves the tag to its commit and writes `images/<name>/image.yaml` and
 `images/<name>/Containerfile` from `scripts/templates/go/`.
 
-An upstream with no release (ADR-002 rev 16): scaffold with any existing tag
+An upstream with no release (ADR-002 rev 16), or none recent enough to build
+from (rev 19, with the reason in `admission.exception`): scaffold with any existing tag
 or a placeholder, then set `upstream.version` and both `ARG UPSTREAM_VERSION`
 to the commit's Go pseudo-version and `upstream.commit` to the commit:
 

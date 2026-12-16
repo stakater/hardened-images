@@ -49,14 +49,14 @@ deviations:
       run of this image, 2026-12-02). Bumped to v0.62.0 in the root go.mod;
       the other five golang.org/x modules move with it because x/net v0.62.0
       requires them. Drop when an upstream release carries x/net >= v0.62.0.
-    fixes: [CVE-2026-78661, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6612, GO-2026-6617]
+    fixes: [CVE-2026-78661, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6612, GO-2026-6617, CVE-2026-97044, CVE-2026-97047]
     bumps:
-      - golang.org/x/net v0.57.0 -> v0.62.0
-      - golang.org/x/crypto v0.54.0 -> v0.58.0
-      - golang.org/x/sync v0.22.0 -> v0.24.0
-      - golang.org/x/sys v0.47.0 -> v0.49.0
-      - golang.org/x/term v0.45.0 -> v0.47.0
-      - golang.org/x/text v0.40.0 -> v0.43.0
+      - golang.org/x/crypto v0.54.0 -> v0.60.0
+      - golang.org/x/net v0.57.0 -> v0.64.0
+      - golang.org/x/sync v0.22.0 -> v0.25.0
+      - golang.org/x/sys v0.47.0 -> v0.50.0
+      - golang.org/x/term v0.45.0 -> v0.48.0
+      - golang.org/x/text v0.40.0 -> v0.44.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
 
 # Differences from upstream's image (registry.k8s.io/kubectl), on purpose:

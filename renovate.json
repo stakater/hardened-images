@@ -121,9 +121,9 @@
       "automerge": false
     },
     {
-      "description": "An upstream with no release is pinned by Go pseudo-version (ADR-002 rev 16). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
+      "description": "An upstream with no release is pinned by Go pseudo-version or by its own build version (ADR-002 rev 16, 18). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
       "matchManagers": ["custom.regex"],
-      "matchCurrentValue": "/^v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}$/",
+      "matchCurrentValue": "/^(v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}|v[0-9]+\\.[0-9]+\\.[0-9]+-g[0-9a-f]{7,12})$/",
       "enabled": false
     },
     {
@@ -161,6 +161,13 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
       "matchCurrentVersion": "/^(17\\.11|18\\.6)$/",
+      "enabled": false
+    },
+    {
+      "description": "The Debian PostgreSQL 16 and 18 images are what stacks/cnpg-community-swap moves a server from (story D.2); each stays on its major",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     }
   ]

@@ -12,6 +12,10 @@
 # plugin's own smoke/deploy.sh (which also starts its RustFS fixture; unused
 # here), and our SeaweedFS as the S3 store backups go to. Then test.bats runs
 # once per major version (POSTGRESQL_<major>_IMAGE in tools.env).
+#
+# stacks/cnpg-factory-postgres runs this same script and test.bats with our
+# own PostgreSQL images (story D.2): it sets those variables to them, and
+# PG_OPERAND=factory, which turns on the cases only our images can pass.
 set -euo pipefail
 
 CNPG=${TEST_IMAGE_CLOUDNATIVE_PG:?} PBC=${TEST_IMAGE_PLUGIN_BARMAN_CLOUD:?} SWFS=${TEST_IMAGE_SEAWEEDFS:?}
@@ -70,12 +74,13 @@ echo "ok   - our SeaweedFS serves S3 ($SWFS)"
 
 # One run of test.bats per major version, side by side (every name in a run
 # carries its major), each printed whole when it ends. PG_NEXT is the major the
-# cluster is upgraded to in place at the end; the newest major has none.
+# cluster is upgraded to in place at the end; the newest major has none. PG_VIA,
+# if set, is a major between the two, which a cluster of one is upgraded to.
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-run_major() { # <major> <image> <previous minor's image> [next major's image]
+run_major() { # <major> <image> <previous minor's image> [next major's image] [image of a major between]
   { echo "--- PostgreSQL $1: $2"
-    PG_MAJOR=$1 PG_IMAGE=$2 PG_PREVIOUS=$3 PG_NEXT=${4:-} TEST_REPORT_DIR="$ROOT/.ctx/test-reports/stack-cnpg-redhat-postgres-$1" \
+    PG_MAJOR=$1 PG_IMAGE=$2 PG_PREVIOUS=$3 PG_NEXT=${4:-} PG_VIA=${5:-} TEST_REPORT_DIR="$ROOT/.ctx/test-reports/${STACK_REPORT_NAME:-stack-cnpg-redhat-postgres}-$1" \
       "$ROOT/scripts/bats.sh" "$HERE/test.bats"; } >"$logs/$1" 2>&1
 }
 run_major 17 "${POSTGRESQL_OLDER_MAJOR_IMAGE:?}" "${POSTGRESQL_OLDER_MAJOR_PREVIOUS_IMAGE:?}" "${POSTGRESQL_IMAGE:?}" &
@@ -91,4 +96,11 @@ wait "$p17" || rc=1
 cat "$logs/17"
 wait "$p18" || rc=1
 cat "$logs/18"
+# The factory's 16, after the others: three sets of clusters at once are too
+# much for a CI runner. Its cluster goes straight to 18, a cluster of one to 17.
+if [ -n "${POSTGRESQL_OLDEST_MAJOR_IMAGE:-}" ]; then
+  run_major 16 "$POSTGRESQL_OLDEST_MAJOR_IMAGE" "$POSTGRESQL_OLDEST_MAJOR_IMAGE" \
+    "$POSTGRESQL_IMAGE" "$POSTGRESQL_OLDER_MAJOR_IMAGE" || rc=1
+  cat "$logs/16"
+fi
 exit "$rc"
