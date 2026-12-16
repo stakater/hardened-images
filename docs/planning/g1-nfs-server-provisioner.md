@@ -92,7 +92,7 @@ x86_64 or offline, and never run. What it took:
 - **nfs-utils 2.8.7** (`0d82d252`), not 2.9.2, which needs libnl3's headers
   for a helper library; UBI has none. `--with-rpcgen=internal`
   `--disable-nfsdctl`, then build `tools/rpcgen`, `support` and `utils/statd`
-  only. ⚠️ Look for fixes to statd that only 2.9 has.
+  only. Checked 2026-12-16 in its git log: no commit from 2.8.7 to 2.9.2 touches `utils/statd` or `support/nsm`, and the one memory fix (`7acc8b94`) is in nfsd, which is not shipped.
 - **Ganesha's flags** beyond upstream's: `-DALLOCATOR=libc
   -DUSE_NFSIDMAP=OFF -DUSE_GUI_ADMIN_TOOLS=OFF -DUSE_NFS_RDMA=OFF
   -DUSE_UNWIND=OFF -DNSL_LIBRARY=/usr/lib64/libresolv.so` (ntirpc names
