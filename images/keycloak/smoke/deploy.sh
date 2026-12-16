@@ -70,7 +70,7 @@ jq -n --arg image "$IMAGE" --arg dbpw "$DB_PASSWORD" --arg admin "$ADMIN" --arg 
     spec: {
       automountServiceAccountToken: false, securityContext: $sec,
       initContainers: ($init + [ {
-        name: "lib-quarkus", image: $image, command: [ "/bin/sh", "-c", "cp -a /opt/keycloak/lib/quarkus/. /work/" ],
+        name: "lib-quarkus", image: $image, command: [ "/bin/sh", "-c", "cp -R /opt/keycloak/lib/quarkus/. /work/" ],
         securityContext: $csec, volumeMounts: [ { name: "lib-quarkus", mountPath: "/work" } ]
       } ]),
       containers: [ {
