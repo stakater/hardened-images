@@ -111,7 +111,11 @@ meant everything. Of the last eight pull requests seven built every image, about
   anything the image or stack jobs run calls one;
 - a pin in `tools.env` lists the images and stacks that name it, or everything
   if a pipeline script does;
-- the functional tests' library lists the images that use it.
+- the functional tests' library lists the images that use it;
+- `tools/<name>/`, the source of a pipeline tool, lists nothing: images are
+  built with its published image, and the bump of that pin in `tools.env` is
+  what tests them. `tests/run.sh` fails if anything the image or stack jobs run
+  reads a tool's source. #431 built 54 images before this; now none.
 
 Replayed on the same eight: 4 of the 7 need three images or fewer. Not changed:
 any other shared file still means everything.

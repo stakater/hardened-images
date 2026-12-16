@@ -2737,6 +2737,7 @@ cp scripts/pr-images.sh "$PR/scripts/" 2>/dev/null
   echo x >>scripts/functional-lib.sh && git commit -qam "library" && git tag lib2
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
+  mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -2773,6 +2774,8 @@ expect_pass "pr-images: a pin a pipeline script names lists every image and stac
 expect_pass "pr-images: the test library lists the images whose tests use it" pr_images lib lib2 '{"dirs":["images/f"],"stacks":[]}'
 expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[]}'
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
+expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
+  pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -2788,6 +2791,21 @@ static_scripts_stay_static() {
   return "$bad"
 }
 expect_pass "pr-images: nothing the image and stack jobs run calls a script listed as unable to change an image" static_scripts_stay_static
+# The same for tools/<name>/: those jobs may use a tool only as the published
+# image tools.env pins, never from its source here.
+tool_sources_stay_out() {
+  local names dirs f hit bad=0
+  names=$(sed -n "s/^STATIC_SCRIPTS='\(.*\)'$/\1/p" scripts/pr-images.sh)
+  dirs=$(git ls-files tools | cut -d/ -f2 | sort -u | paste -sd'|' -)
+  [ -n "$names" ] && [ -n "$dirs" ] || return 1
+  for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
+    [[ "$f" =~ ^scripts/($names)\.sh$ ]] && continue
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | sed 's#ghcr\.io/stakater/tools/##g' | grep -oE "(^|[^_[:alnum:]])tools/($dirs)([^-[:alnum:]]|$)" | sort -u | paste -sd' ' -)
+    [ -z "$hit" ] || { echo "$f reads $hit"; bad=1; }
+  done
+  return "$bad"
+}
+expect_pass "pr-images: nothing the image and stack jobs run reads a pipeline tool's source" tool_sources_stay_out
 expect_pass "pr-images: an all-zero before lists every image and stack" \
   pr_images 0000000000000000000000000000000000000000 base "$PR_ALL"
 expect_fail "pr-images: an unknown commit fails" "" \

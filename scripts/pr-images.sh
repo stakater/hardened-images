@@ -16,6 +16,9 @@
 #     (check-image.sh), tests/, renovate.json, the other workflows, and the
 #     scripts in STATIC_SCRIPTS, which only those use. make verify covers them
 #     on every pull request, every image included;
+#   - tools/<name>/, the source of a pipeline tool: nothing. Images are built
+#     with its published image, pinned in tools.env; that bump is what tests
+#     them. The tools workflow builds and self-tests the source;
 #   - a script only tests use (BY_USER): the images and stacks that name it;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
 #     use a BY_USER script that does; everything if a pipeline script, the
@@ -94,7 +97,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
       :
