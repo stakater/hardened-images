@@ -731,6 +731,19 @@ and the distribution has the same 503 files as the online one. In CI (run
 49851665105, linux/amd64) the recording took 375 s and names 3,142 files:
 1,921 from Red Hat GA, 1,221 from Central by Google's mirror.
 
+### The first full image in CI (2026-12-16)
+
+Run 49879088420: the offline build, the image checks and the smoke test passed,
+with all seven functional cases, a second run, and the do-nothing control.
+Two expectations of the test were older than 26.6: a refused password is now
+400 (26.6.0), and only a client in a token's audience may introspect it
+(26.6.2). **SCO should check its clients for both.** The gate then found:
+
+- eight High vulnerabilities in packages of `ubi9/openjdk-21-runtime`, fixed in
+  UBI's repository and not in the newest base: installed from `rpms.lock.yaml`;
+- two that trivy reports and the image does not have (guava 33.7.2, mssql-jdbc
+  13.2.1.jre11): recorded as `fixed` in `vex.openvex.json`, with the evidence.
+
 ## Checks (red first)
 
 - `tests/run.sh` (unit), written before the change, each shown to fail first:
