@@ -551,6 +551,7 @@ images:
     repository: ghcr.io/stakater/ubi/argocd
     dmap:
       "sha256:c1f0ad25455624be1c548f92d6be3c7c17ef3be70c1e121ac5279ee34e630d8e": ["v3.6.6-1"]
+      "sha256:78319b3766a955fb5df8a0b93ae3b9b6164d3171aa51e6e96ed985d49afbef5a": ["v3.6.7-1"]
   - name: postgresql-17
     purpose: "PostgreSQL 17 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
     source: factory
