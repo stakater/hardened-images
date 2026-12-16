@@ -8,9 +8,9 @@
 #       run on vanilla Kubernetes;
 #   (b) Apache-2.0 (LICENSE at the tag; ui/ and gitops-engine/ are Apache-2.0
 #       too). The tools built into the image: Helm and Kustomize Apache-2.0,
-#       tini MIT. Redis is not used: Argo CD's cache is our Valkey
+#       tini and Git LFS MIT. Redis is not used: Argo CD's cache is our Valkey
 #       (BSD-3-Clause), never Redis 8 (RSALv2/SSPLv1/AGPLv3, docs/licences.md);
-#   (c) maintained: v3.6.6 released 2026-12-10;
+#   (c) maintained: v3.6.7 released 2026-12-15;
 #   (d) SCO deploys it (owner, 2026-12-12): its back-office tool that deploys
 #       SCO itself, not customer-facing (Flux is the customer-facing GitOps).
 # Upstream commits its lockfiles: go.sum and ui/pnpm-lock.yaml (ADR-003).
@@ -25,20 +25,20 @@ tags: [argocd, gitops, continuous-delivery, kubernetes, helm, kustomize]
 upstream:
   repo: https://github.com/argoproj/argo-cd
   # renovate: datasource=github-tags depName=argoproj/argo-cd
-  version: v3.6.6
-  commit: 3d73af9026d331c8f939192cf76d7114dd39d8b7 # tag must dereference to this (ADR-003)
+  version: v3.6.7
+  commit: 803c55c4f03d8800ec228b9c24dd302c23df2ec1 # tag must dereference to this (ADR-003)
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only: Argo CD's Go
   # modules (gitops-engine is a local replace inside the same module graph),
   # the web UI's pnpm packages (ADR-003 decision 8), and the Go modules of
-  # Helm and Kustomize, built here from their own sources (below). The UBI
-  # packages come from rpms.lock.yaml (ADR-003 decision 15).
-  prefetch: '[{"type": "gomod", "path": "."}, {"type": "pnpm", "path": "ui"}, {"type": "gomod", "path": "_sources/helm"}, {"type": "gomod", "path": "_sources/kustomize/kustomize"}]'
+  # Helm, Kustomize and Git LFS, built here from their own sources (below). The
+  # UBI packages come from rpms.lock.yaml (ADR-003 decision 15).
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "pnpm", "path": "ui"}, {"type": "gomod", "path": "_sources/helm"}, {"type": "gomod", "path": "_sources/kustomize/kustomize"}, {"type": "gomod", "path": "_sources/git-lfs"}]'
   # Tools upstream's image downloads as release binaries (hack/installers),
   # or installs from Ubuntu, built here from their own pinned sources (ADR-003
   # decisions 10 and 13 b). The versions are the ones upstream's image ships:
-  # hack/tool-versions.sh at the pinned commit for Helm and Kustomize, and
+  # hack/tool-versions.sh at the pinned commit for Helm, Kustomize and Git LFS, and
   # Ubuntu 26.04's tini. No renovate comment on them on purpose: each follows
   # upstream; bump them with upstream.version.
   extraSources:
@@ -55,6 +55,15 @@ build:
       repo: https://github.com/kubernetes-sigs/kustomize
       version: kustomize/v5.8.3
       commit: 6e4452f7b136fb9a261afe60830867a875183a71
+    # git-lfs: the repo server fetches Git LFS files with it. UBI's package
+    # (3.7.1-6.el9_9.2, the newest on 2026-12-16) is built with Go 1.27.4,
+    # which has fixable HIGH vulnerabilities in the standard library
+    # (GO-2026-7037, 7038, 7051, 7052; fixed in 1.27.5), so it is built here
+    # with this image's Go.
+    - path: _sources/git-lfs
+      repo: https://github.com/git-lfs/git-lfs
+      version: v3.8.1
+      commit: a662a6dbfedf706cfa9fc7a5b7bcc7ba2e2c8a65
     # tini: the image's entrypoint, as upstream's (it reaps the git, ssh and
     # helm processes the repo server starts). Not in UBI's repositories.
     - path: _sources/tini
@@ -78,15 +87,47 @@ build:
       repo: https://github.com/argoproj/argo-ui
       untagged: "argo-ui has no release tags; this is the commit ui/package.json and ui/pnpm-lock.yaml name (git+https://github.com/argoproj/argo-ui.git#f941b0a3...)"
       commit: f941b0a3ca094066dd9d5e002f48acdc5fda45a0
+# Security deviations (ADR-002 rule 2, ADR-003 decision 6): dependency bumps
+# in the programs that compile golang.org/x/net in (Kustomize does not).
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable HIGH vulnerabilities in golang.org/x/net, compiled into argocd. v3.6.7 and upstream's release-3.6 branch still have v0.62.0; master has v0.65.0 (2026-12-16). Made with "go get" only on 2026-12-16; drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet
+  - source: _sources/helm
+    patch: patches/0002-helm-bump-vulnerable-go-modules.patch
+    reason: The same vulnerabilities in golang.org/x/net, compiled into helm. v4.3.3 is Helm's newest release and the one Argo CD ships; Helm's main has v0.64.0 (2026-12-16). Made with "go get" only on 2026-12-16; drop when Argo CD moves to a Helm release that carries the fix.
+    fixes:
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet
+  - source: _sources/git-lfs
+    patch: patches/0003-git-lfs-bump-vulnerable-go-modules.patch
+    reason: The same vulnerabilities in golang.org/x/net, and a fixable HIGH one in github.com/klauspost/compress, compiled into git-lfs. v3.8.1 is the newest release and the one Argo CD ships. Made with "go get" only on 2026-12-16; drop when Argo CD moves to a Git LFS release that carries the fixes.
+    fixes:
+      - CVE-2026-97044
+      - CVE-2026-97047
+      - GHSA-fpmh-frq8-7rj8
+    bumps:
+      - golang.org/x/net v0.57.0 -> v0.64.0
+      - github.com/klauspost/compress v1.19.1 -> v1.20.2
+    upstreamPR: none yet
+
 # Differences from upstream's image (quay.io/argoproj/argocd), on purpose:
-#   - UBI 9 minimal in place of Ubuntu 26.04. git, ssh and Git LFS are UBI's
-#     packages (rpms.lock.yaml), so their versions are Red Hat's: Git LFS is
-#     not upstream's 3.8.1 release binary. connect-proxy (an SSH proxy
+#   - UBI 9 minimal in place of Ubuntu 26.04. git and ssh are UBI's packages
+#     (rpms.lock.yaml), so their versions are Red Hat's. connect-proxy (an SSH proxy
 #     helper, used only by a repository whose ssh config names it) is not
 #     installed: UBI has no package for it.
 #   - The web UI is built here from source, with the network off, with pnpm
 #     11 (upstream names pnpm 12, which refuses the lockfile Hermeto rewrites,
-#     ADR-003 decision 8). Helm, Kustomize and tini are built from source.
+#     ADR-003 decision 8). Helm, Kustomize, Git LFS and tini are
+#     built from source.
 #   - The time zone database is compiled into the binary (Go's timetzdata
 #     tag): ubi-minimal ships tzdata's package without /usr/share/zoneinfo,
 #     and sync windows name time zones. The build date is not compiled in,
@@ -98,7 +139,7 @@ build:
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["argocd", "version", "--client"]
-  # "argocd: v3.6.6+3d73af9" (ADR-010, rule 22).
+  # "argocd: v3.6.7+803c55c" (ADR-010, rule 22).
   version:
     command: ["argocd", "version", "--client", "--short"]
 # Smoke test: smoke/deploy.sh applies upstream's namespace-install.yaml from
