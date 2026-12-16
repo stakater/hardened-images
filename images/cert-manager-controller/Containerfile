@@ -11,7 +11,7 @@
 # Upstream's go.mod says go 1.26.0; upstream releases v1.21.3 with Go 1.26.10
 # (VENDORED_GO_VERSION in make/_shared/tools/00_mod.mk), so this does too.
 # renovate: datasource=docker depName=docker.io/library/golang
-ARG GO_TAG=1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
+ARG GO_TAG=1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal

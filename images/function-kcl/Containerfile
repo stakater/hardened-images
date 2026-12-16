@@ -7,7 +7,7 @@
 # Build-stage toolchains: not shipped, pinned by digest all the same (ADR-004).
 # Upstream's go.mod says go 1.26.0, toolchain go1.27.0.
 # renovate: datasource=docker depName=docker.io/library/golang
-ARG GO_TAG=1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 # Rust, for the KCL engine. 1.91 is the version KCL's own CI builds with.
 # renovate: datasource=docker depName=docker.io/library/rust
 ARG RUST_TAG=1.91.1-bookworm@sha256:c1e5f19e773b7878c3f7a805dd00a495e747acbdc76fb2337a4ebf0418896b33
