@@ -5,17 +5,18 @@
 # each signature with gpgv against keys/ before building. Nothing of them is
 # shipped. Checked by hand 2026-12-15: both signatures good (bison by Akim
 # Demaille's key, flex by Will Estes' key, the keys flex 2.6.4 and bison
-# 3.8.2 were released with). Bison from kernel.org's GNU mirror: ftp.gnu.org
-# refused connections on 2026-12-15 (twice from Hermeto, once from curl); the
-# mirror serves the same bytes (sha256 checked against ftp.gnu.org's copy),
+# 3.8.2 were released with). Bison through GNU's own
+# redirector to its mirrors, ftpmirror.gnu.org: ftp.gnu.org did not answer on
+# 2026-12-15 and 16, and mirrors.kernel.org failed CI on 2026-12-16 (SA-10395).
+# Whichever mirror answers, the file must have this sha256,
 # and the signature, not the host, is what is trusted.
 metadata:
   version: "1.0"
 artifacts:
-  - download_url: https://mirrors.kernel.org/gnu/bison/bison-3.8.2.tar.xz
+  - download_url: https://ftpmirror.gnu.org/gnu/bison/bison-3.8.2.tar.xz
     checksum: sha256:9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2
     filename: bison-3.8.2.tar.xz
-  - download_url: https://mirrors.kernel.org/gnu/bison/bison-3.8.2.tar.xz.sig
+  - download_url: https://ftpmirror.gnu.org/gnu/bison/bison-3.8.2.tar.xz.sig
     checksum: sha256:aeff6fd7d7d7cad905ba3bc5228a2ccb95500c0f51fb4483e229c47c7c50f835
     filename: bison-3.8.2.tar.xz.sig
   - download_url: https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.gz
