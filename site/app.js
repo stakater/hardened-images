@@ -246,7 +246,7 @@ function renderCatalog(data, root, foot) {
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
 
-  root.replaceChildren(hero, list, el("section", { class: "pair" }, stackCard, externalCard));
+  root.replaceChildren(hero, list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
   foot.replaceChildren(...footer(data));
   draw();
 }
