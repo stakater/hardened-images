@@ -2,9 +2,9 @@
 # the tools its repo server runs): rebuilt from upstream source on Red Hat UBI.
 # Story B (docs/planning/b-argocd.md).
 # Hermetic (ADR-003): scripts/build-image.sh fetches Argo CD at the pinned
-# commit into ./src, with Helm, Kustomize, tini, CMake and argo-ui under
+# commit into ./src, with Helm, Kustomize, Git LFS, tini, CMake and argo-ui under
 # src/_sources/, each at a pinned commit; Hermeto prefetches the Go modules
-# (Argo CD's, Helm's, Kustomize's), the web UI's pnpm packages and the UBI
+# (Argo CD's, Helm's, Kustomize's, Git LFS's), the web UI's pnpm packages and the UBI
 # packages of rpms.lock.yaml into ./hermeto-output; everything here runs with
 # the network off.
 # Base images are parameterised and digest-pinned (ADR-004).
@@ -19,7 +19,7 @@ ARG GCC_TAG=14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb5
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
-ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+ARG BASE_TAG=latest@sha256:cdad2bb34938366adda32bf0577b401825b78c0f07bcf2bbd3242b684320a5eb
 
 ########## web UI stage (not shipped) ##########
 # The UI is TypeScript built with webpack and pnpm (ADR-003 decision 8). Two
@@ -32,7 +32,7 @@ FROM ghcr.io/pnpm/pnpm:11.29.0@sha256:e8ac4859e062e6a9d2723f3d59d7da6bda03907e9c
 # -slim: pnpm 11 needs libatomic.
 FROM docker.io/library/node:24.17.0-bookworm@sha256:733e1c06ada118ed9f6133a31aa1290be6929664026fb28821500437c61f2c6f AS ui
 # renovate: datasource=github-tags depName=argoproj/argo-cd
-ARG UPSTREAM_VERSION=v3.6.6
+ARG UPSTREAM_VERSION=v3.6.7
 COPY --from=pnpm /opt/pnpm /opt/pnpm
 ENV PATH=/opt/pnpm:$PATH
 COPY src/ui/ /src/ui/
@@ -95,14 +95,16 @@ RUN /opt/tools/bin/cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -Wno-dev && \
 ########## build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
 # renovate: datasource=github-tags depName=argoproj/argo-cd
-ARG UPSTREAM_VERSION=v3.6.6
-ARG UPSTREAM_COMMIT=3d73af9026d331c8f939192cf76d7114dd39d8b7
+ARG UPSTREAM_VERSION=v3.6.7
+ARG UPSTREAM_COMMIT=803c55c4f03d8800ec228b9c24dd302c23df2ec1
 # image.yaml, build.extraSources: what upstream's image ships
 # (hack/tool-versions.sh at the pinned commit).
 ARG HELM_VERSION=v4.3.3
 ARG HELM_COMMIT=cd79a8946f4c14b5c153fe988f14d0b2fe32f11c
 ARG KUSTOMIZE_VERSION=kustomize/v5.8.3
 ARG KUSTOMIZE_COMMIT=6e4452f7b136fb9a261afe60830867a875183a71
+ARG GIT_LFS_VERSION=v3.8.1
+ARG GIT_LFS_COMMIT=a662a6dbfedf706cfa9fc7a5b7bcc7ba2e2c8a65
 COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
@@ -143,13 +145,22 @@ RUN . /tmp/hermeto.env && \
       -o /out/kustomize ./kustomize && \
     /out/kustomize version | grep -qx "${KUSTOMIZE_VERSION#kustomize/}" && \
     /out/helm version --template '{{ .Version }}' | grep -qx "${HELM_VERSION}"
+# Git LFS, as its Makefile builds it: the help texts are generated first (go
+# generate runs the repository's own generator), then the program.
+WORKDIR /src/_sources/git-lfs
+RUN . /tmp/hermeto.env && \
+    go generate ./commands && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+      -ldflags "-s -w -X github.com/git-lfs/git-lfs/v3/config.GitCommit=${GIT_LFS_COMMIT}" \
+      -o /out/git-lfs . && \
+    /out/git-lfs version | grep -q "^git-lfs/${GIT_LFS_VERSION#v} "
 
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=github-tags depName=argoproj/argo-cd
-ARG UPSTREAM_VERSION=v3.6.6
-ARG UPSTREAM_COMMIT=3d73af9026d331c8f939192cf76d7114dd39d8b7
+ARG UPSTREAM_VERSION=v3.6.7
+ARG UPSTREAM_COMMIT=803c55c4f03d8800ec228b9c24dd302c23df2ec1
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009): the commit of this repository that
 # built the image, when, and the digest of the base it sits on.
@@ -194,21 +205,22 @@ LABEL name="stakater/argocd" \
 
 # Red Hat certification: /licenses (HasLicense). Argo CD's licence (its UI
 # and gitops-engine are under the same), and those of what is built in or
-# shipped next to it: argo-ui (in the UI), Helm, Kustomize and tini.
+# shipped next to it: argo-ui (in the UI), Helm, Kustomize, Git LFS and tini.
 COPY --from=build /src/LICENSE /licenses/LICENSE
 COPY --from=build /src/_sources/argo-ui/LICENSE /licenses/argo-ui/LICENSE
 COPY --from=build /src/_sources/helm/LICENSE /licenses/helm/LICENSE
 COPY --from=build /src/_sources/kustomize/LICENSE /licenses/kustomize/LICENSE
+COPY --from=build /src/_sources/git-lfs/LICENSE.md /licenses/git-lfs/LICENSE.md
 COPY --from=build /src/_sources/tini/LICENSE /licenses/tini/LICENSE
 
 # Same paths as upstream's image.
 COPY --from=tools --chmod=0555 /out/tini /usr/bin/tini
-COPY --from=build --chmod=0555 /out/argocd /out/helm /out/kustomize /usr/local/bin/
+COPY --from=build --chmod=0555 /out/argocd /out/helm /out/kustomize /out/git-lfs /usr/local/bin/
 COPY --from=build --chmod=0555 /src/hack/gpg-wrapper.sh /src/hack/git-verify-wrapper.sh /src/entrypoint.sh /usr/local/bin/
 
 # UBI packages, versions pinned by rpms.lock.yaml (ADR-003 decision 15), and
 # what upstream's image sets up, in one layer:
-#   - git, ssh and Git LFS, from the prefetched repositories only. openssh
+#   - git and ssh, from the prefetched repositories only. openssh
 #     needs util-linux, which brings setuid programs (su, mount, ...) that
 #     Argo CD never runs; their setuid and setgid bits are removed, and only
 #     on the files this install added (the base's stay as they are), as
@@ -223,7 +235,7 @@ RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
     special() { find / -xdev \( -perm -4000 -o -perm -2000 \) -type f -print | sort; } && \
     before=$(special) && \
     microdnf install -y --nodocs --setopt=install_weak_deps=0 \
-      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d git-core openssh-clients git-lfs && \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d git-core openssh-clients && \
     microdnf clean all && \
     added=$(comm -13 <(printf '%s\n' "${before}") <(special)) && \
     for f in ${added}; do chmod ug-s "${f}"; done && \
