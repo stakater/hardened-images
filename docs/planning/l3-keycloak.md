@@ -696,8 +696,10 @@ decision 12):
   amd64.
 
 `tools.yaml` builds and publishes each tool (a matrix), and a publish only
-touches a tool whose directory the push changed. The generator switches to
-`MAVEN_LOCKFILE_IMAGE` once that is published and pinned.
+touches a tool whose directory the push changed. Published 2026-12-16
+as `5.19.2-1`; the generator runs it (`MAVEN_LOCKFILE_IMAGE` in `tools.env`).
+Checked on `org.ow2.asm:asm-bom:9.5`, which now gets its URL and checksum.
+Upstream: chains-project/maven-lockfile issue 1841, pull request 1842.
 
 ## Checks (red first)
 

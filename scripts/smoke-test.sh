@@ -35,6 +35,14 @@
 # (scripts/smoke-openshift.sh). On kind this approximates OpenShift; it is not
 # OpenShift.
 #
+# An image that cannot run under those restrictions declares the profile it
+# needs (test.securityProfile in image.yaml; ADR-010 rev 5): root and named
+# capabilities. Its namespace then admits more, so after the deploy every pod
+# is read back: the image under test may have what the profile names, any other
+# container nothing, and nothing else is loosened. On OpenShift the run makes
+# an SCC of its own for that, for this namespace only, and deletes it. The
+# deploy script gets the profile as TEST_SECURITY_PROFILE.
+#
 # Every pod is given POD_NAMESPACE, so smoke.args may say $(POD_NAMESPACE).
 #
 # image.yaml's smoke block: port and path (required); env, args, files and
@@ -107,6 +115,32 @@ no_internet_policy() {
     }
   }' | "$ENGINE" run --rm -i "$YQ_IMAGE" -P -o=yaml '.'
 }
+# over_profile <profile as JSON> <image>: of the pods on stdin (a List), what
+# goes beyond the profile, one per line.
+over_profile() {
+  jq -r --argjson profile "$1" --arg image "$2" '
+    if [ .items[].spec | .containers[], (.initContainers // [])[] | select(.image == $image) ] | length == 0 then "no container runs \($image)" else empty end,
+    (.items[] | .metadata.name as $pod | .spec as $spec
+      | (if $spec.hostNetwork or $spec.hostPID or $spec.hostIPC then "\($pod): uses the network, processes or IPC of the node" else empty end),
+        (($spec.volumes // [])[] | select(.hostPath) | "\($pod): mounts a hostPath"),
+        (($spec.containers + ($spec.initContainers // []))[]
+          | "\($pod)/\(.name)" as $name | (.image == $image) as $tested | (.securityContext // {}) as $sc
+          | (($sc.capabilities.add // []) - (if $tested then $profile.capabilities else [] end)) as $extra
+          | (if $sc.privileged then "\($name): is privileged" else empty end),
+            (if $sc.allowPrivilegeEscalation != false then "\($name): allows privilege escalation" else empty end),
+            (if $sc.readOnlyRootFilesystem != true then "\($name): has a writable root filesystem" else empty end),
+            (if (($sc.capabilities.drop // []) | index("ALL")) == null then "\($name): does not drop ALL capabilities" else empty end),
+            (if ($extra | length) > 0 then "\($name): adds \($extra | join(", "))" else empty end),
+            (if ($tested | not) and (($sc.runAsUser // $spec.securityContext.runAsUser) == 0) then "\($name): runs as root" else empty end)))'
+}
+if [ "${1:-}" = "--check-profile" ]; then
+  over=$(over_profile "$2" "$3")
+  [ -z "$over" ] || {
+    printf '%s\n' "$over" >&2
+    exit 1
+  }
+  exit 0
+fi
 if [ "${1:-}" = "--render-policy" ]; then
   shift
   no_internet_policy "$@"
@@ -144,6 +178,18 @@ if [ "$custom" = false ] && [ "$KIND" = xpkg ]; then
   DEPLOY="${SMOKE_XPKG_SCRIPT:-$(dirname "$0")/xpkg-smoke.sh}"
   CLEANUP="$(dirname "$0")/xpkg-smoke-cleanup.sh"
   custom=true
+fi
+# check-image rule 31 holds the profile to what the owner allowed, and makes
+# such an image deploy itself.
+PROFILE=$(printf '%s' "$JSON" | jq -c '.test.securityProfile // empty')
+POD_SECURITY=restricted PROFILE_SAYS=""
+if [ -n "$PROFILE" ]; then
+  [ "$custom" = true ] || {
+    echo "smoke-test: $DIR/image.yaml declares test.securityProfile, which needs $DEPLOY" >&2
+    exit 1
+  }
+  POD_SECURITY=privileged
+  PROFILE_SAYS=$(printf '%s' "$PROFILE" | jq -r '["root"] + .capabilities | join(", ")')
 fi
 PORT=$(printf '%s' "$JSON" | jq -r '.smoke.port // ""')
 PATH_=$(printf '%s' "$JSON" | jq -r '.smoke.path // ""')
@@ -263,7 +309,7 @@ test_env() { # runs a script of the image with what it may know
     TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
     TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" \
     TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" \
-    TEST_NO_INTERNET_INIT="$(no_internet_init)" "$@"
+    TEST_SECURITY_PROFILE="$PROFILE" TEST_NO_INTERNET_INIT="$(no_internet_init)" "$@"
 }
 # A fixed namespace outlives the test: remove what a run leaves in it, except
 # the ConfigMaps the cluster manages there. RoleBindings this test did not
@@ -452,6 +498,9 @@ cleanup() {
   else
     kubectl delete namespace "$NS" --wait=false >/dev/null 2>&1 || true
   fi
+  if [ -n "$PROFILE" ] && [ -n "${SMOKE_REQUIRE_SCC:-}" ]; then
+    kubectl delete securitycontextconstraints.security.openshift.io "$RUN_ID" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  fi
   rm -rf "$EXTRAS"
   check_leftovers || rc=1
   if [ -s "$STATE/undeclared" ]; then
@@ -498,11 +547,41 @@ require_scc() {
   local pods bad
   pods=$(kubectl -n "$NS" get pods -o json) || fail "could not read the pods to check their SCC"
   [ "$(jq '.items | length' <<<"$pods")" -gt 0 ] || fail "no pod in the namespace to check the SCC of"
-  bad=$(jq -r --arg scc "$SMOKE_REQUIRE_SCC" '.items[]
-    | select((.metadata.annotations["openshift.io/scc"] // "") != $scc)
+  # The pods of an image with a profile, under the run's own SCC instead.
+  bad=$(jq -r --arg scc "$SMOKE_REQUIRE_SCC" --arg own "${PROFILE:+$RUN_ID}" --arg image "$REF" '.items[]
+    | (if $own != "" and any(.spec.containers[]; .image == $image) then $own else $scc end) as $want
+    | select((.metadata.annotations["openshift.io/scc"] // "") != $want)
     | "\(.metadata.name) under \(.metadata.annotations["openshift.io/scc"] // "none")"' <<<"$pods" | paste -sd, -)
-  [ -z "$bad" ] || fail "admitted under another SCC than $SMOKE_REQUIRE_SCC: $bad"
-  echo "ok   - every pod in the namespace was admitted under the $SMOKE_REQUIRE_SCC SCC"
+  [ -z "$bad" ] || fail "admitted under another SCC than $SMOKE_REQUIRE_SCC${PROFILE:+ (or, for the image, $RUN_ID)}: $bad"
+  if [ -n "$PROFILE" ]; then
+    echo "ok   - the image's pods were admitted under the run's own SCC for its declared profile, and no other pod was"
+  else
+    echo "ok   - every pod in the namespace was admitted under the $SMOKE_REQUIRE_SCC SCC"
+  fi
+}
+# The SCC of a run whose image declares a profile: that profile and no more,
+# for the service accounts of this namespace only.
+profile_scc() {
+  jq -n --argjson profile "$PROFILE" --arg name "$RUN_ID" --arg ns "$NS" --arg label "$RUN_LABEL" '{
+    apiVersion: "security.openshift.io/v1", kind: "SecurityContextConstraints",
+    metadata: { name: $name, labels: { ($label): $name } },
+    groups: [ "system:serviceaccounts:" + $ns ], users: [],
+    runAsUser: { type: "MustRunAs", uid: $profile.runAsUser }, allowedCapabilities: $profile.capabilities,
+    defaultAddCapabilities: null, requiredDropCapabilities: [ "ALL" ],
+    allowPrivilegedContainer: false, allowPrivilegeEscalation: false, defaultAllowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+    allowHostDirVolumePlugin: false, allowHostIPC: false, allowHostNetwork: false, allowHostPID: false, allowHostPorts: false,
+    seLinuxContext: { type: "MustRunAs" }, fsGroup: { type: "RunAsAny" }, supplementalGroups: { type: "RunAsAny" },
+    seccompProfiles: [ "runtime/default" ], priority: null,
+    volumes: [ "configMap", "downwardAPI", "emptyDir", "persistentVolumeClaim", "projected", "secret" ] }' |
+    kubectl create -f - >/dev/null
+}
+check_profile() {
+  [ -n "$PROFILE" ] || return 0
+  local pods over
+  pods=$(kubectl -n "$NS" get pods -o json) || fail "could not read the pods to check them against the declared profile"
+  over=$(over_profile "$PROFILE" "$REF" <<<"$pods") || fail "could not check the pods against the declared profile"
+  [ -z "$over" ] || fail "beyond the declared security profile ($PROFILE_SAYS): $(paste -sd';' - <<<"$over")"
+  echo "ok   - the image runs under its declared security profile ($PROFILE_SAYS): every other capability dropped, no privilege escalation, read-only root filesystem, nothing of the node; no other container has any of it"
 }
 
 leftover_setup
@@ -523,7 +602,7 @@ else
   fi
   # podSecurityLabelSync=false: on OpenShift, keep these labels as set.
   kubectl label namespace "$NS" --overwrite "$RUN_LABEL=$RUN_ID" "$OWNER_LABEL" \
-    pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest \
+    pod-security.kubernetes.io/enforce="$POD_SECURITY" pod-security.kubernetes.io/enforce-version=latest \
     security.openshift.io/scc.podSecurityLabelSync=false >/dev/null || fail "could not label the namespace $NS"
   # A new namespace gets its default service account a moment later, and a pod
   # created before that is refused ("serviceaccount default not found": seen in
@@ -534,7 +613,14 @@ else
     [ "$(date +%s)" -lt "$sa_deadline" ] || fail "the namespace did not get its default service account within 60s"
     sleep 1
   done
-  echo "ok   - namespace $NS enforces restricted pod security"
+  if [ -n "$PROFILE" ]; then
+    echo "ok   - namespace $NS admits the image's declared security profile; its pods are checked against it below"
+  else
+    echo "ok   - namespace $NS enforces restricted pod security"
+  fi
+fi
+if [ -n "$PROFILE" ] && [ -n "${SMOKE_REQUIRE_SCC:-}" ]; then
+  profile_scc || fail "could not make the run's SCC for the declared security profile"
 fi
 
 # No route to the internet for the image under test. A policy takes a moment
@@ -603,6 +689,7 @@ if [ "$custom" = true ]; then
   echo "--- deploy: $DEPLOY"
   test_env "$DEPLOY" || fail "$DEPLOY failed: the image could not be deployed and brought up"
   echo "ok   - deployed and up, by its own deploy script"
+  check_profile
   require_scc
 else
   if ! out=$(render | kubectl -n "$NS" apply -f - 2>&1); then
@@ -788,5 +875,5 @@ fi
 if [ -d "$DIR/functional" ]; then
   echo "smoke-test: $NAME works and does its job on this cluster under restricted pod security"
 else
-  echo "smoke-test: $NAME works on this cluster under restricted pod security"
+  echo "smoke-test: $NAME works on this cluster under $([ -z "$PROFILE" ] && echo "restricted pod security" || echo "its declared security profile ($PROFILE_SAYS)")"
 fi

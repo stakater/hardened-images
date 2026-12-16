@@ -40,15 +40,6 @@
     },
     {
       "customType": "regex",
-      "description": "The Maven lockfile generator in tools.env (story L.3): tag + the commit it points to, bumped together",
-      "managerFilePatterns": ["/^tools\\.env$/"],
-      "matchStrings": [
-        "# renovate: datasource=(?<datasource>github-tags) depName=(?<depName>\\S+)\\nMAVEN_LOCKFILE_VERSION=(?<currentValue>\\S+)\\nMAVEN_LOCKFILE_COMMIT=(?<currentDigest>[a-f0-9]{40})"
-      ],
-      "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}\nMAVEN_LOCKFILE_VERSION={{{newValue}}}\nMAVEN_LOCKFILE_COMMIT={{{newDigest}}}"
-    },
-    {
-      "customType": "regex",
       "description": "Upstream version + commit repeated as Containerfile ARG defaults. Same depName as image.yaml, so one PR bumps both and check-image rule 8 stays green",
       "managerFilePatterns": ["/^images/[^/]+/Containerfile$/"],
       "matchStrings": [
@@ -128,9 +119,9 @@
       "automerge": false
     },
     {
-      "description": "An upstream with no release is pinned by Go pseudo-version (ADR-002 rev 16). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
+      "description": "An upstream with no release is pinned by Go pseudo-version or by its own build version (ADR-002 rev 16, 18). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
       "matchManagers": ["custom.regex"],
-      "matchCurrentValue": "/^v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}$/",
+      "matchCurrentValue": "/^(v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}|v[0-9]+\\.[0-9]+\\.[0-9]+-g[0-9a-f]{7,12})$/",
       "enabled": false
     },
     {
@@ -155,6 +146,27 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["kubernetes-sigs/external-dns"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The previous-minor PostgreSQL pins are where stacks/cnpg-redhat-postgres starts a minor update from; they stay put, or they would catch up with the newest (SA-10296)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
+      "matchCurrentVersion": "/^(17\\.11|18\\.6)$/",
+      "enabled": false
+    },
+    {
+      "description": "The Debian PostgreSQL 16 and 18 images are what stacks/cnpg-community-swap moves a server from (story D.2); each stays on its major",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }

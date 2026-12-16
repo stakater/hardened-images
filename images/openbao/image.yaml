@@ -35,9 +35,10 @@ deviations:
       One fixable HIGH vulnerability in a Go module, reported by both trivy
       and grype on the first build (2026-11-28). Not fixed in v2.7.3,
       upstream's latest release.
-    fixes: [CVE-2026-116587]
+    fixes: [CVE-2026-116587, CVE-2026-97044, CVE-2026-97047]
     bumps:
       - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - golang.org/x/net v0.62.0 -> v0.64.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
   - patch: patches/0002-add-pnpm-tool-lockfile.patch
     kind: lockfile

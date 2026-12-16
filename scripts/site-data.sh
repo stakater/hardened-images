@@ -642,7 +642,8 @@ for dir in "$IMAGES"/*/; do
       deviations: [ (.deviations // [])[] | { reason, fixes: (.fixes // []), bumps: (.bumps // []), upstreamPR } ],
       base: { image: $base, digest: $base_digest },
       toolchain: (if $go == "" then null else ("Go " + $go) end),
-      checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end) },
+      checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end),
+        securityProfile: (.test.securityProfile // null | if . then { capabilities, reason } else null end) },
       stacks: $stacks, redhat: $redhat, releases: $releases, findings: $findings,
       scan: $scan, exceptions: $exceptions, container: $container, signature: $signature, tests: $tests }' >>"$work/images.jsonl"
 done

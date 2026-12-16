@@ -12,7 +12,18 @@
 #     tools.env bump tests everything;
 #   - a file under stacks/<name>/: that stack and the images it lists;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
-#   - anything else (scripts/, tools.env, Makefile, workflows, tests/, ...):
+#   - what cannot change a built image or what its tests run: nothing. The rules
+#     (check-image.sh), tests/, renovate.json, the other workflows, and the
+#     scripts in STATIC_SCRIPTS, which only those use. make verify covers them
+#     on every pull request, every image included;
+#   - tools/<name>/, the source of a pipeline tool: nothing. Images are built
+#     with its published image, pinned in tools.env; that bump is what tests
+#     them. The tools workflow builds and self-tests the source;
+#   - a script only tests use (BY_USER): the images and stacks that name it;
+#   - a pin in tools.env: the images and stacks that name its variable, or that
+#     use a BY_USER script that does; everything if a pipeline script, the
+#     Makefile or the image workflows name it;
+#   - anything else (the other scripts, Makefile, the image workflows, ...):
 #     every image and every stack. Unknown means everything, never nothing.
 # An all-zero <base> (not a pull request) lists everything. Images and stacks
 # that no longer exist at <head> are left out. The publish workflow does not
@@ -23,6 +34,11 @@ export LC_ALL=C # one sort order for sort, comm and the JSON lists
 BASE=${1:?usage: pr-images.sh <base-sha> <head-sha>}
 HEAD=${2:?usage: pr-images.sh <base-sha> <head-sha>}
 SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
+# tests/run.sh checks that nothing the image and stack jobs run calls one, but
+# for check-image.sh (the build runs it first; make verify runs it for every
+# image) and this script (it only chooses; tests/run.sh tests the choice).
+STATIC_SCRIPTS='approved-add|approved-pr|auto-fix|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-secret-reads|check-tool|daily-report|e2e|fix-go-deps|fix-targets|history-push|maven-lockfile|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+BY_USER='approved|functional-helper-function|functional-lib'
 
 json() { jq -R 'select(. != "")' | jq -cs .; }
 # Directories under <top> at HEAD with a plain slug name that hold <file>.
@@ -46,6 +62,32 @@ else
   files=$(git diff --name-only "$BASE" "$HEAD")
 fi
 
+# users <pattern>: the images and stacks with a file that matches, as paths.
+users() {
+  { git grep -lwE "$1" "$HEAD" -- images/ stacks/ || true; } | sed -nE "s#^[^:]*:((images|stacks)/$SLUG)/.*#\\1#p" | sort -u
+}
+# add <paths from users>
+add() {
+  local u
+  while IFS= read -r u; do
+    case "$u" in
+      images/*) stack_imgs+="$u"$'\n' ;;
+      stacks/*)
+        stacks+="$u"$'\n'
+        stack_imgs+="$(stack_images "$u")"$'\n'
+        ;;
+    esac
+  done <<<"$1"
+}
+# tool_pins: the variables whose line in tools.env changed, or nothing and a
+# failure if a line that is neither a pin nor a comment did.
+tool_pins() {
+  local lines
+  lines=$(git diff -U0 "$BASE" "$HEAD" -- tools.env | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) |^[+-][[:space:]]*(#|$)' || true)
+  ! grep -qvE '^[+-][A-Z0-9_]+=' <<<"${lines:-+A=}" || return 1
+  sed -E 's/^.([A-Z0-9_]+)=.*/\1/' <<<"$lines" | sort -u
+}
+
 images='' stacks='' stack_imgs=''
 if [ "$everything" = 0 ]; then
   while IFS= read -r f; do
@@ -55,8 +97,26 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude)/ || "$f" =~ ^[^/]+\.md$ ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json ]]; then
       :
+    elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
+      :
+    elif [[ "$f" =~ ^\.github/workflows/ && ! "$f" =~ /(images|build-certify)\.yaml$ ]]; then
+      :
+    elif [[ "$f" =~ ^scripts/($BY_USER)\.sh$ ]]; then
+      add "$(users "${BASH_REMATCH[1]}\.sh")"
+    elif [ "$f" = tools.env ] && pins=$(tool_pins); then
+      for pin in $pins; do
+        # Every script that names the pin, but for the static ones.
+        in_scripts=$({ git grep -lw "$pin" "$HEAD" -- scripts/ Makefile .github/workflows/images.yaml .github/workflows/build-certify.yaml || true; } |
+          sed 's/^[^:]*://' | grep -vE "^scripts/(($STATIC_SCRIPTS)\.sh$|templates/)" || true)
+        if grep -qvE "^scripts/($BY_USER)\.sh$" <<<"${in_scripts:-scripts/approved.sh}"; then
+          everything=1
+          break 2
+        fi
+        add "$(users "$pin")"
+        for s in $in_scripts; do add "$(users "$(basename "$s" .sh)\.sh")"; done
+      done
     else
       everything=1
       break

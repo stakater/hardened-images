@@ -115,9 +115,9 @@ deviations:
       (CVE-2026-78661, fixed in v0.62.0, as for pushgateway). compress stays at
       v1.20.2, the version the v0.12.3 deviation chose; ⚠️ whether v1.20.1
       already has the fix is not checked, the CVE gate of this build shows it.
-    fixes: [CVE-2026-116587, CVE-2026-78661]
+    fixes: [CVE-2026-116587, CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
     bumps:
       - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
       - github.com/klauspost/compress v1.20.1 -> v1.20.2
-      - golang.org/x/net v0.61.0 -> v0.62.0
+      - golang.org/x/net v0.61.0 -> v0.64.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that

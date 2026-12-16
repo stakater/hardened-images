@@ -4,23 +4,28 @@
 # SBOMs + CVE gate -> preflight dry run.
 #
 # With publish=true, two more stages (ADR-002 rev 8):
-#   1. GHCR:    push to ghcr.io/stakater/ubi/<name>, sign, attest. Every image,
-#               with the workflow's own token.
+#   1. GHCR:    push to ghcr.io/stakater/ubi/<name> by digest, sign, attest,
+#               and only then tag (ADR-002 rule 3, rev 17). Every image, with
+#               the workflow's own token.
 #   2. Red Hat: only for an image with a Partner Connect component ID. Red Hat
 #               is asked how the component is distributed, and then either
 #               B. Red Hat lists it, we host it: submit the GHCR image. Needs
 #                  only RH_PYXIS_TOKEN. No login, no push, no copy.
 #               A. Red Hat hosts it: copy the same digest to Red Hat's registry
-#                  with the component's registry key, sign, attest, submit.
+#                  with the component's registry key, sign, attest, tag, submit.
 #               See docs/red-hat-distribution.md.
 #
-# Three jobs:
-#   build      builds, tests and, with publish=true, stages to GHCR. One job on
-#              purpose: the image that was tested is the image that is pushed.
-#   openshift  runs that staged digest on a real OpenShift cluster (story P.2b
+# Four jobs:
+#   build      builds, tests and, with publish=true, pushes to GHCR by digest,
+#              with no tag. One job on purpose: the image that was tested is
+#              the image that is pushed.
+#   release    signs that digest, attaches every attestation, then creates the
+#              release tag. A failed signature leaves no tag; "Re-run failed
+#              jobs" re-runs this job on the same digest (story P.2k).
+#   openshift  runs the tagged release on a real OpenShift cluster (story P.2b
 #              level 2). Only for an image that goes to Red Hat.
 #   redhat     stage 2 above. Does not run unless `openshift` passed.
-# The last two work on the digest `build` pushed, and on nothing else.
+# The last three work on the digest `build` pushed, and on nothing else.
 #
 # Every step is a script or make target, so `make image IMAGE=<name>` runs the
 # build half on a laptop (ADR-007).
@@ -82,8 +87,11 @@ jobs:
       IMAGE_DIR: ${{ inputs.image-dir }}
     # What the later jobs need to know. None of it is secret.
     outputs:
+      stage: ${{ steps.mode.outputs.stage }}
+      started: ${{ steps.start.outputs.at }}
       redhat: ${{ steps.mode.outputs.redhat }}
       ref: ${{ steps.stage.outputs.ref }}
+      digest: ${{ steps.stage.outputs.digest }}
       tag: ${{ steps.release.outputs.tag }}
       component_id: ${{ steps.plan.outputs.component_id }}
       name: ${{ steps.plan.outputs.name }}
@@ -219,9 +227,11 @@ jobs:
         run: make publish-rehearsal IMAGE_DIR="$IMAGE_DIR"
 
       # ------------------------------------------------- stage 1: GHCR
-      # Outward-facing: pushes an image and writes a public signature-log entry.
+      # Outward-facing: pushes an image, by digest. No tag is written here:
+      # the release job tags it once it is signed and attested (ADR-002
+      # rule 3, rev 17).
 
-      - name: Stage to GHCR
+      - name: Push to GHCR by digest (no tag)
         id: stage
         if: ${{ steps.mode.outputs.stage == 'true' }}
         env:
@@ -232,15 +242,15 @@ jobs:
           # Never add to a package that is more open than the image declares
           # (ADR-002 rev 6).
           scripts/assert-visibility.sh "$STAGING" "$VISIBILITY"
-          # A release tag is never overwritten (ADR-002 rule 3).
+          # The release number must still be free (ADR-002 rule 3).
           scripts/assert-tag-free.sh "$STAGING" "$TAG"
-          ref=$(scripts/push-image.sh "localhost/stakater/$(basename "$IMAGE_DIR"):build" "$STAGING" "$TAG")
+          ref=$(scripts/push-image.sh "localhost/stakater/$(basename "$IMAGE_DIR"):build" "$STAGING")
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
 
       # A new package is created with the organisation's default visibility,
       # which a workflow cannot set. If that is more open than the image
-      # declares, fail here, loudly, and do not sign, attest or promote.
+      # declares, fail here, loudly, and do not sign, attest or tag.
       - name: Staged package is not more open than declared
         if: ${{ steps.mode.outputs.stage == 'true' }}
         env:
@@ -248,111 +258,6 @@ jobs:
           VISIBILITY: ${{ steps.plan.outputs.staging_visibility }}
         run: scripts/assert-visibility.sh "$STAGING" "$VISIBILITY"
 
-      - name: Install cosign
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
-
-      - name: Sign and attest the staged image
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        env:
-          REF: ${{ steps.stage.outputs.ref }}
-        run: |
-          evidence=".ctx/$(basename "$IMAGE_DIR")/evidence"
-          scripts/cosign-retry.sh sign --yes "$REF"
-          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
-          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
-          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
-
-      # T.2 step 6: a published release's test run goes into the test history
-      # (branch test-history; publish.yaml's record job pushes it).
-      - name: Record the run
-        id: record
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        env:
-          REF: ${{ steps.stage.outputs.ref }}
-          TAG: ${{ steps.release.outputs.tag }}
-          STARTED: ${{ steps.start.outputs.at }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          RECORD_TRIGGER=publish RECORD_REF="$REF" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" RECORD_COMMIT="$GITHUB_SHA" \
-            RECORD_STARTED="$STARTED" RECORD_RUN="$RUN_ID" \
-            scripts/test-record.sh "$IMAGE_DIR" ".ctx/$(basename "$IMAGE_DIR")/evidence" "$RUNNER_TEMP/records"
-          echo "name=record-$(basename "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
-
-      - name: Keep the record for the record job
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
-        with:
-          name: ${{ steps.record.outputs.name }}
-          path: ${{ runner.temp }}/records
-          retention-days: 7
-
-      - name: Attest build provenance (staged image)
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: stakater/actions/attest@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
-        env:
-          NODE_OPTIONS: --max-http-header-size=32768 # what attest-build-provenance set
-        with:
-          subject-name: ${{ steps.plan.outputs.staging_repository }}
-          subject-digest: ${{ steps.stage.outputs.digest }}
-          push-to-registry: true
-
-      # Tell the team a release is out (story N.1). It runs after signing and
-      # attesting, so only a complete release is announced. A missing webhook
-      # or a failed post is said in the run, and never fails the release.
-      - name: Notify Slack
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          REF: ${{ steps.stage.outputs.ref }}
-          TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          rc=0
-          scripts/notify-slack.sh "$(basename "$IMAGE_DIR")" "$TAG" "$REF" || rc=$?
-          if [ "$rc" = 3 ]; then
-            echo "::notice::Slack was not told: the secret SLACK_WEBHOOK_URL is not set (docs/setup.md)."
-          elif [ "$rc" != 0 ]; then
-            echo "::warning::Slack was not told: the notification failed. The release itself is complete."
-          fi
-
-      - name: Summary (staged)
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        env:
-          REF: ${{ steps.stage.outputs.ref }}
-          TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          {
-            echo "### $IMAGE_DIR pushed to GHCR as \`$TAG\`"
-            echo
-            echo "Pushed, signed and attested: \`$REF\`"
-            echo
-            echo "Not certified by this step. Customer-facing manifests reference Red Hat's registry."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Story A.2: the GHCR release is complete (pushed, signed, attested), so
-      # hand "<name> <digest> <tag>" to publish.yaml's approve job, which opens
-      # the pull request that adds it to approved/images.yaml. An artifact, not
-      # an output: a matrix of calls keeps only one leg's outputs.
-      - name: Note the release for the approved list
-        id: published
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        env:
-          DIGEST: ${{ steps.stage.outputs.digest }}
-          TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          name=$(basename "$IMAGE_DIR")
-          mkdir -p "$RUNNER_TEMP/published"
-          echo "$name $DIGEST $TAG" > "$RUNNER_TEMP/published/$name"
-          echo "name=published-$name" >> "$GITHUB_OUTPUT"
-
-      - name: Keep it for the approve job
-        if: ${{ steps.mode.outputs.stage == 'true' }}
-        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
-        with:
-          name: ${{ steps.published.outputs.name }}
-          path: ${{ runner.temp }}/published
-          retention-days: 7
       # ----------------------------------------------------------- evidence
       - name: Evidence file name
         id: evidence
@@ -372,14 +277,154 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # ------------------------------------------- stage 1: sign, then tag
+  # The digest build pushed is signed and attested, and only then tagged
+  # (ADR-002 rule 3, rev 17; story P.2k). A job of its own so that, when
+  # Sigstore does not answer, "Re-run failed jobs" signs the same digest:
+  # build's outputs and evidence stay from the run that pushed it.
+  release:
+    name: sign and tag on GHCR
+    needs: build
+    if: ${{ needs.build.outputs.stage == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE_DIR: ${{ inputs.image-dir }}
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+
+      # The SBOMs, the test result and the tests' logs the build job made.
+      - name: Evidence from the build
+        uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: ${{ needs.build.outputs.evidence }}
+          path: .ctx
+
+      - name: Log in to GHCR (staging)
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cosign
+        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+
+      # Outward-facing: writes public signature-log entries.
+      - name: Sign and attest the staged digest
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+        run: |
+          evidence=".ctx/$(basename "$IMAGE_DIR")/evidence"
+          scripts/sign-image.sh "$REF" "$evidence"
+
+      - name: Attest build provenance (staged image)
+        uses: stakater/actions/attest@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        env:
+          NODE_OPTIONS: --max-http-header-size=32768 # what attest-build-provenance set
+        with:
+          subject-name: ${{ needs.build.outputs.staging_repository }}
+          subject-digest: ${{ needs.build.outputs.digest }}
+          push-to-registry: true
+
+      # Last: the tag. A free tag is created; a tag that already holds this
+      # digest is a re-run and carries on; a tag holding anything else is
+      # refused (ADR-002 rule 3).
+      - name: Tag the release
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+          STAGING: ${{ needs.build.outputs.staging_repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: scripts/promote-image.sh "$REF" "$STAGING" "$TAG"
+
+      # T.2 step 6: a published release's test run goes into the test history
+      # (branch test-history; publish.yaml's record job pushes it).
+      - name: Record the run
+        id: record
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+          TAG: ${{ needs.build.outputs.tag }}
+          STARTED: ${{ needs.build.outputs.started }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          RECORD_TRIGGER=publish RECORD_REF="$REF" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" RECORD_COMMIT="$GITHUB_SHA" \
+            RECORD_STARTED="$STARTED" RECORD_RUN="$RUN_ID" \
+            scripts/test-record.sh "$IMAGE_DIR" ".ctx/$(basename "$IMAGE_DIR")/evidence" "$RUNNER_TEMP/records"
+          echo "name=record-$(basename "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the record for the record job
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: ${{ runner.temp }}/records
+          retention-days: 7
+
+      # Tell the team a release is out (story N.1). After the tag, so only a
+      # complete release is announced. A missing webhook or a failed post is
+      # said in the run, and never fails the release.
+      - name: Notify Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          REF: ${{ needs.build.outputs.ref }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          rc=0
+          scripts/notify-slack.sh "$(basename "$IMAGE_DIR")" "$TAG" "$REF" || rc=$?
+          if [ "$rc" = 3 ]; then
+            echo "::notice::Slack was not told: the secret SLACK_WEBHOOK_URL is not set (docs/setup.md)."
+          elif [ "$rc" != 0 ]; then
+            echo "::warning::Slack was not told: the notification failed. The release itself is complete."
+          fi
+
+      - name: Summary (staged)
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          {
+            echo "### $IMAGE_DIR pushed to GHCR as \`$TAG\`"
+            echo
+            echo "Pushed by digest, signed, attested, then tagged: \`$REF\`"
+            echo
+            echo "Not certified by this step. Customer-facing manifests reference Red Hat's registry."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Story A.2: the GHCR release is complete (signed, attested, tagged), so
+      # hand "<name> <digest> <tag>" to publish.yaml's approve job, which opens
+      # the pull request that adds it to approved/images.yaml. An artifact, not
+      # an output: a matrix of calls keeps only one leg's outputs.
+      - name: Note the release for the approved list
+        id: published
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          name=$(basename "$IMAGE_DIR")
+          mkdir -p "$RUNNER_TEMP/published"
+          echo "$name $DIGEST $TAG" > "$RUNNER_TEMP/published/$name"
+          echo "name=published-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Keep it for the approve job
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: ${{ steps.published.outputs.name }}
+          path: ${{ runner.temp }}/published
+          retention-days: 7
+
   # ------------------------------------------------- level 2: OpenShift
-  # Runs the staged digest on a real OpenShift cluster, under restricted-v2,
+  # Runs the tagged release, by digest, on a real OpenShift cluster, under restricted-v2,
   # before Red Hat is asked to certify it (story P.2b). The only job on a
   # self-hosted runner: it never builds, pushes or signs, and it holds no
   # publishing credential (ADR-007 rev 3).
   openshift:
     name: on OpenShift
-    needs: build
+    needs: [build, release]
     # Never for a pull request: a self-hosted runner must not run a pull
     # request's code, and images.yaml calls this workflow on pull requests
     # (a called workflow sees its caller's event). tests/run.sh checks this.
@@ -478,14 +523,14 @@ jobs:
           {
             echo "### $IMAGE_DIR passed level 2 on OpenShift $(jq -r '."openshift-version"' "$RUNNER_TEMP/openshift/platform.json")"
             echo
-            echo "Every pod admitted under \`restricted-v2\`; smoke, functional and mutation checks passed; nothing left on the cluster: \`$REF\`"
+            echo "Every pod admitted under \`restricted-v2\`, or the run's own SCC for a declared security profile; smoke, functional and mutation checks passed; nothing left on the cluster: \`$REF\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Not reached unless the image passed on OpenShift: a failed or skipped
   # `openshift` job skips this one.
   redhat:
     name: to Red Hat
-    needs: [build, openshift]
+    needs: [build, release, openshift]
     if: ${{ needs.build.outputs.redhat == 'true' }}
     # This component's registry key, and only it: the environment's secret
     # RH_REGISTRY_KEY, limited to main (story P.2j, ADR-002 rev 15). A
@@ -614,19 +659,18 @@ jobs:
             exit "$rc"
           fi
 
-      - name: Promote the staged digest to Red Hat
+      # Copy by digest, with no tag: what was staged and tested is what gets
+      # certified, and the tag comes last, once it is signed there too
+      # (ADR-002 rule 3, rev 17). A re-run copies the same digest again, a
+      # no-op.
+      - name: Copy the staged digest to Red Hat (no tag)
         id: redhat
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
         env:
           STAGED: ${{ needs.build.outputs.ref }}
           REPOSITORY: ${{ needs.build.outputs.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          # Copy by digest: what was staged and tested is what gets certified.
-          # A free tag is copied to. A tag that already holds this digest is a
-          # re-run of this job after a later step failed: it carries on. A tag
-          # holding anything else is never overwritten (ADR-002 rule 3).
-          ref=$(scripts/promote-image.sh "$STAGED" "$REPOSITORY" "$TAG")
+          ref=$(scripts/copy-image.sh "$STAGED" "$REPOSITORY")
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
 
@@ -636,11 +680,7 @@ jobs:
           REF: ${{ steps.redhat.outputs.ref }}
         run: |
           evidence=".ctx/$(basename "$IMAGE_DIR")/evidence"
-          scripts/cosign-retry.sh sign --yes "$REF"
-          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.image.spdx.json" "$REF"
-          scripts/cosign-retry.sh attest --yes --type spdxjson --predicate "$evidence/sbom.deps.spdx.json" "$REF"
-          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate "$evidence/test-result.json" "$REF"
-          scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
+          scripts/sign-image.sh "$REF" "$evidence" .ctx-openshift/test-result.json
 
       - name: Attest build provenance (Red Hat image)
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
@@ -651,6 +691,17 @@ jobs:
           subject-name: ${{ needs.build.outputs.repository }}
           subject-digest: ${{ steps.redhat.outputs.digest }}
           push-to-registry: true
+
+      # Last: the tag there. A free tag is created; a tag that already holds
+      # this digest is a re-run and carries on; a tag holding anything else is
+      # never overwritten (ADR-002 rule 3).
+      - name: Tag the release at Red Hat
+        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
+        env:
+          REF: ${{ steps.redhat.outputs.ref }}
+          REPOSITORY: ${{ needs.build.outputs.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: scripts/promote-image.sh "$REF" "$REPOSITORY" "$TAG"
 
       - name: Submit to Red Hat for certification
         if: ${{ steps.rhlogin.outputs.ready == 'true' }}
@@ -671,7 +722,7 @@ jobs:
           {
             echo "### $IMAGE_DIR published to Red Hat as \`$TAG\`"
             echo
-            echo "Copied by digest, signed, attested and submitted: \`$REF\`"
+            echo "Copied by digest, signed, attested, tagged and submitted: \`$REF\`"
             echo
             echo "Consumers pin the digest, never the tag."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -42,9 +42,10 @@
 # no lockfile.json yet. It prints those modules, one per line.
 #
 # The first form uses the network: run by
-# .github/workflows/maven-lockfile.yaml, never in a build. The tool is the Central release of MAVEN_LOCKFILE_VERSION (a
-# release on Central cannot be replaced); its tag must still point at
-# MAVEN_LOCKFILE_COMMIT. Maven and the JDK are MAVEN_IMAGE's.
+# .github/workflows/maven-lockfile.yaml, never in a build. The tool is
+# MAVEN_LOCKFILE_IMAGE, our patched maven-lockfile with the JDK and Maven it
+# runs in (tools/maven-lockfile/), under a version Maven Central does not have,
+# so only that build can run.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
@@ -137,12 +138,7 @@ DIR=${1:?usage: maven-lockfile.sh images/<name> <out-dir>}
 OUT=${2:?usage: maven-lockfile.sh images/<name> <out-dir>}
 DIR=${DIR%/}
 [ -f "$DIR/image.yaml" ] || die "missing $DIR/image.yaml"
-if ! [[ "${MAVEN_LOCKFILE_COMMIT:-}" =~ ^[a-f0-9]{40}$ ]] || [ -z "${MAVEN_LOCKFILE_VERSION:-}" ]; then
-  die "tools.env must pin MAVEN_LOCKFILE_VERSION and MAVEN_LOCKFILE_COMMIT (40 hex)"
-fi
-tagged=$(git ls-remote https://github.com/chains-project/maven-lockfile "refs/tags/$MAVEN_LOCKFILE_VERSION" | awk '{ print $1 }')
-[ "$tagged" = "$MAVEN_LOCKFILE_COMMIT" ] ||
-  die "tag $MAVEN_LOCKFILE_VERSION points to '$tagged', not the pinned $MAVEN_LOCKFILE_COMMIT"
+[ -n "${MAVEN_LOCKFILE_IMAGE:-}" ] || die "tools.env must pin MAVEN_LOCKFILE_IMAGE"
 args=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.maven.args // []) | .[]' <"$DIR/image.yaml") ||
   die "could not read $DIR/image.yaml"
 [ -n "$args" ] || die "$DIR/image.yaml has no build.maven.args (the modules and flags of the build)"
@@ -185,12 +181,18 @@ EOF
 
 mvn_args=()
 while IFS= read -r a; do mvn_args+=("$a"); done <<<"$args"
-echo "maven-lockfile: generating for $DIR (maven-lockfile $MAVEN_LOCKFILE_VERSION, ${mvn_args[*]})" >&2
+echo "maven-lockfile: generating for $DIR ($MAVEN_LOCKFILE_IMAGE, ${mvn_args[*]})" >&2
+# The patched plugin is in the image's own local repository; Maven needs it
+# writable. There is one -stakater- version in it.
+# shellcheck disable=SC2016 # expanded inside the container
+run_tool='cp -r /opt/maven-lockfile/repository /tmp/m2 &&
+  v=$(cd /tmp/m2/io/github/chains-project/maven-lockfile && ls -d *-stakater-*) &&
+  exec mvn -B -ntp -s /settings.xml -Dmaven.repo.local=/tmp/m2 \
+    "io.github.chains-project:maven-lockfile:$v:generate" \
+    -Dreduced=false -DincludeMavenPlugins=true -DchecksumAlgorithm=SHA-256 "$@"'
 "$ENGINE" run --rm --platform linux/amd64 -u 0 -w /src \
   -v "$WORK/src:/src" -v "$WORK/settings.xml:/settings.xml:ro" \
-  "$MAVEN_IMAGE" mvn -B -ntp -s /settings.xml -Dmaven.repo.local=/tmp/m2 \
-  "io.github.chains-project:maven-lockfile:${MAVEN_LOCKFILE_VERSION#v}:generate" \
-  -Dreduced=false -DincludeMavenPlugins=true -DchecksumAlgorithm=SHA-256 "${mvn_args[@]}" >&2 ||
+  "$MAVEN_LOCKFILE_IMAGE" sh -c "$run_tool" sh "${mvn_args[@]}" >&2 ||
   die "maven-lockfile failed"
 gen_seconds=$((SECONDS - start))
 
@@ -203,8 +205,7 @@ reactor "$OUT/lockfiles"
 urls=$(cd "$OUT/lockfiles" && find . -name lockfile.json -exec jq -r '.. | objects | .resolved? // empty' {} + | sort -u)
 {
   echo "image: $DIR"
-  echo "maven-lockfile: $MAVEN_LOCKFILE_VERSION ($MAVEN_LOCKFILE_COMMIT)"
-  echo "maven image: $MAVEN_IMAGE"
+  echo "maven-lockfile: $MAVEN_LOCKFILE_IMAGE"
   echo "arguments: ${mvn_args[*]}"
   echo "generation seconds: $gen_seconds"
   echo "lockfiles: $(printf '%s\n' "$locks" | wc -l | tr -d ' ')"
@@ -219,10 +220,10 @@ check "$OUT/lockfiles"
 
 # One file, the same bytes for the same lockfiles: sorted, no owners, no times.
 commit=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.upstream.commit' <"$DIR/image.yaml")
-jq -n --arg image "$(basename "$DIR")" --arg commit "$commit" --arg tool "$MAVEN_LOCKFILE_VERSION" \
-  --arg tool_commit "$MAVEN_LOCKFILE_COMMIT" --arg maven "$MAVEN_IMAGE" --arg args "${mvn_args[*]}" \
+jq -n --arg image "$(basename "$DIR")" --arg commit "$commit" --arg tool "$MAVEN_LOCKFILE_IMAGE" \
+  --arg args "${mvn_args[*]}" \
   --arg run "${RUN_URL:-local}" '{ image: $image, upstreamCommit: $commit, generator: "scripts/maven-lockfile.sh",
-    mavenLockfile: { version: $tool, commit: $tool_commit }, mavenImage: $maven, arguments: $args, run: $run }' \
+    mavenLockfile: $tool, arguments: $args, run: $run }' \
   >"$OUT/lockfiles/PROVENANCE.json"
 pack "$OUT/lockfiles" "$OUT/lockfiles.tar.gz"
 

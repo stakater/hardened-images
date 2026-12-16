@@ -86,10 +86,10 @@ printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1
 expect_fail "tool pins: a tool pinned by tag with a short commit fails" "40 hex" tools_env_shape "$TMP/tools-short.env"
 printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1.0.0\n' >"$TMP/tools-nocommit.env"
 expect_fail "tool pins: a tool pinned by tag alone fails" "without its NAME_COMMIT" tools_env_shape "$TMP/tools-nocommit.env"
-# The Maven lockfile generator (story L.3): pinned like the RPM one, and its
+# The Maven lockfile generator (story L.3): its
 # check refuses a lockfile Hermeto could not fetch (an empty URL or checksum).
-expect_pass "tool pins: the Maven lockfile generator is pinned in tools.env (JDK image by digest, tool by tag and commit)" \
-  grep -qE '^MAVEN_LOCKFILE_COMMIT=[a-f0-9]{40}$' tools.env
+expect_pass "tool pins: the Maven lockfile generator is our patched build, pinned by digest in tools.env" \
+  grep -qE '^MAVEN_LOCKFILE_IMAGE=ghcr\.io/stakater/tools/maven-lockfile:[^@]+@sha256:[a-f0-9]{64}$' tools.env
 ml_fixture() { # <dir> <resolved> <checksum>
   mkdir -p "$1/mod"
   printf '{"metaData":{"config":{"checksumAlgorithm":"SHA-256","checksumMode":"remote"}},"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
@@ -416,7 +416,7 @@ publish_inherits() { grep -qE '^    secrets: inherit( #.*)?$' .github/workflows/
 expect_pass "publish: the pipeline is called with secrets: inherit, so the environment's key reaches the Red Hat job" publish_inherits
 no_key_fails() {
   local step
-  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Promote the staged digest/ { exit } on' .github/workflows/build-certify.yaml)
+  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Copy the staged digest to Red Hat/ { exit } on' .github/workflows/build-certify.yaml)
   grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step"
 }
 expect_pass "build-certify: a component with an ID and no registry key fails the Red Hat job, it does not skip" no_key_fails
@@ -453,6 +453,15 @@ dir=$(admitted exc-pseudo-other-commit v0.0.0-20261130120000-ffffffffffff "${EXC
 expect_fail "check-image: a pseudo-version that names another commit fails rule 28" "rule 28:.*ffffffffffff.*0123456789ab" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-pseudo-bad-date v0.0.0-20261340120000-0123456789ab "${EXC}    review: 2027-05-30\n")
 expect_fail "check-image: a pseudo-version whose timestamp is not a time fails rule 28" "rule 28:.*timestamp" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# Upstream's own build version, v<major>.<minor>.<commits>-g<short commit>
+# (ADR-002 rev 18): accepted like a pseudo-version, with the same exception.
+BUILDV=v0.1.42-g0123456
+dir=$(admitted exc-buildv-ok "$BUILDV" "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged upstream named by its own build version, with an exception, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-buildv-none "$BUILDV" '')
+expect_fail "check-image: an upstream build version with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-buildv-other v0.1.42-gfffffff "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: an upstream build version that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-no-reason "$PSEUDO" '    owner: Example Owner\n    decided: 2026-11-30\n    review: 2027-05-30\n')
 expect_fail "check-image: an exception without a reason fails rule 28" "rule 28:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-no-owner "$PSEUDO" '    reason: needed\n    decided: 2026-11-30\n    review: 2027-05-30\n')
@@ -618,6 +627,134 @@ expect_fail "check-image: a lock that does not record its base fails rule 27" "r
 dir=$(rpm_image rpm-hardened-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#'
 expect_fail "check-image: a lock on a base that is not UBI fails rule 27" "rule 27:.*UBI" scripts/check-image.sh "$dir"
 
+# rule 31 (story G.1, ADR-010 revision 5): an image that cannot run under
+# restricted pod security declares the profile it is tested under: root, the
+# capabilities it names, the reason and the owner's date; nothing wider.
+profile_image() { # <case> <profile as JSON> [no-deploy]
+  local dir
+  dir=$(mutate "$1" image.yaml "s|^test:|test:\\
+  securityProfile: $2|")
+  if [ -z "${3:-}" ]; then
+    mkdir -p "$dir/smoke" && printf '#!/bin/sh\n' >"$dir/smoke/deploy.sh" && chmod +x "$dir/smoke/deploy.sh"
+  fi
+  echo "$dir"
+}
+PROFILE_OK='{"runAsUser": 0, "capabilities": ["CHOWN", "DAC_READ_SEARCH"], "reason": "opens files by handle", "decided": "2026-12-15"}'
+dir=$(profile_image profile-good "$PROFILE_OK")
+expect_pass "check-image: a declared security profile passes rule 31" scripts/check-image.sh "$dir"
+while IFS='~' read -r name profile pattern; do
+  [ -n "$name" ] || continue
+  dir=$(profile_image "profile-$name" "$profile")
+  expect_fail "check-image: a security profile $name fails rule 31" "rule 31:.*$pattern" scripts/check-image.sh "$dir"
+done <<'CASES'
+without-a-reason~{"runAsUser": 0, "capabilities": ["CHOWN"], "decided": "2026-12-15"}~reason
+without-the-date-decided~{"runAsUser": 0, "capabilities": ["CHOWN"], "reason": "r"}~decided
+with-SYS_ADMIN~{"runAsUser": 0, "capabilities": ["CHOWN", "SYS_ADMIN"], "reason": "r", "decided": "2026-12-15"}~SYS_ADMIN
+with-every-capability~{"runAsUser": 0, "capabilities": ["ALL"], "reason": "r", "decided": "2026-12-15"}~ALL
+with-no-capability~{"runAsUser": 0, "capabilities": [], "reason": "r", "decided": "2026-12-15"}~capabilities
+that-is-privileged~{"runAsUser": 0, "capabilities": ["CHOWN"], "privileged": true, "reason": "r", "decided": "2026-12-15"}~privileged
+for-another-user-than-root~{"runAsUser": 1000, "capabilities": ["CHOWN"], "reason": "r", "decided": "2026-12-15"}~runAsUser
+CASES
+dir=$(profile_image profile-no-deploy "$PROFILE_OK" no-deploy)
+expect_fail "check-image: a security profile without smoke/deploy.sh fails rule 31" "rule 31:.*deploy.sh" scripts/check-image.sh "$dir"
+
+# rule 32: a consumer is a product under the one name the catalogue site
+# knows; "sco" next to "stakater-cloud-orchestrator" was shown as a second
+# product (owner, 2026-12-15).
+dir=$(mutate consumer-known image.yaml 's/^consumers: \[\]/consumers: [stakater-cloud-orchestrator, multi-tenant-operator]/')
+expect_pass "check-image: known products as consumers pass rule 32" scripts/check-image.sh "$dir"
+dir=$(mutate consumer-unknown image.yaml 's/^consumers: \[\]/consumers: [sco]/')
+expect_fail "check-image: a consumer under another name fails rule 32" "rule 32:.*sco" scripts/check-image.sh "$dir"
+consumers_on_site() { # every name rule 32 allows is one the site has a label for
+  local c
+  grep -q '^CONSUMERS="[a-z]' scripts/check-image.sh || return 1
+  while read -r c; do
+    grep -q "\"$c\":" site/app.js || { echo "$c has no label in site/app.js"; return 1; }
+  done < <(sed -n 's/^CONSUMERS="\(.*\)"$/\1/p' scripts/check-image.sh | tr ' ' '\n')
+}
+expect_pass "site: every consumer rule 32 allows has a label" consumers_on_site
+
+# rule 30 (story G.1, ADR-003 revision 14 (a)): a source used for the headers
+# of a UBI library (headersFor: <package>) is at the version the lock installs,
+# so the program is compiled against the headers of the library it runs with.
+headers_image() { # <case> <version> [package, default jq]
+  local dir
+  dir=$(rpm_image "$1")
+  awk -v v="$2" -v p="${3:-jq}" '{ print } /^  prefetch:/ {
+    print "  extraSources:"; print "    - path: _sources/jq"
+    print "      repo: https://github.com/jqlang/jq"
+    print "      commit: 0123456789abcdef0123456789abcdef01234567"
+    print "      version: " v; print "      headersFor: " p }' "$dir/image.yaml" >"$dir/image.yaml.new" &&
+    mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(headers_image headers-good jq-1.6)
+expect_pass "check-image: headers at the locked package's version pass rule 30" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-newer jq-1.7.1)
+expect_fail "check-image: headers at another version than the locked package fail rule 30" "rule 30:.*1\.6" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-unlocked v1.0 libfoo)
+expect_fail "check-image: headers for a package the lock does not install fail rule 30" "rule 30:.*libfoo" scripts/check-image.sh "$dir"
+# A package the base already has is not in the lock: the build checks it.
+dir=$(headers_image headers-in-base v2.4.0 libacl) && printf "RUN [ \"\$(rpm -q --qf '%%{VERSION}' libacl)\" = 2.4.0 ]\n" >>"$dir/Containerfile"
+expect_pass "check-image: headers of a package the base has pass rule 30 when the build checks its version" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-in-base-other v2.4.0 libacl) && printf "RUN [ \"\$(rpm -q --qf '%%{VERSION}' libacl)\" = 2.3.1 ]\n" >>"$dir/Containerfile"
+expect_fail "check-image: headers of a package the base has fail rule 30 when the build checks another version" "rule 30:.*libacl" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-epoch jq-1.6) && rpm_sed "$dir/rpms.lock.yaml" 's#evr: 1.6-21.el9_9#evr: 1:1.6-21.el9_9#'
+expect_pass "check-image: a locked package's epoch is not part of its version for rule 30" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-no-lock jq-1.6) && rm "$dir/rpms.lock.yaml" "$dir/rpms.in.yaml" &&
+  rpm_sed "$dir/Containerfile" '/microdnf install/d'
+expect_fail "check-image: headers with no rpms.lock.yaml fail rule 30" "rule 30:.*rpms.lock.yaml" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-untagged jq-1.6) && rpm_sed "$dir/image.yaml" 's#      version: jq-1.6#      untagged: no tag#'
+expect_fail "check-image: headers from an untagged source fail rule 30" "rule 30:.*version" scripts/check-image.sh "$dir"
+
+# rule 29 (story D.2, ADR-003 decision 16): a build tool that no typed
+# fetcher, no UBI repository and no git source can supply (PostgreSQL's Bison
+# and Flex) comes from its signed release tarball: declared in
+# build.buildTools, fetched by Hermeto's generic fetcher from
+# artifacts.lock.yaml (sha256), its signature checked in the build with gpgv
+# against a committed key, in a stage the shipped image copies nothing from.
+gen_image() { # <case-name>: the good fixture with one such build tool
+  local dir
+  # shellcheck disable=SC2016 # the Containerfile's own ${...}, not the shell's
+  dir=$(mutate "$1" Containerfile 's#^FROM docker.io/library/golang:#FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS tools\
+COPY hermeto-output/deps/generic/ /tmp/generic/\
+COPY keys/ /tmp/keys/\
+RUN gpg --dearmor </tmp/keys/tool.asc >/tmp/keys.gpg \&\& gpgv --keyring /tmp/keys.gpg /tmp/generic/tool-1.0.tar.gz.sig /tmp/generic/tool-1.0.tar.gz \&\& mkdir /opt/tools\
+\
+FROM docker.io/library/golang:#')
+  sed -i.bak -e '/^  prefetch: /r '"$FIX/generic/build-tools.yaml" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  cp "$FIX/generic/artifacts.lock.yaml" "$dir/" && cp -R "$FIX/generic/keys" "$dir/"
+  echo "$dir"
+}
+gen_sed() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; } # <file> <sed expression>
+dir=$(gen_image gen-good)
+expect_pass "check-image: a declared build tool from its signed tarball, checked with gpgv in a stage nothing is shipped from, passes rule 29" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-undeclared) && gen_sed "$dir/image.yaml" '/^  buildTools:/,/^      reason:/d'
+expect_fail "check-image: artifacts.lock.yaml without build.buildTools fails rule 29" "rule 29:.*buildTools" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-extra) && printf '  - download_url: https://example.org/other.tar.gz\n    checksum: sha256:%s\n    filename: other.tar.gz\n' "$(printf '0%.0s' $(seq 64))" >>"$dir/artifacts.lock.yaml"
+expect_fail "check-image: a generic artifact that is not a declared build tool or its signature fails rule 29" "rule 29:.*other.tar.gz" scripts/check-image.sh "$dir"
+# shellcheck disable=SC2016 # a sed address, not a shell expression
+dir=$(gen_image gen-no-sig) && gen_sed "$dir/artifacts.lock.yaml" '/tool-1.0.tar.gz.sig$/,$d'
+expect_fail "check-image: a build tool without its signature in the lock fails rule 29" "rule 29:.*tool-1.0.tar.gz.sig" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-md5) && gen_sed "$dir/artifacts.lock.yaml" 's#checksum: sha256:0123[a-f0-9]*#checksum: md5:0123456789abcdef0123456789abcdef#'
+expect_fail "check-image: a generic artifact without a sha256 checksum fails rule 29" "rule 29:.*sha256" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-http) && gen_sed "$dir/artifacts.lock.yaml" 's#https://example.org/tool/tool-1.0.tar.gz$#http://example.org/tool/tool-1.0.tar.gz#'
+expect_fail "check-image: a generic artifact not fetched over https fails rule 29" "rule 29:.*https" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-key) && rm -r "$dir/keys"
+expect_fail "check-image: a build tool whose key is not committed fails rule 29" "rule 29:.*keys/tool.asc" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-fingerprint) && gen_sed "$dir/image.yaml" '/fingerprint:/d'
+expect_fail "check-image: a build tool without its key's fingerprint fails rule 29" "rule 29:.*fingerprint" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-reason) && gen_sed "$dir/image.yaml" '/      reason:/d'
+expect_fail "check-image: a build tool without a reason fails rule 29" "rule 29:.*reason" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-no-gpgv) && gen_sed "$dir/Containerfile" 's#gpgv --keyring /tmp/keys.gpg /tmp/generic/tool-1.0.tar.gz.sig /tmp/generic/tool-1.0.tar.gz#true#'
+expect_fail "check-image: a build tool whose signature the build does not check fails rule 29" "rule 29:.*gpgv" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-shipped) && gen_sed "$dir/Containerfile" 's#^COPY --from=build /out /out#COPY --from=tools /opt/tools /opt/tools#'
+expect_fail "check-image: the shipped image copying from the stage that unpacks a build tool fails rule 29" "rule 29:.*ship" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-runtime-generic) && printf 'COPY hermeto-output/deps/generic/ /opt/\n' >>"$dir/Containerfile"
+expect_fail "check-image: the shipped stage reading the generic artifacts fails rule 29" "rule 29:.*ship" scripts/check-image.sh "$dir"
+dir=$(gen_image gen-tools-no-lock) && rm "$dir/artifacts.lock.yaml"
+expect_fail "check-image: build.buildTools without artifacts.lock.yaml fails rule 29" "rule 29:.*artifacts.lock.yaml" scripts/check-image.sh "$dir"
+
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
 PKG="$TMP/pkg" && mkdir -p "$PKG"
@@ -649,6 +786,7 @@ expect_fail "check-package: an unknown type fails" "provider or function" script
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
 expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
+expect_pass "check-tool: tools/maven-lockfile passes" scripts/check-tool.sh tools/maven-lockfile
 
 # mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
 mutate_tool() {
@@ -790,6 +928,14 @@ expect_fail "fetch-source: tag pointing at another commit fails" "tag v1.0.0 .* 
   scripts/fetch-source.sh "$d" "$TMP/fs/moved/src"
 d=$(fs_image no-tag v9.9.9 "$SHA1")
 expect_fail "fetch-source: unknown tag fails" "tag v9.9.9 not found" scripts/fetch-source.sh "$d" "$TMP/fs/no-tag/src"
+# upstream.tag (story D.2): a tag that is not the version (PostgreSQL's
+# REL_18_7 for 18.7) is checked instead of the version.
+d=$(fs_image tag-differs 1.0 "$SHA1") && printf '  tag: v1.0.0\n' >>"$d/image.yaml"
+expect_pass "fetch-source: upstream.tag, when set, is the tag that must point at the pinned commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/tag-differs/src"
+d=$(fs_image tag-differs-moved 1.1 "$SHA2") && printf '  tag: v1.0.0\n' >>"$d/image.yaml"
+expect_fail "fetch-source: upstream.tag pointing at another commit fails" "tag v1.0.0 .* not .*$SHA2" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/tag-differs-moved/src"
 d=$(fs_image no-commit v1.0.0 ffffffffffffffffffffffffffffffffffffffff)
 expect_fail "fetch-source: unknown commit fails" "" scripts/fetch-source.sh "$d" "$TMP/fs/no-commit/src"
 d=$(fs_image exists v1.0.0 "$SHA1")
@@ -951,6 +1097,18 @@ expect_fail "fetch-source: a pseudo-version whose time is not the commit's fails
 d=$(fs_image pseudo-other "$(pseudo "$SHA1")" "$SHA2")
 expect_fail "fetch-source: a pseudo-version that names another commit fails" "names commit" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-other/src"
+# Upstream's own build version: v<major>.<minor>.<commits since the root>-g<short
+# commit>, the formula of upstream's Makefile; the count and hash are checked.
+buildv() { printf 'v0.1.%s-g%s' "$(( $(git -C "$UP" rev-list --count "$1") - 1 ))" "$(printf '%s' "$1" | cut -c1-7)"; }
+d=$(fs_image buildv-ok "$(buildv "$SHA2")" "$SHA2")
+expect_pass "fetch-source: an untagged upstream is fetched from its own build version" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/buildv-ok/src' && [ \"\$(git -C '$TMP/fs/buildv-ok/src' rev-parse HEAD)\" = '$SHA2' ]"
+d=$(fs_image buildv-count "v0.1.999-g$(printf '%s' "$SHA2" | cut -c1-7)" "$SHA2")
+expect_fail "fetch-source: a build version with the wrong commit count fails" "commit count" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/buildv-count/src"
+d=$(fs_image buildv-other "$(buildv "$SHA1")" "$SHA2")
+expect_fail "fetch-source: a build version that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/buildv-other/src"
 d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
 expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"
@@ -1083,6 +1241,28 @@ expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env
     [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
 expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
 
+# prefetch.sh with artifacts.lock.yaml (story D.2, ADR-003 decision 16): the
+# lock goes into the source as .hermeto-generic/, and Hermeto runs with a
+# generic entry for it, even when build.prefetch is '[]'.
+PG="$TMP/prefetch-generic"
+mkdir -p "$PG/bin" "$PG/ctx/src" "$PG/img"
+git -C "$PG/ctx/src" init -q
+printf 'build:\n  prefetch: "[]"\n' >"$PG/img/image.yaml"
+cp "$FIX/generic/artifacts.lock.yaml" "$PG/img/"
+cat >"$PG/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$PF_LOG"
+case "$*" in
+  *fetch-deps*) mkdir -p "$PF_CTX/hermeto-output" && echo '{"spdxVersion":"SPDX-2.3"}' >"$PF_CTX/hermeto-output/bom.json" ;;
+  *.build.prefetch*) printf '[]\n' ;;
+esac
+STUB
+chmod +x "$PG/bin/engine"
+expect_pass "prefetch: artifacts.lock.yaml is placed in the source and fetched with Hermeto's generic fetcher" \
+  bash -c "PF_LOG='$PG/log' PF_CTX='$PG/ctx' ENGINE='$PG/bin/engine' scripts/prefetch.sh '$PG/img' '$PG/ctx' &&
+    cmp -s '$PG/img/artifacts.lock.yaml' '$PG/ctx/src/.hermeto-generic/artifacts.lock.yaml' &&
+    grep 'fetch-deps' '$PG/log' | grep -qF '{\"type\":\"generic\",\"path\":\".hermeto-generic\"}'"
+
 # rule 20: the shape of build.extraSources, and rule 12's one exception: a
 # deviation that only adds a lockfile fixes no vulnerability.
 extra_yaml() { # <case> <commit> <last line>
@@ -1131,6 +1311,26 @@ dir=$(sub_yaml sub-rule-unknown _sources/other _sources/other/zlib)
 expect_fail "check-image: submoduleOf naming no earlier entry fails rule 20" "rule 20:.*submoduleOf" scripts/check-image.sh "$dir"
 dir=$(sub_yaml sub-rule-outside _sources/engine _sources/zlib)
 expect_fail "check-image: a submodule outside its parent fails rule 20" "rule 20:.*inside" scripts/check-image.sh "$dir"
+# Story G.1, ADR-003 revision 14 (b): git:// only for a host that serves no
+# https, and only with the reason, as noHttps. The commit is the pin either way.
+transport_yaml() { # <case> <repo> [noHttps reason]
+  local dir
+  dir=$(extra_yaml "$1" 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
+  sed -i.bak -e "s#repo: https://github.com/example/engine#repo: $2#" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  if [ -n "${3:-}" ]; then
+    awk -v r="$3" '{ print } /^      untagged: no tag$/ { print "      noHttps: " r }' "$dir/image.yaml" >"$dir/image.yaml.new" &&
+      mv "$dir/image.yaml.new" "$dir/image.yaml"
+  fi
+  echo "$dir"
+}
+dir=$(transport_yaml git-no-reason git://git.example.org/engine.git)
+expect_fail "check-image: a git:// source without noHttps fails rule 20" "rule 20:.*noHttps" scripts/check-image.sh "$dir"
+dir=$(transport_yaml git-reason git://git.example.org/engine.git 'the host serves git:// only; https returns 403')
+expect_pass "check-image: a git:// source with noHttps passes rule 20" scripts/check-image.sh "$dir"
+dir=$(transport_yaml http-reason http://git.example.org/engine.git 'the host serves no https')
+expect_fail "check-image: an http:// source fails rule 20, even with noHttps" "rule 20:.*https://" scripts/check-image.sh "$dir"
+dir=$(transport_yaml https-reason https://github.com/example/engine 'no reason to be here')
+expect_fail "check-image: noHttps on an https:// source fails rule 20" "rule 20:.*noHttps" scripts/check-image.sh "$dir"
 
 # Story L.2, ADR-008 rev 4: a compiled-in source names the purl and CPE the
 # vulnerability databases know it by, at the version the entry pins. A stale
@@ -2081,7 +2281,7 @@ site_deploys_queue() {
 }
 expect_pass "workflows: the site's deploys on main queue, only pull-request runs cancel each other" site_deploys_queue
 redhat_waits_for_openshift() {
-  grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, openshift\]'
+  grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, release, openshift\]'
 }
 expect_pass "workflows: the redhat job needs the openshift job, so a failed smoke test stops promotion" redhat_waits_for_openshift
 expect_fail "list-tags: success with output that is not a list of tags is an error" "could not list tags" \
@@ -2282,13 +2482,216 @@ expect_pass "promote-image: an existing tag whose digest cannot be read is refus
   promote_refuses 'could not read the digest' 'v1.2.3-1' 'connection refused' STUB_DIGEST_RC=1
 expect_pass "promote-image: an existing tag whose digest is not a digest is refused" \
   promote_refuses 'Refusing to overwrite' 'v1.2.3-1' ''
-promote_in_workflow() { # the Red Hat stage promotes through the script, and nothing else copies
-  local f=.github/workflows/build-certify.yaml
-  # shellcheck disable=SC2016 # literal text of the workflow
-  grep -q 'scripts/promote-image.sh "$STAGED" "$REPOSITORY" "$TAG"' "$f" &&
-    ! grep -n 'copy-image.sh' "$f"
+# job_block <workflow> <job>: the text of one job of a workflow.
+job_block() { awk -v j="  $2:" '$0 == j { on = 1; next } on && /^  [a-z]/ { exit } on' "$1"; }
+# in_order <text> <fixed string>...: each string is in the text, on a later
+# line than the one before it.
+in_order() {
+  local text=$1 at=0 n
+  shift
+  local s
+  for s in "$@"; do
+    n=$(grep -nF -- "$s" <<<"$text" | head -n1 | cut -d: -f1)
+    [ -n "$n" ] && [ "$n" -gt "$at" ] || {
+      echo "not found after line $at: $s"
+      return 1
+    }
+    at=$n
+  done
 }
-expect_pass "workflows: the Red Hat stage promotes with promote-image.sh" promote_in_workflow
+# shellcheck disable=SC2016 # literal text of the workflows
+copy_by_digest_in_workflow() { # the Red Hat stage copies by digest, signs, attests, and only then tags and submits
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml redhat)
+  in_order "$job" 'scripts/copy-image.sh "$STAGED" "$REPOSITORY")' 'scripts/sign-image.sh "$REF"' \
+    'stakater/actions/attest@' 'scripts/promote-image.sh "$REF" "$REPOSITORY" "$TAG"' 'scripts/preflight-submit.sh "$REPOSITORY:$TAG"'
+}
+expect_pass "workflows: the Red Hat stage copies by digest, signs and attests, then tags, then submits (ADR-002 rev 17)" copy_by_digest_in_workflow
+
+# ------------------------------------------------ no tag before the signature
+# ADR-002 rev 17 (story P.2k): publish run 48767719087 (2026-12-11) pushed
+# release tags, then Sigstore did not answer, and the tags stayed on unsigned
+# images for good. Now: push by digest in build, sign and attest in release,
+# tag last; nothing after needs less than the tag.
+# shellcheck disable=SC2016 # literal text of the workflows
+build_pushes_by_digest() {
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml build)
+  grep -qF 'ref=$(scripts/push-image.sh "localhost/stakater/$(basename "$IMAGE_DIR"):build" "$STAGING")' <<<"$job" &&
+    in_order "$job" 'scripts/assert-tag-free.sh "$STAGING" "$TAG"' 'scripts/push-image.sh' &&
+    ! grep -nE 'cosign|sign-image|promote-image|copy-image|stakater/actions/attest@' <<<"$job"
+}
+expect_pass "build-certify: the build job pushes by digest with no tag, and signs and tags nothing" build_pushes_by_digest
+# shellcheck disable=SC2016 # literal text of the workflows
+release_tags_last() {
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml release)
+  grep -qx '    needs: build' <<<"$job" &&
+    in_order "$job" 'scripts/sign-image.sh "$REF" "$evidence"' 'stakater/actions/attest@' \
+      'scripts/promote-image.sh "$REF" "$STAGING" "$TAG"' 'scripts/test-record.sh' 'scripts/notify-slack.sh' 'published/$name'
+}
+expect_pass "build-certify: the release job signs and attests, then tags, then announces" release_tags_last
+later_jobs_need_the_tag() {
+  local f=.github/workflows/build-certify.yaml
+  # Captured first: under pipefail, grep -q exits at its match and awk then
+  # dies of SIGPIPE, which failed this case at random (SA-10320).
+  local os rh
+  os=$(job_block "$f" openshift) && rh=$(job_block "$f" redhat) &&
+    grep -qx '    needs: \[build, release\]' <<<"$os" &&
+    grep -qx '    needs: \[build, release, openshift\]' <<<"$rh"
+}
+expect_pass "build-certify: the OpenShift run and Red Hat need the tagged release" later_jobs_need_the_tag
+# SA-10320: a job block longer than a pipe's buffer, matched near its top, must
+# still pass: piping it into grep -q killed awk with SIGPIPE under pipefail.
+jb_big() {
+  local d f
+  d=$(mktemp -d) && f="$d/w.yaml"
+  { echo "jobs:"; echo "  openshift:"; echo "    needs: [build, release]"
+    for i in $(seq 1 20000); do echo "      - run: echo line $i padding padding"; done
+    echo "  redhat:"; echo "    needs: [build, release, openshift]"; } >"$f"
+  local os rh
+  os=$(job_block "$f" openshift) && rh=$(job_block "$f" redhat) &&
+    grep -qx '    needs: \[build, release\]' <<<"$os" &&
+    grep -qx '    needs: \[build, release, openshift\]' <<<"$rh"
+}
+expect_pass "build-certify: a long job block is matched without SIGPIPE (SA-10320)" jb_big
+# shellcheck disable=SC2016 # literal text of the workflows
+tools_tags_last() {
+  local job
+  job=$(job_block .github/workflows/tools.yaml publish)
+  in_order "$job" 'scripts/assert-tag-free.sh "$REPO" "$tag"' 'ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO")' \
+    'scripts/cosign-retry.sh sign --yes "$REF"' 'scripts/promote-image.sh "$REF" "$REPO" "$TAG"'
+}
+expect_pass "tools: the patched Hermeto is pushed by digest, signed, then tagged" tools_tags_last
+# Two publishes of one image must not both take release N: the first one's tag
+# now comes in a later job than its build, so one image's whole call queues.
+# shellcheck disable=SC2016 # literal text of the workflow
+publish_one_at_a_time() {
+  job_block .github/workflows/publish.yaml publish | grep -A3 '^    concurrency:$' >"$TMP/pub-conc"
+  grep -qF 'group: publish-call-${{ matrix.dir }}' "$TMP/pub-conc" &&
+    grep -qx '      cancel-in-progress: false' "$TMP/pub-conc" && grep -qx '      queue: max' "$TMP/pub-conc"
+}
+expect_pass "publish: one image's publishes run one at a time, queued" publish_one_at_a_time
+# The call's group must not be the build job's own group: a job that waits
+# for its caller's group waits for itself, and GitHub fails it at once, with
+# no runner and no log (every publish from 2026-12-14 to 2026-12-15).
+# shellcheck disable=SC2016 # literal text of the workflows
+publish_groups_differ() {
+  local call build
+  call=$(job_block .github/workflows/publish.yaml publish | sed -n 's/^      group: //p' | head -n 1)
+  build=$(sed -n 's/^      group: //p' .github/workflows/build-certify.yaml | head -n 1)
+  [ -n "$call" ] && [ -n "$build" ] || return 1
+  # The build job's group as it is when publishing: inputs.publish is true.
+  build=${build/\$\{\{ inputs.publish \&\& \'publish\' || github.ref \}\}/publish}
+  build=${build/\$\{\{ inputs.image-dir \}\}/\$\{\{ matrix.dir \}\}}
+  [ "$call" != "$build" ] || { echo "publish.yaml's group '$call' is build-certify's group when publishing"; return 1; }
+}
+expect_pass "publish: the call's concurrency group is not its build job's group (no deadlock)" publish_groups_differ
+
+# push-image.sh: saves the image, reads its digest from the archive and
+# pushes by that digest with crane. The engine never tags or pushes.
+PUSH_ENGINE="$TMP/push-engine"
+cat >"$PUSH_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$1" in
+  save) [ "${STUB_SAVE_RC:-0}" = 0 ] && : >"$3"; exit "${STUB_SAVE_RC:-0}" ;;
+  tag | push) exit 0 ;;
+esac
+# crane runs as a non-root user (65532): the mounted archive must be readable
+# by others, or crane cannot open it (images run 49151479629, 2026-12-13).
+for a in "$@"; do
+  case "$a" in *:/work:ro)
+    d=${a%:/work:ro}
+    find "$d" -maxdepth 0 -perm -005 | grep -q . && find "$d/image.tar" -perm -004 | grep -q . || {
+      echo "crane (non-root) cannot read $d" >&2
+      exit 1
+    }
+    ;;
+  esac
+done
+case " $* " in
+  *" digest --tarball "*) printf '%s\n' "$STUB_DIGEST" ;;
+  *" push "*) exit "${STUB_PUSH_RC:-0}" ;;
+esac
+STUB
+chmod +x "$PUSH_ENGINE"
+# shellcheck disable=SC2120 # callers pass VAR=value or nothing
+push_image() { # [VAR=value...]
+  rm -f "$TMP/push.log"
+  env STUB_DIGEST="$D1" STUB_LOG="$TMP/push.log" ENGINE="$PUSH_ENGINE" REGISTRY_AUTH_FILE=/nonexistent "$@" \
+    scripts/push-image.sh localhost/stakater/x:build dst.example/repo
+}
+push_by_digest() {
+  local out
+  # shellcheck disable=SC2119 # no VAR=value here
+  out=$(push_image 2>/dev/null) || return 1
+  if [ "$out" != "dst.example/repo@$D1" ] || ! grep -qE " push /work/image.tar dst.example/repo@$D1\$" "$TMP/push.log" ||
+    grep -nE '^(tag|push) ' "$TMP/push.log"; then
+    echo "printed '$out'; calls:"
+    cat "$TMP/push.log"
+    return 1
+  fi
+}
+expect_pass "push-image: pushes by the archive's digest with crane (which can read it), prints it, and the engine tags nothing" push_by_digest
+expect_fail "push-image: a failed save fails" "" push_image STUB_SAVE_RC=1
+expect_fail "push-image: an answer that is not a digest fails, and nothing is pushed" "digest" push_image STUB_DIGEST=oops
+expect_fail "push-image: a failed push fails" "" push_image STUB_PUSH_RC=1
+expect_fail "push-image: a tag argument is refused" "usage" \
+  env ENGINE="$PUSH_ENGINE" STUB_LOG=/dev/null scripts/push-image.sh localhost/stakater/x:build dst.example/repo v1.2.3-1
+
+# copy-image.sh with no tag copies to the digest itself.
+COPY_ENGINE="$TMP/copy-engine"
+cat >"$COPY_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+printf '%s\n' "$STUB_OUT"
+STUB
+chmod +x "$COPY_ENGINE"
+copy_no_tag() {
+  local out
+  rm -f "$TMP/copy.log"
+  out=$(STUB_OUT=$D1 STUB_LOG="$TMP/copy.log" ENGINE="$COPY_ENGINE" REGISTRY_AUTH_FILE=/nonexistent \
+    scripts/copy-image.sh "src.example/repo@$D1" dst.example/repo 2>/dev/null) || return 1
+  if [ "$out" != "dst.example/repo@$D1" ] || ! grep -qE " copy src.example/repo@$D1 dst.example/repo@$D1\$" "$TMP/copy.log"; then
+    echo "printed '$out'; calls:"
+    cat "$TMP/copy.log"
+    return 1
+  fi
+}
+expect_pass "copy-image: with no tag it copies to the digest, and writes no tag" copy_no_tag
+
+# sign-image.sh: the signature, then every attestation, all on the digest.
+SIGN_BIN="$TMP/sign-bin"
+mkdir -p "$SIGN_BIN" "$TMP/sign-ev"
+cat >"$SIGN_BIN/cosign" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+exit "${STUB_RC:-0}"
+STUB
+chmod +x "$SIGN_BIN/cosign"
+sign_image() { # <ref> [extra predicates...]
+  rm -f "$TMP/sign.log"
+  STUB_LOG="$TMP/sign.log" COSIGN_RETRY_SECONDS=0 PATH="$SIGN_BIN:$PATH" scripts/sign-image.sh "$1" "$TMP/sign-ev" "${@:2}"
+}
+sign_order() {
+  local want
+  sign_image "dst.example/repo@$D1" "$TMP/os.json" >/dev/null 2>&1 || return 1
+  want="sign --yes dst.example/repo@$D1
+attest --yes --type spdxjson --predicate $TMP/sign-ev/sbom.image.spdx.json dst.example/repo@$D1
+attest --yes --type spdxjson --predicate $TMP/sign-ev/sbom.deps.spdx.json dst.example/repo@$D1
+attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate $TMP/sign-ev/test-result.json dst.example/repo@$D1
+attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate $TMP/os.json dst.example/repo@$D1"
+  [ "$(cat "$TMP/sign.log")" = "$want" ] || {
+    echo "calls:"
+    cat "$TMP/sign.log"
+    return 1
+  }
+}
+expect_pass "sign-image: signs, then attests both SBOMs, the test result and each extra result, all by digest" sign_order
+sign_refuses_tag() { ! sign_image dst.example/repo:v1.2.3-1 >/dev/null 2>&1 && [ ! -s "$TMP/sign.log" ]; }
+expect_pass "sign-image: a reference that is not a digest is refused, and nothing is signed" sign_refuses_tag
+expect_fail "sign-image: a failing cosign fails it" "" env STUB_RC=1 bash -c "$(declare -f sign_image); TMP='$TMP' SIGN_BIN='$SIGN_BIN' sign_image dst.example/repo@$D1"
 
 # ---------------------------------------------------------- cosign-retry.sh
 # Sigstore not answering is retried; a refusal is not. The stub cosign fails
@@ -2350,7 +2753,9 @@ expect_fail "cosign-retry: no cosign on the PATH is an error, not a skip" "cosig
   env PATH=/usr/bin:/bin scripts/cosign-retry.sh sign --yes "dst.example/repo@$D1"
 cosign_in_workflows() { # every signature and attestation a workflow makes goes through the retry
   ! grep -nE '(^|[^/a-z-])cosign (sign|attest)' .github/workflows/*.yaml &&
-    [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 10 ] &&
+    [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 1 ] &&
+    [ "$(grep -c 'scripts/sign-image.sh ' .github/workflows/build-certify.yaml)" = 2 ] &&
+    ! grep -nE '(^|[^/a-z-])cosign ' scripts/sign-image.sh &&
     grep -q 'scripts/cosign-retry.sh sign' .github/workflows/tools.yaml
 }
 expect_pass "workflows: every cosign sign and attest goes through cosign-retry.sh" cosign_in_workflows
@@ -2475,7 +2880,14 @@ cp scripts/changed-images.sh "$CW/scripts/" 2>/dev/null
   git add . && git commit -q -m "change the start-up test"
   sed -i.bak 's/2027-02-01/2027-02-20/' images/a/image.yaml && rm images/a/image.yaml.bak && echo x >images/a/Containerfile
   git add . && git commit -q -m "renew, and change the Containerfile"
+  printf 'consumers:\n  - sco   # a product\n' >>images/a/image.yaml
+  git add . && git commit -q -m "name a consumer"
+  sed -i.bak 's/- sco/- stakater-cloud-orchestrator/' images/a/image.yaml && rm images/a/image.yaml.bak
+  git add . && git commit -q -m "rename it"
+  printf 'redhat:\n  componentId: x\n' >>images/a/image.yaml
+  git add . && git commit -q -m "a field after consumers"
 ) >/dev/null 2>&1
+CW_HEAD=$(git -C "$CW" rev-parse HEAD~3)
 cwaived() { # <before> <after> <expected-json>
   local got
   got=$(cd "$CW" && scripts/changed-images.sh "$1" "$2") || return 1
@@ -2485,12 +2897,17 @@ cwaived() { # <before> <after> <expected-json>
   }
 }
 expect_pass "changed-images: adding a waiver to image.yaml lists nothing" \
-  cwaived "$(git -C "$CW" rev-parse HEAD~4)" "$(git -C "$CW" rev-parse HEAD~3)" '[]'
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~4")" "$(git -C "$CW" rev-parse "$CW_HEAD~3")" '[]'
 expect_pass "changed-images: renewing a waiver lists nothing" \
-  cwaived "$(git -C "$CW" rev-parse HEAD~3)" "$(git -C "$CW" rev-parse HEAD~2)" '[]'
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~3")" "$(git -C "$CW" rev-parse "$CW_HEAD~2")" '[]'
 expect_pass "changed-images: any other image.yaml change lists the image" \
-  cwaived "$(git -C "$CW" rev-parse HEAD~2)" "$(git -C "$CW" rev-parse HEAD~1)" '["images/a"]'
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~2")" "$(git -C "$CW" rev-parse "$CW_HEAD~1")" '["images/a"]'
 expect_pass "changed-images: a waiver and another file changed lists the image" \
+  cwaived "$(git -C "$CW" rev-parse "$CW_HEAD~1")" "$CW_HEAD" '["images/a"]'
+# Who uses an image is not the image either (owner's catalogue, 2026-12-15).
+expect_pass "changed-images: naming or renaming a consumer lists nothing" \
+  cwaived "$CW_HEAD" "$(git -C "$CW" rev-parse HEAD~1)" '[]'
+expect_pass "changed-images: a field after the consumers lists the image" \
   cwaived "$(git -C "$CW" rev-parse HEAD~1)" "$(git -C "$CW" rev-parse HEAD)" '["images/a"]'
 
 # ------------------------------------------------------------ pr-images.sh
@@ -2526,6 +2943,19 @@ cp scripts/pr-images.sh "$PR/scripts/" 2>/dev/null
   echo x >>tools.env && git commit -qam tools && git tag tools
   echo '{"x":1}' >renovate.json && git commit -qam other && git tag other
   git rm -q -r images/g && git commit -qm "remove g" && git tag rm-g
+  # What a shared file can reach. U: no test names it; S: a pipeline script does.
+  mkdir -p tests/e2e .github/workflows && echo x >tests/run.sh && echo x >tests/e2e/a_test.go && echo x >scripts/check-image.sh
+  echo x >.github/workflows/retest.yaml && echo x >scripts/site-data.sh && echo '{"x":2}' >renovate.json
+  git add . && git commit -qm "nothing a built image holds" && git tag static
+  printf 'U_IMAGE=u:1\nS_IMAGE=s:1\n' >>tools.env && echo "run \$S_IMAGE" >>scripts/x.sh && git commit -qam pins && git tag pins
+  sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-2@sha256:11/' tools.env && rm -f tools.env.bak && git commit -qam "bump e" && git tag bump-e
+  sed -i.bak 's/^U_IMAGE=.*/U_IMAGE=u:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump u" && git tag bump-u
+  sed -i.bak 's/^S_IMAGE=.*/S_IMAGE=s:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump s" && git tag bump-s
+  echo '. scripts/functional-lib.sh' >>images/f/functional/test.sh && echo "# uses \$E_IMAGE" >scripts/functional-lib.sh && git add . && git commit -qm "f uses the library" && git tag lib
+  echo x >>scripts/functional-lib.sh && git commit -qam "library" && git tag lib2
+  sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
+  echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
+  mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -2548,12 +2978,52 @@ expect_pass "pr-images: a docs-only change lists nothing" \
   pr_images stack docs '{"dirs":[],"stacks":[]}'
 expect_pass "pr-images: a script change lists every image and stack" \
   pr_images docs script "$PR_ALL"
-expect_pass "pr-images: a tools.env change lists every image and stack" \
+expect_pass "pr-images: a tools.env line that is no pin lists every image and stack" \
   pr_images script tools "$PR_ALL"
-expect_pass "pr-images: a change to any other file lists every image and stack" \
-  pr_images tools other "$PR_ALL"
+expect_pass "pr-images: renovate.json lists nothing" pr_images tools other '{"dirs":[],"stacks":[]}'
 expect_pass "pr-images: a removed image is not listed" \
   pr_images other rm-g '{"dirs":[],"stacks":[]}'
+PR_ALL2=$(jq -c '.dirs -= ["images/g"]' <<<"$PR_ALL")
+expect_pass "pr-images: the rules, their tests, the Go tests and other workflows list nothing" \
+  pr_images rm-g static '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a pin in tools.env lists what names it" pr_images pins bump-e '{"dirs":["images/d"],"stacks":[]}'
+expect_pass "pr-images: a pin no image, stack or shared script names lists nothing" pr_images bump-e bump-u '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a pin a pipeline script names lists every image and stack" pr_images bump-u bump-s "$PR_ALL2"
+expect_pass "pr-images: the test library lists the images whose tests use it" pr_images lib lib2 '{"dirs":["images/f"],"stacks":[]}'
+expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[]}'
+expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
+expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
+  pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+# The list of scripts that cannot change an image must stay true: nothing the
+# image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
+# the script says why).
+static_scripts_stay_static() {
+  local names f hit bad=0
+  names=$(sed -n "s/^STATIC_SCRIPTS='\(.*\)'$/\1/p" scripts/pr-images.sh)
+  [ -n "$names" ] || return 1
+  for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
+    case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
+  done
+  return "$bad"
+}
+expect_pass "pr-images: nothing the image and stack jobs run calls a script listed as unable to change an image" static_scripts_stay_static
+# The same for tools/<name>/: those jobs may use a tool only as the published
+# image tools.env pins, never from its source here.
+tool_sources_stay_out() {
+  local names dirs f hit bad=0
+  names=$(sed -n "s/^STATIC_SCRIPTS='\(.*\)'$/\1/p" scripts/pr-images.sh)
+  dirs=$(git ls-files tools | cut -d/ -f2 | sort -u | paste -sd'|' -)
+  [ -n "$names" ] && [ -n "$dirs" ] || return 1
+  for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
+    [[ "$f" =~ ^scripts/($names)\.sh$ ]] && continue
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | sed 's#ghcr\.io/stakater/tools/##g' | grep -oE "(^|[^_[:alnum:]])tools/($dirs)([^-[:alnum:]]|$)" | sort -u | paste -sd' ' -)
+    [ -z "$hit" ] || { echo "$f reads $hit"; bad=1; }
+  done
+  return "$bad"
+}
+expect_pass "pr-images: nothing the image and stack jobs run reads a pipeline tool's source" tool_sources_stay_out
 expect_pass "pr-images: an all-zero before lists every image and stack" \
   pr_images 0000000000000000000000000000000000000000 base "$PR_ALL"
 expect_fail "pr-images: an unknown commit fails" "" \
@@ -2749,7 +3219,15 @@ case "$*" in
   *'type=="Ready"'*) printf True ;;
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
-  *'get pods -o json'*) printf '{"items":[{"metadata":{"name":"smoke","annotations":{"openshift.io/scc":"%s"}}}]}' "${STUB_SCC:-}" ;;
+  *'get pods -o json'*)
+    if [ -n "${STUB_PODS:-}" ]; then
+      # @made: the name of the SCC the run made.
+      made=$(sed -n 's/^ *"name": "\(smoke-image-good-[0-9]*\)".*/\1/p' "$KLOG" | head -n 1)
+      printf '%s' "${STUB_PODS/@made/$made}"
+    else
+      printf '{"items":[{"metadata":{"name":"smoke","annotations":{"openshift.io/scc":"%s"}}}]}' "${STUB_SCC:-}"
+    fi
+    ;;
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
   *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
@@ -2786,6 +3264,75 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# A declared security profile (story G.1, ADR-010 revision 5). The namespace
+# admits more, so the smoke test reads every pod back: the image under test may
+# have what its profile names and nothing else, every other pod nothing.
+over_profile() { # <jq edit of a good pair of pods>
+  jq -n '{ items: [
+    { metadata: { name: "nfs" }, spec: { volumes: [ { name: "d", emptyDir: {} } ], containers: [ { name: "nfs", image: "img",
+      securityContext: { runAsUser: 0, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"], add: ["CHOWN"] } } } ] } },
+    { metadata: { name: "client" }, spec: { securityContext: { runAsUser: 1000 }, containers: [ { name: "c", image: "other",
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } } ] } | '"$1" |
+    scripts/smoke-test.sh --check-profile '{"runAsUser":0,"capabilities":["CHOWN","SETUID"]}' img
+}
+expect_pass "smoke-test: pods within the declared profile pass" over_profile .
+while IFS='~' read -r name edit pattern; do
+  [ -n "$name" ] || continue
+  expect_fail "smoke-test: beyond the declared profile, $name fails" "$pattern" over_profile "$edit"
+done <<'CASES'
+a capability it does not name~.items[0].spec.containers[0].securityContext.capabilities.add += ["SYS_ADMIN"]~nfs/nfs.*SYS_ADMIN
+a capability on another image's container~.items[1].spec.containers[0].securityContext.capabilities.add = ["CHOWN"]~client/c.*CHOWN
+root on another image's container~.items[1].spec.securityContext.runAsUser = 0~client/c.*root
+a privileged container~.items[0].spec.containers[0].securityContext.privileged = true~nfs/nfs.*privileged
+privilege escalation left on~del(.items[0].spec.containers[0].securityContext.allowPrivilegeEscalation)~nfs/nfs.*escalation
+the default capabilities kept~del(.items[0].spec.containers[0].securityContext.capabilities.drop)~nfs/nfs.*drop
+a writable root filesystem~.items[0].spec.containers[0].securityContext.readOnlyRootFilesystem = false~nfs/nfs.*root filesystem
+the node's network~.items[0].spec.hostNetwork = true~nfs.*node
+a hostPath volume~.items[0].spec.volumes += [{name: "h", hostPath: {path: "/"}}]~nfs.*hostPath
+an init container of it~.items[0].spec.initContainers = [{name: "i", image: "img", securityContext: {privileged: true}}]~nfs/i.*privileged
+no pod that runs the image~.items[0].spec.containers[0].image = "other"~no container runs
+CASES
+PF="$TMP/profile"
+mkdir -p "$PF/image-good/smoke"
+cp "$FN/image-good/Containerfile" "$PF/image-good/"
+sed -e "s|^test:|test:\\
+  securityProfile: $PROFILE_OK|" "$FN/image-good/image.yaml" >"$PF/image-good/image.yaml"
+# shellcheck disable=SC2016 # the deploy script's own variable
+printf '#!/usr/bin/env bash\necho "deploy got $TEST_SECURITY_PROFILE as $TEST_RUN_AS_USER" >>"$KLOG"\n' >"$PF/image-good/smoke/deploy.sh"
+chmod +x "$PF/image-good/smoke/deploy.sh"
+pod_under() { # <SCC of the pod>: what the cluster lists: one pod of the image, within the profile
+  jq -cn --arg scc "$1" '{ items: [ { metadata: { name: "nfs", annotations: { "openshift.io/scc": $scc } }, spec: { containers: [
+    { name: "nfs", image: "registry.example/img@sha256:abc", securityContext: { runAsUser: 0, allowPrivilegeEscalation: false,
+      readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"], add: ["CHOWN"] } } } ] } } ] }'
+}
+profile_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$PF/image-good"
+}
+profile_on_kind() {
+  local out
+  out=$(profile_smoke "$PF/kind.log" STUB_PODS="$(pod_under "")" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  grep -qE '^label namespace .*pod-security.kubernetes.io/enforce=privileged' "$PF/kind.log" &&
+    grep -q 'deploy got {.*"CHOWN","DAC_READ_SEARCH".*} as 1000680000' "$PF/kind.log" &&
+    grep -q '^ok   - .*declared security profile (root, CHOWN, DAC_READ_SEARCH)' <<<"$out" &&
+    ! grep -qi 'restricted' <<<"$out" && ! grep -q SecurityContextConstraints "$PF/kind.log"
+}
+expect_pass "smoke-test: with a profile, the namespace admits it, the deploy script gets it, and no line says restricted" profile_on_kind
+profile_on_openshift() { # <SCC the pod gets: ours or another>
+  local scc=$1
+  # The run's SCC is named after the run, so the stub answers with what was made.
+  [ "$scc" != ours ] || scc=@made
+  profile_smoke "$PF/ocp.log" SMOKE_REQUIRE_SCC=restricted-v2 SMOKE_RUN_AS_USER= STUB_PODS="$(pod_under "$scc")" || return 1
+  grep -q '"kind": "SecurityContextConstraints"' "$PF/ocp.log" &&
+    grep -qE '"system:serviceaccounts:smoke-image-good-[0-9]+"' "$PF/ocp.log" &&
+    grep -qE '^delete securitycontextconstraints.security.openshift.io smoke-image-good-[0-9]+' "$PF/ocp.log"
+}
+expect_pass "smoke-test: on OpenShift a profile gets an SCC of the run's own, for that namespace only, deleted after" profile_on_openshift ours
+expect_fail "smoke-test: on OpenShift, the image admitted under another SCC than the run's own fails" "nfs under privileged" profile_on_openshift privileged
+
 # An extra manifest (a stub dependency) runs as the test's UID, never a fixed
 # one: OpenShift's restricted-v2 rejects a UID outside the namespace's range,
 # so there the line is dropped and the cluster assigns it.
@@ -4519,6 +5066,8 @@ sd_image() { # <name> <extra yaml appended>
 }
 sd_image pub 'staging:\n  visibility: public\ndeviations:\n  - patch: patches/0001-bump.patch\n    reason: a fix upstream has not released\n    fixes: [CVE-2026-0001]\n    bumps:\n      - example.com/dep v1.0.0 -> v1.0.1\n    upstreamPR: none yet\n'
 sed -i.bak 's/^consumers: \[\]/consumers: [product-one]/' "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
+sed -i.bak "s|^test:|test:\\
+  securityProfile: $PROFILE_OK|" "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
 sd_image priv ''
 sd_image listed 'staging:\n  visibility: public\n'
 sed -i.bak 's/TODO-PARTNER-CONNECT-COMPONENT-ID/0123456789abcdef01234567/' "$SD/images/listed/image.yaml" && rm -f "$SD/images/listed/image.yaml.bak"
@@ -4533,6 +5082,9 @@ expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
 expect_pass "site-data: consumers and deviations are carried over" \
   sdq '.images[] | select(.name=="pub") | .consumers == ["product-one"] and .deviations[0].fixes == ["CVE-2026-0001"] and .deviations[0].upstreamPR == "none yet"'
+expect_pass "site-data: a declared security profile is carried over, and none is null" \
+  sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
+    and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'
 expect_pass "site-data: the address is the GHCR repository of the image" \
   sdq '.images[] | select(.name=="pub") | .repository == "ghcr.io/stakater/ubi/pub"'
 expect_pass "site-data: the base image and its digest come from the Containerfile" \

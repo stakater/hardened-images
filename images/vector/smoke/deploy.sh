@@ -8,10 +8,15 @@
 # The S3 sink writes to an S3-compatible store in the same namespace: Versity's
 # S3 gateway (VERSITYGW_IMAGE, tools.env), which keeps each object as a plain
 # file, so the functional test reads them back with kubectl exec. The sink has
-# a disk buffer in Vector's data directory, with end-to-end
-# acknowledgements: the HTTP source answers only once an event is in the
-# buffer, and the buffer outlives the pod when the data directory is a
-# persistent volume (functional/upgrade.bats).
+# end-to-end acknowledgements: the HTTP source answers only once its buffer
+# has the events. With a persistent volume (VECTOR_DATA_CLAIM,
+# functional/upgrade.bats) that is a disk buffer in Vector's data directory,
+# which outlives the pod. Without one it is Vector's default memory buffer,
+# and the answer means the events are in the bucket: a disk buffer on an
+# emptyDir would outlive nothing, and Vector 0.63's disk buffer can leave the
+# last write unread until the next one (vectordotdev/vector#22946, fixed
+# after 0.63.0 by #27436), so a test that sends one burst and waits would
+# fail at random (SA-10284).
 #
 # Vector runs under restricted pod security, an arbitrary UID, a read-only
 # root filesystem, no capabilities, and no route to the internet.
@@ -98,6 +103,11 @@ deploy_store() {
 }
 
 deploy_vector() {
+  local BUFFER=""
+  [ -z "$CLAIM" ] || BUFFER='        buffer:
+          type: disk
+          max_size: 268435488
+          when_full: block'
   # SCO's pipeline shape. Each event names its test run (.run); the sink
   # writes it under that prefix, so runs do not see each other's objects.
   kubectl -n "$NS" apply -f - >/dev/null <<YAML
@@ -157,10 +167,7 @@ data:
           enabled: false
         acknowledgements:
           enabled: true
-        buffer:
-          type: disk
-          max_size: 268435488
-          when_full: block
+$BUFFER
       metrics_out:
         type: prometheus_exporter
         inputs: [vector_metrics]

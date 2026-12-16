@@ -299,7 +299,18 @@ else
       fi
     fi
     earlier="$earlier$x_path "
-    [[ "$(x .repo)" =~ ^https://[^[:space:]]+$ ]] || err 20 "build.extraSources repo must be an https:// URL, got '$(x .repo)'"
+    # ADR-003 rev 14 (b), story G.1: git:// only where the host serves no
+    # https, with the reason as noHttps; fetch-source.sh checks the commit.
+    x_repo=$(x .repo)
+    if [[ "$x_repo" =~ ^git://[^[:space:]]+$ ]]; then
+      [ -n "$(x .noHttps)" ] ||
+        err 20 "build.extraSources entry '$x_path': a git:// repo needs noHttps, the reason its host serves no https (ADR-003 revision 14)"
+    elif [[ "$x_repo" =~ ^https://[^[:space:]]+$ ]]; then
+      [ -z "$(x .noHttps)" ] ||
+        err 20 "build.extraSources entry '$x_path': noHttps is only for a git:// repo; this one is https"
+    else
+      err 20 "build.extraSources repo must be an https:// URL (or git:// with noHttps), got '$x_repo'"
+    fi
     [[ "$(x .commit)" =~ ^[a-f0-9]{40}$ ]] || err 20 "build.extraSources commit must be 40 hex characters, got '$(x .commit)'"
     if [ -z "$(x .version)" ] && [ -z "$(x .untagged)" ]; then
       err 20 "build.extraSources entry '$x_path' needs version (the tag at that commit) or untagged (why there is no tag, and what identifies the commit)"
@@ -613,14 +624,116 @@ if [ -f "$LOCK" ]; then
   fi
 fi
 
+# rule 30: the headers of a UBI library (ADR-003 rev 14 (a), story G.1). An
+# extra source with headersFor: <package> is compiled against, and the program
+# runs with UBI's package, so its tag must be at the version the lock installs
+# (epoch and release aside). A base bump that moves the library fails here.
+while IFS=$'\t' read -r h_path h_pkg h_version; do
+  if [ -z "$h_version" ]; then
+    err 30 "build.extraSources entry '$h_path': headersFor needs version, the tag at the version of $h_pkg"
+  elif [ ! -f "$LOCK" ] || [ -z "${LJSON:-}" ]; then
+    err 30 "build.extraSources entry '$h_path': headersFor $h_pkg needs rpms.lock.yaml installing $h_pkg"
+  else
+    h_evr=$(printf '%s' "$LJSON" | jq -r --arg p "$h_pkg" '[.arches[]?.packages[]? | select(.name == $p) | .evr] | first // ""')
+    # Not locked: the base has it already. Then the build itself must check
+    # the version: [ "$(rpm -q --qf '%{VERSION}' <package>)" = <version> ].
+    [ -n "$h_evr" ] || h_evr=$(sed -n "s/^[^#]*rpm -q --qf '%{VERSION}' $h_pkg)\" = \([0-9.]*\) .*/\1/p" "$CF" | head -n 1)
+    if [ -z "$h_evr" ]; then
+      err 30 "build.extraSources entry '$h_path': headersFor $h_pkg, but rpms.lock.yaml does not install $h_pkg, and the Containerfile does not check the base's: [ \"\$(rpm -q --qf '%{VERSION}' $h_pkg)\" = <version> ]"
+    else
+      h_rpm=${h_evr#*:}
+      h_rpm=${h_rpm%%-*}
+      want=$(printf '%s' "$h_rpm" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      got=$(printf '%s' "$h_version" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+      [[ " $got" == *" $want" ]] ||
+        err 30 "build.extraSources entry '$h_path': $h_version is not the version of $h_pkg the lock installs ($h_rpm)"
+    fi
+  fi
+done < <(printf '%s' "$JSON" | jq -r '(.build.extraSources // [])[] | select(.headersFor) | [.path // "-", .headersFor, .version // ""] | @tsv')
+
+# rule 29: a build tool from its signed release tarball (ADR-003 decision 16,
+# story D.2). The one use of Hermeto's generic fetcher: a build tool that no
+# typed fetcher, no UBI repository and no git source can supply (Bison and
+# Flex for PostgreSQL). Each is declared in build.buildTools with its reason
+# and its signing key's fingerprint; artifacts.lock.yaml holds exactly each
+# tarball and its signature, pinned by sha256 and fetched over https; the
+# build checks the signature with gpgv against the committed key; and the
+# shipped (last) stage neither reads the artifacts nor copies from a stage
+# that does.
+GLOCK="$DIR/artifacts.lock.yaml"
+tools=$(printf '%s' "$JSON" | jq -c '(.build.buildTools // [])[]')
+if [ -f "$GLOCK" ] && [ -z "$tools" ]; then
+  err 29 "artifacts.lock.yaml needs build.buildTools: the generic fetcher is only for a declared build tool (ADR-003 decision 16)"
+fi
+if [ -n "$tools" ] && [ ! -f "$GLOCK" ]; then
+  err 29 "build.buildTools is set, but there is no artifacts.lock.yaml to fetch the tarballs from"
+fi
+if [ -f "$GLOCK" ] && [ -n "$tools" ]; then
+  if ! GJSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$GLOCK"); then
+    err 29 "could not read $GLOCK as YAML"
+  else
+    gj() { printf '%s' "$GJSON" | jq -r "$1"; }
+    [ "$(gj '.metadata.version // ""')" = 1.0 ] || err 29 "artifacts.lock.yaml must have metadata.version \"1.0\" (Hermeto's generic lockfile)"
+    allowed=" "
+    while IFS= read -r t; do
+      tj() { printf '%s' "$t" | jq -r "$1 // \"\""; }
+      t_name=$(tj .name) t_tarball=$(tj .tarball) t_key=$(tj .key)
+      for f in name version tarball key fingerprint reason; do
+        [ -n "$(tj ".$f")" ] || err 29 "build.buildTools entry '$t_name' needs $f"
+      done
+      [[ "$(tj .fingerprint)" =~ ^[0-9A-F]{40}$ ]] ||
+        err 29 "build.buildTools entry '$t_name': fingerprint must be the signing key's 40 hex digits (upper case), got '$(tj .fingerprint)'"
+      [ -z "$t_key" ] || [ -s "$DIR/$t_key" ] || err 29 "build.buildTools entry '$t_name': its key $t_key is not committed in $DIR"
+      [ -n "$t_tarball" ] || continue
+      allowed="$allowed$t_tarball $t_tarball.sig "
+      for f in "$t_tarball" "$t_tarball.sig"; do
+        [ "$(printf '%s' "$GJSON" | jq --arg f "$f" '[.artifacts[]? | select(.filename == $f)] | length')" = 1 ] ||
+          err 29 "artifacts.lock.yaml must list $f once (the build tool '$t_name' and its signature)"
+      done
+      # The build checks the signature: gpgv on the same line as both files.
+      awk '{ if (sub(/\\[[:space:]]*$/, "")) { buf = buf $0 " "; next } print buf $0; buf = "" }' "$CF" |
+        grep -E "(^|[[:space:]])gpgv[[:space:]]" | grep -F "$t_tarball.sig" | grep -qF "$t_tarball " ||
+        err 29 "the Containerfile must check $t_tarball.sig with gpgv against the committed key before using $t_tarball"
+    done <<<"$tools"
+    while IFS=$'\t' read -r url checksum filename; do
+      [[ "$url" =~ ^https://[^[:space:]]+$ ]] || err 29 "$filename: download_url must be https://, got '$url'"
+      [[ "$checksum" =~ ^sha256:[a-f0-9]{64}$ ]] || err 29 "$filename: checksum must be sha256:<64 hex>, got '$checksum'"
+      [[ "$allowed" == *" $filename "* ]] || err 29 "artifacts.lock.yaml lists $filename, which is not a declared build tool's tarball or signature"
+    done < <(gj '.artifacts[]? | [.download_url // "", .checksum // "", .filename // ""] | @tsv')
+  fi
+  # Nothing of it is shipped: the last stage neither reads deps/generic nor
+  # copies from a stage that does. (A later stage may use the built tool, as
+  # PostgreSQL's build stage runs bison; it ships only what that stage builds.)
+  last=$(grep -nE '^FROM[[:space:]]' "$CF" | tail -n 1 | cut -d: -f1)
+  tainted=" "
+  stage=""
+  n=0
+  while IFS= read -r line; do
+    n=$((n + 1))
+    if [[ "$line" =~ ^FROM[[:space:]]+[^[:space:]]+([[:space:]]+[Aa][Ss][[:space:]]+([^[:space:]]+))? ]]; then
+      stage=${BASH_REMATCH[2]:-}
+      continue
+    fi
+    if [[ "$line" == *deps/generic* ]] || { [[ "$line" =~ --from=([^[:space:]]+) ]] && [[ "$tainted" == *" ${BASH_REMATCH[1]} "* ]]; }; then
+      if [ "$n" -gt "$last" ]; then
+        err 29 "the shipped (last) stage must not read the build tools' tarballs or copy from a stage that does (line $n): nothing of them may ship"
+      elif [ -n "$stage" ] && [[ "$line" == *deps/generic* ]]; then
+        tainted="$tainted$stage "
+      fi
+    fi
+  done <"$CF"
+fi
+
 # rule 28: admission exception (ADR-002 rev 16, rule 1(c)). An upstream with
 # no release in the last 6 months is admitted only by an exception the owner
 # recorded: a reason, the owner, the date decided, and a review date at most
 # 6 months ahead, on which this rule fails until it is renewed or the image
-# retired. An upstream with no release at all is pinned at a commit, with a Go
+# retired. An upstream with no release at all (or, rev 19, none recent enough
+# to build from) is pinned at a commit, with a Go
 # pseudo-version as upstream.version (v0.0.0-<commit time, UTC>-<first 12 of
-# the commit>); fetch-source.sh checks the time and that the commit is on the
-# default branch. Only that is visible offline: a stale tag is caught at
+# the commit>), or by upstream's own build version (v<major>.<minor>.<commits
+# since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
+# the count, and that the commit is on the default branch. Only that is visible offline: a stale tag is caught at
 # admission and on every bump (add-image skill), not here.
 exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
 if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
@@ -631,7 +744,16 @@ if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   [[ "$p_time" =~ ^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]$ ]] ||
     err 28 "upstream.version $version: the timestamp $p_time is not a time (yyyymmddhhmmss, UTC)"
   [ -n "$exception" ] ||
-    err 28 "upstream.version $version is a pseudo-version: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+    err 28 "upstream.version $version is a pseudo-version: upstream has no release to build from, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+elif [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-g([0-9a-f]{7,12})$ ]]; then
+  # Upstream's own build version (ADR-002 rev 18): v<major>.<minor>.<commits>-
+  # g<short commit>, computed as upstream's Makefile computes it; fetch-source.sh
+  # checks the count. Like a pseudo-version, it means upstream has no release.
+  b_hash=${BASH_REMATCH[1]}
+  [ "$b_hash" = "${commit:0:${#b_hash}}" ] ||
+    err 28 "upstream.version $version names commit $b_hash, but upstream.commit is ${commit:0:${#b_hash}}…"
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version is upstream's build version of an untagged commit: upstream has no release, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 fi
 if [ -n "$exception" ]; then
   ex() { printf '%s' "$exception" | jq -r "$1 // \"\" | tostring"; }
@@ -649,6 +771,36 @@ if [ -n "$exception" ]; then
     *) err 28 "admission.exception needs review, a date (YYYY-MM-DD) at most 6 months ahead, got '$e_review'" ;;
   esac
 fi
+
+# rule 31: the security profile an image is tested under when it cannot run
+# under restricted pod security (ADR-010 rev 5, story G.1): root and the
+# capabilities it names, why, and when the owner decided. Another capability
+# than these is a new decision of the owner's, made here. smoke-test.sh holds
+# every pod to it, so the image deploys itself with it.
+PROFILE_CAPABILITIES="CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER NET_BIND_SERVICE SETGID SETPCAP SETUID SYS_RESOURCE"
+profile=$(printf '%s' "$JSON" | jq -c '.test.securityProfile // empty')
+if [ -n "$profile" ]; then
+  pf() { printf '%s' "$profile" | jq -r "$1"; }
+  unknown=$(pf 'keys - ["runAsUser", "capabilities", "reason", "decided"] | join(", ")')
+  [ -z "$unknown" ] || err 31 "test.securityProfile has only runAsUser, capabilities, reason and decided; not: $unknown"
+  [ "$(pf .runAsUser)" = 0 ] || err 31 "test.securityProfile runAsUser must be 0: an image that runs as another user needs no profile"
+  [ "$(pf '.capabilities | type == "array" and length > 0')" = true ] || err 31 "test.securityProfile needs capabilities, the list of those it adds"
+  while IFS= read -r capability; do
+    [ -z "$capability" ] || [[ " $PROFILE_CAPABILITIES " == *" $capability "* ]] ||
+      err 31 "test.securityProfile capability $capability is not one the owner has allowed ($PROFILE_CAPABILITIES)"
+  done < <(pf '.capabilities[]?')
+  [ -n "$(pf '.reason // ""')" ] || err 31 "test.securityProfile needs a reason: what in the image needs root and these capabilities"
+  [[ "$(pf '.decided // ""')" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 31 "test.securityProfile needs decided, the date (YYYY-MM-DD) the owner decided it"
+  [ -e "$DIR/smoke/deploy.sh" ] || err 31 "test.securityProfile needs smoke/deploy.sh: the generic smoke pod is always restricted"
+fi
+
+# rule 32: consumers are products under the one name the catalogue site has a
+# label for (site/app.js PRODUCTS); another spelling shows as another product.
+CONSUMERS="multi-tenant-operator stakater-cloud-orchestrator reloader-enterprise"
+while IFS= read -r consumer; do
+  [ -z "$consumer" ] || [[ " $CONSUMERS " == *" $consumer "* ]] ||
+    err 32 "consumers: '$consumer' is not a product's name here; use one of: $CONSUMERS (a new product needs a label in site/app.js too)"
+done < <(printf '%s' "$JSON" | jq -r '(.consumers // [])[]')
 
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

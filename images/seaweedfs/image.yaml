@@ -83,3 +83,13 @@ redhat:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO: an S3 endpoint, one bucket per organisation for audit logs
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: A fixable HIGH vulnerability in golang.org/x/net, not yet fixed in the pinned upstream release. Made with "go get" only on 2026-12-16; drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet

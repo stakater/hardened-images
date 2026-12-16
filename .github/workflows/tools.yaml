@@ -1,13 +1,17 @@
-# Builds the factory's patched pipeline tools (ADR-003 decision 12). Today one:
-# Hermeto, tools/hermeto/, until upstream releases the fix (issue #221).
+# Builds the factory's patched pipeline tools (ADR-003 decision 12):
+# tools/hermeto (until upstream releases its fix, issue #221) and
+# tools/maven-lockfile (story L.3, until upstream resolves packaging-less
+# BOMs as pom).
 #
-# Pull request: build only. The build applies the patches and runs the
-# tool's self-test offline, so a patch that no longer applies, or no longer
-# fixes the bug, fails here.
-# Merge to main (or a manual start on main): OUTWARD-FACING. Build, push to
-# ghcr.io/stakater/tools/hermeto under a new tag <upstream version>-<n>
-# (never an existing one), sign with cosign, and print the digest. tools.env
-# is then switched to that digest by a pull request; nothing here edits it.
+# Pull request: build each tool only. The build applies the patches and runs
+# the tool's self-test offline, so a patch that no longer applies, or no
+# longer fixes the bug, fails here.
+# Merge to main (or a manual start on main for one tool): OUTWARD-FACING. For
+# each tool whose directory the push changed: build, push to
+# ghcr.io/stakater/tools/<name> by digest, sign with cosign, then tag it
+# <upstream version>-<n> (never an existing tag), and print the digest.
+# tools.env is then switched to that digest by a pull request; nothing here
+# edits it.
 name: tools
 
 on:
@@ -22,6 +26,12 @@ on:
     paths:
       - tools/**
   workflow_dispatch:
+    inputs:
+      tool:
+        description: The tool to publish (its directory under tools/)
+        required: true
+        type: choice
+        options: [hermeto, maven-lockfile]
 
 permissions:
   contents: read
@@ -32,16 +42,19 @@ defaults:
   run:
     shell: bash
 
-env:
-  TOOL_DIR: tools/hermeto
-  LOCAL_REF: localhost/stakater/tools/hermeto:build
-
 jobs:
   build:
-    name: build hermeto
+    name: build ${{ matrix.tool }}
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [hermeto, maven-lockfile]
+    env:
+      TOOL_DIR: tools/${{ matrix.tool }}
+      LOCAL_REF: localhost/stakater/tools/${{ matrix.tool }}:build
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -53,25 +66,36 @@ jobs:
         run: scripts/build-tool.sh "$TOOL_DIR" "$LOCAL_REF"
 
   publish:
-    name: publish hermeto
+    name: publish ${{ matrix.tool }}
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # Two publishes must not race for the same tag.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [hermeto, maven-lockfile]
+    # Two publishes of one tool must not race for the same tag.
     concurrency:
-      group: tools-hermeto
+      group: tools-${{ matrix.tool }}
       cancel-in-progress: false
     permissions:
       contents: read
-      packages: write # push to ghcr.io/stakater/tools/hermeto
+      packages: write # push to ghcr.io/stakater/tools/<tool>
       id-token: write # keyless signing
     env:
-      REPO: ghcr.io/stakater/tools/hermeto
-      # The package's declared visibility. Public, the owner's decision of
-      # 2026-12-04 (docs/setup.md §1b): pull-request builds and a local
-      # `make image` pull tools without a login. Hermeto is GPL-3.0; its
-      # source is upstream's, and our patches are in tools/hermeto/patches/.
+      TOOL: ${{ matrix.tool }}
+      TOOL_DIR: tools/${{ matrix.tool }}
+      LOCAL_REF: localhost/stakater/tools/${{ matrix.tool }}:build
+      REPO: ghcr.io/stakater/tools/${{ matrix.tool }}
+      # The package's declared visibility. Public: the owner's decisions of
+      # 2026-12-04 for Hermeto (docs/setup.md §1b) and 2026-12-14 for
+      # maven-lockfile (story L.3). Pull-request builds and a local
+      # `make image` pull tools without a login. Hermeto is GPL-3.0 and
+      # maven-lockfile MIT; their source is upstream's, and our patches are
+      # in tools/<tool>/patches/.
       VISIBILITY: public
+      BEFORE: ${{ github.event.before }}
+      DISPATCHED: ${{ inputs.tool }}
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -79,18 +103,38 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # A push publishes only the tools it changed; a manual run, the one named.
+      - name: Changed?
+        id: changed
+        run: |
+          if [ -n "$DISPATCHED" ]; then
+            go=false
+            [ "$DISPATCHED" != "$TOOL" ] || go=true
+          elif git diff --quiet "$BEFORE" HEAD -- "$TOOL_DIR"; then
+            go=false
+          else
+            go=true
+          fi
+          echo "publish=$go" >> "$GITHUB_OUTPUT"
+          echo "publish $TOOL: $go"
       - name: Build (patches applied, self-test offline)
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         id: build
         run: |
           version=$(scripts/build-tool.sh "$TOOL_DIR" "$LOCAL_REF")
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Log in to GHCR
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push under a new tag
+      # By digest, with no tag: the tag comes after the signature (ADR-002
+      # rule 3, rev 17).
+      - name: Push by digest (no tag)
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         id: push
         env:
           VERSION: ${{ steps.build.outputs.version }}
@@ -101,28 +145,40 @@ jobs:
           scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
           # A tag is never overwritten (ADR-002 rule 3).
           scripts/assert-tag-free.sh "$REPO" "$tag"
-          ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO" "$tag")
+          ref=$(scripts/push-image.sh "$LOCAL_REF" "$REPO")
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       # A new package gets the organisation's default visibility, which a
       # workflow cannot set: fail, and do not sign, if it is more open.
       - name: Package is not more open than declared
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         run: scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
       - name: Install cosign
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
       - name: Sign
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: scripts/cosign-retry.sh sign --yes "$REF"
+      # Last: the tag. A tag that already holds this digest (a re-run) carries
+      # on; one holding anything else is refused.
+      - name: Tag
+        if: ${{ steps.changed.outputs.publish == 'true' }}
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+          TAG: ${{ steps.push.outputs.tag }}
+        run: scripts/promote-image.sh "$REF" "$REPO" "$TAG"
       - name: The pin for tools.env
+        if: ${{ steps.changed.outputs.publish == 'true' }}
         env:
           REF: ${{ steps.push.outputs.ref }}
           TAG: ${{ steps.push.outputs.tag }}
         run: |
-          pin="HERMETO_IMAGE=$REPO:$TAG@${REF##*@}"
+          pin="$(printf '%s' "$TOOL" | tr 'a-z-' 'A-Z_')_IMAGE=$REPO:$TAG@${REF##*@}"
           echo "$pin"
           {
-            echo "### Patched Hermeto published"
+            echo "### Patched $TOOL published"
             echo "For \`tools.env\`, under \`# renovate: datasource=docker depName=$REPO\`:"
             echo '```'
             echo "$pin"
