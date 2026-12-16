@@ -296,7 +296,7 @@ scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: de
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
-scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect, or everything when it touches a shared file
+scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests and the scripts it lists as unable to change an image; everything for any other shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data: every public image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)

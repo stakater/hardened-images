@@ -31,10 +31,10 @@ images:
     decision: build MTO's theme on top of the factory's Dex (its files only), so the binary is the factory's; until then keep MTO's image
   - reference: ghcr.io/stakater/public/mto/postgresql:18.2
     usedBy: PostgreSQL (postgres.yaml sets no image; Bitnami chart 16.7.27 running a copy of Docker's official postgres:18.2, Debian, amd64 only)
-    group: redhat
-    target: postgresql
-    decision: Red Hat's hardened PostgreSQL (ADR-002 rev 11), on mto-dependencies-operator's own chart in place of Bitnami's; upgraded in place on the same volume, with indexes rebuilt for the new C library's collation
-    tracking: "SA-9858, mto-dependencies-operator#42"
+    group: factory
+    target: postgresql-18
+    decision: "the factory's PostgreSQL 18 (owner, 2026-12-15), no longer Red Hat's, on mto-dependencies-operator's own chart in place of Bitnami's; same volume, with indexes rebuilt for the new C library's collation. ⚠️ Not tried: our image starts the server only, so the chart must run initdb and give an arbitrary UID a passwd entry (nss_wrapper is in the image), and the swap from Docker's official image is untested"
+    tracking: "SA-9858, SA-10381, mto-dependencies-operator#42"
   - reference: quay.io/prometheus-operator/prometheus-config-reloader:v0.85.0
     usedBy: Prometheus server's reload sidecar (on in MTO's Prometheus)
     group: factory
