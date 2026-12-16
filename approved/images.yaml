@@ -574,6 +574,7 @@ images:
     repository: ghcr.io/stakater/ubi/nfs-server-provisioner
     dmap:
       "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
+      "sha256:569ff1507de5ab196513a7a93d7a55a6c3a23a92c5912ea04a987622ca3f9914": ["v6.5-gb8617ca-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
