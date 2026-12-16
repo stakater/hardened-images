@@ -576,6 +576,12 @@ images:
     dmap:
       "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
       "sha256:569ff1507de5ab196513a7a93d7a55a6c3a23a92c5912ea04a987622ca3f9914": ["v6.5-gb8617ca-1"]
+  - name: seaweedfs
+    purpose: "SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/seaweedfs
+    dmap:
+      "sha256:92d13c6545cd9712608112fcb8c6e9711c3d172998a631979777d0dd8d368eed": ["4.57-2"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
