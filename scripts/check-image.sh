@@ -733,10 +733,25 @@ fi
 # pseudo-version as upstream.version (v0.0.0-<commit time, UTC>-<first 12 of
 # the commit>), or by upstream's own build version (v<major>.<minor>.<commits
 # since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
-# the count, and that the commit is on the default branch. Only that is visible offline: a stale tag is caught at
+# the count, and that the commit is on the default branch. Or (rev 20) by the
+# version of what upstream packages, v<appVersion>-g<short commit>, read from
+# the Chart.yaml that upstream.versionFrom names; fetch-source.sh reads it. Only that is visible offline: a stale tag is caught at
 # admission and on every bump (add-image skill), not here.
 exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
-if [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
+version_from=$(get .upstream.versionFrom)
+if [ -n "$version_from" ]; then
+  [[ "$version_from" =~ ^([A-Za-z0-9_][A-Za-z0-9._-]*/)*Chart\.yaml$ ]] ||
+    err 28 "upstream.versionFrom must be the path of a Chart.yaml inside the source, got '$version_from'"
+  if [[ "$version" =~ ^v[0-9]+(\.[0-9]+)+-g([0-9a-f]{7,12})$ ]]; then
+    b_hash=${BASH_REMATCH[2]}
+    [ "$b_hash" = "${commit:0:${#b_hash}}" ] ||
+      err 28 "upstream.version $version names commit $b_hash, but upstream.commit is ${commit:0:${#b_hash}}…"
+  else
+    err 28 "upstream.version with versionFrom must be v<appVersion>-g<short commit>, got '$version'"
+  fi
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version names an untagged commit, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+elif [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   p_time=${BASH_REMATCH[1]}
   p_hash=${BASH_REMATCH[2]}
   [ "$p_hash" = "${commit:0:12}" ] ||

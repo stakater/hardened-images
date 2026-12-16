@@ -56,10 +56,24 @@ TAG=${TAG:-$VERSION}
 # Or upstream's own build version (rev 18), v<major>.<minor>.<commits since the
 # root>-g<short commit>, as upstream's Makefile computes it: the hash must be the
 # commit's and the count, checked below on the full history, must match.
+# Or the version of what upstream packages (rev 20), v<appVersion>-g<short
+# commit>, when upstream.versionFrom names the Chart.yaml that says it: the hash
+# must be the commit's and the appVersion, read below at that commit, must match.
+VERSION_FROM=$(get .upstream.versionFrom)
 pseudo_time=""
 build_count=""
 untagged=""
-if [[ "$VERSION" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
+app_version=""
+if [ -n "$VERSION_FROM" ]; then
+  [[ "$VERSION_FROM" =~ ^([A-Za-z0-9_][A-Za-z0-9._-]*/)*Chart\.yaml$ ]] ||
+    die "upstream.versionFrom must be the path of a Chart.yaml inside the source, got '$VERSION_FROM'"
+  [[ "$VERSION" =~ ^v([0-9]+(\.[0-9]+)+)-g([0-9a-f]{7,12})$ ]] ||
+    die "upstream.version with versionFrom must be v<appVersion>-g<short commit>, got '$VERSION'"
+  app_version=${BASH_REMATCH[1]}
+  untagged=1
+  [ "${BASH_REMATCH[3]}" = "${COMMIT:0:${#BASH_REMATCH[3]}}" ] ||
+    die "version $VERSION names commit ${BASH_REMATCH[3]}, not the pinned commit $COMMIT. Do not build."
+elif [[ "$VERSION" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   pseudo_time=${BASH_REMATCH[1]}
   untagged=1
   [ "${BASH_REMATCH[2]}" = "${COMMIT:0:12}" ] ||
@@ -94,6 +108,13 @@ head=$(git -C "$OUT" rev-parse HEAD)
 [ "$head" = "$COMMIT" ] || die "checked out $head, expected $COMMIT"
 
 if [ -n "$untagged" ]; then
+  if [ -n "$app_version" ]; then
+    [ -f "$OUT/$VERSION_FROM" ] && [ ! -L "$OUT/$VERSION_FROM" ] || die "the source has no file $VERSION_FROM (upstream.versionFrom)"
+    # As text: YAML reads an unquoted 6.10 as the number 6.1.
+    found=$(sed -nE "s/^appVersion:[[:space:]]*[\"']?v?([^\"'[:space:]#]+).*/\1/p" "$OUT/$VERSION_FROM")
+    [ "$found" = "$app_version" ] ||
+      die "version $VERSION: the appVersion in $VERSION_FROM is '$found', not $app_version. Do not build."
+  fi
   if [ -n "$pseudo_time" ]; then
     commit_time=$(TZ=UTC git -C "$OUT" log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$COMMIT")
     [ "$commit_time" = "$pseudo_time" ] ||

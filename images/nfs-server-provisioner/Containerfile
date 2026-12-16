@@ -130,7 +130,7 @@ RUN . /tmp/hermeto.env && \
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=git-refs depName=https://github.com/kubernetes-sigs/nfs-ganesha-server-and-external-provisioner
-ARG UPSTREAM_VERSION=v0.0.0-20261106214149-b8617caced94
+ARG UPSTREAM_VERSION=v6.5-gb8617ca
 ARG UPSTREAM_COMMIT=b8617caced94edd2acc897e0acf98f6702f380a3
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009): the commit of this repository that

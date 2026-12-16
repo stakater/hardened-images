@@ -57,8 +57,14 @@ git -C <clone> fetch origin <default branch> && c=$(git -C <clone> rev-parse FET
 echo "v0.0.0-$(TZ=UTC git -C <clone> log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$c")-${c:0:12}"
 ```
 
+A pseudo-version makes a tag nobody can read, so use it last (rev 20). First
+choice: the version upstream's own build computes (rev 18,
+`rbac-permissions-operator`). Second: the appVersion of upstream's chart at the
+commit, `upstream.version: v<appVersion>-g<first 7 of the commit>` with
+`upstream.versionFrom: <path>/Chart.yaml` (`nfs-server-provisioner`).
+
 Use `datasource=git-refs depName=<repo URL>` in the renovate comment; Renovate
-leaves pseudo-versions alone (`renovate.json`), so a newer commit is a change
+leaves all three forms alone (`renovate.json`), so a newer commit is a change
 made by hand.
 
 ## 3. Fill in every TODO
