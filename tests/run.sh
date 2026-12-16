@@ -2728,7 +2728,7 @@ cp scripts/pr-images.sh "$PR/scripts/" 2>/dev/null
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-2@sha256:11/' tools.env && rm -f tools.env.bak && git commit -qam "bump e" && git tag bump-e
   sed -i.bak 's/^U_IMAGE=.*/U_IMAGE=u:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump u" && git tag bump-u
   sed -i.bak 's/^S_IMAGE=.*/S_IMAGE=s:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump s" && git tag bump-s
-  echo '. scripts/functional-lib.sh' >>images/f/functional/test.sh && echo '# uses $E_IMAGE' >scripts/functional-lib.sh && git add . && git commit -qm "f uses the library" && git tag lib
+  echo '. scripts/functional-lib.sh' >>images/f/functional/test.sh && echo "# uses \$E_IMAGE" >scripts/functional-lib.sh && git add . && git commit -qm "f uses the library" && git tag lib
   echo x >>scripts/functional-lib.sh && git commit -qam "library" && git tag lib2
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
