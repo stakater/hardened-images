@@ -91,6 +91,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # nothing is restored from a cache. The same flags as build.maven.args in
 # image.yaml, which the lockfile was recorded with. The distribution is
 # named after Keycloak's own version (26.6.9), not the tag.
+# The toolchain image has no gzip, so Python unpacks the distribution.
 # No org.keycloak jar may come from the prefetch. The recorded lockfile names
 # none; should one ever be there, it is deleted first: every Keycloak jar in the image must come from this reactor
 # (invariant 1), and if the build needed one it did not build, it fails here.
@@ -109,7 +110,8 @@ RUN rm -rf /tmp/hermeto-output/deps/maven/org/keycloak && \
       -Dskip.installnodepnpm=true -Dskip.pnpm=true -Dmaven.build.cache.enabled=false install && \
     mkdir -p /tmp/dist && \
     kc="keycloak-${UPSTREAM_VERSION%-redhat*}" && \
-    tar -xzf "quarkus/dist/target/${kc}.tar.gz" -C /tmp/dist && \
+    python3 -c 'import gzip, shutil, sys; shutil.copyfileobj(gzip.open(sys.argv[1]), sys.stdout.buffer)' \
+      "quarkus/dist/target/${kc}.tar.gz" | tar -x -C /tmp/dist && \
     mv "/tmp/dist/${kc}" /tmp/keycloak && \
     mkdir -p /tmp/keycloak/data && \
     chmod -R g+rwX /tmp/keycloak
