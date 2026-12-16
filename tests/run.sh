@@ -128,9 +128,8 @@ no_per_image_pyxis_token() {
 }
 expect_pass "secrets: the Pyxis API key is one shared secret, never per image" no_per_image_pyxis_token
 # No repository secret is named per image, and none is read by a computed
-# name: that hands the job every secret (zizmor overprovisioned-secrets). Each
-# component's registry key is RH_REGISTRY_KEY in its environment rh-<image>,
-# one fixed name (ADR-002 rev 15, story P.2j).
+# name: that hands the job every secret (zizmor overprovisioned-secrets). A
+# component's registry login comes from Red Hat's API (ADR-002 rev 21).
 no_per_image_secrets() {
   ! grep -rnE 'RH_REGISTRY_(USER|PASSWORD)_|secretSuffix|secrets\[format' \
     .github/workflows scripts images README.md CLAUDE.md docs/setup.md .claude/skills
@@ -381,19 +380,22 @@ publish_os_prepares() {
     grep -q 'SMOKE_SOURCE="$RUNNER_TEMP/openshift/src"' <<<"$job"
 }
 expect_pass "build-certify: the publish OpenShift job fetches the source and pulls the image before the test" publish_os_prepares
-# An environment's secret reaches a job of a called workflow only when the
-# caller passes "secrets: inherit": named secrets left RH_REGISTRY_KEY empty,
-# and 14 images were reported as published to Red Hat that never were (publish
-# run 48340974688, 2026-12-10). And a component with an ID but no key now fails
-# the job: a green job must mean the image went to Red Hat.
-publish_inherits() { grep -qE '^    secrets: inherit( #.*)?$' .github/workflows/publish.yaml; }
-expect_pass "publish: the pipeline is called with secrets: inherit, so the environment's key reaches the Red Hat job" publish_inherits
+# The publish passes the pipeline the two secrets it needs by name, and the
+# Red Hat job logs in with the API key. A component with an ID and no login
+# fails the job: a green job must mean the image went to Red Hat (14 images
+# were once reported as published that never were, run 48340974688).
+publish_secrets() {
+  ! grep -q 'secrets: inherit' .github/workflows/publish.yaml &&
+    grep -qE '^      RH_PYXIS_TOKEN: \$\{\{ secrets\.RH_PYXIS_TOKEN \}\}$' .github/workflows/publish.yaml
+}
+expect_pass "publish: the pipeline gets its secrets by name, Red Hat's API key among them" publish_secrets
 no_key_fails() {
   local step
   step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Copy the staged digest to Red Hat/ { exit } on' .github/workflows/build-certify.yaml)
-  grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step"
+  grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step" &&
+    grep -qE 'RH_PYXIS_TOKEN: \$\{\{ secrets\.RH_PYXIS_TOKEN \}\}' <<<"$step"
 }
-expect_pass "build-certify: a component with an ID and no registry key fails the Red Hat job, it does not skip" no_key_fails
+expect_pass "build-certify: a component with an ID and no registry login fails the Red Hat job, it does not skip" no_key_fails
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 dir=$(os_waived os-no-reason '' 2026-12-20)
@@ -1680,52 +1682,43 @@ expect_pass "pyxis-probe: shows nothing outside that short list" \
 expect_fail "pyxis-probe: refuses to run without the API key" "RH_PYXIS_TOKEN" rh scripts/pyxis-probe.sh "$CID"
 expect_fail "pyxis-probe: refuses a malformed component ID" "component" rh env RH_PYXIS_TOKEN=t scripts/pyxis-probe.sh not-an-id
 
-# rh-registry-login.sh (story P.2j, ADR-002 rev 15): each component's key is
-# RH_REGISTRY_KEY in its own GitHub environment, rh-<image>. The old shared
-# secret, RH_REGISTRY_KEYS, was deleted on 2026-12-09 (SA-10203) and is never
-# read again.
-login() { rh env RH_REGISTRY_KEY="$1" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good; }
-expect_pass "rh-registry-login: logs in with the environment's RH_REGISTRY_KEY" login key-ENVSECRET
-expect_pass "rh-registry-login: the username is derived from the component ID" \
+# rh-registry-login.sh (ADR-002 rev 21): a component's registry username and
+# password come from Red Hat's API, with the one shared API key. No key is
+# stored per component any more (RH_REGISTRY_KEY, and before it
+# RH_REGISTRY_KEYS): Red Hat stopped accepting those on 2026-12-16 (SA-10394).
+CREDS() { printf '{"registry_credentials":{"username":"%s","password":"%s"}}' "$1" "${2-pw-REGSECRET}"; }
+GOOD_CREDS=$(CREDS "redhat-isv-containers+$CID-robot")
+login() { rh env RH_PYXIS_TOKEN=tok-PYXISSECRET STUB_CODE="${2:-200}" STUB_BODY="$1" scripts/rh-registry-login.sh "$CID"; }
+expect_pass "rh-registry-login: logs in with the credentials Red Hat's API gives for the component" login "$GOOD_CREDS"
+expect_pass "rh-registry-login: the username is the API's, at Red Hat's registry" \
   bash -c "grep -q -- '-u redhat-isv-containers+$CID-robot' '$RH/log/docker.args' && grep -q 'quay.io' '$RH/log/docker.args'"
-expect_pass "rh-registry-login: the key goes to the engine on stdin, not the command line" \
-  bash -c "grep -q 'key-ENVSECRET' '$RH/log/docker.stdin' && ! grep -q ENVSECRET '$RH/log/docker.args'"
-login_quiet() { ! login key-ENVSECRET 2>&1 | grep -q ENVSECRET; }
-expect_pass "rh-registry-login: never prints the key" login_quiet
-login_rc() { # <expected exit status> <key>
-  login "$2" >/dev/null 2>&1
-  [ "$?" = "$1" ]
+expect_pass "rh-registry-login: the password goes to the engine on stdin, not the command line" \
+  bash -c "grep -q 'pw-REGSECRET' '$RH/log/docker.stdin' && ! grep -q REGSECRET '$RH/log/docker.args'"
+expect_pass "rh-registry-login: the API key is not passed on curl's command line" bash -c "! grep -q PYXISSECRET '$RH/log/curl.args'"
+login_quiet() { ! login "$GOOD_CREDS" 2>&1 | grep -qE 'REGSECRET|PYXISSECRET'; }
+expect_pass "rh-registry-login: prints neither the password nor the API key" login_quiet
+login_masks() { # in GitHub's log the password is masked before anything else uses it
+  rh env GITHUB_ACTIONS=true RH_PYXIS_TOKEN=tok STUB_CODE=200 STUB_BODY="$GOOD_CREDS" scripts/rh-registry-login.sh "$CID" 2>/dev/null | head -n 1 | grep -qx '::add-mask::pw-REGSECRET'
 }
-expect_pass "rh-registry-login: no key exits 3 (skip, not failure)" login_rc 3 ""
-expect_fail "rh-registry-login: with no key, it names the environment and the secret to make" "rh-image-good.*RH_REGISTRY_KEY|RH_REGISTRY_KEY.*rh-image-good" \
-  login ""
-expect_pass "rh-registry-login: a failed login is an error, not a skip" \
-  bash -c "$(declare -f rh login); RH='$RH' CID=$CID; STUB_DOCKER_RC=1 login key-ENVSECRET >/dev/null 2>&1; [ \$? = 1 ]"
-old_keys() { # the deleted shared secret is not read: alone, it is no key at all
-  rh env RH_REGISTRY_KEYS="{\"$CID\":\"key-OLDSECRET\"}" STUB_CODE=404 STUB_BODY='{}' scripts/rh-registry-login.sh "$CID" image-good >/dev/null 2>&1
-  [ "$?" = 3 ] && ! grep -qs OLDSECRET "$RH/log/docker.stdin"
-}
-expect_pass "rh-registry-login: the deleted RH_REGISTRY_KEYS is not read" old_keys
-no_shared_keys() { ! grep -rn 'RH_REGISTRY_KEYS' .github/workflows scripts; }
-expect_pass "secrets: no workflow or script reads the deleted RH_REGISTRY_KEYS" no_shared_keys
-rh_env_job() { # the to Red Hat job opens rh-<image> and passes its key to the login
-  local f=.github/workflows/build-certify.yaml
-  awk '/^  redhat:/ { on = 1; next } on && /^  [a-z]/ { exit } on' "$f" >"$TMP/rh-job.yaml"
-  grep -qE '^    environment: rh-\$\{\{ needs\.build\.outputs\.name \}\}$' "$TMP/rh-job.yaml" &&
-    grep -qE 'RH_REGISTRY_KEY: \$\{\{ secrets\.RH_REGISTRY_KEY \}\}' "$TMP/rh-job.yaml" &&
-    grep -qE '^      name: \$\{\{ steps\.plan\.outputs\.name \}\}$' "$f"
-}
-expect_pass "rh-registry-login: the to Red Hat job opens environment rh-<image> and passes its RH_REGISTRY_KEY" rh_env_job
-rh_login_check() { # dispatch-only, opens rh-<image>, logs in, pushes nothing
+expect_pass "rh-registry-login: on GitHub it masks the password first" login_masks
+expect_fail "rh-registry-login: credentials of another component are refused" "another component" login "$(CREDS redhat-isv-containers+ffffffffffffffffffffffff-robot)"
+expect_fail "rh-registry-login: an answer without a password is a failure" "no registry credentials" login "$(CREDS "redhat-isv-containers+$CID-robot" "")"
+expect_fail "rh-registry-login: an answer without credentials is a failure" "no registry credentials" login '{}'
+expect_fail "rh-registry-login: a refusal by the API is a failure that shows its status" "HTTP 403" login '{"title":"Forbidden","detail":"no"}' 403
+expect_fail "rh-registry-login: no API key is a failure" "RH_PYXIS_TOKEN" rh scripts/rh-registry-login.sh "$CID"
+expect_fail "rh-registry-login: a malformed component ID is refused" "component" rh env RH_PYXIS_TOKEN=t scripts/rh-registry-login.sh not-an-id
+expect_fail "rh-registry-login: a login the registry refuses is a failure" "refused" env STUB_DOCKER_RC=1 bash -c "$(declare -f rh login); RH='$RH' CID=$CID; login '$GOOD_CREDS'"
+no_stored_keys() { ! grep -rnE 'RH_REGISTRY_KEYS?|environment: rh-' .github/workflows scripts; }
+expect_pass "secrets: no workflow or script reads a stored registry key or opens an rh- environment" no_stored_keys
+rh_login_check() { # dispatch-only, logs in, pushes nothing
   local f=.github/workflows/rh-login-check.yaml triggers
   [ -f "$f" ] || { echo "$f is missing"; return 1; }
   triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
   [ "$triggers" = 'workflow_dispatch:' ] &&
-    grep -qE '^    environment: rh-\$\{\{ inputs\.image \}\}$' "$f" &&
     grep -q 'scripts/rh-registry-login.sh' "$f" &&
     ! grep -qE 'docker push|copy-image|preflight-submit|cosign' "$f"
 }
-expect_pass "rh-login-check: dispatched by hand only, opens rh-<image>, logs in and pushes nothing" rh_login_check
+expect_pass "rh-login-check: dispatched by hand only, logs in and pushes nothing" rh_login_check
 
 # ------------------------------------------------------ preflight-submit.sh
 # OUTWARD-FACING in real life; here a stub engine stands in for preflight and

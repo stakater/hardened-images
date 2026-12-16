@@ -1,10 +1,9 @@
-# Manual: logs in to Red Hat's partner registry with one component's registry
-# key, then logs out. Pushes nothing, submits nothing (story P.2j).
+# Manual: logs in to Red Hat's partner registry for one image's component with
+# the credentials Red Hat's API gives for it (scripts/rh-registry-login.sh,
+# ADR-002 rev 21), logs out, and pushes nothing.
 #
-# Why: to prove a key a person has just put in environment rh-<image>
-# (secret RH_REGISTRY_KEY) before a publish needs it. The environment is
-# limited to main, so this runs from main only. A missing key is a failure
-# here, where the publish pipeline would skip the Red Hat stage.
+# Why: to see that a new component works, or whether Red Hat accepts our
+# logins at all, before a publish needs it.
 name: rh-login-check
 
 on:
@@ -32,8 +31,6 @@ defaults:
 jobs:
   login:
     name: log in for ${{ inputs.image }}
-    # The key of this image only (ADR-002 rev 15).
-    environment: rh-${{ inputs.image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -45,7 +42,7 @@ jobs:
           persist-credentials: false
       - name: Log in, then out
         env:
-          RH_REGISTRY_KEY: ${{ secrets.RH_REGISTRY_KEY }}
+          RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
           IMAGE: ${{ inputs.image }}
           COMPONENT_ID: ${{ inputs.component-id }}
         run: |
@@ -53,17 +50,12 @@ jobs:
             echo "::error::No such image: $IMAGE"
             exit 1
           fi
-          # A new component's key can be checked before its ID is merged.
+          # A new component can be checked before its ID is merged.
           id=${COMPONENT_ID:-$(scripts/publish-plan.sh "images/$IMAGE" | sed -n 's/^component_id=//p')}
           if [ -z "$id" ]; then
             echo "::error::images/$IMAGE has no Partner Connect component ID; give one as component-id"
             exit 1
           fi
-          rc=0
-          ENGINE=docker scripts/rh-registry-login.sh "$id" "$IMAGE" || rc=$?
-          if [ "$rc" != 0 ]; then
-            echo "::error::$IMAGE: no working registry key in environment rh-$IMAGE (exit $rc)"
-            exit 1
-          fi
+          ENGINE=docker scripts/rh-registry-login.sh "$id"
           docker logout "${RH_REGISTRY_HOST:-quay.io}" >/dev/null
-          echo "### $IMAGE: logged in to Red Hat's registry for component \`$id\` with the key of environment \`rh-$IMAGE\`" >>"$GITHUB_STEP_SUMMARY"
+          echo "### $IMAGE: logged in to Red Hat's registry for component \`$id\` with the credentials of Red Hat's API" >>"$GITHUB_STEP_SUMMARY"

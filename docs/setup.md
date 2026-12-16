@@ -27,15 +27,15 @@ an issue or a chat.
 | 4 | Create the component, get its ID | Partner Connect user | Red Hat Partner Connect | image |
 | 5 | Submit the export questionnaire | Partner Connect user | Red Hat Partner Connect | image (can be batched) |
 | 6a | Add the shared API key `RH_PYXIS_TOKEN` | Repo admin | GitHub | repo |
-| 6b | Make environment `rh-<image>` with the component's registry key `RH_REGISTRY_KEY`, then run `rh-login-check` | Repo admin | GitHub | image |
+| 6b | Run `rh-login-check` with the image and its component ID | Factory team | GitHub | image |
 | 7 | Set the component ID in `image.yaml`, merge | Factory team | GitHub | image |
 | 8 | Check the publish run and Partner Connect | Factory team | GitHub, Partner Connect | publish |
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
 | 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
 
 Steps 6 and 7 can be done in either order. If the component ID is set but
-`RH_PYXIS_TOKEN` or the component's registry key is missing, the run stages
-the image to GHCR, skips the Red Hat stage and says what is missing. The first run with both in place publishes to
+`RH_PYXIS_TOKEN` is missing, the run stages
+the image to GHCR, skips the Red Hat stage and says so. The first run with both in place publishes to
 Red Hat.
 
 ## 1. Merge the pipeline
@@ -177,7 +177,7 @@ created one and the publish job will be put behind it.
 been seen to deliver an image to a customer. The choice is made when the
 component is created and, as far as we know, cannot be changed afterwards. The
 sign you got it right: the component's "Set up Preflight" page shows a
-registry login. Its key goes into environment `rh-<image>` (step 6b).
+registry login. The pipeline reads it from Red Hat's API (step 6b).
 
 In Red Hat Partner Connect, under the Stakater product the image ships with:
 
@@ -198,17 +198,12 @@ complete without it.
 
 ## 6. Add the secrets
 
-**One repository secret, however many images there are**, plus one
-environment per component Red Hat hosts. No repository secret is named per
-image (ADR-002 rev 15).
+**One repository secret, however many images there are.** No secret is named
+per image (ADR-002).
 
 | Secret | Needed for | What it is |
 |---|---|---|
-| `RH_PYXIS_TOKEN` | every component | Partner Connect (Pyxis) API key. Submits certification results |
-| `RH_REGISTRY_KEY`, in environment `rh-<image>` | only components Red Hat hosts (setup A) | That component's registry key, one environment each |
-
-A component Red Hat lists while we host the image (setup B) needs no registry
-key: skip step 6b for it. `docs/red-hat-distribution.md` explains the setups.
+| `RH_PYXIS_TOKEN` | every component | Partner Connect (Pyxis) API key. Submits certification results, and reads each component's registry login |
 
 ### 6a. `RH_PYXIS_TOKEN` — once
 
@@ -226,79 +221,39 @@ changes, or the key is revoked, every publish fails at "Submit to Red Hat".
 repository changes. Record who holds the account and when the key was last
 rotated wherever the team keeps its runbooks.
 
-### 6b. `RH_REGISTRY_KEY`, in environment `rh-<image>` — only for components Red Hat hosts
+### 6b. Check the component's registry login
 
-A Red Hat-hosted component (setup A) has its own repository on Red Hat's
-registry and its own registry key. You can tell which kind a component is from
-its "Set up Preflight" page: setup A shows a registry login, setup B shows
-none. Each setup A key lives in its own GitHub environment (ADR-002 rev 15,
-story P.2j), so a publish job reads only the key of the image it publishes:
+Red Hat's API gives each component's registry username and password for the
+key above (ADR-002 rev 21), so there is nothing to copy. Check a new component
+before its ID is merged: GitHub → Actions → **`rh-login-check`** → Run workflow
+→ the image name and its component ID. It logs in to Red Hat's registry, logs
+out, and pushes nothing.
 
-1. GitHub → `stakater/hardened-images` → Settings → **Environments** → New
-   environment, named **`rh-<image>`**, where `<image>` is the directory
-   under `images/` (e.g. `rh-opencost`, `rh-kube-state-metrics`).
-2. **Deployment branches and tags** → *Selected branches and tags* → add
-   `main`. Only a publish from `main` may read the key.
-3. **Environment secrets** → Add secret, named **`RH_REGISTRY_KEY`** (the
-   same name in every environment), value: that component's registry key,
-   from Partner Connect → the component → "Set up Preflight" / "Push image
-   manually". ⚠️ Page name from memory.
-4. Check it: GitHub → Actions → **`rh-login-check`** → Run workflow → the image
-   name (and its component ID, if `image.yaml` has none yet). It logs in to
-   Red Hat's registry with that key, logs out, and pushes nothing.
+Until 2026-12-16 each key was stored by hand, in an environment `rh-<image>`.
+Red Hat stopped accepting those that day (SA-10394); nothing reads them now,
+and a person may delete the environments.
 
-- The **username is not stored**. The pipeline derives it from the component
-  ID in `image.yaml`: `redhat-isv-containers+<componentId>-robot` (seen
-  working on 2026-12-06 for prometheus and kube-state-metrics).
-- GitHub cannot show you a secret's value: keep each key in the team's
-  password manager.
-- An image whose environment has no key is not an error: the run stages it to
-  GHCR, skips the Red Hat stage, and names the environment to fill.
-
-Until 2026-12-09 every key was held in one shared secret, `RH_REGISTRY_KEYS`.
-It would have passed GitHub's 48 KB limit for one secret at about 40
-components, so it was deleted once every hosted component had its environment
-(SA-10203). Do not make it again.
-
-### 6c. Why the registry key cannot be fetched instead
-
-Checked on 2026-11-26 with a working API key, using the `pyxis-probe` workflow
-against the Reloader component. Red Hat's API has a per-component `/secrets`
-endpoint, and the key may call it, but it holds one field,
-`docker_config_json`, and it was empty. Nothing in the component record or in
-that endpoint carries the registry key Red Hat issues for pushing. So the key
-has to be copied from Partner Connect once per component, into its environment.
-
-⚠️ Read of that field: it looks like a credential a partner *gives* Red Hat,
-for pulling from the partner's own registry, not one Red Hat hands out. That
-interpretation is from memory of Red Hat's pipeline, not from their docs.
-
-The probe stays useful: it shows a component's settings as Red Hat has them
-(name, status, base type, repository name), which is the quickest way to check
-a new component was created correctly.
-
-GitHub → Actions → `pyxis-probe` → Run workflow → the image name.
+`pyxis-probe` (Actions → Run workflow → the image name) shows a component's
+settings as Red Hat has them: name, status, base type and repository name. It
+is the quickest way to check that a new component was created correctly.
 
 ### Where they go
 
 GitHub → `stakater/hardened-images` → Settings → Secrets and variables →
 Actions → **Repository secrets** → New repository secret, for
-`RH_PYXIS_TOKEN`. The registry keys are environment secrets (step 6b). Not
-Dependabot secrets, not variables.
+`RH_PYXIS_TOKEN`. Not a Dependabot secret, not a variable.
 
-Or from a terminal. Each command prompts for the value, so it never appears in
+Or from a terminal. It prompts for the value, so it never appears in
 your shell history:
 
 ```
 gh secret set RH_PYXIS_TOKEN  --repo stakater/hardened-images
-gh secret set RH_REGISTRY_KEY --repo stakater/hardened-images --env rh-<image>
 ```
 
 Check they exist (this lists names only):
 
 ```
 gh secret list --repo stakater/hardened-images
-gh secret list --repo stakater/hardened-images --env rh-<image>
 ```
 
 ## 7. Set the component ID and merge
@@ -324,7 +279,7 @@ In GitHub → Actions → `publish`, the run's summary shows the tag
 
 | It fails at | Likely cause |
 |---|---|
-| "Log in to Red Hat's partner registry" | The key in environment `rh-<image>` is wrong (run `rh-login-check`). (No key at all skips the stage with a warning instead) |
+| "Log in to Red Hat's partner registry" | The step says which: Red Hat's API refused the key or has no login for the component, or the registry refused the login. Run `rh-login-check` to try it alone |
 | "Promote the staged digest to Red Hat" | The robot account cannot push, the tag already exists there **with another digest** (never overwritten), Red Hat's registry could not be read, or the digest changed in transit. A tag that already holds the staged digest is not a failure: the step says "already promoted: resuming" |
 | "Release number" | GHCR refused to list the staging repository's tags |
 | "Sign and attest the Red Hat image" | The job lacks `id-token: write`, or Sigstore did not answer four times in a row. Re-run the failed job: it resumes |
@@ -412,5 +367,5 @@ Slack installed, in the channel:
 
 ## For the next image
 
-Steps 4, 5, 6b and 7 to 9 again: one new environment, `rh-<image>`, with its key. The API key is already there. Steps 4 and 5 can start as soon
+Steps 4, 5, 6b and 7 to 9 again. The API key is already there. Steps 4 and 5 can start as soon
 as the image is admitted; they do not depend on its PR.
