@@ -48,8 +48,8 @@ fi
 # A Maven image's lockfiles (ADR-003 decision 18 c): one OCI image, pinned by
 # digest in build.maven.lockfiles and fetched by that digest (crane checks
 # what it reads against it). scripts/maven-lockfile.sh unpack checks it holds
-# only lockfiles, every artifact with a URL and a checksum, and puts each in
-# its module; each module becomes an x-maven entry of this same fetch.
+# only lockfiles, every artifact with a URL and a checksum, and merges them
+# into one, so each file is downloaded once: one x-maven entry of this fetch.
 if [ -n "$LOCKS" ]; then
   [[ "$LOCKS" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]] || die "build.maven.lockfiles must be <repository>@sha256:<digest>, got '$LOCKS'"
   ltmp=$(mktemp -d)
@@ -58,7 +58,7 @@ if [ -n "$LOCKS" ]; then
   rm -rf "$ltmp"
   PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --argjson m "$(printf '%s\n' "$modules" | jq -Rsc 'split("\n") | map(select(. != ""))')" \
     '(if type == "array" then . else [.] end) + ($m | map({type: "x-maven", path: .}))') || die "build.prefetch is not JSON: '$PREFETCH'"
-  echo "prefetch: $(printf '%s\n' "$modules" | grep -c .) Maven lockfiles from $LOCKS" >&2
+  echo "prefetch: Maven lockfiles from $LOCKS" >&2
 fi
 # '[]' (story L.2): every input is a pinned source (build.extraSources), so
 # there is nothing to prefetch. Hermeto refuses an empty list ("at least one
