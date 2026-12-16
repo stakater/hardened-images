@@ -9,8 +9,9 @@
 #     credentials), and accepts them back (userinfo, introspection);
 #   - the realm is stored in PostgreSQL and survives a restart of Keycloak;
 #   - the admin console built here is served.
-# Controls: a wrong password and a wrong client secret are refused, and
-# userinfo without a token is refused. The smoke test also runs it a second
+# Controls: a wrong password and a wrong client secret are refused, userinfo
+# without a token is refused, and a client a token is not meant for is told
+# nothing about it. The smoke test also runs it a second
 # time, then with the image replaced by one that does nothing, where it must
 # fail. Names and passwords are made up for this test (smoke/deploy.sh).
 
@@ -20,6 +21,7 @@ setup_file() {
   export KC=http://keycloak:8080
   export REALM=functional
   export CLIENT=functional-client
+  export OTHER_CLIENT=functional-other-client
   export SECRET=functional-only-client-secret
   export USER_NAME=functional-user
   export USER_PASSWORD=functional-only-user-password
@@ -77,7 +79,13 @@ admin() {
   assert_equal "$(status "$output")" 201
   run admin POST "/$REALM/clients" "$(jq -nc --arg c "$CLIENT" --arg s "$SECRET" '{
     clientId: $c, enabled: true, publicClient: false, secret: $s,
-    directAccessGrantsEnabled: true, serviceAccountsEnabled: true, standardFlowEnabled: false }')"
+    directAccessGrantsEnabled: true, serviceAccountsEnabled: true, standardFlowEnabled: false,
+    protocolMappers: [ { name: "audience", protocol: "openid-connect", protocolMapper: "oidc-audience-mapper",
+      config: { "included.client.audience": $c, "access.token.claim": "true", "introspection.token.claim": "true" } } ] }')"
+  assert_equal "$(status "$output")" 201
+  # Another client, which no token is meant for.
+  run admin POST "/$REALM/clients" "$(jq -nc --arg c "$OTHER_CLIENT" --arg s "$SECRET" '{
+    clientId: $c, enabled: true, publicClient: false, secret: $s, standardFlowEnabled: false }')"
   assert_equal "$(status "$output")" 201
   run admin POST "/$REALM/users" "$(jq -nc --arg u "$USER_NAME" --arg p "$USER_PASSWORD" '{
     username: $u, enabled: true, email: ($u + "@example.invalid"), emailVerified: true,
@@ -89,7 +97,8 @@ admin() {
 @test "control: a wrong password and a wrong client secret are refused" {
   run kc -X POST "$KC/realms/$REALM/protocol/openid-connect/token" -d grant_type=password -d client_id="$CLIENT" \
     -d client_secret="$SECRET" -d username="$USER_NAME" -d password=not-the-password
-  assert_equal "$(status "$output")" 401
+  # 400, not 401, since 26.6.0 (its upgrading guide; OAuth 2.0, RFC 6749 5.2).
+  assert_equal "$(status "$output")" 400
   assert_equal "$(body "$output" | jq -r .error)" invalid_grant
   run kc -X POST "$KC/realms/$REALM/protocol/openid-connect/token" -d grant_type=client_credentials -d client_id="$CLIENT" \
     -d client_secret=not-the-secret
@@ -109,6 +118,10 @@ admin() {
   assert_equal "$(status "$output")" 200
   assert_equal "$(body "$output" | jq -r .active)" true
   assert_equal "$(body "$output" | jq -r .username)" "$USER_NAME"
+  # Control: since 26.6.2 only a client in the token's audience may introspect it.
+  run kc -X POST "$KC/realms/$REALM/protocol/openid-connect/token/introspect" -u "$OTHER_CLIENT:$SECRET" -d token="$t"
+  assert_equal "$(status "$output")" 200
+  assert_equal "$(body "$output" | jq -r .active)" false
 }
 
 @test "it issues the client a token (client credentials)" {
