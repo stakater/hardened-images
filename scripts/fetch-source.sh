@@ -161,13 +161,13 @@ allowed() {
   case "$(basename "$1")" in
     go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json | Cargo.lock) return 0 ;;
     lockfile.json) return 0 ;; # maven-lockfile's file: a Maven lockfile of our own (story L.3)
-    artifacts.lock.yaml) return 0 ;; # Hermeto's generic lock: only downloads image.yaml lists (rule 28)
+    artifacts.lock.yaml) return 0 ;; # Hermeto's generic lock: only downloads image.yaml lists (rule 33)
     pom.xml) return 0 ;;       # what may change in it is checked by pom_check
     *) return 1 ;;
   esac
 }
 
-# A pom.xml change (ADR-003 decision 16) is one of three things, and nothing
+# A pom.xml change (ADR-003 decision 18) is one of three things, and nothing
 # else: a <version> value or *.version property changed (SA-10100); the
 # Quarkus platform BOM import moved from io.quarkus.platform to Red Hat's
 # com.redhat.quarkus.platform; a managed dependency (groupId, artifactId,
@@ -255,13 +255,13 @@ BAD $f: a removed pom.xml"; continue; }
 $(awk -v FILE="$f" "$POM_CHECK_AWK" "$before/$f" "$OUT/$f")"
   done <<<"$(cd "$before" && find . -name pom.xml | sed 's|^\./||'; printf '%s\n' "$new_poms")"
   bad=$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | head -n 3)
-  [ -z "$bad" ] || die "patch $patch: $bad. A pom.xml patch may change only <version> values and *.version properties (SA-10100), or align to Red Hat's builds as a kind: alignment deviation (ADR-003 decision 16)."
+  [ -z "$bad" ] || die "patch $patch: $bad. A pom.xml patch may change only <version> values and *.version properties (SA-10100), or align to Red Hat's builds as a kind: alignment deviation (ADR-003 decision 18)."
   printf '%s\n' "$out" | grep -qE '^(SWAP|ADD) ' || return 0
   rel="patches/$(basename "$patch")"
   dev=$(printf '%s' "$JSON" | jq -c --arg p "$rel" '[(.deviations // [])[] | select(.patch == $p)][0] // {}')
   aligned=$(jq -r 'if .kind == "alignment" then .alignedTo // "" else "" end' <<<"$dev")
   [[ "$aligned" =~ ^[^:]+:[^:]+:[^:]*redhat-[^:]*$ ]] ||
-    die "patch $patch moves the Quarkus BOM or adds managed dependencies: only a kind: alignment deviation with alignedTo <groupId>:<artifactId>:<redhat version> may (ADR-003 decision 16)"
+    die "patch $patch moves the Quarkus BOM or adds managed dependencies: only a kind: alignment deviation with alignedTo <groupId>:<artifactId>:<redhat version> may (ADR-003 decision 18)"
   ! printf '%s\n' "$out" | grep -E '^(SWAP|ADD) ' | grep -qvE '^(SWAP|ADD) pom\.xml( |$)' ||
     die "patch $patch: an alignment may move the Quarkus BOM or add managed dependencies in the root pom.xml only"
   IFS=: read -r g a v <<<"$aligned"

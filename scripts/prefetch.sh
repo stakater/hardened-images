@@ -45,7 +45,7 @@ if [ -f "$DIR/rpms.lock.yaml" ]; then
     die "build.prefetch is not JSON: '$PREFETCH'"
 fi
 
-# A Maven image's lockfiles (ADR-003 decision 16 c): one OCI image, pinned by
+# A Maven image's lockfiles (ADR-003 decision 18 c): one OCI image, pinned by
 # digest in build.maven.lockfiles and fetched by that digest (crane checks
 # what it reads against it). scripts/maven-lockfile.sh unpack checks it holds
 # only lockfiles, every artifact with a URL and a checksum, and puts each in

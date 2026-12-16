@@ -28,7 +28,7 @@ build:
   # scripts/prefetch.sh from the lockfile image in maven.lockfiles.
   prefetch: '[{"type": "pnpm", "path": "js"}, {"type": "npm", "path": "_tools/pnpm"}, {"type": "generic", "path": "_tools/kiota"}]'
   # A download the build may make only by recorded exception (ADR-003
-  # decision 16 f; check-image rule 28): fetched by Hermeto's generic fetcher
+  # decision 18 f; check-image rule 33): fetched by Hermeto's generic fetcher
   # with this checksum, never by the build itself.
   downloads:
     - url: https://github.com/microsoft/kiota/releases/download/v1.32.4/linux-x64.zip
@@ -57,7 +57,7 @@ deviations:
     alignedTo: org.keycloak:keycloak-parent:26.6.9.redhat-00002
     reason: >-
       Dependencies aligned to Red Hat's from-source builds (owner, 2026-12-13;
-      ADR-003 decision 16): the versions Red Hat's published POMs for its build
+      ADR-003 decision 18): the versions Red Hat's published POMs for its build
       of this release use, its Quarkus platform BOM, and the managed
       dependencies it adds. Written by scripts/maven-align.sh from Red Hat's
       POMs; Keycloak's own version and artifacts are not touched.

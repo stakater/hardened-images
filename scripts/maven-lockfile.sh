@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write an image's Maven lockfiles (story L.3, ADR-003 decision 16):
+# Write an image's Maven lockfiles (story L.3, ADR-003 decision 18):
 #   scripts/maven-lockfile.sh images/<name> <out-dir>
 #   scripts/maven-lockfile.sh check <dir>
 #   scripts/maven-lockfile.sh reactor <dir>

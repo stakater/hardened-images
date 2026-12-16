@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Write an image's alignment to Red Hat's from-source builds of its Maven
-# dependencies (ADR-003 decision 16, story L.3):
+# dependencies (ADR-003 decision 18, story L.3):
 #   scripts/maven-align.sh images/<name>
 #
 # The image's kind: alignment deviation names the patch and alignedTo, the

@@ -495,7 +495,7 @@ The build must never resolve them. The draft Containerfile's deletion of
 ### The owner's decisions (2026-12-13), and what was built
 
 - **Option B.** SA-10100's rule is widened exactly as B describes. ADR-003
-  revision 13, decision 16, records it; revision 12 is archived.
+  revision 15, decision 18, records it; revision 14 is archived.
 - **Red Hat's 26.6 stream is followed.** The Out-of-scope line is reversed
   below.
 - **No Maven cache or proxy.** Lockfiles are generated in CI. The first run
@@ -610,7 +610,7 @@ artifact.
    decides whether `asm-bom` was a one-off; if not, the work stops there. A
    request to maven-lockfile upstream is drafted (in the PR).
 2. **Kiota:** one recorded exception, `build.downloads` in `image.yaml`
-   (ADR-003 decision 16 f, `check-image.sh` rule 28). Details:
+   (ADR-003 decision 18 f, `check-image.sh` rule 33). Details:
    - sha256 `a7748967…a92a`, computed from the release asset on 2026-12-14
      and equal to GitHub's published asset digest;
    - prefetched by Hermeto's `generic` fetcher (patch 0003), checked again in
@@ -622,7 +622,7 @@ artifact.
 3. **Lockfiles not in git:** one OCI image, `ghcr.io/stakater/lockfiles/keycloak:<version>-<run id>`.
    - It is pushed once by the workflow (PR #427, which the owner merges first;
      `packages: write` on that job only).
-   - It is pinned by digest in `build.maven.lockfiles` (rule 29).
+   - It is pinned by digest in `build.maven.lockfiles` (rule 34).
    - `scripts/prefetch.sh` fetches it by digest, `maven-lockfile.sh unpack`
      checks and places it, and the `x-maven` entries are made from it.
    - The package must be public so PR builds can fetch it without a login

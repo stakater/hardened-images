@@ -821,7 +821,7 @@ mkdir -p "$d/patches" && make_patch lockfile.json '{}' >/dev/null &&
   git -C "$TMP/fs/patchwork" add -N lockfile.json && git -C "$TMP/fs/patchwork" diff >"$d/patches/0001-maven-lock.patch"
 expect_pass "fetch-source: a patch adding a Maven lockfile.json applies" scripts/fetch-source.sh "$d" "$TMP/fs/patch-maven-lock/src"
 
-# pom.xml (ADR-003 decision 16, story L.3): version-only changes (SA-10100),
+# pom.xml (ADR-003 decision 18, story L.3): version-only changes (SA-10100),
 # or an alignment to Red Hat's builds that scripts/maven-align.sh writes from
 # Red Hat's published POM. A file:// directory plays Red Hat's repository.
 UPM="$TMP/upstream-maven"
@@ -1226,7 +1226,7 @@ dir=$(mutate lockfile-no-reason image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
 expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
-# kind: alignment (ADR-003 decision 16): dependencies aligned to Red Hat's
+# kind: alignment (ADR-003 decision 18): dependencies aligned to Red Hat's
 # builds. It fixes nothing, but must name the Red Hat POM it copies.
 align_yaml() { # <case> <alignedTo line or empty>
   local dir
@@ -1244,7 +1244,7 @@ dir=$(align_yaml align-not-redhat '    alignedTo: org.keycloak:keycloak-parent:2
 ')
 expect_fail "check-image: an alignment deviation whose alignedTo is not a Red Hat build fails rule 12" "rule 12:.*alignedTo" scripts/check-image.sh "$dir"
 
-# rule 28 (ADR-003 decision 16 f): a download the build needs, only by
+# rule 33 (ADR-003 decision 18 f): a download the build needs, only by
 # recorded exception. Hermeto's generic fetcher takes it from a lock of our
 # own, by the sha256 image.yaml records, with a reason, who decided, when, and
 # a review date at most 6 months later; after that date the rule fails. The
@@ -1271,23 +1271,23 @@ DL_GOOD="  downloads:
       review: 2027-05-01
 "
 dir=$(dl_yaml dl-good "$DL_GOOD")
-expect_pass "check-image: a generic download recorded in build.downloads, locked and checked, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_pass "check-image: a generic download recorded in build.downloads, locked and checked, passes rule 33" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-none "")
 expect_fail "check-image: a generic download not recorded in build.downloads fails" "rule (6|28):.*downloads" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-far "$(printf '%s' "$DL_GOOD" | sed 's/review: 2027-05-01/review: 2027-07-01/')")
-expect_fail "check-image: a review date more than 6 months after the decision fails rule 28" "rule 28:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_fail "check-image: a review date more than 6 months after the decision fails rule 33" "rule 33:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-past "$(printf '%s' "$DL_GOOD" | sed 's/decided: 2026-11-20/decided: 2026-05-20/; s/review: 2027-05-01/review: 2026-11-19/')")
-expect_fail "check-image: a download past its review date fails rule 28" "rule 28:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_fail "check-image: a download past its review date fails rule 33" "rule 33:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-noreason "$(printf '%s' "$DL_GOOD" | sed '/reason:/d')")
-expect_fail "check-image: a download without a reason fails rule 28" "rule 28:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_fail "check-image: a download without a reason fails rule 33" "rule 33:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-othersum "$DL_GOOD" "$DL_URL" fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210)
-expect_fail "check-image: a lock whose checksum is not the recorded one fails rule 28" "rule 28:.*sha256" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_fail "check-image: a lock whose checksum is not the recorded one fails rule 33" "rule 33:.*sha256" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-otherurl "$DL_GOOD" https://example.com/other.zip)
-expect_fail "check-image: a lock naming a URL not recorded fails rule 28" "rule 28:.*other.zip" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_fail "check-image: a lock naming a URL not recorded fails rule 33" "rule 33:.*other.zip" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(dl_yaml dl-unchecked "$DL_GOOD" "" "" "# no check")
-expect_fail "check-image: a download the Containerfile never checks fails rule 28" "rule 28:.*Containerfile" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+expect_fail "check-image: a download the Containerfile never checks fails rule 33" "rule 33:.*Containerfile" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
-# rule 29 (ADR-003 decision 16 c): a Maven image's lockfiles are one OCI image
+# rule 34 (ADR-003 decision 18 c): a Maven image's lockfiles are one OCI image
 # pinned by digest (build.maven.lockfiles), which prefetch.sh turns into the
 # x-maven entries; nobody writes those by hand, and the build never runs
 # Maven's wrapper (it downloads Maven).
@@ -1303,13 +1303,13 @@ MVN_OK='  maven:
     args: ["-pl", "server", "-am"]
     lockfiles: ghcr.io/stakater/lockfiles/img@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 dir=$(mvn_yaml mvn-good "$MVN_OK")
-expect_pass "check-image: Maven lockfiles pinned by digest pass rule 29" scripts/check-image.sh "$dir"
+expect_pass "check-image: Maven lockfiles pinned by digest pass rule 34" scripts/check-image.sh "$dir"
 dir=$(mvn_yaml mvn-tag "$(printf '%s' "$MVN_OK" | sed 's/@sha256:.*/:26.6.9-1/')")
-expect_fail "check-image: Maven lockfiles by tag fail rule 29" "rule 29:.*digest" scripts/check-image.sh "$dir"
+expect_fail "check-image: Maven lockfiles by tag fail rule 34" "rule 34:.*digest" scripts/check-image.sh "$dir"
 dir=$(mvn_yaml mvn-byhand "$MVN_OK" 's/"type": "gomod", "path": "."}/"type": "x-maven", "path": "server"}/')
-expect_fail "check-image: an x-maven entry written by hand fails rule 29" "rule 29:.*x-maven" scripts/check-image.sh "$dir"
+expect_fail "check-image: an x-maven entry written by hand fails rule 34" "rule 34:.*x-maven" scripts/check-image.sh "$dir"
 dir=$(mvn_yaml mvn-wrapper "$MVN_OK" "" 'RUN ./mvnw -B install')
-expect_fail "check-image: a Containerfile running ./mvnw fails rule 29" "rule 29:.*mvnw" scripts/check-image.sh "$dir"
+expect_fail "check-image: a Containerfile running ./mvnw fails rule 34" "rule 34:.*mvnw" scripts/check-image.sh "$dir"
 
 # rule 24 (ADR-003 decision 11): a lockfile of our own for a build tool that
 # upstream fetches at build time. It must say where upstream pins the tool's

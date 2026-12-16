@@ -374,7 +374,7 @@ Every major distribution packages projects that never tag, or stopped tagging, a
 | Alpine, APKBUILD reference, `pkgver` suffixes ⚠️ from memory: the wiki answered 403 to an automated fetch on 2026-12-13 | `_git<yyyymmdd>` as a version suffix, for example `0_git20231211` | Corroboration only. Verify the same way |
 
 - **What we add:** the admission exception itself. Distributions package whatever their maintainers choose and have no "maintained" rule to except. The exception's fields (reason, owner, decided, review) are copied from our own waivers (`test.functionalWaiver`, VEX `x-stakater-expires`), with the window of rule 1(c), 6 months.
-## 29. Java (Maven), aligned to Red Hat's from-source builds (added 2026-12-13, story L.3, ADR-003 decision 16)
+## 31. Java (Maven), aligned to Red Hat's from-source builds (added 2026-12-13, story L.3, ADR-003 decision 18)
 
 | Source | What it says or does | What we copy |
 |---|---|---|
@@ -384,7 +384,7 @@ Every major distribution packages projects that never tag, or stopped tagging, a
 | chains-project/maven-lockfile v5.19.2 (commit `7ae3711f`), README and `RemoteChecksumCalculator.java` ✅ read 2026-12-13 | One `lockfile.json` per module; `-Dreduced=false` for tools that prefetch; an empty `resolved` when no repository answers | The generator and its flags; we refuse empty URLs instead of editing them |
 | Hermeto 0.64.0 `x-maven` (experimental), code in our pinned image ✅ read 2026-12-07 | Reads `lockfile.json`, downloads each `resolved` URL with its checksum and the POM beside each jar, writes an offline `settings.xml` | The prefetch |
 
-**Gap (ADR-002 rule 7):** no public reference builds a Red Hat-aligned Java project offline outside Red Hat's own PNC. ADR-003 decision 16 names it as a risk.
+**Gap (ADR-002 rule 7):** no public reference builds a Red Hat-aligned Java project offline outside Red Hat's own PNC. ADR-003 decision 18 names it as a risk.
 
 ## Gaps: decisions with no reference (flagged as risk)
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.

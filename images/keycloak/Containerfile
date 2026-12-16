@@ -41,7 +41,7 @@ RUN pm=$(node -p "require('/src/js/package.json').packageManager") && \
 ENV PATH=/src/_tools/pnpm/node_modules/.bin:$PATH
 # Kiota, the code generator js/libs/keycloak-admin-client runs (build only,
 # not shipped): Hermeto fetched it by the checksum in image.yaml
-# build.downloads (ADR-003 decision 16 f). Checked again here, unpacked, and
+# build.downloads (ADR-003 decision 18 f). Checked again here, unpacked, and
 # given to kiota-gen as KIOTA_BINARY, so it downloads nothing. The version
 # must be the one upstream asks for (KIOTA_VERSION).
 # Kiota is a .NET program: without ICU it aborts at start (seen in UBI 9,
