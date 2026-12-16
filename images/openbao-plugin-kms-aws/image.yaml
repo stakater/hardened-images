@@ -53,15 +53,16 @@ deviations:
       with it because x/net v0.62.0 requires them. Upstream's main already
       requires x/net v0.62.0 (2026-12-05), not yet in a kms-aws release: drop
       this at the next one.
-    fixes: [CVE-2026-78661]
+    fixes: [CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
     bumps:
-      - golang.org/x/net v0.60.0 -> v0.62.0
-      - golang.org/x/crypto v0.57.0 -> v0.58.0
-      - golang.org/x/sync v0.23.0 -> v0.24.0
-      - golang.org/x/sys v0.48.0 -> v0.49.0
-      - golang.org/x/term v0.46.0 -> v0.47.0
-      - golang.org/x/text v0.42.0 -> v0.43.0
-      - golang.org/x/tools v0.49.0 -> v0.51.0
+      - golang.org/x/crypto v0.57.0 -> v0.60.0
+      - golang.org/x/mod v0.41.0 -> v0.42.0
+      - golang.org/x/net v0.60.0 -> v0.64.0
+      - golang.org/x/sync v0.23.0 -> v0.25.0
+      - golang.org/x/sys v0.48.0 -> v0.50.0
+      - golang.org/x/term v0.46.0 -> v0.48.0
+      - golang.org/x/text v0.42.0 -> v0.44.0
+      - golang.org/x/tools v0.49.0 -> v0.52.0
     upstreamPR: none needed   # upstream's main already carries the bump; it ships with the next kms-aws release
 
 # Differences from upstream's image (ghcr.io/openbao/openbao-plugin-kms-aws,

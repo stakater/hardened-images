@@ -81,7 +81,7 @@ deviations:
       Fixable CRITICAL and HIGH vulnerabilities in golang.org/x/net, reported
       on the first build (2026-11-29): two HIGH by trivy, one CRITICAL and
       four HIGH by grype. Not fixed in v1.4.1, upstream's latest release.
-    fixes: [CVE-2026-78661, CVE-2026-78669, GO-2026-6612, GO-2026-6603, GO-2026-6611, GO-2026-6617, GO-2026-6610]
+    fixes: [CVE-2026-78661, CVE-2026-78669, GO-2026-6612, GO-2026-6603, GO-2026-6611, GO-2026-6617, GO-2026-6610, CVE-2026-97044, CVE-2026-97047]
     bumps:
-      - golang.org/x/net v0.58.0 -> v0.62.0
+      - golang.org/x/net v0.58.0 -> v0.64.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that

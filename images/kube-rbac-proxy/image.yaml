@@ -39,9 +39,9 @@ deviations:
       CVE gate on this image's first build (2026-12-04). A dependency-only
       patch raises it to v0.62.0. Drop it when an upstream release carries
       x/net >= v0.62.0.
-    fixes: [CVE-2026-78661]
+    fixes: [CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
     bumps:
-      - golang.org/x/net v0.61.0 -> v0.62.0
+      - golang.org/x/net v0.61.0 -> v0.64.0
     upstreamPR: none yet (upstream master is still on v0.61.0, checked 2026-12-04; opening one is a human step)
 
 test:

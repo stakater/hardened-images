@@ -29,10 +29,10 @@ deviations:
       Three fixable HIGH vulnerabilities in Go modules. Upstream's master
       branch already has newer versions of both; v2.46.1, the latest release,
       does not (checked 2026-11-27). Drop this on the next upstream release.
-    fixes: [CVE-2026-116587, CVE-2026-78661, CVE-2026-78669]
+    fixes: [CVE-2026-116587, CVE-2026-78661, CVE-2026-78669, CVE-2026-97044, CVE-2026-97047]
     bumps:
       - github.com/go-jose/go-jose/v4 v4.1.5 -> v4.1.6
-      - golang.org/x/net v0.59.0 -> v0.62.0
+      - golang.org/x/net v0.59.0 -> v0.64.0
     upstreamPR: not needed, upstream master already carries newer versions
 
 # Differences from upstream's image, on purpose:

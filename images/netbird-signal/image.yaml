@@ -45,10 +45,10 @@ deviations:
       Fixable HIGH vulnerabilities in three Go modules, reported on the first
       build (2026-11-28): five by trivy, one more by grype. Not fixed in
       v0.84.0, upstream's latest release.
-    fixes: [CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, GHSA-hrxh-6v49-42gf, GO-2026-6865]
+    fixes: [CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, GHSA-hrxh-6v49-42gf, GO-2026-6865, CVE-2026-97044, CVE-2026-97047]
     bumps:
       - github.com/klauspost/compress v1.18.7 -> v1.20.2
-      - golang.org/x/net v0.58.0 -> v0.62.0
+      - golang.org/x/net v0.58.0 -> v0.64.0
       - google.golang.org/grpc v1.80.0 -> v1.83.2
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
 

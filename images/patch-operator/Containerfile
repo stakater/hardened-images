@@ -7,7 +7,7 @@
 # Upstream's go.mod says go 1.21.9 and its Dockerfile builds with golang:1.21,
 # which is end of life; the dependency patch raises the go directive.
 # renovate: datasource=docker depName=docker.io/library/golang
-ARG GO_TAG=1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
