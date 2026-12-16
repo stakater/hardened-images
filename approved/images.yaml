@@ -519,6 +519,12 @@ images:
     repository: ghcr.io/stakater/ubi/postgresql-16
     dmap:
       "sha256:492db8a9a721a19b20524f11499ccbde7884aa4faa9fe9179f10fd76a247f3cc": ["16.16-1"]
+  - name: nfs-server-provisioner
+    purpose: "Dynamic NFS volumes for Kubernetes, with their NFS server (NFS-Ganesha), rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/nfs-server-provisioner
+    dmap:
+      "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
