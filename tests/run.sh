@@ -120,8 +120,10 @@ expect_pass "maven-lockfile reactor: keeps what the module depended on in its pl
   test "$(ml_deps "$TMP/ml-reactor/b/lockfile.json") $(ml_deps "$TMP/ml-reactor/a/lockfile.json")" = "x:x:1 g:a:2 c:c:1"
 # unpack (prefetch.sh, after fetching the lockfile image by digest): only
 # lockfile.json files and PROVENANCE.json, at relative paths, every artifact
-# with a URL and a checksum, each into a module of the source that has a
-# pom.xml and no lockfile.json yet. Prints the modules, one per line.
+# with a URL and a checksum, each for a module of the source that has a
+# pom.xml and no lockfile.json. Merged into one, every URL once, because
+# Hermeto downloads per lockfile: Keycloak's 49 ask 36,392 times for 1,961
+# files (2026-12-16). Prints its directory.
 ml_tar() { # <name> <files...>: a tar of the given files under $TMP/ml-tar/<name>/in
   local d="$TMP/ml-tar/$1"
   shift
@@ -131,9 +133,23 @@ ml_tar() { # <name> <files...>: a tar of the given files under $TMP/ml-tar/<name
 ml_src() { mkdir -p "$1/mod/a" && : >"$1/pom.xml" && : >"$1/mod/a/pom.xml"; }
 for c in good extra dotdot nopom; do mkdir -p "$TMP/ml-tar/$c/in/mod/a"; cp "$TMP/ml-good/mod/lockfile.json" "$TMP/ml-tar/$c/in/mod/a/lockfile.json"; echo '{}' >"$TMP/ml-tar/$c/in/PROVENANCE.json"; done
 ml_src "$TMP/ml-src-good"
-expect_pass "maven-lockfile unpack: lockfiles into their modules, which it lists" \
-  test "$(scripts/maven-lockfile.sh unpack "$(ml_tar good PROVENANCE.json mod/a/lockfile.json)" "$TMP/ml-src-good")" = mod/a
-expect_pass "maven-lockfile unpack: the lockfile is in place" test -s "$TMP/ml-src-good/mod/a/lockfile.json"
+mkdir -p "$TMP/ml-tar/good/in/mod/b" "$TMP/ml-tar/clash/in/mod/a" "$TMP/ml-tar/clash/in/mod/b" "$TMP/ml-src-good/mod/b"
+: >"$TMP/ml-src-good/mod/b/pom.xml"
+# b depends on what a does, and on a child, with a parent POM, of its own.
+jq '.dependencies[0].children = [{groupId: "g", artifactId: "e", version: "2", checksumAlgorithm: "SHA-256", checksum: "cd", resolved: "https://r/e-2.jar", children: [],
+    parentPom: {groupId: "g", artifactId: "p", version: "3", checksumAlgorithm: "SHA-256", checksum: "ef", resolved: "https://repo.maven.apache.org/maven2/g/p/3/p-3.pom"}}]' \
+  "$TMP/ml-good/mod/lockfile.json" >"$TMP/ml-tar/good/in/mod/b/lockfile.json"
+expect_pass "maven-lockfile unpack: several lockfiles become one, whose directory it prints" \
+  test "$(scripts/maven-lockfile.sh unpack "$(ml_tar good PROVENANCE.json mod/a/lockfile.json mod/b/lockfile.json)" "$TMP/ml-src-good")" = .hermeto-maven
+expect_pass "maven-lockfile unpack: the merged lockfile names each URL once, nested ones too" \
+  test "$(jq -r '[.dependencies[] | .artifactId] | sort | join(" ")' "$TMP/ml-src-good/.hermeto-maven/lockfile.json")" = "d e p"
+expect_pass "maven-lockfile unpack: Maven Central's files come from Google's mirror, every other URL as it is" \
+  test "$(jq -r '[.dependencies[] | select(.artifactId != "d") | .resolved] | sort | join(" ")' "$TMP/ml-src-good/.hermeto-maven/lockfile.json")" = "https://maven-central.storage-download.googleapis.com/maven2/g/p/3/p-3.pom https://r/e-2.jar"
+expect_pass "maven-lockfile unpack: no lockfile is left in a module" test ! -e "$TMP/ml-src-good/mod/a/lockfile.json"
+cp "$TMP/ml-good/mod/lockfile.json" "$TMP/ml-tar/clash/in/mod/a/"
+jq '.dependencies[0].checksum = "ffff"' "$TMP/ml-good/mod/lockfile.json" >"$TMP/ml-tar/clash/in/mod/b/lockfile.json"
+ml_src "$TMP/ml-src-clash" && mkdir -p "$TMP/ml-src-clash/mod/b" && : >"$TMP/ml-src-clash/mod/b/pom.xml"
+expect_fail "maven-lockfile unpack: two lockfiles that disagree on a file's checksum fail" "different checksums" scripts/maven-lockfile.sh unpack "$(ml_tar clash mod/a/lockfile.json mod/b/lockfile.json)" "$TMP/ml-src-clash"
 echo 'echo pwned' >"$TMP/ml-tar/extra/in/mod/a/build.sh"
 ml_src "$TMP/ml-src-extra"
 expect_fail "maven-lockfile unpack: any other file fails" "build.sh" scripts/maven-lockfile.sh unpack "$(ml_tar extra mod/a/lockfile.json mod/a/build.sh)" "$TMP/ml-src-extra"

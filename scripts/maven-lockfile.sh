@@ -38,8 +38,15 @@
 # The unpack form is scripts/prefetch.sh's, after it fetched the lockfile
 # image by digest: the tar may hold only lockfile.json files and
 # PROVENANCE.json, as plain files at relative paths; every lockfile must pass
-# the check; each goes into a module of <source-dir> that has a pom.xml and
-# no lockfile.json yet. It prints those modules, one per line.
+# the check; each must belong to a module of <source-dir> that has a pom.xml
+# and no lockfile.json. It writes one lockfile, <source-dir>/.hermeto-maven/
+# lockfile.json, that names every URL of them all once, and prints that
+# directory. Hermeto only flattens a lockfile into the artifacts to fetch, but
+# fetches per lockfile: Keycloak's 49 ask 36,392 times for 1,961 files. Two
+# different checksums for one URL fail. Maven Central's URLs become Google's
+# public mirror of it: Central answers a burst of about a hundred requests with
+# 404 and Retry-After of 24 hours (seen in CI and here, 2026-12-16). The
+# lockfile's checksum, from Central, still decides what is accepted.
 #
 # The first form uses the network: run by
 # .github/workflows/maven-lockfile.yaml, never in a build. The tool is
@@ -100,8 +107,9 @@ reactor() {
   echo "maven-lockfile: dropped the reactor's own modules ($(jq 'length' <<<"$gavs") GAVs) from its lockfiles" >&2
 }
 
+CENTRAL_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/
 unpack() {
-  local tar=$1 src=$2 t names bad m
+  local tar=$1 src=$2 t names bad m out=.hermeto-maven
   t=$(mktemp -d)
   names=$(tar -tf "$tar") || die "$tar is not a tar archive"
   bad=$(printf '%s\n' "$names" | sed 's|^\./||' | grep -vE '^$|/$|^PROVENANCE\.json$|^([A-Za-z0-9._-]+/)*lockfile\.json$' || true)
@@ -114,9 +122,22 @@ unpack() {
   while IFS= read -r m; do
     [ -f "$src/$m/pom.xml" ] || die "a lockfile for $m, but the source has no module $m (no $m/pom.xml)"
     [ ! -e "$src/$m/lockfile.json" ] || die "the source already has $m/lockfile.json"
-    cp "$t/$m/lockfile.json" "$src/$m/lockfile.json"
-    echo "$m"
   done < <(cd "$t" && find . -name lockfile.json | sed 's|^\./||; s|/\{0,1\}lockfile\.json$||; s|^$|.|' | LC_ALL=C sort)
+  [ ! -e "$src/$out" ] || die "the source already has $out"
+  mkdir "$src/$out"
+  # Per file first, so Keycloak's 97 MB are never in memory together. The
+  # artifacts are those check looks at; the topmost module names the result.
+  find "$t" -name lockfile.json | LC_ALL=C sort | while IFS= read -r m; do
+    jq -c '[.. | objects | select(has("groupId") and has("checksumAlgorithm") and (has("relativePath") | not) and has("resolved"))
+      | {groupId, artifactId, version, checksumAlgorithm, checksum, resolved}] | unique | .[]' "$m" || die "$m is not a lockfile"
+  done | LC_ALL=C sort -u | jq -s . >"$t/artifacts.json"
+  bad=$(jq -r 'group_by(.resolved) | map(select(length > 1) | .[0].resolved) | join(" ")' "$t/artifacts.json")
+  [ -z "$bad" ] || die "the lockfiles give different checksums or names for $bad"
+  m=$(find "$t" -name lockfile.json | awk '{ print gsub("/", "/"), $0 }' | LC_ALL=C sort -k1,1n -k2 | sed -n '1s/^[0-9]* //p')
+  jq --arg mirror "$CENTRAL_MIRROR" '{groupId, artifactId, version, pom: {}, mavenPlugins: [],
+      dependencies: ($a[0] | map(.resolved |= sub("^https://repo\\.maven\\.apache\\.org/maven2/"; $mirror)))}' --slurpfile a "$t/artifacts.json" "$m" >"$src/$out/lockfile.json"
+  echo "maven-lockfile: merged into one: $(jq '.dependencies | length' "$src/$out/lockfile.json") artifacts" >&2
+  echo "$out"
   [ ! -f "$t/PROVENANCE.json" ] || echo "maven-lockfile: provenance: $(jq -c . "$t/PROVENANCE.json")" >&2
   rm -rf "$t"
 }

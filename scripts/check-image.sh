@@ -483,14 +483,14 @@ done <<<"$dl_locks"
 
 # rule 34: a Maven image (ADR-003 decision 18 c). Its lockfiles are one OCI
 # image, pinned by digest in build.maven.lockfiles; scripts/prefetch.sh makes
-# the x-maven entries from it, so build.prefetch never lists one by hand. The
+# the x-maven entry from it, so build.prefetch never lists one by hand. The
 # build never runs Maven's wrapper (./mvnw downloads Maven).
 m_locks=$(get .build.maven.lockfiles)
 if [ -n "$m_locks" ] && ! [[ "$m_locks" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
   err 34 "build.maven.lockfiles must be the lockfile image by digest, <repository>@sha256:<64 hex>, got '$m_locks'"
 fi
 if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "x-maven")] | length > 0' >/dev/null 2>&1; then
-  err 34 "build.prefetch lists x-maven by hand; scripts/prefetch.sh adds one per lockfile of build.maven.lockfiles"
+  err 34 "build.prefetch lists x-maven by hand; scripts/prefetch.sh adds it from build.maven.lockfiles"
 fi
 if grep -v '^[[:space:]]*#' "$CF" | grep -qE '(^|[^[:alnum:]_])\./mvnw'; then
   err 34 "the Containerfile runs ./mvnw, which downloads Maven; use the toolchain image's mvn"
