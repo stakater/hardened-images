@@ -1,0 +1,79 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10382, asked for by the owner on 2026-12-15: CloudNativePG's
+# connection pooler, built here as its PostgreSQL is (story D.2).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-16:
+#   (a) Red Hat ships one (hi/pgbouncer, 1.26.1). The owner decided to build
+#       ours anyway: the pooler is part of the database SCO sells, as its
+#       PostgreSQL is, and moves on our schedule (ADR-012 revision 3, rule 19);
+#   (b) ISC; c-ares, compiled in, is MIT;
+#   (c) maintained: 1.26.2 released 2026-12-15;
+#   (d) SCO runs it, started by CloudNativePG for every Pooler.
+kind: container
+name: pgbouncer
+displayName: Stakater build of PgBouncer
+summary: "PgBouncer, the PostgreSQL connection pooler, built from source on UBI for CloudNativePG"
+description: >-
+  PgBouncer, a lightweight connection pooler for PostgreSQL, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with TLS and c-ares for DNS. CloudNativePG runs it for a Pooler; on its own, give it the path of a configuration file as its argument.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [pgbouncer, postgresql, postgres, connection-pooler, cloudnative-pg]
+
+upstream:
+  repo: https://github.com/pgbouncer/pgbouncer
+  # renovate: datasource=github-tags depName=pgbouncer/pgbouncer
+  version: "1.26.2"
+  commit: b346c7d623d50fd0e681ef4b9fded0da249a2d78
+  # PgBouncer tags a release pgbouncer_<major>_<minor>_<patch>.
+  tag: pgbouncer_1_26_2
+  license: ISC
+
+build:
+  # Nothing for a typed package-manager fetcher: c-ares is a pinned source,
+  # the UBI packages come from rpms.lock.yaml.
+  prefetch: '[]'
+  extraSources:
+    # The DNS library upstream recommends; UBI 9 does not carry it. Linked in
+    # statically. The same pin as images/valkey.
+    - path: _sources/c-ares
+      repo: https://github.com/c-ares/c-ares
+      version: v1.34.9
+      commit: bc91829cce983a35ec01f5dbc05465858a3df469
+      compiledIn: true
+      purl: pkg:conan/c-ares@1.34.9
+      # NVD files c-ares under both vendors.
+      cpe:
+        - "cpe:2.3:a:c-ares:c-ares:1.34.9:*:*:*:*:*:*:*"
+        - "cpe:2.3:a:c-ares_project:c-ares:1.34.9:*:*:*:*:*:*:*"
+
+# Differences from upstream's image (cloudnative-pg/pgbouncer-containers,
+# Debian with PGDG's package), on purpose:
+#   - UBI 9 minimal, PgBouncer built from source, in /usr/bin;
+#   - no PAM, LDAP or systemd support (a Pooler uses none of them; UBI has no
+#     pam-devel);
+#   - no psql, no shell tools beyond the base's, no default configuration file.
+
+test:
+  command: ["--version"]
+  version:
+    command: ["--version"]
+  badConfig:
+    command: ["/nonexistent/pgbouncer.ini"]
+    message: "cannot load config file"
+
+# Smoke test: smoke/deploy.sh runs it in front of our PostgreSQL.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-16: a rebuild of ISC-licensed software on UBI.
+# Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
+consumers:
+  - stakater-cloud-orchestrator   # CloudNativePG's Pooler (SA-10382)
