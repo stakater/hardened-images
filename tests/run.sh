@@ -595,6 +595,37 @@ expect_fail "check-image: a lock that does not record its base fails rule 27" "r
 dir=$(rpm_image rpm-hardened-base) && rpm_sed "$dir/Containerfile" 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#'
 expect_fail "check-image: a lock on a base that is not UBI fails rule 27" "rule 27:.*UBI" scripts/check-image.sh "$dir"
 
+# rule 31 (story G.1, ADR-010 revision 5): an image that cannot run under
+# restricted pod security declares the profile it is tested under: root, the
+# capabilities it names, the reason and the owner's date; nothing wider.
+profile_image() { # <case> <profile as JSON> [no-deploy]
+  local dir
+  dir=$(mutate "$1" image.yaml "s|^test:|test:\\
+  securityProfile: $2|")
+  if [ -z "${3:-}" ]; then
+    mkdir -p "$dir/smoke" && printf '#!/bin/sh\n' >"$dir/smoke/deploy.sh" && chmod +x "$dir/smoke/deploy.sh"
+  fi
+  echo "$dir"
+}
+PROFILE_OK='{"runAsUser": 0, "capabilities": ["CHOWN", "DAC_READ_SEARCH"], "reason": "opens files by handle", "decided": "2026-12-15"}'
+dir=$(profile_image profile-good "$PROFILE_OK")
+expect_pass "check-image: a declared security profile passes rule 31" scripts/check-image.sh "$dir"
+while IFS='~' read -r name profile pattern; do
+  [ -n "$name" ] || continue
+  dir=$(profile_image "profile-$name" "$profile")
+  expect_fail "check-image: a security profile $name fails rule 31" "rule 31:.*$pattern" scripts/check-image.sh "$dir"
+done <<'CASES'
+without-a-reason~{"runAsUser": 0, "capabilities": ["CHOWN"], "decided": "2026-12-15"}~reason
+without-the-date-decided~{"runAsUser": 0, "capabilities": ["CHOWN"], "reason": "r"}~decided
+with-SYS_ADMIN~{"runAsUser": 0, "capabilities": ["CHOWN", "SYS_ADMIN"], "reason": "r", "decided": "2026-12-15"}~SYS_ADMIN
+with-every-capability~{"runAsUser": 0, "capabilities": ["ALL"], "reason": "r", "decided": "2026-12-15"}~ALL
+with-no-capability~{"runAsUser": 0, "capabilities": [], "reason": "r", "decided": "2026-12-15"}~capabilities
+that-is-privileged~{"runAsUser": 0, "capabilities": ["CHOWN"], "privileged": true, "reason": "r", "decided": "2026-12-15"}~privileged
+for-another-user-than-root~{"runAsUser": 1000, "capabilities": ["CHOWN"], "reason": "r", "decided": "2026-12-15"}~runAsUser
+CASES
+dir=$(profile_image profile-no-deploy "$PROFILE_OK" no-deploy)
+expect_fail "check-image: a security profile without smoke/deploy.sh fails rule 31" "rule 31:.*deploy.sh" scripts/check-image.sh "$dir"
+
 # rule 32: a consumer is a product under the one name the catalogue site
 # knows; "sco" next to "stakater-cloud-orchestrator" was shown as a second
 # product (owner, 2026-12-15).
@@ -2912,7 +2943,15 @@ case "$*" in
   *'type=="Ready"'*) printf True ;;
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
-  *'get pods -o json'*) printf '{"items":[{"metadata":{"name":"smoke","annotations":{"openshift.io/scc":"%s"}}}]}' "${STUB_SCC:-}" ;;
+  *'get pods -o json'*)
+    if [ -n "${STUB_PODS:-}" ]; then
+      # @made: the name of the SCC the run made.
+      made=$(sed -n 's/^ *"name": "\(smoke-image-good-[0-9]*\)".*/\1/p' "$KLOG" | head -n 1)
+      printf '%s' "${STUB_PODS/@made/$made}"
+    else
+      printf '{"items":[{"metadata":{"name":"smoke","annotations":{"openshift.io/scc":"%s"}}}]}' "${STUB_SCC:-}"
+    fi
+    ;;
   *endpointslices*) echo 192.0.2.10 ;;
   *'get configmaps'*) printf 'configmap/kube-root-ca.crt\nconfigmap/openshift-service-ca.crt\nconfigmap/left-over\n' ;;
   *'apply -f -'* | *'create -f -'*) cat >>"$KLOG" ;;
@@ -2949,6 +2988,75 @@ expect_fail "smoke-test: a pod admitted under another SCC than required fails" "
   fixed_smoke "$FN/scc-bad.log" SMOKE_NAMESPACE=fixed STUB_SCC=anyuid SMOKE_REQUIRE_SCC=restricted-v2
 expect_pass "smoke-test: a pod admitted under the required SCC passes" \
   fixed_smoke "$FN/scc-good.log" SMOKE_NAMESPACE=fixed STUB_SCC=restricted-v2 SMOKE_REQUIRE_SCC=restricted-v2
+# A declared security profile (story G.1, ADR-010 revision 5). The namespace
+# admits more, so the smoke test reads every pod back: the image under test may
+# have what its profile names and nothing else, every other pod nothing.
+over_profile() { # <jq edit of a good pair of pods>
+  jq -n '{ items: [
+    { metadata: { name: "nfs" }, spec: { volumes: [ { name: "d", emptyDir: {} } ], containers: [ { name: "nfs", image: "img",
+      securityContext: { runAsUser: 0, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"], add: ["CHOWN"] } } } ] } },
+    { metadata: { name: "client" }, spec: { securityContext: { runAsUser: 1000 }, containers: [ { name: "c", image: "other",
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } } ] } | '"$1" |
+    scripts/smoke-test.sh --check-profile '{"runAsUser":0,"capabilities":["CHOWN","SETUID"]}' img
+}
+expect_pass "smoke-test: pods within the declared profile pass" over_profile .
+while IFS='~' read -r name edit pattern; do
+  [ -n "$name" ] || continue
+  expect_fail "smoke-test: beyond the declared profile, $name fails" "$pattern" over_profile "$edit"
+done <<'CASES'
+a capability it does not name~.items[0].spec.containers[0].securityContext.capabilities.add += ["SYS_ADMIN"]~nfs/nfs.*SYS_ADMIN
+a capability on another image's container~.items[1].spec.containers[0].securityContext.capabilities.add = ["CHOWN"]~client/c.*CHOWN
+root on another image's container~.items[1].spec.securityContext.runAsUser = 0~client/c.*root
+a privileged container~.items[0].spec.containers[0].securityContext.privileged = true~nfs/nfs.*privileged
+privilege escalation left on~del(.items[0].spec.containers[0].securityContext.allowPrivilegeEscalation)~nfs/nfs.*escalation
+the default capabilities kept~del(.items[0].spec.containers[0].securityContext.capabilities.drop)~nfs/nfs.*drop
+a writable root filesystem~.items[0].spec.containers[0].securityContext.readOnlyRootFilesystem = false~nfs/nfs.*root filesystem
+the node's network~.items[0].spec.hostNetwork = true~nfs.*node
+a hostPath volume~.items[0].spec.volumes += [{name: "h", hostPath: {path: "/"}}]~nfs.*hostPath
+an init container of it~.items[0].spec.initContainers = [{name: "i", image: "img", securityContext: {privileged: true}}]~nfs/i.*privileged
+no pod that runs the image~.items[0].spec.containers[0].image = "other"~no container runs
+CASES
+PF="$TMP/profile"
+mkdir -p "$PF/image-good/smoke"
+cp "$FN/image-good/Containerfile" "$PF/image-good/"
+sed -e "s|^test:|test:\\
+  securityProfile: $PROFILE_OK|" "$FN/image-good/image.yaml" >"$PF/image-good/image.yaml"
+# shellcheck disable=SC2016 # the deploy script's own variable
+printf '#!/usr/bin/env bash\necho "deploy got $TEST_SECURITY_PROFILE as $TEST_RUN_AS_USER" >>"$KLOG"\n' >"$PF/image-good/smoke/deploy.sh"
+chmod +x "$PF/image-good/smoke/deploy.sh"
+pod_under() { # <SCC of the pod>: what the cluster lists: one pod of the image, within the profile
+  jq -cn --arg scc "$1" '{ items: [ { metadata: { name: "nfs", annotations: { "openshift.io/scc": $scc } }, spec: { containers: [
+    { name: "nfs", image: "registry.example/img@sha256:abc", securityContext: { runAsUser: 0, allowPrivilegeEscalation: false,
+      readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"], add: ["CHOWN"] } } } ] } } ] }'
+}
+profile_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$PF/image-good"
+}
+profile_on_kind() {
+  local out
+  out=$(profile_smoke "$PF/kind.log" STUB_PODS="$(pod_under "")" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  grep -qE '^label namespace .*pod-security.kubernetes.io/enforce=privileged' "$PF/kind.log" &&
+    grep -q 'deploy got {.*"CHOWN","DAC_READ_SEARCH".*} as 1000680000' "$PF/kind.log" &&
+    grep -q '^ok   - .*declared security profile (root, CHOWN, DAC_READ_SEARCH)' <<<"$out" &&
+    ! grep -qi 'restricted' <<<"$out" && ! grep -q SecurityContextConstraints "$PF/kind.log"
+}
+expect_pass "smoke-test: with a profile, the namespace admits it, the deploy script gets it, and no line says restricted" profile_on_kind
+profile_on_openshift() { # <SCC the pod gets: ours or another>
+  local scc=$1
+  # The run's SCC is named after the run, so the stub answers with what was made.
+  [ "$scc" != ours ] || scc=@made
+  profile_smoke "$PF/ocp.log" SMOKE_REQUIRE_SCC=restricted-v2 SMOKE_RUN_AS_USER= STUB_PODS="$(pod_under "$scc")" || return 1
+  grep -q '"kind": "SecurityContextConstraints"' "$PF/ocp.log" &&
+    grep -qE '"system:serviceaccounts:smoke-image-good-[0-9]+"' "$PF/ocp.log" &&
+    grep -qE '^delete securitycontextconstraints.security.openshift.io smoke-image-good-[0-9]+' "$PF/ocp.log"
+}
+expect_pass "smoke-test: on OpenShift a profile gets an SCC of the run's own, for that namespace only, deleted after" profile_on_openshift ours
+expect_fail "smoke-test: on OpenShift, the image admitted under another SCC than the run's own fails" "nfs under privileged" profile_on_openshift privileged
+
 # An extra manifest (a stub dependency) runs as the test's UID, never a fixed
 # one: OpenShift's restricted-v2 rejects a UID outside the namespace's range,
 # so there the line is dropped and the cluster assigns it.
@@ -4682,6 +4790,8 @@ sd_image() { # <name> <extra yaml appended>
 }
 sd_image pub 'staging:\n  visibility: public\ndeviations:\n  - patch: patches/0001-bump.patch\n    reason: a fix upstream has not released\n    fixes: [CVE-2026-0001]\n    bumps:\n      - example.com/dep v1.0.0 -> v1.0.1\n    upstreamPR: none yet\n'
 sed -i.bak 's/^consumers: \[\]/consumers: [product-one]/' "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
+sed -i.bak "s|^test:|test:\\
+  securityProfile: $PROFILE_OK|" "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
 sd_image priv ''
 sd_image listed 'staging:\n  visibility: public\n'
 sed -i.bak 's/TODO-PARTNER-CONNECT-COMPONENT-ID/0123456789abcdef01234567/' "$SD/images/listed/image.yaml" && rm -f "$SD/images/listed/image.yaml.bak"
@@ -4696,6 +4806,9 @@ expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
 expect_pass "site-data: consumers and deviations are carried over" \
   sdq '.images[] | select(.name=="pub") | .consumers == ["product-one"] and .deviations[0].fixes == ["CVE-2026-0001"] and .deviations[0].upstreamPR == "none yet"'
+expect_pass "site-data: a declared security profile is carried over, and none is null" \
+  sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
+    and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'
 expect_pass "site-data: the address is the GHCR repository of the image" \
   sdq '.images[] | select(.name=="pub") | .repository == "ghcr.io/stakater/ubi/pub"'
 expect_pass "site-data: the base image and its digest come from the Containerfile" \

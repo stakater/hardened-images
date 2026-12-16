@@ -154,15 +154,15 @@ marked `headersFor: <UBI package>` (rule 30). Done in PR 2.
 test:
   securityProfile:
     runAsUser: 0
-    capabilities: [DAC_READ_SEARCH, SYS_RESOURCE]
+    capabilities: [CHOWN, DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, NET_BIND_SERVICE, SETGID, SETPCAP, SETUID, SYS_RESOURCE]
     reason: >-
       NFS-Ganesha's VFS FSAL uses open_by_handle_at (CAP_DAC_READ_SEARCH) and
       setfsuid per client request; upstream's chart runs it so (values.yaml:99-103).
     decided: 2026-12-15   # owner
 ```
 
-⚠️ **The two capabilities are not enough (tried 2026-12-15); the owner
-decides the wider list before this step is built.** Upstream's chart adds the
+**Nine capabilities, decided by the owner on 2026-12-15**, after the two first
+approved turned out not to be enough (tried that day). Upstream's chart adds the
 two to the runtime's default set; this profile drops that set. Upstream's
 image (`nfs-provisioner:v4.0.8`, in Docker, with `no-new-privileges`) was
 started with everything dropped but the two: rpcbind, rpc.statd and Ganesha
@@ -181,32 +181,20 @@ three are kept until client reads and writes pass without them:
 `DAC_READ_SEARCH` is for `open_by_handle_at`. All but `DAC_READ_SEARCH` and
 `SYS_RESOURCE` are in the container runtime's default set.
 
-- **check-image rule 31.** `securityProfile` needs `reason` and `decided`.
-  The capabilities must come from an allowlist that excludes `SYS_ADMIN`,
-  `NET_ADMIN` and `ALL`. A wider profile is a new owner decision and an
-  allowlist change in the same pull request. `privileged: true` and
-  `hostNetwork`, `hostPID` and `hostPath` are never allowed.
-- **`scripts/smoke-test.sh`.** With a profile, the pod spec gets exactly
-  `runAsUser`, `runAsNonRoot: false`, `capabilities: {drop: [ALL], add:
-  <list>}`, `allowPrivilegeEscalation: false` and `readOnlyRootFilesystem:
-  true` (Ganesha's state goes to emptyDirs), and the namespace is labelled
-  `pod-security.kubernetes.io/enforce: privileged`. The no-internet init
-  container and the label stay. The "ok" line prints the profile, not
-  "restricted".
-- **`scripts/test-smoke.sh`.** Two new cases: an image that needs a capability
-  the profile does not grant fails, and a profile with `SYS_ADMIN` fails rule
-  31 before any cluster is touched.
-- **`scripts/smoke-openshift.sh`.** A per-run SCC named
-  `hi-smoke-<run-id>`, `allowedCapabilities` = the list,
-  `runAsUser: RunAsAny`, bound to the test namespace's service account only,
-  deleted in cleanup. `restricted-v2` cannot admit this pod, so the run checks
-  that the pod's `openshift.io/scc` annotation is the per-run SCC and nothing
-  else. ⚠️ The runner's RBAC (`deploy/openshift-runner/`) may need `create`
-  and `delete` on SCCs and `use` on them. ADR-007 revision 6 gives
-  cluster-admin, so check whether that covers it before changing the RBAC.
-- **`scripts/test-result.sh` and `site/`.** The signed test result and the
-  catalogue site carry the profile, so no page says "restricted" for this
-  image.
+**Built in PR 3** (2026-12-16), differently from the first plan in three ways:
+
+- Only an image with its own `smoke/deploy.sh` may have a profile; the
+  generic pod is always restricted. The deploy script gets the profile as
+  `TEST_SECURITY_PROFILE` and must set it on its container: `runAsUser`, the
+  capabilities added to `drop: [ALL]`, `allowPrivilegeEscalation: false`,
+  `readOnlyRootFilesystem: true`.
+- The smoke test does not grant the profile, it checks it: after the deploy,
+  every pod in the namespace is read back (`smoke-test.sh --check-profile`).
+  So the two `test-smoke.sh` cases became unit cases in `tests/run.sh`.
+- The per-run SCC is named after the run (`smoke-<image>-<time>`), and only
+  the image's pods may be under it. ⚠️ No run on OpenShift has made one yet:
+  the image's pull request is the first. The runner is cluster-admin there
+  (ADR-007 rev 6), so it should need no new right.
 
 ### Step 3: the image `images/nfs-server-provisioner/`
 
