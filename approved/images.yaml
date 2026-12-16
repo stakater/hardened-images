@@ -371,6 +371,7 @@ images:
     dmap:
       "sha256:9025d39c0d66c5f051614f29ee4533e512e00d392cb34849a84734a094bc9d5d": ["v2.100.0-1"]
       "sha256:15e236f446f85b5f13b363ce64d6561d5d95cb0206bc12df63fdd42801165251": ["v2.100.0-3"]
+      "sha256:fd37e7ca2ceb613885cd5241390317a10ba21c32be924f0503a032462f0dc0f3": ["v2.100.0-4"]
   - name: external-secrets
     purpose: "External Secrets Operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -450,6 +451,7 @@ images:
     dmap:
       "sha256:33eedc9399ce22ae059e1e9262228f11c13e1acd513da4a19afaa6ce9eb0b79f": ["9.2.1-1"]
       "sha256:4946eeacb49a1bc619bc1dc7c8b1357f3e142bcc9e4ae0a3cbd4f9c201944bcd": ["9.2.1-2"]
+      "sha256:a4ac3d52874bfb18f6ee692490e19b0328e31e41ae27ce2f9e342fc82fa8d795": ["9.2.2-1"]
   - name: function-extra-resources
     purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
     source: factory
@@ -547,6 +549,7 @@ images:
     repository: ghcr.io/stakater/ubi/argocd
     dmap:
       "sha256:c1f0ad25455624be1c548f92d6be3c7c17ef3be70c1e121ac5279ee34e630d8e": ["v3.6.6-1"]
+      "sha256:78319b3766a955fb5df8a0b93ae3b9b6164d3171aa51e6e96ed985d49afbef5a": ["v3.6.7-1"]
   - name: postgresql-17
     purpose: "PostgreSQL 17 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
     source: factory
@@ -572,6 +575,12 @@ images:
     dmap:
       "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
       "sha256:569ff1507de5ab196513a7a93d7a55a6c3a23a92c5912ea04a987622ca3f9914": ["v6.5-gb8617ca-1"]
+  - name: seaweedfs
+    purpose: "SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/seaweedfs
+    dmap:
+      "sha256:92d13c6545cd9712608112fcb8c6e9711c3d172998a631979777d0dd8d368eed": ["4.57-2"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
