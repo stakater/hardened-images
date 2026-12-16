@@ -70,6 +70,42 @@ rpcbind BSD-3-Clause and nfs-utils GPL-2.0. **Signed off by the owner on
 2026-12-15**; record this in `docs/licences.md` in the image's pull request.
 ⚠️ ntirpc's licence is still to be read.
 
+**Trial build (2026-12-16, `ubi9/ubi-minimal`, natively on arm64, network on).**
+Ganesha V6.5, rpcbind 1.3.1 and nfs-utils 2.8.7's `rpc.statd` and `sm-notify`
+compile, and load only their own libraries and UBI's. ⚠️ Not yet built for
+x86_64 or offline, and never run. What it took:
+
+- **A fourth header source: acl v2.4.0** (`3589787c`,
+  `https://git.savannah.nongnu.org/git/acl.git`), for UBI's libacl 2.4.0.
+  Ganesha compiles its ACL code on every Linux build. Its installer replaces
+  the word `EXPORT` in `acl.h` and `libacl.h` by `extern`; copying them must
+  too. ⚠️ Savannah stalled once during a clone.
+- **Link UBI's own libraries:** in the build stage only, symlinks
+  `/usr/lib64/lib{urcu-bp,urcu,dbus-1,tirpc,acl}.so` to the packages' `.so.N`.
+  With the linker names elsewhere, Ganesha's check for libacl fails.
+- **D-Bus headers come from its CMake build** (`dbus/cmake`, target `dbus-1`,
+  which makes `dbus-arch-deps.h`): its Autotools build needs
+  autoconf-archive, not in UBI. Ganesha finds it through a `dbus-1.pc`
+  written by hand.
+- **libtirpc headers with `--enable-gssapi`**, as UBI's is built: nfs-utils
+  needs `rpc/rpcsec_gss.h`.
+- **nfs-utils 2.8.7** (`0d82d252`), not 2.9.2, which needs libnl3's headers
+  for a helper library; UBI has none. `--with-rpcgen=internal`
+  `--disable-nfsdctl`, then build `tools/rpcgen`, `support` and `utils/statd`
+  only. ⚠️ Look for fixes to statd that only 2.9 has.
+- **Ganesha's flags** beyond upstream's: `-DALLOCATOR=libc
+  -DUSE_NFSIDMAP=OFF -DUSE_GUI_ADMIN_TOOLS=OFF -DUSE_NFS_RDMA=OFF
+  -DUSE_UNWIND=OFF -DNSL_LIBRARY=/usr/lib64/libresolv.so` (ntirpc names
+  libnsl but calls nothing in it), and the source without `.git`.
+- **userspace-rcu and dbus tags are annotated:** the commits to pin are
+  `d5277e807192178ddb79f56ecbbd5ac3c4994f60` and
+  `ab88811768f750777d1a8b9d9ab12f13390bfd3a`, not the tag objects in the table
+  above.
+- **The provisioner is Go 1.12-era code** (client-go of 2019). It builds
+  unchanged with Go 1.27.3. Its vulnerable modules need bumping (a recorded
+  deviation); whether the bumped code builds and passes the CVE gate was being
+  tried.
+
 ## Governing constraints
 
 - **ADR-002 rule 1(c), revision 16.** The admission exception is already
