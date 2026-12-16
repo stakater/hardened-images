@@ -106,6 +106,16 @@ x86_64 or offline, and never run. What it took:
   deviation); whether the bumped code builds and passes the CVE gate was being
   tried.
 
+**First run (2026-12-16, kind on arm64, programs of the trial build).** The
+functional test passes: ReadWriteMany between two pods, a hundred alternating
+changes to one file, a root client, deletion. kind's node image has an NFS
+client, so this runs in every pull request. Capabilities, tried one by one
+with real clients: without DAC_READ_SEARCH no client can use a volume;
+without FOWNER a root client cannot chmod a file it gave away; without
+SETPCAP rpc.statd does not start. SYS_RESOURCE was not missed, so the image
+declares eight, not nine. ntirpc is BSD-3-Clause. Upstream's provisioner had
+41 fixable HIGH findings by trivy; after the module bumps, none is expected.
+
 ## Governing constraints
 
 - **ADR-002 rule 1(c), revision 16.** The admission exception is already

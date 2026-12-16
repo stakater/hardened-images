@@ -662,6 +662,11 @@ dir=$(headers_image headers-newer jq-1.7.1)
 expect_fail "check-image: headers at another version than the locked package fail rule 30" "rule 30:.*1\.6" scripts/check-image.sh "$dir"
 dir=$(headers_image headers-unlocked v1.0 libfoo)
 expect_fail "check-image: headers for a package the lock does not install fail rule 30" "rule 30:.*libfoo" scripts/check-image.sh "$dir"
+# A package the base already has is not in the lock: the build checks it.
+dir=$(headers_image headers-in-base v2.4.0 libacl) && printf "RUN [ \"\$(rpm -q --qf '%%{VERSION}' libacl)\" = 2.4.0 ]\n" >>"$dir/Containerfile"
+expect_pass "check-image: headers of a package the base has pass rule 30 when the build checks its version" scripts/check-image.sh "$dir"
+dir=$(headers_image headers-in-base-other v2.4.0 libacl) && printf "RUN [ \"\$(rpm -q --qf '%%{VERSION}' libacl)\" = 2.3.1 ]\n" >>"$dir/Containerfile"
+expect_fail "check-image: headers of a package the base has fail rule 30 when the build checks another version" "rule 30:.*libacl" scripts/check-image.sh "$dir"
 dir=$(headers_image headers-epoch jq-1.6) && rpm_sed "$dir/rpms.lock.yaml" 's#evr: 1.6-21.el9_9#evr: 1:1.6-21.el9_9#'
 expect_pass "check-image: a locked package's epoch is not part of its version for rule 30" scripts/check-image.sh "$dir"
 dir=$(headers_image headers-no-lock jq-1.6) && rm "$dir/rpms.lock.yaml" "$dir/rpms.in.yaml" &&

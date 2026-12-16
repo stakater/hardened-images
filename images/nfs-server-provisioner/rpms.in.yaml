@@ -1,0 +1,44 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build (nothing shipped): the C toolchain, CMake, the Autotools and the -devel
+# packages UBI has. Runtime (installed in the shipped image): userspace-rcu,
+# dbus-daemon, dbus-libs and libtirpc; the rest is in the base.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - gcc-c++
+  - make
+  - cmake
+  - autoconf
+  - automake
+  - libtool
+  - pkgconf-pkg-config
+  - m4
+  - tar
+  - xz
+  - gzip
+  - gettext
+  - which
+  - diffutils
+  - findutils
+  - binutils
+  - krb5-devel
+  - libblkid-devel
+  - libuuid-devel
+  - libcap-devel
+  - libevent-devel
+  - sqlite-devel
+  - keyutils-libs-devel
+  - libmount-devel
+  - expat-devel
+  - libxml2-devel
+  - userspace-rcu
+  - dbus-daemon
+  - dbus-libs
+  - libtirpc
+arches: [x86_64]

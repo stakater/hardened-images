@@ -1,0 +1,205 @@
+# Stakater build of the NFS server provisioner: the Go provisioner, and what it
+# starts, NFS-Ganesha, rpcbind and rpc.statd, all from pinned sources on UBI 9
+# minimal (story G.1, docs/planning/g1-nfs-server-provisioner.md).
+# Hermetic (ADR-003): scripts/build-image.sh fetches the sources, Hermeto
+# prefetches the Go modules, the UBI packages of rpms.lock.yaml and the build
+# tools of artifacts.lock.yaml; then everything here runs with the network off.
+
+# renovate: datasource=docker depName=docker.io/library/golang
+ARG GO_TAG=1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+
+########## tools stage (not shipped): Bison and Flex ##########
+# NFS-Ganesha's configuration parser needs both, and UBI has neither: each
+# from its release tarball, its signature checked here against the committed
+# key, whose fingerprint image.yaml names (ADR-003 decision 16).
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS tools
+ARG BISON_VERSION=3.8.2
+ARG BISON_KEY=7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E
+ARG FLEX_VERSION=2.6.4
+ARG FLEX_KEY=56C67868E93390AA1039AD1CE4B29C8D64885307
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d gcc make m4 tar xz gzip diffutils && \
+    microdnf clean all
+COPY keys/ /tools-keys/
+# Flex 2.6.4 is built with _GNU_SOURCE: without it, glibc 2.26 and later
+# do not declare reallocarray to it (a known issue of that release). Only its
+# program is built: nothing here needs libfl.
+# hadolint ignore=DL3003
+RUN --mount=type=bind,source=hermeto-output/deps/generic,target=/tmp/generic \
+    export GNUPGHOME=/tmp/gnupg && mkdir -m 0700 "${GNUPGHOME}" && \
+    gpg --dearmor </tools-keys/bison.asc >/tmp/bison.gpg && gpg --dearmor </tools-keys/flex.asc >/tmp/flex.gpg && \
+    gpgv --status-fd 1 --keyring /tmp/bison.gpg /tmp/generic/bison-3.8.2.tar.xz.sig /tmp/generic/bison-3.8.2.tar.xz | grep -qE "VALIDSIG .* ${BISON_KEY}$" && \
+    gpgv --status-fd 1 --keyring /tmp/flex.gpg /tmp/generic/flex-2.6.4.tar.gz.sig /tmp/generic/flex-2.6.4.tar.gz | grep -qE "VALIDSIG .* ${FLEX_KEY}$" && \
+    mkdir /tmp/bison /tmp/flex && \
+    tar -xJf "/tmp/generic/bison-${BISON_VERSION}.tar.xz" -C /tmp/bison --strip-components=1 && \
+    tar -xzf "/tmp/generic/flex-${FLEX_VERSION}.tar.gz" -C /tmp/flex --strip-components=1 && \
+    cd /tmp/bison && ./configure --prefix=/opt/tools --disable-nls >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null && \
+    cd /tmp/flex && ./configure --prefix=/opt/tools --disable-nls --disable-shared CFLAGS="-O2 -D_GNU_SOURCE" >/dev/null && \
+    make -j"$(nproc)" -C src flex >/dev/null && install -m 0755 src/flex /opt/tools/bin/flex && \
+    /opt/tools/bin/bison --version | grep -q "^bison (GNU Bison) ${BISON_VERSION}$" && \
+    /opt/tools/bin/flex --version | grep -qx "flex ${FLEX_VERSION}" && \
+    rm -rf /tmp/bison /tmp/flex /tmp/gnupg /tmp/*.gpg
+
+########## build stage (not shipped): NFS-Ganesha, rpcbind, rpc.statd ##########
+# On the runtime base itself, so the programs link against the very
+# libraries they run with.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS build
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      gcc gcc-c++ make cmake autoconf automake libtool pkgconf-pkg-config m4 gettext which diffutils findutils binutils \
+      krb5-devel libblkid-devel libuuid-devel libcap-devel libevent-devel sqlite-devel keyutils-libs-devel \
+      libmount-devel expat-devel libxml2-devel \
+      userspace-rcu dbus-libs libtirpc && \
+    microdnf clean all
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/_sources/ /src/
+WORKDIR /src
+ENV PATH=/opt/tools/bin:${PATH} PKG_CONFIG_PATH=/opt/headers/lib/pkgconfig
+# Headers of UBI libraries that have no -devel package, from their sources at
+# the version UBI ships (ADR-003 decision 17): check-image rule 30 checks it
+# against the lock, and this line for libacl, which the base has already. The
+# linker's names point at UBI's own libraries, so nothing built here is linked.
+# hadolint ignore=DL3003
+RUN [ "$(rpm -q --qf '%{VERSION}' libacl)" = 2.4.0 ] && \
+    for lib in urcu-bp urcu dbus-1 tirpc acl; do \
+      real=$(find /usr/lib64 -maxdepth 1 -name "lib${lib}.so.[0-9]*" -type l) && [ -n "${real}" ] && ln -s "${real}" "/usr/lib64/lib${lib}.so" || exit 1; \
+    done && \
+    H=/opt/headers && mkdir -p "${H}/include/sys" "${H}/include/acl" "${H}/include/dbus-1.0" "${H}/lib/pkgconfig" && \
+    sed 's/\<EXPORT\>/extern/' acl/include/acl.h >"${H}/include/sys/acl.h" && \
+    sed 's/\<EXPORT\>/extern/' acl/include/libacl.h >"${H}/include/acl/libacl.h" && \
+    (cd userspace-rcu && ./bootstrap && ./configure --prefix="${H}" && make -C include install) >/dev/null && \
+    (cd libtirpc && ./bootstrap && ./configure --prefix="${H}" --enable-gssapi && make install-data) >/dev/null && \
+    cmake -S dbus/cmake -B /tmp/dbus -DDBUS_BUILD_TESTS=OFF -DDBUS_ENABLE_DOXYGEN_DOCS=OFF -DDBUS_ENABLE_XML_DOCS=OFF \
+      -DDBUS_BUILD_X11=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null && cmake --build /tmp/dbus --target dbus-1 >/dev/null && \
+    mkdir "${H}/include/dbus-1.0/dbus" && cp dbus/dbus/*.h "$(find /tmp/dbus -name dbus-arch-deps.h)" "${H}/include/dbus-1.0/dbus/" && \
+    printf 'Name: dbus-1\nDescription: UBI dbus-libs\nVersion: 1.12.20\nLibs: -ldbus-1\nCflags: -I%s/include/dbus-1.0\n' "${H}" >"${H}/lib/pkgconfig/dbus-1.pc"
+# NFS-Ganesha, with the flags and the one edit (its recovery directory is
+# /export, the persistent volume) of upstream's deploy/base/Dockerfile. UBI has no
+# jemalloc or libnfsidmap; ntirpc names libnsl but calls nothing in it.
+RUN sed -i 's|@SYSSTATEDIR@/lib/nfs/ganesha|/export|' nfs-ganesha/src/include/config-h.in.cmake && \
+    grep -q '"/export"' nfs-ganesha/src/include/config-h.in.cmake && rm -rf nfs-ganesha/.git && \
+    cmake -S nfs-ganesha/src -B /tmp/ganesha -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local -DBUILD_CONFIG=vfs_only \
+      -DUSE_FSAL_GLUSTER=OFF -DUSE_FSAL_RGW=OFF -DUSE_RADOS_RECOV=OFF -DRADOS_URLS=OFF -DUSE_SYSTEM_NTIRPC=OFF -DUSE_DBUS=ON \
+      -DUSE_FSAL_LUSTRE=OFF -DUSE_FSAL_SAUNAFS=OFF -DALLOCATOR=libc -DUSE_NFSIDMAP=OFF -DUSE_GUI_ADMIN_TOOLS=OFF \
+      -DUSE_NFS_RDMA=OFF -DUSE_UNWIND=OFF -DNSL_LIBRARY=/usr/lib64/libresolv.so \
+      -DCMAKE_PREFIX_PATH=/opt/headers -DCMAKE_C_FLAGS=-I/opt/headers/include >/dev/null && \
+    cmake --build /tmp/ganesha --parallel "$(nproc)" >/dev/null && DESTDIR=/out cmake --install /tmp/ganesha >/dev/null && \
+    LD_LIBRARY_PATH=/out/usr/local/lib64 /out/usr/local/bin/ganesha.nfsd -v | grep -qx 'NFS-Ganesha Release = V6.5' && \
+    rm -rf /out/usr/local/include /out/usr/local/lib64/pkgconfig
+# rpcbind as Fedora builds it (-w, warm start, is how the provisioner starts
+# it), but running as the pod's root; of nfs-utils, rpc.statd and sm-notify.
+# hadolint ignore=DL3003
+RUN export CPPFLAGS=-I/opt/headers/include && \
+    (cd rpcbind && ./autogen.sh && ./configure --prefix=/usr --sbindir=/usr/sbin --bindir=/usr/sbin --enable-warmstarts \
+      --with-rpcuser=root --with-statedir=/run/rpcbind --without-systemdsystemunitdir && \
+      make -j"$(nproc)" && install -D -m 0755 -t /out/usr/sbin rpcbind rpcinfo) >/dev/null && \
+    (cd nfs-utils && ./autogen.sh && ./configure --prefix=/usr --sbindir=/usr/sbin --with-rpcgen=internal --disable-nfsv4 --disable-nfsv41 \
+      --disable-gss --disable-nfsdcld --disable-nfsdctl --disable-ldap --disable-mount --without-tcp-wrappers --with-statduser=root && \
+      make -C tools/rpcgen && make -j"$(nproc)" -C support && make -j"$(nproc)" -C utils/statd && \
+      install -D -m 0755 utils/statd/statd /out/usr/sbin/rpc.statd && install -m 0755 utils/statd/sm-notify /out/usr/sbin/sm-notify) >/dev/null && \
+    find /out -type f \( -name '*.so*' -o -perm -u+x \) -exec strip --strip-debug {} + && \
+    install -D -m 0644 nfs-ganesha/src/scripts/ganeshactl/org.ganesha.nfsd.conf /out/etc/dbus-1/system.d/org.ganesha.nfsd.conf && \
+    L=/out/licenses && mkdir -p "${L}/nfs-ganesha" "${L}/ntirpc" "${L}/rpcbind" "${L}/nfs-utils" "${L}/userspace-rcu" && \
+    cp nfs-ganesha/src/LICENSE.txt "${L}/nfs-ganesha/" && cp nfs-ganesha/src/libntirpc/COPYING "${L}/ntirpc/" && \
+    cp rpcbind/COPYING "${L}/rpcbind/" && cp nfs-utils/COPYING "${L}/nfs-utils/" && \
+    cp userspace-rcu/LICENSE userspace-rcu/lgpl-2.1.txt "${L}/userspace-rcu/"
+
+########## build stage (not shipped): the provisioner ##########
+FROM docker.io/library/golang:${GO_TAG} AS provisioner
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+WORKDIR /src
+# No network here: modules come from the Hermeto cache (hermeto.env).
+RUN . /tmp/hermeto.env && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o /out/nfs-provisioner ./cmd/nfs-provisioner
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=git-refs depName=https://github.com/kubernetes-sigs/nfs-ganesha-server-and-external-provisioner
+ARG UPSTREAM_VERSION=v0.0.0-20261106214149-b8617caced94
+ARG UPSTREAM_COMMIT=b8617caced94edd2acc897e0acf98f6702f380a3
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/nfs-server-provisioner" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Dynamic NFS volumes for Kubernetes, with their NFS server (NFS-Ganesha), rebuilt from source on Red Hat UBI" \
+      description="Provisions ReadWriteMany volumes from one volume of its own, which it exports over NFS with NFS-Ganesha. The provisioner, NFS-Ganesha, rpcbind and rpc.statd, all rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal. It runs as root with named capabilities, not under restricted pod security." \
+      io.k8s.display-name="Stakater build of the NFS server provisioner" \
+      io.k8s.description="Provisions ReadWriteMany volumes from one volume of its own, which it exports over NFS with NFS-Ganesha. The provisioner, NFS-Ganesha, rpcbind and rpc.statd, all rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal. It runs as root with named capabilities, not under restricted pod security." \
+      io.openshift.tags="nfs,nfs-ganesha,storage,provisioner,readwritemany" \
+      org.opencontainers.image.title="Stakater build of the NFS server provisioner" \
+      org.opencontainers.image.description="Provisions ReadWriteMany volumes from one volume of its own, which it exports over NFS with NFS-Ganesha. The provisioner, NFS-Ganesha, rpcbind and rpc.statd, all rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal. It runs as root with named capabilities, not under restricted pod security." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/nfs-server-provisioner" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/nfs-server-provisioner" \
+      com.stakater.upstream.repo="https://github.com/kubernetes-sigs/nfs-ganesha-server-and-external-provisioner" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      userspace-rcu dbus-daemon dbus-libs libtirpc krb5-libs libblkid libuuid libcap libacl && \
+    microdnf clean all
+
+COPY --from=build /out/ /
+COPY --from=provisioner /out/nfs-provisioner /nfs-provisioner
+COPY src/LICENSE /licenses/LICENSE
+COPY sources.spdx.json /usr/share/nfs-server-provisioner/sources.spdx.json
+
+# The directories the daemons expect. On a read-only root filesystem the pod
+# gives them volumes (smoke/deploy.sh shows which). Every library resolves in
+# this image (the loader lists none "not found").
+RUN echo /usr/local/lib64 >/etc/ld.so.conf.d/nfs-ganesha.conf && ldconfig && \
+    mkdir -p /export /run/dbus /run/rpcbind /var/lib/nfs/sm /var/lib/nfs/sm.bak && \
+    missing="" && \
+    for f in /usr/local/bin/ganesha.nfsd /usr/local/lib64/ganesha/*.so /usr/sbin/rpcbind /usr/sbin/rpcinfo /usr/sbin/rpc.statd /usr/sbin/sm-notify; do \
+      if out=$(/lib64/ld-linux-x86-64.so.2 --list "${f}" 2>&1 | grep "not found"); then missing="${missing}${f}: ${out} "; fi; \
+    done && \
+    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; }
+
+# nfs, mountd, rpcbind, statd, lock manager, rquotad.
+EXPOSE 2049/tcp 20048/tcp 111/tcp 111/udp 662/tcp 32803/tcp 875/tcp
+# Not root by default; the pod that runs it must ask for root and the
+# capabilities in image.yaml (test.securityProfile).
+USER 65534
+ENTRYPOINT ["/nfs-provisioner"]
