@@ -332,11 +332,20 @@ UBI image (⚠️ expected to fail on library versions, not tried).
   three upgrades 16 → 18, and a cluster of one 16 → 17.
 - **Before a cluster swaps the community's 16 for ours** (SCO's runbook, in
   SCO's repository): it is a rolling restart, but glibc and ICU change under
-  the data. Check each database's and column's collation; a text index on
-  anything but `C` needs a `REINDEX`, then `ALTER ... REFRESH COLLATION
-  VERSION`. Check the extensions in use: ours has contrib, pgvector and
-  pgaudit only. ⚠️ Neither was checked on a real cluster, and no test here
-  swaps the community's image for ours.
+  the data. `stacks/cnpg-community-swap/preflight.sql`, read-only, run in
+  every database, lists what to deal with: what would break (an extension, a
+  preloaded library or a locale ours lacks; a text range partition), the
+  indexes to rebuild, and the extensions 17 removed. No line: nothing to do.
+- **The swap is tested** by `stacks/cnpg-community-swap`, from the community's
+  16 on Debian 11 (where its plain `16` tag stopped, at 16.15) and on
+  Debian 13: a cluster of two with every extension the community offers rolls
+  to ours, keeps every row, has the indexes preflight named rebuilt, and
+  upgrades in place to 18. Preflight must name each problem beforehand; a
+  database in `sv_SE.UTF-8` must fail to open, as it says: ours has only `C`
+  and English locales, and such a database moves by logical import.
+  Tried first in Docker on 2026-12-15, with the same result from both.
+  ⚠️ Not yet run on a real SCO cluster. Not covered by preflight: text
+  ordered into check constraints or materialised views.
 
 ## Out of scope
 

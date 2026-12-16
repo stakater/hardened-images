@@ -700,5 +700,35 @@ if [ -n "$exception" ]; then
   esac
 fi
 
+# rule 31: the security profile an image is tested under when it cannot run
+# under restricted pod security (ADR-010 rev 5, story G.1): root and the
+# capabilities it names, why, and when the owner decided. Another capability
+# than these is a new decision of the owner's, made here. smoke-test.sh holds
+# every pod to it, so the image deploys itself with it.
+PROFILE_CAPABILITIES="CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER NET_BIND_SERVICE SETGID SETPCAP SETUID SYS_RESOURCE"
+profile=$(printf '%s' "$JSON" | jq -c '.test.securityProfile // empty')
+if [ -n "$profile" ]; then
+  pf() { printf '%s' "$profile" | jq -r "$1"; }
+  unknown=$(pf 'keys - ["runAsUser", "capabilities", "reason", "decided"] | join(", ")')
+  [ -z "$unknown" ] || err 31 "test.securityProfile has only runAsUser, capabilities, reason and decided; not: $unknown"
+  [ "$(pf .runAsUser)" = 0 ] || err 31 "test.securityProfile runAsUser must be 0: an image that runs as another user needs no profile"
+  [ "$(pf '.capabilities | type == "array" and length > 0')" = true ] || err 31 "test.securityProfile needs capabilities, the list of those it adds"
+  while IFS= read -r capability; do
+    [ -z "$capability" ] || [[ " $PROFILE_CAPABILITIES " == *" $capability "* ]] ||
+      err 31 "test.securityProfile capability $capability is not one the owner has allowed ($PROFILE_CAPABILITIES)"
+  done < <(pf '.capabilities[]?')
+  [ -n "$(pf '.reason // ""')" ] || err 31 "test.securityProfile needs a reason: what in the image needs root and these capabilities"
+  [[ "$(pf '.decided // ""')" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 31 "test.securityProfile needs decided, the date (YYYY-MM-DD) the owner decided it"
+  [ -e "$DIR/smoke/deploy.sh" ] || err 31 "test.securityProfile needs smoke/deploy.sh: the generic smoke pod is always restricted"
+fi
+
+# rule 32: consumers are products under the one name the catalogue site has a
+# label for (site/app.js PRODUCTS); another spelling shows as another product.
+CONSUMERS="multi-tenant-operator stakater-cloud-orchestrator reloader-enterprise"
+while IFS= read -r consumer; do
+  [ -z "$consumer" ] || [[ " $CONSUMERS " == *" $consumer "* ]] ||
+    err 32 "consumers: '$consumer' is not a product's name here; use one of: $CONSUMERS (a new product needs a label in site/app.js too)"
+done < <(printf '%s' "$JSON" | jq -r '(.consumers // [])[]')
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

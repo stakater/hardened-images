@@ -523,7 +523,7 @@ jobs:
           {
             echo "### $IMAGE_DIR passed level 2 on OpenShift $(jq -r '."openshift-version"' "$RUNNER_TEMP/openshift/platform.json")"
             echo
-            echo "Every pod admitted under \`restricted-v2\`; smoke, functional and mutation checks passed; nothing left on the cluster: \`$REF\`"
+            echo "Every pod admitted under \`restricted-v2\`, or the run's own SCC for a declared security profile; smoke, functional and mutation checks passed; nothing left on the cluster: \`$REF\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Not reached unless the image passed on OpenShift: a failed or skipped

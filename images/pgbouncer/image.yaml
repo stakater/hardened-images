@@ -69,5 +69,11 @@ redhat:
   # ADR-002). Not set by the implementer.
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-16: a rebuild of ISC-licensed software on UBI.
+# Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
 consumers:
   - stakater-cloud-orchestrator   # CloudNativePG's Pooler (SA-10382)

@@ -6,7 +6,8 @@
 # at: the smoke test, the functional test, its re-run, the mutation check and,
 # given SMOKE_PREVIOUS_IMAGE, the upgrade test, exactly as level 1 runs them on
 # kind. The cluster assigns the UID, and every pod must be admitted under the
-# restricted-v2 SCC.
+# restricted-v2 SCC; those of an image that declares a security profile, under
+# an SCC the run makes for it (scripts/smoke-test.sh; ADR-010 rev 5).
 #
 # The cluster is dedicated to these tests and outlives every run; the runner
 # is cluster-admin there (ADR-007 rev 6). So by default each run gets a fresh
