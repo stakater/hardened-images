@@ -19,9 +19,6 @@
 # finding by grype; hi/kubectl had 1 critical and 4 high, so it is not here.
 # hi/postgresql had no fixable critical or high finding by grype (2026-12-03);
 # trivy cannot read its OS, so grype is the gate for it.
-# hi/pgbouncer had two high findings in glibc by grype, neither with a fix
-# (2026-12-11), so none is fixable. Run by our CloudNativePG build for a Pooler
-# on kind under restricted pod security that day; not tried on OpenShift.
 # What SCO runs today, and which entry each image moves to, is in
 # approved/in-use/sco.yaml.
 images:
@@ -46,10 +43,10 @@ images:
       "sha256:c0bc271dbef64c59070fb81d006b717444a326d807b0a764c218b6c9b56bc68f": ["17.12, the CloudNativePG operand (story D.1, SA-10296): all features tested, incl. a logical import into 18, on 2026-12-14"]
   - name: pgbouncer
     purpose: Connection pooler in front of PostgreSQL. CloudNativePG starts it for every Pooler resource, from the image it is given (spec.pgbouncer.image of the Pooler, or the operator's PGBOUNCER_IMAGE_NAME).
-    source: redhat
-    repository: registry.access.redhat.com/hi/pgbouncer
+    source: factory   # Red Hat's hi/pgbouncer until 2026-12-16 (ADR-012 rule 19)
+    repository: ghcr.io/stakater/ubi/pgbouncer
     dmap:
-      "sha256:852dbb57aaac694b031b22be88f3d93275ed72158f42b15c16fe9faac9364469": ["1.26.1 (on 2026-12-11)"]
+      "sha256:0e146adb878f5dcce45aa8ab6793df799a479935918925e7fce0f8ac3bfd84f7": ["1.26.2-1"]
   - name: ubi-micro
     purpose: Base for small init containers and jobs that only copy or write files, in place of alpine and busybox (SA-9805).
     source: redhat

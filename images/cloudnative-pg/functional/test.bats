@@ -9,8 +9,8 @@
 # Cluster creates nothing, and the standby is checked to be a standby.
 #
 # The Pooler cases: the operator starts PgBouncer for a Pooler, from an image
-# it is given. Ours is Red Hat's (PGBOUNCER_IMAGE in tools.env; ADR-002 rule
-# 1a: Red Hat ships one, so the factory builds none). They fail when that
+# it is given: our own published build (PGBOUNCER_IMAGE in tools.env; ADR-012
+# rule 19). They fail when that
 # image is not a PgBouncer the operator can run: its pod never becomes ready.
 # Controls: PgBouncer has no pool for the app user before a client came
 # through it, and it refuses a wrong password.
@@ -131,7 +131,7 @@ app_pool() {
   eventually "$TIMEOUT" rejoined "$old"
 }
 
-@test "a Pooler runs Red Hat's PgBouncer, and it has no pool for the app user before a client came (control)" {
+@test "a Pooler runs our PgBouncer, and it has no pool for the app user before a client came (control)" {
   apply_pooler
   eventually $((TIMEOUT * 2)) pooler_ready
   run kubectl -n "$NS" get pod "$(pooler_pods | head -n 1)" -o jsonpath='{.spec.containers[?(@.name=="pgbouncer")].image}'
