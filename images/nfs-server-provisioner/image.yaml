@@ -151,6 +151,12 @@ redhat:
   # Partner Connect container component: the owner's ID, when given (ADR-002).
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
+# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
+# owner on 2026-12-16: a rebuild of open-source software (Apache-2.0, LGPL, GPL, BSD) on UBI.
+# Images of Stakater's own code must stay private.
+staging:
+  visibility: public
+
 consumers:
   - stakater-cloud-orchestrator
 

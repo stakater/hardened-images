@@ -6,7 +6,7 @@
 # tools of artifacts.lock.yaml; then everything here runs with the network off.
 
 # renovate: datasource=docker depName=docker.io/library/golang
-ARG GO_TAG=1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
@@ -188,14 +188,17 @@ COPY sources.spdx.json /usr/share/nfs-server-provisioner/sources.spdx.json
 
 # The directories the daemons expect. On a read-only root filesystem the pod
 # gives them volumes (smoke/deploy.sh shows which). Every library resolves in
-# this image (the loader lists none "not found").
+# this image (the loader lists none "not found"). dbus-daemon brings util-linux
+# with it, and its setuid mount and su: nothing here may gain rights, so no
+# file keeps the setuid or setgid bit.
 RUN echo /usr/local/lib64 >/etc/ld.so.conf.d/nfs-ganesha.conf && ldconfig && \
     mkdir -p /export /run/dbus /run/rpcbind /var/lib/nfs/sm /var/lib/nfs/sm.bak && \
     missing="" && \
     for f in /usr/local/bin/ganesha.nfsd /usr/local/lib64/ganesha/*.so /usr/sbin/rpcbind /usr/sbin/rpcinfo /usr/sbin/rpc.statd /usr/sbin/sm-notify; do \
       if out=$(/lib64/ld-linux-x86-64.so.2 --list "${f}" 2>&1 | grep "not found"); then missing="${missing}${f}: ${out} "; fi; \
     done && \
-    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; }
+    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; } && \
+    find / -xdev -type f -perm /6000 -exec chmod ug-s {} +
 
 # nfs, mountd, rpcbind, statd, lock manager, rquotad.
 EXPOSE 2049/tcp 20048/tcp 111/tcp 111/udp 662/tcp 32803/tcp 875/tcp
