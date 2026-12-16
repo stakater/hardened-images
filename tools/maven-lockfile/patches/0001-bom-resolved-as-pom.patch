@@ -6,10 +6,10 @@ Description: resolve a BOM or parent as its .pom, whatever its packaging
  empty resolved and checksum. Offline prefetchers (Hermeto x-maven) stop on
  that. Keycloak's lockfiles (story L.3) cannot be prefetched without this.
 Origin: vendor, Stakater
-Bug: FORWARDED-ISSUE-URL
-Forwarded: FORWARDED-ISSUE-URL
+Bug: https://github.com/chains-project/maven-lockfile/issues/1841
+Forwarded: https://github.com/chains-project/maven-lockfile/pull/1842
 Bug-Stakater: https://github.com/stakater/hardened-images/issues/430
-Last-Update: 2026-12-14
+Last-Update: 2026-12-16
 
 diff --git a/src/main/java/io/github/chains_project/maven_lockfile/resolvers/BomResolver.java b/src/main/java/io/github/chains_project/maven_lockfile/resolvers/BomResolver.java
 index 70be244..184751d 100644
