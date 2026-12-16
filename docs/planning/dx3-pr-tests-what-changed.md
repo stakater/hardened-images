@@ -98,3 +98,20 @@ skipped image's check never reports, so require the `list` job and the
 
 `tests/run.sh` cases pass; `make verify` green; this pull request's own run
 lists every image; a later one-image pull request runs one image job.
+
+## Narrower, 2026-12-16 (owner: "we are wasting tons of unnecessary CI cycles")
+
+One changed lint rule rebuilt all 58 images (#449), because any shared file
+meant everything. Of the last eight pull requests seven built every image, about
+400 builds. Now:
+
+- files that cannot change a built image list nothing: the rules, `tests/`,
+  `renovate.json`, the other workflows, and the scripts only those use
+  (`STATIC_SCRIPTS` in `scripts/pr-images.sh`). `tests/run.sh` fails if
+  anything the image or stack jobs run calls one;
+- a pin in `tools.env` lists the images and stacks that name it, or everything
+  if a pipeline script does;
+- the functional tests' library lists the images that use it.
+
+Replayed on the same eight: 4 of the 7 need three images or fewer. Not changed:
+any other shared file still means everything.
