@@ -332,6 +332,7 @@ images:
       "sha256:a737b559365eaf6484020519860bf6cbccee0b5d66e3f8a1da4cfc5c584a2905": ["v2.0.2-4"]
       "sha256:499963e1be8d6f191635dbb1c7e6522e4afa9e1ad2da25dcff6b856ff3cf9215": ["v2.0.2-6"]
       "sha256:e7adb10bb8dacc9f5d4db3b3bd0cdc802012b29c2a1c78321e8922b25df788c7": ["v2.0.2-7"]
+      "sha256:45a4463dce91df936ed8f490f24839c5bcb92cd69192197569a29bc93107f718": ["v2.0.2-8"]
   - name: traefik
     purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
     source: factory
