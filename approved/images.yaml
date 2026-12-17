@@ -322,6 +322,7 @@ images:
       "sha256:8d07f125823759e9ff74ed374cad11b96a52c20eeac6a7705a15167b2592219a": ["v2.0.2-4"]
       "sha256:6481da92c315107a5882ad317af8440547d240fa6bf2072f12bb5e81be2ce96a": ["v2.0.2-6"]
       "sha256:d74476960f7291057ccec63e1bf696544cf45f265148760e7a9d1aab98f1b105": ["v2.0.2-7"]
+      "sha256:e4aabe8640132f98e42249d8c855f31930aae470f5842fc053926ba77c1fe839": ["v2.0.2-8"]
   - name: stunnerd
     purpose: "stunnerd, the STUNner TURN media gateway, rebuilt from source on Red Hat UBI"
     source: factory
