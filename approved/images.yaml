@@ -94,6 +94,7 @@ images:
       "sha256:c3c1e259a61ab1558d9160bcd5ef5d15bf4fefed07c0d2e6a5fd2cf8d70dd8fa": ["v0.10.3-6"]
       "sha256:ea5ab9adb2d616966868c1e6dd2ed7046f7df980d4c85e2026ceda90fa44b52c": ["v0.10.3-7"]
       "sha256:0274c4d157978ad45bb07b2d491b449f35c53d27333c401e6d2eba661ee2f54b": ["v0.10.3-8"]
+      "sha256:3060735ab1715534316f372dfab69d9a5e6a1b53db329cb6ab6037d213c438d8": ["v0.10.3-9"]
   - name: etcd-druid
     purpose: Runs the etcd clusters kcp stores its data in.
     source: factory
