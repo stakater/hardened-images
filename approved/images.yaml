@@ -414,6 +414,7 @@ images:
       "sha256:375057157f83997c8ca35f7bb2575e287528d166faffee9e5134c2c44b0d62df": ["v0.9.3-10"]
       "sha256:5736f95bbab56fcebb5add69d1ca73beac035be2551968b3257b6994868000ba": ["v0.9.3-11"]
       "sha256:052a9899d8a14ad4799730605f147a7e291b8d34f1a6a4483f97938bf8cb45f3": ["v0.9.3-12"]
+      "sha256:f26321b2a01c00624ffce0d22e32a33448ce10443d5e4741a3c041177af49f8e": ["v0.9.3-13"]
   - name: provider-helm
     purpose: "Crossplane provider-helm rebuilt from source on Red Hat UBI"
     source: factory
