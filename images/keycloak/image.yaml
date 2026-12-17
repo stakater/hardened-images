@@ -1,0 +1,116 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+# Story L.3: docs/planning/l3-keycloak.md (Red Hat-aligned, second attempt).
+kind: container
+name: keycloak
+displayName: Stakater build of Keycloak
+summary: "Keycloak identity and access management, rebuilt from source on Red Hat UBI"
+description: >-
+  Keycloak is an identity and access management server: single sign-on with OpenID Connect and SAML, user federation and an admin console. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, with its dependencies aligned to Red Hat's from-source builds.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [keycloak, identity, sso, oidc, saml]
+
+upstream:
+  repo: https://github.com/keycloak/keycloak
+  # Red Hat's 26.6 stream (owner, 2026-12-13): upstream's own tag for the
+  # source of Red Hat's build 26.6.9.redhat-00002 (the 26.6.9 release plus a
+  # SAML fix; the planning doc has the comparison).
+  # renovate: datasource=github-tags depName=keycloak/keycloak
+  version: 26.6.9-redhat2
+  commit: e5e003e1192ca08681ebbdfc33324e5d3a56ec89   # lightweight tag; tag must point at this (ADR-003)
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). The UI's pnpm packages (js/pnpm-lock.yaml),
+  # pnpm itself from our own lockfile (_tools/pnpm, patch 0002), and the Kiota
+  # binary by checksum (_tools/kiota, patch 0003; the exception in downloads).
+  # The Maven artifacts (one x-maven entry) are added by
+  # scripts/prefetch.sh from the lockfile image in maven.lockfiles.
+  prefetch: '[{"type": "pnpm", "path": "js"}, {"type": "npm", "path": "_tools/pnpm"}, {"type": "generic", "path": "_tools/kiota"}]'
+  # A download the build may make only by recorded exception (ADR-003
+  # decision 18 f; check-image rule 33): fetched by Hermeto's generic fetcher
+  # with this checksum, never by the build itself.
+  downloads:
+    - url: https://github.com/microsoft/kiota/releases/download/v1.32.4/linux-x64.zip
+      sha256: a7748967fa17a0f8d5fa092891e190240663eb4d2b7cb132af4ab45eedcda92a
+      checksumSource: >-
+        computed from the release asset on 2026-12-14, and equal to the digest
+        GitHub publishes for it (API: releases/tags/v1.32.4, asset digest)
+      reason: >-
+        js/libs/keycloak-admin-client's generate:openapi runs Microsoft's Kiota
+        (MIT), a native binary that @kiota-community/kiota-gen downloads from
+        GitHub at build time. Upstream names it by version only
+        (KIOTA_VERSION v1.32.4) and gitignores the generated code, so every
+        build needs it. Build-only: it generates TypeScript, and is not shipped.
+      decidedBy: owner
+      decided: 2026-12-14
+      review: 2027-06-13   # at most 6 months; check-image fails after it
+      upstream: none yet; a request to Keycloak to pin Kiota's checksum is drafted (planning doc)
+  # The modules and flags of upstream's server build (docs/building.md,
+  # quarkus/README.md), used by scripts/maven-lockfile.sh and, the same, by the
+  # Containerfile. maven.test.skip=false undoes Hermeto's setting: modules need
+  # others' test jars, which are then built (no test runs: skipTests).
+  maven:
+    # Every file one build of this image downloaded, with its sha256, as one
+    # OCI image (ADR-003 decision 18 c): recorded by the workflow
+    # maven-lockfile, run 49851665105, 2026-12-16. A new version, patch,
+    # toolchain or argument below needs a new recording.
+    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:481c77b99939402adb0ebe91bdaa5b8f3079cf722bef0b761e0302a037475462
+    args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTestsuite", "-DskipExamples", "-DskipTests", "-Dmaven.test.skip=false", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
+
+deviations:
+  - patch: patches/0001-align-to-red-hat-builds.patch
+    kind: alignment
+    alignedTo: org.keycloak:keycloak-parent:26.6.9.redhat-00002
+    reason: >-
+      Dependencies aligned to Red Hat's from-source builds (owner, 2026-12-13;
+      ADR-003 decision 18): the versions Red Hat's published POMs for its build
+      of this release use, its Quarkus platform BOM, and the managed
+      dependencies it adds. Written by scripts/maven-align.sh from Red Hat's
+      POMs; Keycloak's own version and artifacts are not touched.
+    upstreamPR: none; the alignment is Red Hat's downstream choice, not a change upstream needs
+  - patch: patches/0002-add-pnpm-tool-lockfile.patch
+    kind: lockfile
+    tool: "pnpm@10.14.0"
+    checksum: js/package.json packageManager
+    reason: >-
+      Upstream's js/pom.xml installs pnpm 10.14.0 at build time with
+      frontend-maven-plugin; Hermeto prefetches the UI's packages but not
+      pnpm. This adds _tools/pnpm/package.json and package-lock.json naming
+      only pnpm 10.14.0 from the npm registry, so Hermeto's npm fetcher
+      prefetches it, and the build checks the tarball against the sha512 that
+      js/package.json packageManager pins (ADR-003 decision 11).
+    upstreamPR: none; upstream pins pnpm's checksum already, and the lockfile only lets an offline build install it
+
+  - patch: patches/0003-add-kiota-download-lock.patch
+    kind: lockfile
+    reason: >-
+      Adds _tools/kiota/artifacts.lock.yaml, naming only the Kiota binary in
+      build.downloads with its sha256, so Hermeto's generic fetcher prefetches
+      it and the build points kiota-gen at it (KIOTA_BINARY) instead of letting
+      it download.
+    upstreamPR: none; see build.downloads
+
+# Differences from upstream's image, on purpose:
+#   - Built from source here; upstream's image re-layers its release tarball.
+#   - Third-party dependencies at Red Hat's builds (patch 0001).
+#   - The JVM is the runtime base's (ubi9/openjdk-21-runtime, Red Hat's
+#     OpenJDK 21 RPM), not one installed with dnf during the build.
+#   - The UI is built with Node 24.23.0 (upstream's js/pom.xml pins v24.9.0).
+test:
+  command: ["--version"]
+  version:
+    command: ["--version"]
+    expect: 26.6.9   # Keycloak's own version; the tag adds -redhat2
+
+# Smoke test: smoke/deploy.sh (PostgreSQL, then Keycloak in production mode).
+
+redhat:
+  # Partner Connect container component (fill after creating the component)
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+staging:
+  visibility: public   # owner, 2026-12-13: SCO on vanilla Kubernetes pulls it
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-12-06; Jira SA-10081)

@@ -15,7 +15,7 @@ DIR=${DIR%/}
 
 "$(dirname "$0")/check-tool.sh" "$DIR"
 # The upstream version: ARG TOOL_VERSION for a tool built from source
-# (maven-lockfile), else the tag of the upstream image it starts from (Hermeto).
+# here, else the tag of the upstream image it starts from (Hermeto).
 version=$(sed -n 's/^ARG TOOL_VERSION=//p' "$DIR/Containerfile" | head -n1)
 [ -n "$version" ] ||
   version=$(sed -nE 's#^FROM [^[:space:]]+:([^:@[:space:]]+)@sha256:[a-f0-9]{64}.*#\1#p' "$DIR/Containerfile" | head -n1)

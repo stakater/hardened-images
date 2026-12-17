@@ -86,38 +86,46 @@ printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1
 expect_fail "tool pins: a tool pinned by tag with a short commit fails" "40 hex" tools_env_shape "$TMP/tools-short.env"
 printf '# renovate: datasource=github-tags depName=example/tool\nTOOL_VERSION=v1.0.0\n' >"$TMP/tools-nocommit.env"
 expect_fail "tool pins: a tool pinned by tag alone fails" "without its NAME_COMMIT" tools_env_shape "$TMP/tools-nocommit.env"
-# The Maven lockfile generator (story L.3): pinned like the RPM one, and its
-# check refuses a lockfile Hermeto could not fetch (an empty URL or checksum).
-expect_pass "tool pins: the Maven lockfile generator is pinned in tools.env (JDK image by digest, tool by tag and commit)" \
-  grep -qE '^MAVEN_LOCKFILE_COMMIT=[a-f0-9]{40}$' tools.env
-ml_fixture() { # <dir> <resolved> <checksum>
-  mkdir -p "$1/mod"
-  printf '{"metaData":{"config":{"checksumAlgorithm":"SHA-256","checksumMode":"remote"}},"pom":{"groupId":"g","artifactId":"a","version":"1","relativePath":"pom.xml","checksumAlgorithm":"SHA-256","checksum":"ab"},"dependencies":[{"groupId":"g","artifactId":"d","version":"1","checksumAlgorithm":"SHA-256","checksum":"%s","resolved":"%s","children":[]}],"mavenPlugins":[]}\n' "$3" "$2" >"$1/mod/lockfile.json"
-}
-ml_fixture "$TMP/ml-good" https://maven.repository.redhat.com/ga/g/d/1/d-1.jar ab
-expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-good"
-ml_fixture "$TMP/ml-nourl" "" ab
-expect_fail "maven-lockfile check: an empty resolved URL fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nourl"
-ml_fixture "$TMP/ml-nosum" https://repo.maven.apache.org/maven2/g/d/1/d-1.jar ""
-expect_fail "maven-lockfile check: an empty checksum fails" "g:d:1" scripts/maven-lockfile.sh check "$TMP/ml-nosum"
-mkdir -p "$TMP/ml-none"
-expect_fail "maven-lockfile check: no lockfile at all fails" "no lockfile.json" scripts/maven-lockfile.sh check "$TMP/ml-none"
-# The reactor's own modules (owner, 2026-12-14): maven-lockfile records them
-# with no checksum, and an unpublished release has no URL for them either.
-# The generator drops them, and nothing else: what they depend on stays in
-# their place, and the same artifact at another version stays.
-ml_reactor() { # <dir>
-  mkdir -p "$1/a" "$1/b"
-  printf '%s\n' '{"groupId":"g","artifactId":"a","version":"1","dependencies":[{"groupId":"c","artifactId":"c","version":"1","checksumAlgorithm":"SHA-256","checksum":"ab","resolved":"https://r/c-1.jar","children":[]}]}' >"$1/a/lockfile.json"
-  printf '%s\n' '{"groupId":"g","artifactId":"b","version":"1","dependencies":[{"groupId":"g","artifactId":"a","version":"1","checksumAlgorithm":"SHA-256","checksum":"","resolved":"","children":[{"groupId":"x","artifactId":"x","version":"1","checksumAlgorithm":"SHA-256","checksum":"ab","resolved":"https://r/x-1.jar","children":[]}]},{"groupId":"g","artifactId":"a","version":"2","checksumAlgorithm":"SHA-256","checksum":"cd","resolved":"https://r/a-2.jar","children":[]}],"mavenPlugins":[]}' >"$1/b/lockfile.json"
-}
-ml_reactor "$TMP/ml-reactor"
-expect_fail "maven-lockfile check: a reactor module without URL or checksum fails as generated" "g:a:1" scripts/maven-lockfile.sh check "$TMP/ml-reactor"
-expect_pass "maven-lockfile reactor: drops the reactor's own modules" scripts/maven-lockfile.sh reactor "$TMP/ml-reactor"
-expect_pass "maven-lockfile reactor: ... and the lockfiles then pass the check" scripts/maven-lockfile.sh check "$TMP/ml-reactor"
-ml_deps() { jq -r '[.dependencies[] | "\(.groupId):\(.artifactId):\(.version)"] | join(" ")' "$1"; }
-expect_pass "maven-lockfile reactor: keeps what the module depended on in its place, the same artifact at another version, and the rest" \
-  test "$(ml_deps "$TMP/ml-reactor/b/lockfile.json") $(ml_deps "$TMP/ml-reactor/a/lockfile.json")" = "x:x:1 g:a:2 c:c:1"
+# The Maven lockfile generator (story L.3, ADR-003 decision 18 c): it records
+# what one build of the image downloaded. Maven notes per directory which
+# repository each file came from, and none for a file it built itself.
+ML="$TMP/ml-m2"
+mkdir -p "$ML/org/x/lib/1.0" "$ML/org/y/plug/2.redhat-1" "$ML/org/own/mod/3"
+printf 'jar' >"$ML/org/x/lib/1.0/lib-1.0.jar" && printf 'pom' >"$ML/org/x/lib/1.0/lib-1.0.pom" && printf 'idx' >"$ML/org/x/lib/1.0/lib-1.0-jar.idx"
+printf '#NOTE: internal\n#Wed Dec 16\nlib-1.0.jar>central=\nlib-1.0.pom>central=\n' >"$ML/org/x/lib/1.0/_remote.repositories"
+printf 'plug' >"$ML/org/y/plug/2.redhat-1/plug-2.redhat-1.jar" && printf 'plug-2.redhat-1.jar>redhat-ga=\n' >"$ML/org/y/plug/2.redhat-1/_remote.repositories"
+printf 'own' >"$ML/org/own/mod/3/mod-3.jar" && printf 'mod-3.jar>=\n' >"$ML/org/own/mod/3/_remote.repositories"
+mkdir -p "$TMP/ml-rec"
+expect_pass "maven-lockfile record: writes a lockfile" bash -c "scripts/maven-lockfile.sh record '$ML' x 1.0 >'$TMP/ml-rec/lockfile.json'"
+expect_pass "maven-lockfile record: names every downloaded file at its repository, and none built here or made by a plugin" \
+  test "$(jq -r '[.dependencies[].resolved] | join(" ")' "$TMP/ml-rec/lockfile.json")" = "https://maven-central.storage-download.googleapis.com/maven2/org/x/lib/1.0/lib-1.0.jar https://maven-central.storage-download.googleapis.com/maven2/org/x/lib/1.0/lib-1.0.pom https://maven.repository.redhat.com/ga/org/y/plug/2.redhat-1/plug-2.redhat-1.jar"
+expect_pass "maven-lockfile record: coordinates and sha256 of each" \
+  test "$(jq -r '.dependencies[0] | [.groupId, .artifactId, .version, .checksumAlgorithm, .checksum] | join(" ")' "$TMP/ml-rec/lockfile.json")" = "org.x lib 1.0 SHA-256 $(printf jar | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+cp -R "$ML" "$TMP/ml-m2-other" && printf 'plug-2.redhat-1.jar>evil=\n' >"$TMP/ml-m2-other/org/y/plug/2.redhat-1/_remote.repositories"
+expect_fail "maven-lockfile record: a file from a repository it does not know fails" "evil" scripts/maven-lockfile.sh record "$TMP/ml-m2-other" x 1.0
+cp -R "$ML" "$TMP/ml-m2-gone" && rm "$TMP/ml-m2-gone/org/x/lib/1.0/lib-1.0.pom"
+expect_fail "maven-lockfile record: a noted file that is missing fails" "" scripts/maven-lockfile.sh record "$TMP/ml-m2-gone" x 1.0
+mkdir -p "$TMP/ml-m2-empty"
+expect_fail "maven-lockfile record: a repository with no download fails" "nothing" scripts/maven-lockfile.sh record "$TMP/ml-m2-empty" x 1.0
+# check and unpack (prefetch.sh, after fetching the lockfile image by digest):
+# only lockfile.json and PROVENANCE.json, every artifact with a URL and a
+# checksum. unpack prints the directory Hermeto reads.
+expect_pass "maven-lockfile check: a lockfile with every URL and checksum passes" scripts/maven-lockfile.sh check "$TMP/ml-rec"
+for f in resolved checksum; do
+  mkdir -p "$TMP/ml-no-$f" && jq --arg f "$f" '.dependencies[0][$f] = ""' "$TMP/ml-rec/lockfile.json" >"$TMP/ml-no-$f/lockfile.json"
+  expect_fail "maven-lockfile check: an empty $f fails" "org.x:lib:1.0" scripts/maven-lockfile.sh check "$TMP/ml-no-$f"
+done
+expect_fail "maven-lockfile check: no lockfile at all fails" "no lockfile.json" scripts/maven-lockfile.sh check "$TMP/ml-m2-empty"
+echo '{}' >"$TMP/ml-rec/PROVENANCE.json" && echo 'echo pwned' >"$TMP/ml-rec/build.sh"
+(cd "$TMP/ml-rec" && tar -cf "$TMP/ml-ok.tar" lockfile.json PROVENANCE.json && tar -cf "$TMP/ml-extra.tar" lockfile.json build.sh && ln -s /etc/passwd PROVENANCE.lnk && rm PROVENANCE.json && mv PROVENANCE.lnk PROVENANCE.json && tar -cf "$TMP/ml-link.tar" lockfile.json PROVENANCE.json)
+(cd "$TMP/ml-no-checksum" && tar -cf "$TMP/ml-nosum.tar" lockfile.json)
+mkdir -p "$TMP/ml-src" "$TMP/ml-src2"
+expect_pass "maven-lockfile unpack: prints the directory it made" test "$(scripts/maven-lockfile.sh unpack "$TMP/ml-ok.tar" "$TMP/ml-src")" = .hermeto-maven
+expect_pass "maven-lockfile unpack: the lockfile is in it" test -s "$TMP/ml-src/.hermeto-maven/lockfile.json"
+expect_fail "maven-lockfile unpack: a source that already has the directory fails" "already" scripts/maven-lockfile.sh unpack "$TMP/ml-ok.tar" "$TMP/ml-src"
+expect_fail "maven-lockfile unpack: any other file fails" "build.sh" scripts/maven-lockfile.sh unpack "$TMP/ml-extra.tar" "$TMP/ml-src2"
+expect_fail "maven-lockfile unpack: a link fails" "plain files" scripts/maven-lockfile.sh unpack "$TMP/ml-link.tar" "$TMP/ml-src2"
+expect_fail "maven-lockfile unpack: a lockfile without a checksum fails" "org.x:lib:1.0" scripts/maven-lockfile.sh unpack "$TMP/ml-nosum.tar" "$TMP/ml-src2"
 
 # -------------------------------------------------------------- secrets
 # One Partner Connect API key for every component (ADR-002 rule 5). A
@@ -493,6 +501,12 @@ dir=$(ver version-both '  version:\n    command: ["--version"]\n    none: becaus
 expect_fail "check-image: a version command next to a reason for none fails rule 22" "rule 22:.*both" scripts/check-image.sh "$dir"
 dir=$(ver version-none-empty '  version:\n    none: ""\n')
 expect_fail "check-image: no version without a reason fails rule 22" "rule 22:" scripts/check-image.sh "$dir"
+# A tag with a suffix (Keycloak's 26.6.9-redhat2): the binary reports the
+# version without it, which the tag must start with.
+dir=$(ver version-expect '  version:\n    command: ["--version"]\n    expect: v1.2.3\n')
+expect_pass "check-image: a version expected as the start of upstream's tag passes rule 22" scripts/check-image.sh "$dir"
+dir=$(ver version-expect-other '  version:\n    command: ["--version"]\n    expect: v9.9.9\n')
+expect_fail "check-image: a version expected that upstream's tag does not start with fails rule 22" "rule 22:.*expect" scripts/check-image.sh "$dir"
 
 # rule 23 (ADR-010 layer 4; Hummingbird's "exit-on-invalid-kubeconfig"): an
 # image may say how it is given a bad configuration and what it must say. The
@@ -774,7 +788,6 @@ expect_fail "check-package: an unknown type fails" "provider or function" script
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
 expect_pass "check-tool: tools/hermeto passes" scripts/check-tool.sh tools/hermeto
-expect_pass "check-tool: tools/maven-lockfile passes" scripts/check-tool.sh tools/maven-lockfile
 
 # mutate_tool <case-name> <file under tools/hermeto> <sed-expression>
 mutate_tool() {
@@ -948,6 +961,96 @@ expect_fail "fetch-source: a patch touching source code fails" "main.go.*ADR-003
 d=$(fs_image patch-stale v1.0.0 "$SHA1")
 mkdir -p "$d/patches" && make_patch go.mod 'x' | sed 's/go 1.27/go 9.99/' >"$d/patches/0001-stale.patch"
 expect_fail "fetch-source: a patch that does not apply fails" "" scripts/fetch-source.sh "$d" "$TMP/fs/patch-stale/src"
+# A Maven lockfile of our own (story L.3): maven-lockfile writes lockfile.json
+# per module, and the patch adds it as a new file.
+d=$(fs_image patch-maven-lock v1.0.0 "$SHA1")
+mkdir -p "$d/patches" && make_patch lockfile.json '{}' >/dev/null &&
+  git -C "$TMP/fs/patchwork" add -N lockfile.json && git -C "$TMP/fs/patchwork" diff >"$d/patches/0001-maven-lock.patch"
+expect_pass "fetch-source: a patch adding a Maven lockfile.json applies" scripts/fetch-source.sh "$d" "$TMP/fs/patch-maven-lock/src"
+
+# pom.xml (ADR-003 decision 18, story L.3): version-only changes (SA-10100),
+# or an alignment to Red Hat's builds that scripts/maven-align.sh writes from
+# Red Hat's published POM. A file:// directory plays Red Hat's repository.
+UPM="$TMP/upstream-maven"
+RHM="$TMP/rh-maven"
+mkdir -p "$UPM" "$RHM/org/example/example-parent/1.0.redhat-00001"
+# shellcheck disable=SC2016 # ${quarkus.version} is Maven's, written as is
+pom_fixture() { # <version> <quarkus.version> <foo.version> <build name> <bom groupId> [added dependency block]
+  printf '<project>\n    <groupId>org.example</groupId>\n    <artifactId>example-parent</artifactId>\n    <version>%s</version>\n    <properties>\n        <quarkus.version>%s</quarkus.version>\n        <foo.version>%s</foo.version>\n        <build.name>%s</build.name>\n    </properties>\n    <dependencyManagement>\n        <dependencies>\n%s            <dependency>\n                <groupId>%s</groupId>\n                <artifactId>quarkus-bom</artifactId>\n                <version>${quarkus.version}</version>\n                <type>pom</type>\n                <scope>import</scope>\n            </dependency>\n        </dependencies>\n    </dependencyManagement>\n</project>\n' \
+    "$1" "$2" "$3" "$4" "${6:-}" "$5"
+}
+(
+  cd "$UPM" || exit 1
+  git init -q -b main . && git config user.email test@example.com && git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  pom_fixture 1.0 3.0.0 1.0 Example io.quarkus.platform >pom.xml
+  git add . && git commit -q -m one && git tag m1.0.0
+) >/dev/null 2>&1
+SHAM=$(git -C "$UPM" rev-parse 'm1.0.0^{commit}')
+pom_fixture 1.0.redhat-00001 3.0.0.SP1-redhat-00001 1.0.redhat-00002 'Red Hat build' com.redhat.quarkus.platform \
+  $'            <dependency>\n                <groupId>io.netty</groupId>\n                <artifactId>netty-all</artifactId>\n                <version>4.1.0.redhat-00001</version>\n                <type>jar</type>\n            </dependency>\n' \
+  >"$RHM/org/example/example-parent/1.0.redhat-00001/example-parent-1.0.redhat-00001.pom"
+pom_image() { # <case> <deviation lines>: an image dir whose upstream is $UPM
+  local dir="$TMP/fs/$1/img"
+  mkdir -p "$dir/patches"
+  printf 'kind: container\nname: img\nupstream:\n  repo: file://%s\n  version: m1.0.0\n  commit: %s\ndeviations:\n%s' "$UPM" "$SHAM" "$2" >"$dir/image.yaml"
+  echo "$dir"
+}
+ALIGN_DEV='  - patch: patches/0001-align.patch
+    kind: alignment
+    alignedTo: org.example:example-parent:1.0.redhat-00001
+    reason: aligned to Red Hat builds
+'
+d=$(pom_image pom-align "$ALIGN_DEV")
+expect_pass "maven-align: writes the alignment from Red Hat's POM, and it passes fetch-source" env RH_MAVEN_REPO="file://$RHM" scripts/maven-align.sh "$d"
+ALIGNED="$d/patches/0001-align.patch"
+aligned_has() { grep -qxF -- "$1" "$ALIGNED"; }
+expect_pass "maven-align: takes a Red Hat *.version property" aligned_has '+        <foo.version>1.0.redhat-00002</foo.version>'
+expect_pass "maven-align: takes Red Hat's quarkus.version" aligned_has '+        <quarkus.version>3.0.0.SP1-redhat-00001</quarkus.version>'
+expect_pass "maven-align: moves the Quarkus BOM to Red Hat's groupId" aligned_has '+                <groupId>com.redhat.quarkus.platform</groupId>'
+expect_pass "maven-align: adds the managed dependency Red Hat added" aligned_has '+                <artifactId>netty-all</artifactId>'
+expect_fail "maven-align: leaves the project's own version alone" "" aligned_has '+    <version>1.0.redhat-00001</version>'
+expect_fail "maven-align: leaves Red Hat's names alone" "" grep -qF 'Red Hat build' "$ALIGNED"
+# The same patch under a kind that is not alignment, edited, or wider.
+d=$(pom_image pom-align-cve '  - patch: patches/0001-align.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+cp "$ALIGNED" "$d/patches/"
+expect_fail "fetch-source: a Quarkus BOM move outside a kind: alignment deviation fails" "only a kind: alignment" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-cve/src"
+d=$(pom_image pom-align-extra "$ALIGN_DEV")
+sed 's/netty-all/netty-other/' "$ALIGNED" >"$d/patches/0001-align.patch"
+expect_fail "fetch-source: an added managed dependency Red Hat's POM does not have fails" "io.netty:netty-other:4.1.0.redhat-00001" env RH_MAVEN_REPO="file://$RHM" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-extra/src"
+d=$(pom_image pom-align-qv "$ALIGN_DEV")
+sed 's/3.0.0.SP1-redhat-00001/3.0.0.SP9-redhat-00009/' "$ALIGNED" >"$d/patches/0001-align.patch"
+expect_fail "fetch-source: a Quarkus BOM move with a quarkus.version that is not Red Hat's fails" "quarkus.version" env RH_MAVEN_REPO="file://$RHM" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-qv/src"
+d=$(pom_image pom-align-group "$ALIGN_DEV")
+sed 's/com.redhat.quarkus.platform/com.example.platform/' "$ALIGNED" >"$d/patches/0001-align.patch"
+expect_fail "fetch-source: moving the Quarkus BOM to any other groupId fails" "com.example.platform:quarkus-bom" env RH_MAVEN_REPO="file://$RHM" scripts/fetch-source.sh "$d" "$TMP/fs/pom-align-group/src"
+pom_patch() { # <case> <awk program on pom.xml>: a patch of upstream's pom.xml
+  local w="$TMP/fs/pomwork-$1"
+  rm -rf "$w" && git clone -q "$UPM" "$w" 2>/dev/null && git -C "$w" checkout -q "$SHAM" 2>/dev/null
+  awk "$2" "$w/pom.xml" >"$w/pom.new" && mv "$w/pom.new" "$w/pom.xml"
+  git -C "$w" diff
+}
+d=$(pom_image pom-version '  - patch: patches/0001-bump.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+pom_patch version '{ sub(/<foo.version>1.0</, "<foo.version>1.1<") } 1' >"$d/patches/0001-bump.patch"
+expect_pass "fetch-source: a version-only pom.xml patch applies (SA-10100)" scripts/fetch-source.sh "$d" "$TMP/fs/pom-version/src"
+d=$(pom_image pom-name '  - patch: patches/0001-name.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+pom_patch name '{ sub(/<build.name>Example</, "<build.name>Other<") } 1' >"$d/patches/0001-name.patch"
+expect_fail "fetch-source: a pom.xml patch changing a property that is not a version fails" "not a version-only change" scripts/fetch-source.sh "$d" "$TMP/fs/pom-name/src"
+d=$(pom_image pom-module '  - patch: patches/0001-module.patch
+    reason: x
+    fixes: [CVE-0000-00001]
+')
+pom_patch module '1; /<\/properties>/ { print "    <modules><module>evil</module></modules>" }' >"$d/patches/0001-module.patch"
+expect_fail "fetch-source: a pom.xml patch adding anything but a managed dependency fails" "not a managed dependency" scripts/fetch-source.sh "$d" "$TMP/fs/pom-module/src"
 
 # build.dropVendor (ADR-003 §7): an upstream that commits vendor/ has it
 # removed before the prefetch. v1.2.0 of the throwaway upstream vendors.
@@ -1353,6 +1456,90 @@ dir=$(mutate lockfile-no-reason image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n' >>"$dir/image.yaml"
 expect_fail "check-image: a lockfile deviation without a reason fails rule 12" "rule 12:.*reason" scripts/check-image.sh "$dir"
+# kind: alignment (ADR-003 decision 18): dependencies aligned to Red Hat's
+# builds. It fixes nothing, but must name the Red Hat POM it copies.
+align_yaml() { # <case> <alignedTo line or empty>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  mkdir -p "$dir/patches" && : >"$dir/patches/0001-align.patch"
+  printf 'deviations:\n  - patch: patches/0001-align.patch\n    kind: alignment\n%s    reason: dependencies aligned to Red Hat builds\n' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(align_yaml align-good '    alignedTo: org.keycloak:keycloak-parent:26.6.9.redhat-00002
+')
+expect_pass "check-image: an alignment deviation naming Red Hat's POM passes rule 12 without fixes" scripts/check-image.sh "$dir"
+dir=$(align_yaml align-none '')
+expect_fail "check-image: an alignment deviation without alignedTo fails rule 12" "rule 12:.*alignedTo" scripts/check-image.sh "$dir"
+dir=$(align_yaml align-not-redhat '    alignedTo: org.keycloak:keycloak-parent:26.6.9
+')
+expect_fail "check-image: an alignment deviation whose alignedTo is not a Red Hat build fails rule 12" "rule 12:.*alignedTo" scripts/check-image.sh "$dir"
+
+# rule 33 (ADR-003 decision 18 f): a download the build needs, only by
+# recorded exception. Hermeto's generic fetcher takes it from a lock of our
+# own, by the sha256 image.yaml records, with a reason, who decided, when, and
+# a review date at most 6 months later; after that date the rule fails. The
+# Containerfile checks the file again. (NOW is RULE_NOW, 2026-12-01.)
+DL_URL=https://example.com/tool/v1/tool.zip
+DL_SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+dl_yaml() { # <case> <downloads entry lines> [lock url] [lock sha] [Containerfile line]
+  local dir
+  dir=$(mutate "$1" image.yaml "s#\"type\": \"gomod\", \"path\": \".\"}#\"type\": \"gomod\", \"path\": \".\"}, {\"type\": \"generic\", \"path\": \"_tools/dl\"}]#; s#prefetch: '{#prefetch: '[{#")
+  mkdir -p "$dir/patches"
+  printf '+++ b/_tools/dl/artifacts.lock.yaml\n+  - download_url: "%s"\n+    checksum: "sha256:%s"\n' "${3:-$DL_URL}" "${4:-$DL_SHA}" >"$dir/patches/0001-dl.patch"
+  printf 'deviations:\n  - patch: patches/0001-dl.patch\n    kind: lockfile\n    reason: the lock of a recorded download\n' >>"$dir/image.yaml"
+  printf '%s\n' "$2" >"$dir/downloads.yaml"
+  sed -e "/^  prefetch:/r $dir/downloads.yaml" "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml" && rm -f "$dir/downloads.yaml"
+  printf '%s\n' "${5-RUN echo \"$DL_SHA  /tmp/hermeto-output/deps/generic/tool.zip\" | sha256sum -c -}" >>"$dir/Containerfile"
+  echo "$dir"
+}
+DL_GOOD="  downloads:
+    - url: $DL_URL
+      sha256: $DL_SHA
+      reason: upstream's build downloads this tool by version
+      decidedBy: owner
+      decided: 2026-11-20
+      review: 2027-05-01
+"
+dir=$(dl_yaml dl-good "$DL_GOOD")
+expect_pass "check-image: a generic download recorded in build.downloads, locked and checked, passes rule 33" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-none "")
+expect_fail "check-image: a generic download not recorded in build.downloads fails" "rule (6|28):.*downloads" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-far "$(printf '%s' "$DL_GOOD" | sed 's/review: 2027-05-01/review: 2027-07-01/')")
+expect_fail "check-image: a review date more than 6 months after the decision fails rule 33" "rule 33:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-past "$(printf '%s' "$DL_GOOD" | sed 's/decided: 2026-11-20/decided: 2026-05-20/; s/review: 2027-05-01/review: 2026-11-19/')")
+expect_fail "check-image: a download past its review date fails rule 33" "rule 33:.*review" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-noreason "$(printf '%s' "$DL_GOOD" | sed '/reason:/d')")
+expect_fail "check-image: a download without a reason fails rule 33" "rule 33:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-othersum "$DL_GOOD" "$DL_URL" fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210)
+expect_fail "check-image: a lock whose checksum is not the recorded one fails rule 33" "rule 33:.*sha256" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-otherurl "$DL_GOOD" https://example.com/other.zip)
+expect_fail "check-image: a lock naming a URL not recorded fails rule 33" "rule 33:.*other.zip" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(dl_yaml dl-unchecked "$DL_GOOD" "" "" "# no check")
+expect_fail "check-image: a download the Containerfile never checks fails rule 33" "rule 33:.*Containerfile" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
+# rule 34 (ADR-003 decision 18 c): a Maven image's lockfiles are one OCI image
+# pinned by digest (build.maven.lockfiles), which prefetch.sh turns into the
+# x-maven entries; nobody writes those by hand, and the build never runs
+# Maven's wrapper (it downloads Maven).
+mvn_yaml() { # <case> <build.maven lines> [prefetch sed] [Containerfile line]
+  local dir
+  dir=$(mutate "$1" image.yaml "${3:-s/^consumers: \[\]/consumers: []/}")
+  printf '%s\n' "$2" >"$dir/maven.yaml"
+  sed -e "/^  prefetch:/r $dir/maven.yaml" "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml" && rm -f "$dir/maven.yaml"
+  [ -z "${4:-}" ] || printf '%s\n' "$4" >>"$dir/Containerfile"
+  echo "$dir"
+}
+MVN_OK='  maven:
+    args: ["-pl", "server", "-am"]
+    lockfiles: ghcr.io/stakater/lockfiles/img@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+dir=$(mvn_yaml mvn-good "$MVN_OK")
+expect_pass "check-image: Maven lockfiles pinned by digest pass rule 34" scripts/check-image.sh "$dir"
+dir=$(mvn_yaml mvn-tag "$(printf '%s' "$MVN_OK" | sed 's/@sha256:.*/:26.6.9-1/')")
+expect_fail "check-image: Maven lockfiles by tag fail rule 34" "rule 34:.*digest" scripts/check-image.sh "$dir"
+dir=$(mvn_yaml mvn-byhand "$MVN_OK" 's/"type": "gomod", "path": "."}/"type": "x-maven", "path": "server"}/')
+expect_fail "check-image: an x-maven entry written by hand fails rule 34" "rule 34:.*x-maven" scripts/check-image.sh "$dir"
+dir=$(mvn_yaml mvn-wrapper "$MVN_OK" "" 'RUN ./mvnw -B install')
+expect_fail "check-image: a Containerfile running ./mvnw fails rule 34" "rule 34:.*mvnw" scripts/check-image.sh "$dir"
 
 # rule 24 (ADR-003 decision 11): a lockfile of our own for a build tool that
 # upstream fetches at build time. It must say where upstream pins the tool's
@@ -1381,6 +1568,17 @@ dir=$(tool_yaml tool-no-version '    tool: "@yarnpkg/cli-dist"
     checksum: webui/package.json packageManager
 ' "$CHECK_LINE")
 expect_fail "check-image: a tool without an exact version fails rule 24" "rule 24:.*version" scripts/check-image.sh "$dir"
+# pnpm's packageManager hash is the sha512 of the npm tarball, so the build
+# checks the tarball Hermeto prefetched (story L.3, Keycloak).
+# shellcheck disable=SC2016 # a Containerfile line, expanded by its shell
+dir=$(tool_yaml tool-tarball '    tool: "pnpm@10.14.0"
+    checksum: js/package.json packageManager
+' 'RUN echo "$sum  /tmp/hermeto-output/deps/npm/pnpm-${ver}.tgz" | sha512sum -c -')
+expect_pass "check-image: a tool checked by the sha512 of its prefetched npm tarball passes rule 24" scripts/check-image.sh "$dir"
+dir=$(tool_yaml tool-other-tarball '    tool: "pnpm@10.14.0"
+    checksum: js/package.json packageManager
+' 'RUN sha512sum -c sum /tmp/hermeto-output/deps/npm/yarn-1.0.0.tgz')
+expect_fail "check-image: a sha512sum of another package's tarball fails rule 24" "rule 24:.*Containerfile" scripts/check-image.sh "$dir"
 # The temporary exception (ADR-003 rev 10): upstream names the tool by exact
 # version only. Our lockfile must pin it with the npm registry's integrity and
 # the build must compare the installed version with packageManager. A link to
