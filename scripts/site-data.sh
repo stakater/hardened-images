@@ -285,14 +285,20 @@ cosign() { "$ENGINE" run --rm "$COSIGN_IMAGE" "$@" --certificate-identity-regexp
 # critical or high" for images whose rebuilds the gate was refusing: grype
 # called two openssl-libs CVEs of the UBI base fixable, trivy did not.
 #
-# grype's database is fetched once for the generation, here; no scan fetches
-# it again. If it cannot be fetched, grype is shown as "did not run".
+# Both databases are fetched once for the generation, here; no scan fetches
+# them again, and scans running at once only read them (trivy keeps its layer
+# cache in memory for the same reason: its file takes a lock). If one cannot be
+# fetched, its scanner is shown as "did not run".
 TRIVY_VERSION=$(printf '%s' "${TRIVY_IMAGE%@*}" | sed 's/.*://; s/^v//')
 GRYPE_VERSION=$(printf '%s' "${GRYPE_IMAGE%@*}" | sed 's/.*://; s/^v//')
 if [ "$offline" = false ]; then
   mkdir -p "$TRIVY_CACHE" "$GRYPE_CACHE"
   "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" db update >&2 ||
     echo "site-data: grype's vulnerability database could not be fetched; grype is shown as not run" >&2
+  for db in --download-db-only --download-java-db-only; do
+    "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" "$TRIVY_IMAGE" image "$db" --no-progress >&2 ||
+      echo "site-data: trivy's database could not be fetched ($db); trivy is shown as not run" >&2
+  done
 fi
 grype() { "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" -v "$work:/work:ro" -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false "$GRYPE_IMAGE" "$@"; }
 
@@ -377,7 +383,7 @@ scan_release() {
   echo null >"$work/grype-src.json"
   {
     "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" "$TRIVY_IMAGE" image --platform linux/amd64 \
-      --scanners vuln --no-progress --format json "$ref" >"$work/trivy.out" 2>/dev/null &&
+      --cache-backend memory --skip-db-update --skip-java-db-update --scanners vuln --no-progress --format json "$ref" >"$work/trivy.out" 2>/dev/null &&
       jq -e '.SchemaVersion' "$work/trivy.out" >/dev/null 2>&1 && mv "$work/trivy.out" "$work/trivy.json"
   } &
   tpid=$!
@@ -583,16 +589,16 @@ history_of() {
         runs: $runs, grid: grid($runs[:30]) }' "$work/runs.jsonl"
 }
 
-: >"$work/images.jsonl"
-for dir in "$IMAGES"/*/; do
-  dir=${dir%/}
-  [ -f "$dir/image.yaml" ] || continue
+# one_image <image dir>: everything the site says about one image, added to
+# $work/images.jsonl and $work/daily-images.jsonl.
+one_image() {
+  local dir=$1 name json cf base_registry base_image base_tag go_tag smoke repo stacks redhat rels found scan container signature excepted hist
   name=$(basename "$dir")
   json=$("$ROOT/scripts/yaml-to-json.sh" "$dir/image.yaml" 2>/dev/null) ||
     die "could not read $dir/image.yaml; fix it, the image is not skipped"
   printf '%s' "$json" | jq -e 'type == "object" and (.name | type == "string")' >/dev/null 2>&1 ||
     die "$dir/image.yaml is not an image manifest; fix it, the image is not skipped"
-  [ "$(printf '%s' "$json" | jq -r '.staging.visibility // "private"')" = "public" ] || continue
+  [ "$(printf '%s' "$json" | jq -r '.staging.visibility // "private"')" = "public" ] || return 0
   printf '%s' "$json" | jq -c '{name, waiver: (.test.openshiftWaiver.reason // null)}' >>"$work/daily-images.jsonl"
 
   cf="$dir/Containerfile"
@@ -646,6 +652,49 @@ for dir in "$IMAGES"/*/; do
         securityProfile: (.test.securityProfile // null | if . then { capabilities, reason } else null end) },
       stacks: $stacks, redhat: $redhat, releases: $releases, findings: $findings,
       scan: $scan, exceptions: $exceptions, container: $container, signature: $signature, tests: $tests }' >>"$work/images.jsonl"
+}
+
+# Several images at a time (SA-10397): nearly all the time goes on waiting for
+# the registry, GitHub and the scanners, and one after the other 60 images took
+# over an hour. Each worker takes every WORKERS-th image, in a work directory of
+# its own, so nothing is shared but what is only read. A worker that fails stops
+# the generation: an image is never left out quietly.
+WORKERS=${SITE_WORKERS:-6}
+[[ "$WORKERS" =~ ^[1-9][0-9]?$ ]] || die "SITE_WORKERS must be a number from 1 to 99, got '$WORKERS'"
+shared=$work
+dirs=()
+for dir in "$IMAGES"/*/; do
+  [ ! -f "${dir}image.yaml" ] || dirs+=("${dir%/}")
+done
+worker() { # <number, from 0>
+  local n=$1
+  while [ "$n" -lt "${#dirs[@]}" ]; do
+    work="$shared/image-$(printf '%04d' "$n")"
+    mkdir "$work"
+    : >"$work/images.jsonl"
+    : >"$work/daily-images.jsonl"
+    one_image "${dirs[$n]}"
+    n=$((n + WORKERS))
+  done
+}
+pids=()
+n=0
+while [ "$n" -lt "$WORKERS" ]; do
+  # A subshell of its own, without the parent's clean-up of the shared directory.
+  (trap - EXIT; worker "$n") &
+  pids+=("$!")
+  n=$((n + 1))
+done
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+[ "$failed" = 0 ] || die "an image could not be read (above); nothing is published"
+# In the images' order, whichever worker finished first.
+: >"$work/images.jsonl"
+: >"$work/daily-images.jsonl"
+for dir in "$shared"/image-*/; do
+  [ -d "$dir" ] || continue
+  cat "${dir}images.jsonl" >>"$work/images.jsonl"
+  cat "${dir}daily-images.jsonl" >>"$work/daily-images.jsonl"
 done
 [ -s "$work/images.jsonl" ] || die "no image under $IMAGES is declared public; the site would be empty"
 
