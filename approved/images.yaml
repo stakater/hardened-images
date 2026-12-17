@@ -514,6 +514,7 @@ images:
     dmap:
       "sha256:468a747b80bc5a72aa7a294fa6d7f83213e83722ac3f7de0155cff08c3cacb86": ["v0.24.0-1"]
       "sha256:124da284b1a164da4a01136b96f0aaf88fad0178e1f320cb07012201427b5a97": ["v0.24.0-2"]
+      "sha256:c684c1d73826f58ed55fa2bb83edd5354d43c11a2356fd677ba8a6e2b49cd7a5": ["v0.24.0-3"]
   - name: flux-helm-controller
     purpose: "Flux helm-controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -521,6 +522,7 @@ images:
     dmap:
       "sha256:255b4c18a60f57861990bafb3d121a07c6c9c5adb50f85ec6351171e1e267783": ["v1.7.3-1"]
       "sha256:a651f52e854e5451121ec0f78da097076b23b813d3123c22af86b8585b301b70": ["v1.7.3-2"]
+      "sha256:1ddcc6938effec1d96cf14d6b0bc3e379f35878cc1fbe5189a0e4b9f97f5c252": ["v1.7.3-3"]
   - name: flux-kustomize-controller
     purpose: "Flux kustomize-controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -528,6 +530,7 @@ images:
     dmap:
       "sha256:f013f883295d97f9476f4c65504782853b8283e720e22d947d2725004365254f": ["v1.10.3-1"]
       "sha256:6b0f59a24d76f20aa93607d94d93d4eaa721cdcb2b0d43e051cd25b1aeb504d0": ["v1.10.3-2"]
+      "sha256:9f6944f188bcd0e7301584dfed5b301e93c71df021f8c698021f60167375bcc5": ["v1.10.3-3"]
   - name: flux-notification-controller
     purpose: "Flux notification-controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -535,6 +538,7 @@ images:
     dmap:
       "sha256:57cdc5d4243dc3c4ad0f5ac9d001f537cb1004ef11da3dfc4faa0cb9085079d9": ["v1.10.2-1"]
       "sha256:3203de1f5705a230aebe95598ade20d518b40ed3684a51aa5efad3e23090b611": ["v1.10.2-2"]
+      "sha256:972ddfd7c9816be61102f606d9e184035bb82932e763fd1e8e90dbc8c19cdbe5": ["v1.10.2-3"]
   - name: flux-source-controller
     purpose: "Flux source-controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -542,6 +546,7 @@ images:
     dmap:
       "sha256:599351db06e8bd0b001c2e9737a645617189f4fd1f11d32a8c1c1e948fc9cb35": ["v1.10.3-1"]
       "sha256:c424ee8545e0df312ca7cc103ef79a813bcb5ffb4025439acf6c7b0e37878ae6": ["v1.10.3-2"]
+      "sha256:9f0e1d292a0db91fac3bfbe4793beac6643b2988863032a982e95985c6493951": ["v1.10.3-3"]
   - name: amazon-eks-pod-identity-webhook
     purpose: "Amazon EKS Pod Identity Webhook rebuilt from source on Red Hat UBI"
     source: factory
@@ -549,6 +554,7 @@ images:
     dmap:
       "sha256:d4f4bbf13e997d358f6f147171059ca6a1e2228f9f12843b0ca9dc57be15d4aa": ["v0.6.20-1"]
       "sha256:bde6a33e979696dad29cf6a46e216833e21facc50b009374d28e5fb07a18251a": ["v0.6.20-2"]
+      "sha256:d61a04012034f116499ec7790d9b460de2227cdfef46751d0d900eba9fb5b2b0": ["v0.6.20-3"]
   - name: patch-operator
     purpose: "patch-operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -556,6 +562,7 @@ images:
     dmap:
       "sha256:9fcace1e1e5983b50b6cb60e7f8c66507c07a3eddd89fbb2cacf595e345ff0cc": ["v0.1.11-1"]
       "sha256:3727b0b92fe299bcdd060032fc4fc7bb6da8db0cd73e1acb2b2be0a1c6135d18": ["v0.1.11-2"]
+      "sha256:626114abec965f809df176cf9e97621724cf15d6abba0e2f7df90f6d6cc9370e": ["v0.1.11-3"]
   - name: rbac-permissions-operator
     purpose: "rbac-permissions-operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -564,6 +571,7 @@ images:
       "sha256:a1f24aa1bf5b5682a6026ba8b0f6df5212e18b47bb03bb8a8b026dacd11a2904": ["v0.0.0-20261207152804-cd638fad1aed-1"]
       "sha256:c69eb31d914f89435ac7c8a68d727a9aae099f5600eb17a85cc9fe66b0bf77da": ["v0.1.679-gcd638fa-1"]
       "sha256:d12199dd82db2e0d4f0ad84ef08b83ef055085df269499392270475232acc776": ["v0.1.679-gcd638fa-2"]
+      "sha256:486a0c815a3f5dbf00ff6df0995d9d412ef10a3dc98f8ecc1ee03e17c29f44c2": ["v0.1.679-gcd638fa-3"]
   - name: argocd
     purpose: "Argo CD, declarative GitOps continuous delivery for Kubernetes, rebuilt from source on Red Hat UBI"
     source: factory
@@ -571,6 +579,7 @@ images:
     dmap:
       "sha256:c1f0ad25455624be1c548f92d6be3c7c17ef3be70c1e121ac5279ee34e630d8e": ["v3.6.6-1"]
       "sha256:78319b3766a955fb5df8a0b93ae3b9b6164d3171aa51e6e96ed985d49afbef5a": ["v3.6.7-1"]
+      "sha256:650b03adfd3c33f8d86dbc48cf67a7f2bd0740962f8983e4d00dc4f3573019c5": ["v3.6.7-2"]
   - name: postgresql-17
     purpose: "PostgreSQL 17 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
     source: factory
@@ -600,12 +609,14 @@ images:
       "sha256:70b0c9a843cbd6f4a510229887c58391a6e778b279bfbd0331cc0c787702b86c": ["v0.0.0-20261106214149-b8617caced94-1"]
       "sha256:569ff1507de5ab196513a7a93d7a55a6c3a23a92c5912ea04a987622ca3f9914": ["v6.5-gb8617ca-1"]
       "sha256:a39556d536b9d1e279a4d78dd9fc8b43055007f646e29e0762157df9bdcbdb8d": ["v6.5-gb8617ca-2"]
+      "sha256:57d1e82fdcaa0d35b477476bb475ccd2f3a9cd1d10c910c3db45774805d753b6": ["v6.5-gb8617ca-3"]
   - name: seaweedfs
     purpose: "SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/seaweedfs
     dmap:
       "sha256:92d13c6545cd9712608112fcb8c6e9711c3d172998a631979777d0dd8d368eed": ["4.57-2"]
+      "sha256:185089be18aac5e7ed3332d6475ff09d15e70dc4cd077e64ea9c37744a2cd0ad": ["4.57-3"]
   - name: keycloak
     purpose: "Keycloak identity and access management, rebuilt from source on Red Hat UBI"
     source: factory
