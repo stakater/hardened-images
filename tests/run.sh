@@ -2996,8 +2996,8 @@ parity_change() { # <image.yaml before> <after> <expected-json>
   (
     cd "$dir" || exit 1
     git init -q -b main . && git config user.email test@example.com && git config user.name test
-    printf "$1" >images/a/image.yaml && git add . && git commit -q -m before
-    printf "$2" >images/a/image.yaml && git add . && git commit -q -m after
+    printf "%b" "$1" >images/a/image.yaml && git add . && git commit -q -m before
+    printf "%b" "$2" >images/a/image.yaml && git add . && git commit -q -m after
   ) >/dev/null 2>&1
   got=$(cd "$dir" && scripts/changed-images.sh "$(git rev-parse HEAD~1)" "$(git rev-parse HEAD)") || return 1
   [ "$got" = "$3" ] || {
