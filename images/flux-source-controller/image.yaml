@@ -64,7 +64,7 @@ test:
 # the controller's job. stacks/flux runs our four images together.
 
 redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b2044742c45627438141fb2"
 
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-13: a rebuild of Apache-2.0 software on UBI.

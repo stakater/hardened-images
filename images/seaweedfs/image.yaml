@@ -77,7 +77,7 @@ smoke:
     AWS_SECRET_ACCESS_KEY: functional-test-only-secret
 
 redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b2044a50eeff57b3c204e12"
 
 # The owner's decision, 2026-12-16 (ADR-002 rev 6): an open-source rebuild, its
 # package is public.

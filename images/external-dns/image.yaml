@@ -89,7 +89,7 @@ smoke:
     - --events
 
 redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b20446c7d4841490ada0839"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-12: a rebuild of Apache-2.0 software on UBI.
 staging:
