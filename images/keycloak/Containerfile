@@ -68,6 +68,37 @@ RUN . /tmp/hermeto.env && \
     test -d apps/admin-ui/target/classes/theme/keycloak.v2/admin/resources && \
     test -d apps/account-ui/target/classes/theme/keycloak.v3/account/resources && \
     test -d themes-vendor/target/classes/theme/keycloak/common/resources/vendor
+# Notices of the packages bundled into the UI, with their licence texts. The
+# build fails on a package without a licence.
+COPY <<'EOF' /tmp/ui-notices.mjs
+// Third-party notices of the web UI: pnpm licenses list --prod --json | ui-notices.mjs
+// Every production package with its licence and licence text. Fails on one without a licence.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+const rows = [], texts = new Map(), unknown = [];
+for (const [licence, packages] of Object.entries(JSON.parse(readFileSync(0, "utf8")))) {
+  for (const p of packages) {
+    if (p.name.startsWith("@keycloak/") || p.name === "keycloak-js") continue;
+    if (!licence || licence === "Unknown") unknown.push(p.name);
+    const where = p.homepage || `https://www.npmjs.com/package/${p.name}`;
+    rows.push(`${p.name} ${p.versions.join(", ")}\n  Licence: ${licence}\n  Source:  ${where}`);
+    for (const dir of p.paths)
+      for (const f of readdirSync(dir).filter((f) => /^(licen[sc]e|notice|copying|copyright)/i.test(f))) {
+        const t = readFileSync(join(dir, f), "utf8").replaceAll("\r\n", "\n").trim();
+        texts.set(t, (texts.get(t) ?? new Set()).add(p.name));
+      }
+  }
+}
+if (unknown.length) throw new Error(`no licence found for: ${unknown.join(", ")}`);
+if (!rows.length) throw new Error("pnpm listed no package");
+const line = "=".repeat(78);
+console.log(`Third-party software in this image's Keycloak distribution: the web UI's\npackages, bundled into its JavaScript. None is changed by Stakater.\n`);
+console.log(rows.sort().join("\n"));
+for (const [t, names] of texts) console.log(`\n${line}\nFrom: ${[...names].sort().join(", ")}\n${line}\n${t}`);
+console.error(`ui-notices: ${rows.length} packages, ${texts.size} licence texts`);
+EOF
+RUN pnpm licenses list --prod --json --filter ./apps/admin-ui --filter ./apps/account-ui --filter ./themes-vendor >/tmp/licences.json && \
+    mkdir -p /out && node /tmp/ui-notices.mjs </tmp/licences.json >/out/THIRD-PARTY-NOTICES-UI.txt
 
 ########## build stage (not shipped) ##########
 FROM ${BASE_REGISTRY}/ubi9/openjdk-21:${JDK_TAG} AS build
@@ -115,6 +146,99 @@ RUN rm -rf /tmp/hermeto-output/deps/maven/org/keycloak && \
     mv "/tmp/dist/${kc}" /tmp/keycloak && \
     mkdir -p /tmp/keycloak/data && \
     chmod -R g+rwX /tmp/keycloak
+
+# Notices of the bundled Java libraries: each with its licence and the address
+# of its source, and every licence text. The build fails on a library without a
+# licence. The LGPL and MPL texts are the toolchain's own copies.
+COPY <<'EOF' /tmp/notices.py
+"""Third-party notices of the Java libraries: notices.py <distribution> <maven repository> <Apache-2.0 text>.
+Every jar with its licence and where its source is, then each licence text. Fails on a jar without a licence."""
+import os, re, sys, zipfile
+import xml.etree.ElementTree as ET
+
+dist, repo, apache = sys.argv[1:4]
+HOST = "https://maven.repository.redhat.com/ga/"
+CENTRAL = "https://repo.maven.apache.org/maven2/"
+OURS = ("org.keycloak", "keycloak", "quarkus-run", "transformed-", "generated-")
+
+
+def pom(g, a, v):
+    root = ET.parse(os.path.join(repo, *g.split("."), a, v, f"{a}-{v}.pom")).getroot()
+    for e in root.iter():
+        if isinstance(e.tag, str):
+            e.tag = e.tag.split("}")[-1]
+    return root
+
+
+def declared(g, a, v):
+    """The licences of a POM, or of the nearest parent that names one."""
+    for _ in range(10):
+        try:
+            root = pom(g, a, v)
+        except (OSError, ET.ParseError):
+            return []
+        names = [" ".join((e.findtext("name") or e.findtext("url") or "").split()) for e in root.findall("licenses/license")]
+        if any(names):
+            return [n for n in names if n]
+        up = root.find("parent")
+        if up is None:
+            return []
+        g, a, v = (up.findtext(k).strip() for k in ("groupId", "artifactId", "version"))
+    return []
+
+
+index = {}
+for d, _, files in os.walk(repo):
+    for f in files:
+        if f.endswith(".jar"):
+            g, a, v = os.path.relpath(os.path.dirname(os.path.dirname(d)), repo).replace(os.sep, "."), os.path.basename(os.path.dirname(d)), os.path.basename(d)
+            index[f"{g}.{f}"] = index.setdefault(f, (g, a, v)) if f not in index else (g, a, v)
+
+rows, texts, unknown = {}, {}, []
+for d, _, files in os.walk(dist):
+    for f in sorted(files):
+        if not f.endswith(".jar"):
+            continue
+        z = zipfile.ZipFile(os.path.join(d, f))
+        for n in z.namelist():
+            if re.search(r"(^|/)(LICEN[SC]E|NOTICE|COPYING|COPYRIGHT)[^/]*$", n, re.I) and not n.endswith((".class", "/")):
+                t = z.read(n).decode("utf-8", "replace").replace("\r\n", "\n").strip()
+                if t:
+                    texts.setdefault(t, set()).add(f)
+        if f.startswith(OURS):
+            continue
+        found = index.get(f)
+        names = declared(*found) if found else []
+        if not names and "META-INF/MANIFEST.MF" in z.namelist():
+            m = re.search(r"^Bundle-License: (.*)", z.read("META-INF/MANIFEST.MF").decode("utf-8", "replace").replace("\r\n ", "").replace("\n ", ""), re.M)
+            names = [m[1].strip()] if m else []
+        if not found or not names:
+            unknown.append(f)
+            continue
+        g, a, v = found
+        base = (HOST if "redhat" in v else CENTRAL) + "/".join([*g.split("."), a, v, f"{a}-{v}-sources.jar"])
+        rows[f"{g}:{a}:{v}"] = f"{g}:{a}:{v}\n  Licence: {' | '.join(names)}\n  Source:  {base}"
+if unknown:
+    sys.exit("no licence found for: " + ", ".join(unknown))
+
+extra = {
+    "Apache License 2.0": apache,
+    "GNU Lesser General Public License 2.1": "/usr/share/licenses/libgcrypt/COPYING.LIB",
+    "Mozilla Public License 2.0": "/usr/share/licenses/nss/COPYING",
+}
+line = "=" * 78
+print("Third-party software in this image's Keycloak distribution: Java libraries.\n"
+      "None is changed by Stakater. Where several licences are listed the library is\n"
+      "offered under any of them, or its own text below says otherwise. The source of\n"
+      "each is at the address given. Keycloak's own licence is LICENSE.txt.\n")
+print("\n".join(rows[k] for k in sorted(rows)))
+for name, path in extra.items():
+    print(f"\n{line}\n{name}\n{line}\n" + open(path, encoding="utf-8").read().strip())
+for t, jars in sorted(texts.items(), key=lambda x: min(x[1])):
+    print(f"\n{line}\nFrom: {', '.join(sorted(jars))}\n{line}\n{t}")
+print(f"notices: {len(rows)} libraries, {len(texts)} licence and notice texts", file=sys.stderr)
+EOF
+RUN python3 /tmp/notices.py /tmp/keycloak /tmp/hermeto-output/deps/maven /src/LICENSE.txt >/tmp/THIRD-PARTY-NOTICES-JAVA.txt
 
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
@@ -179,6 +303,8 @@ RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
 
 # Red Hat certification: /licenses (HasLicense).
 COPY --from=build /src/LICENSE.txt /licenses/LICENSE.txt
+COPY --from=build /tmp/THIRD-PARTY-NOTICES-JAVA.txt /licenses/
+COPY --from=ui /out/THIRD-PARTY-NOTICES-UI.txt /licenses/
 
 # Upstream's layout (quarkus/container/Dockerfile): /opt/keycloak owned by
 # 1000:0, group-writable, so it also runs as any UID in group 0.
