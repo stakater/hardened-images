@@ -252,6 +252,7 @@ images:
       "sha256:113252fd2b9f2b07a0fff18ff91eb729352a39dbd082326e4f24e97924d856fc": ["v3.16.0-10"]
       "sha256:a871f372cc9f7f33ea8b5a1a27fb0d3e9d648fdafbb00ca08232350d9817f001": ["v3.16.0-12"]
       "sha256:4caea72ec5f813fae0b1543cd0e21f6fd5ab0cd84ec3cc729469adbe66b53554": ["v3.16.0-13"]
+      "sha256:6104da1e0d318455965358a7466167dc90e01b8a3ce93fa5102d3351afa7e9b5": ["v3.16.0-14"]
   - name: opencost
     purpose: OpenCost's exporter, the cost model. MTO deploys it. Needs a writable /var/configs (a writable root filesystem, or a volume there).
     source: factory
