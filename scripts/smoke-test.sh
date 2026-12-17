@@ -560,13 +560,16 @@ require_scc() {
   fi
 }
 # The SCC of a run whose image declares a profile: that profile and no more,
-# for the service accounts of this namespace only.
+# for the service accounts of this namespace only. Any user, not only root: an
+# SCC admits a pod whole, and its other containers run as ordinary users.
+# Root is allowed already, so this adds no privilege; check_profile is what
+# fails a container that is root and not the image's.
 profile_scc() {
   jq -n --argjson profile "$PROFILE" --arg name "$RUN_ID" --arg ns "$NS" --arg label "$RUN_LABEL" '{
     apiVersion: "security.openshift.io/v1", kind: "SecurityContextConstraints",
     metadata: { name: $name, labels: { ($label): $name } },
     groups: [ "system:serviceaccounts:" + $ns ], users: [],
-    runAsUser: { type: "MustRunAs", uid: $profile.runAsUser }, allowedCapabilities: $profile.capabilities,
+    runAsUser: { type: "RunAsAny" }, allowedCapabilities: $profile.capabilities,
     defaultAddCapabilities: null, requiredDropCapabilities: [ "ALL" ],
     allowPrivilegedContainer: false, allowPrivilegeEscalation: false, defaultAllowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
     allowHostDirVolumePlugin: false, allowHostIPC: false, allowHostNetwork: false, allowHostPID: false, allowHostPorts: false,
