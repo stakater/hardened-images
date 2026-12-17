@@ -488,6 +488,7 @@ images:
       "sha256:500cf047eecf2730ebef440df164fd0379e36a0a25b9cd0d0a6ecb305d36e9e0": ["v1.21.3-1"]
       "sha256:3800c0777ce06b02608d93e0e1fdf99663fcf879fc408d07821b3ae536669083": ["v1.21.3-2"]
       "sha256:b4714bc01161f658096e67d2041d9ec6f64925337b440a2333fa904c56d1fbea": ["v1.21.3-3"]
+      "sha256:4f9a538a1ed9f3d0441189b39a156ba855f7cf4765f705a44891eec7f09717c0": ["v1.21.3-4"]
   - name: external-dns
     purpose: "ExternalDNS rebuilt from source on Red Hat UBI"
     source: factory
