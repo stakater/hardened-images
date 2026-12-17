@@ -66,3 +66,4 @@ Not legal advice. When in doubt, ask before you build.
 | Compiled into the Valkey modules: ICU 76.1 (valkey-search) | Unicode-3.0 (the ICU licence) | ✅ Fine: permissive, added to the group by the owner, 2026-12-09 |
 | Compiled into the Valkey modules: zlib (valkey-search, through gRPC) | Zlib | ✅ Fine: permissive, added by the owner, 2026-12-09 |
 | Compiled into the Valkey modules: HdrHistogram_c (valkey-search) | CC0-1.0 or BSD-2-Clause | ✅ Fine: permissive, added by the owner, 2026-12-09 |
+| Bundled in Keycloak, unchanged: MySQL's driver (GPL-2.0 with the Universal FOSS exception), MariaDB's driver and JFreeChart (LGPL), H2 (MPL-2.0 or EPL-1.0), Nashorn and jdk-classfile-backport (GPL-2.0 with the Classpath exception), the Jakarta APIs (EPL-2.0) | as named | ⚠️ Approved by the owner, 2026-12-16, for the public image ([detail](licences.md)) |

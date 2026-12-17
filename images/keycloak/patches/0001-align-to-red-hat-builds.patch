@@ -1,0 +1,414 @@
+diff --git a/boms/pom.xml b/boms/pom.xml
+index c15771a..d5acaa3 100644
+--- a/boms/pom.xml
++++ b/boms/pom.xml
+@@ -21,7 +21,7 @@
+     <parent>
+         <groupId>org.jboss</groupId>
+         <artifactId>jboss-parent</artifactId>
+-        <version>39</version>
++        <version>39.0.0.redhat-00009</version>
+         <relativePath/>
+     </parent>
+ 
+diff --git a/pom.xml b/pom.xml
+index 61afbbc..d99ddfe 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -22,7 +22,7 @@
+     <parent>
+         <groupId>org.jboss</groupId>
+         <artifactId>jboss-parent</artifactId>
+-        <version>39</version>
++        <version>39.0.0.redhat-00009</version>
+     </parent>
+ 
+     <name>Keycloak</name>
+@@ -36,17 +36,17 @@
+ 
+     <properties>
+         <!-- Maven -->
+-        <maven.version>3.9.8</maven.version>
++        <maven.version>3.9.8.redhat-00002</maven.version>
+         <maven.compiler.source>17</maven.compiler.source>
+         <maven.compiler.target>17</maven.compiler.target>
+         <maven.compiler.release>17</maven.compiler.release>
+-        <maven.plugin-tools.version>3.15.1</maven.plugin-tools.version>
++        <maven.plugin-tools.version>3.15.1.redhat-00001</maven.plugin-tools.version>
+ 
+         <project.version.npm>26.6.9</project.version.npm>
+ 
+         <asciidoctor.plugin.version>1.5.8</asciidoctor.plugin.version>
+ 
+-        <quarkus.version>3.33.4.1</quarkus.version>
++        <quarkus.version>3.33.4.SP3-redhat-00001</quarkus.version>
+         <quarkus.build.version>3.33.4.1</quarkus.build.version>
+         <jboss-logging-annotations.version>3.0.4.Final</jboss-logging-annotations.version> <!-- keep in sync with the version used by quarkus -->
+ 
+@@ -63,7 +63,7 @@
+ 
+         <!-- Upstream WildFly Versions -->
+         <upstream.wildfly.version>35.0.1.Final</upstream.wildfly.version>
+-        <upstream.wildfly.core.version>27.0.1.Final</upstream.wildfly.core.version>
++        <upstream.wildfly.core.version>27.0.1.Final-redhat-00006</upstream.wildfly.core.version>
+ 
+         <!-- Downstream Builds WildFly Versions Override -->
+         <eap8.version>8.1.0.GA-redhat-00015</eap8.version>  <!-- G:A = org.jboss.eap:jboss-eap-parent -->
+@@ -76,82 +76,82 @@
+         <jboss.as.subsystem.test.version>7.5.22.Final-redhat-1</jboss.as.subsystem.test.version>
+ 
+         <!-- Versions used mostly for Undertow server, aligned with WildFly -->
+-        <jboss.dmr.version>1.5.1.Final</jboss.dmr.version>
++        <jboss.dmr.version>1.5.1.Final-redhat-00001</jboss.dmr.version>
+ 
+         <bouncycastle.pkixfips.version>2.1.13</bouncycastle.pkixfips.version>
+         <bouncycastle.bcfips.version>2.1.3</bouncycastle.bcfips.version>
+         <bouncycastle.bctls-fips.version>2.1.25</bouncycastle.bctls-fips.version>
+         <bouncycastle.bcutilfips.version>2.1.8</bouncycastle.bcutilfips.version>
+ 
+-        <dom4j.version>2.1.3</dom4j.version>
+-        <h2.version>2.4.240</h2.version>
++        <dom4j.version>2.1.3.redhat-00001</dom4j.version>
++        <h2.version>2.4.240.redhat-00001</h2.version>
+         <hibernate-orm.plugin.version>6.2.13.Final</hibernate-orm.plugin.version>
+-        <hibernate.c3p0.version>6.2.13.Final</hibernate.c3p0.version>
++        <hibernate.c3p0.version>6.2.13.Final-redhat-00002</hibernate.c3p0.version>
+         <microprofile-metrics-api.version>5.1.2</microprofile-metrics-api.version>
+-        <infinispan.version>16.0.14</infinispan.version>
+-        <protostream.version>6.0.7</protostream.version> <!-- For the annotation processor: keep in sync with the version shipped with Infinispan -->
++        <infinispan.version>16.0.14.redhat-00001</infinispan.version>
++        <protostream.version>6.0.7.redhat-00003</protostream.version> <!-- For the annotation processor: keep in sync with the version shipped with Infinispan -->
+         <protostream.plugin.version>${protostream.version}</protostream.plugin.version>
+ 
+         <!--JAKARTA-->
+-        <jakarta.mail.version>2.1.1</jakarta.mail.version>
+-        <angus.mail.version>2.0.5</angus.mail.version>
+-        <jakarta.xml.ws.version>4.0.0</jakarta.xml.ws.version>
+-        <jakarta.xml.soap.version>3.0.0</jakarta.xml.soap.version>
++        <jakarta.mail.version>2.1.1.redhat-00001</jakarta.mail.version>
++        <angus.mail.version>2.0.5.redhat-00001</angus.mail.version>
++        <jakarta.xml.ws.version>4.0.0.redhat-00002</jakarta.xml.ws.version>
++        <jakarta.xml.soap.version>3.0.0.redhat-00002</jakarta.xml.soap.version>
+ 
+         <servlet.api.30.version>1.0.2.Final</servlet.api.30.version>
+         <jboss-jaxrs-api_2.1_spec>2.0.2.Final</jboss-jaxrs-api_2.1_spec>
+         <jboss-servlet-api_4.0_spec>2.0.0.Final</jboss-servlet-api_4.0_spec>
+-        <jboss.spec.javax.xml.bind.jboss-jaxb-api_2.3_spec.version>2.0.1.Final</jboss.spec.javax.xml.bind.jboss-jaxb-api_2.3_spec.version>
+-        <jboss.spec.javax.servlet.jsp.jboss-jsp-api_2.3_spec.version>2.0.0.Final</jboss.spec.javax.servlet.jsp.jboss-jsp-api_2.3_spec.version>
+-        <log4j2-api.version>2.25.5</log4j2-api.version> <!-- Odd name needs to align with Quarkus -->
+-        <resteasy.version>6.2.19.Final</resteasy.version>
++        <jboss.spec.javax.xml.bind.jboss-jaxb-api_2.3_spec.version>2.0.1.Final-redhat-00001</jboss.spec.javax.xml.bind.jboss-jaxb-api_2.3_spec.version>
++        <jboss.spec.javax.servlet.jsp.jboss-jsp-api_2.3_spec.version>2.0.0.Final-redhat-00001</jboss.spec.javax.servlet.jsp.jboss-jsp-api_2.3_spec.version>
++        <log4j2-api.version>2.25.5.redhat-00001</log4j2-api.version> <!-- Odd name needs to align with Quarkus -->
++        <resteasy.version>6.2.19.Final-redhat-00003</resteasy.version>
+         <resteasy.undertow.version>${resteasy.version}</resteasy.undertow.version>
+-        <owasp.html.sanitizer.version>20260101.1</owasp.html.sanitizer.version>
+-        <slf4j.version>2.0.6</slf4j.version>
+-        <sun.istack.version>3.0.10</sun.istack.version>
+-        <sun.saaj.version>2.0.1</sun.saaj.version>
+-        <sun.xml.bind.version>2.3.3-b02</sun.xml.bind.version>
++        <owasp.html.sanitizer.version>20260101.1.0.redhat-00001</owasp.html.sanitizer.version>
++        <slf4j.version>2.0.6.redhat-00001</slf4j.version>
++        <sun.istack.version>3.0.10.redhat-00003</sun.istack.version>
++        <sun.saaj.version>2.0.1.redhat-00005</sun.saaj.version>
++        <sun.xml.bind.version>2.3.3.b02-redhat-00004</sun.xml.bind.version>
+         <sun.xml.ws.version>4.0.0</sun.xml.ws.version>
+         <sun.activation.version>1.2.2</sun.activation.version>
+-        <org.glassfish.jaxb.xsom.version>2.3.3-b02</org.glassfish.jaxb.xsom.version>
+-        <undertow.version>2.3.24.Final</undertow.version>
+-        <wildfly-elytron.version>2.8.5.Final</wildfly-elytron.version>
+-        <elytron.undertow-server.version>1.9.0.Final</elytron.undertow-server.version>
+-        <woodstox.version>6.0.3</woodstox.version>
+-        <wildfly.common.quarkus.aligned.version>1.5.4.Final-format-001</wildfly.common.quarkus.aligned.version>
+-        <wildfly.common.wildfly.aligned.version>1.6.0.Final</wildfly.common.wildfly.aligned.version>
+-        <xmlsec.version>3.0.6</xmlsec.version>
+-        <nashorn.version>15.4</nashorn.version>
+-        <ua-parser.version>1.6.1</ua-parser.version>
+-        <org.yaml.snakeyaml.version>2.0</org.yaml.snakeyaml.version>
+-        <picketbox.version>5.0.3.Final</picketbox.version>
+-        <xstream.version>1.4.21</xstream.version>
+-        <org.snakeyaml.snakeyaml-engine.version>2.6</org.snakeyaml.snakeyaml-engine.version>
++        <org.glassfish.jaxb.xsom.version>2.3.3.b02-redhat-00004</org.glassfish.jaxb.xsom.version>
++        <undertow.version>2.3.24.Final-redhat-00001</undertow.version>
++        <wildfly-elytron.version>2.8.5.Final-redhat-00001</wildfly-elytron.version>
++        <elytron.undertow-server.version>1.9.0.Final-redhat-00001</elytron.undertow-server.version>
++        <woodstox.version>6.0.3.redhat-00001</woodstox.version>
++        <wildfly.common.quarkus.aligned.version>1.5.4.Final-format-001-redhat-00002</wildfly.common.quarkus.aligned.version>
++        <wildfly.common.wildfly.aligned.version>1.6.0.Final-redhat-00001</wildfly.common.wildfly.aligned.version>
++        <xmlsec.version>3.0.6.redhat-00001</xmlsec.version>
++        <nashorn.version>15.4.0.redhat-00011</nashorn.version>
++        <ua-parser.version>1.6.1.redhat-00002</ua-parser.version>
++        <org.yaml.snakeyaml.version>2.0.0.redhat-00012</org.yaml.snakeyaml.version>
++        <picketbox.version>5.0.3.Final-redhat-00009</picketbox.version>
++        <xstream.version>1.4.21.redhat-00001</xstream.version>
++        <org.snakeyaml.snakeyaml-engine.version>2.6.0.redhat-00005</org.snakeyaml.snakeyaml-engine.version>
+ 
+         <!-- Others -->
+         <apacheds.version>2.0.0.AM27</apacheds.version>
+         <apacheds.codec.version>2.1.8</apacheds.codec.version>
+         <kerby.version>2.1.2</kerby.version>
+-        <google.zxing.version>3.4.0</google.zxing.version>
+-        <freemarker.version>2.3.35</freemarker.version>
+-        <sundrio.version>0.200.0</sundrio.version>
+-        <antlr4.version>4.13.2</antlr4.version>
++        <google.zxing.version>3.4.0.redhat-00001</google.zxing.version>
++        <freemarker.version>2.3.35.redhat-00001</freemarker.version>
++        <sundrio.version>0.200.0.redhat-00001</sundrio.version>
++        <antlr4.version>4.13.2.redhat-00001</antlr4.version>
+         <keycloak.admin.client.version>26.0.9</keycloak.admin.client.version>
+ 
+         <!-- json-ld processing for oid4vci ld-proofs -->
+-        <com.apicatalog.titanium-json-ld.version>1.3.3</com.apicatalog.titanium-json-ld.version>
+-        <io.setl.rdf-urdna.version>1.1</io.setl.rdf-urdna.version>
++        <com.apicatalog.titanium-json-ld.version>1.3.3.redhat-00001</com.apicatalog.titanium-json-ld.version>
++        <io.setl.rdf-urdna.version>1.1.0.redhat-00001</io.setl.rdf-urdna.version>
+ 
+         <servlet.api.30.version>1.0.2.Final</servlet.api.30.version>
+         <servlet.api.40.version>2.0.0.Final</servlet.api.40.version>
+-        <twitter4j.version>4.1.2</twitter4j.version>
++        <twitter4j.version>4.1.2.redhat-00001</twitter4j.version>
+ 
+         <!-- Databases - also published to db.adoc as "Tested Version" -->
+         <tidb.version>v8.5.2</tidb.version>
+         <tidb.container>mirror.gcr.io/pingcap/tidb:${tidb.version}</tidb.container>
+         <mysql.version>8.4</mysql.version>
+         <mysql.container>mirror.gcr.io/mysql:${mysql.version}</mysql.container>
+-        <mysql-jdbc.version>9.6.0</mysql-jdbc.version>
++        <mysql-jdbc.version>9.6.0.redhat-00001</mysql-jdbc.version>
+         <postgresql.version>18</postgresql.version>
+         <postgresql.container>mirror.gcr.io/postgres:${postgresql.version}</postgresql.container>
+         <aurora-postgresql.version>17.5</aurora-postgresql.version>
+@@ -159,15 +159,15 @@
+         <cnpg.major-minor-version>1.29</cnpg.major-minor-version>
+         <cnpg.patch-version>0</cnpg.patch-version>
+         <cnpg.version>${cnpg.major-minor-version}.${cnpg.patch-version}</cnpg.version>
+-        <postgresql-jdbc.version>42.7.13</postgresql-jdbc.version>
++        <postgresql-jdbc.version>42.7.13.redhat-00001</postgresql-jdbc.version>
+         <mariadb.version>11.8</mariadb.version>
+         <mariadb.container>mirror.gcr.io/mariadb:${mariadb.version}</mariadb.container>
+-        <mariadb-jdbc.version>3.5.9</mariadb-jdbc.version>
++        <mariadb-jdbc.version>3.5.9.redhat-00001</mariadb-jdbc.version>
+         <mssql.version>2022</mssql.version>
+         <mssql.container>mcr.microsoft.com/mssql/server:${mssql.version}-latest</mssql.container>
+         <mssql.collation>Latin1_General_100_CI_AS_SC_UTF8</mssql.collation>
+         <!-- this is the mssql driver version also used in the Quarkus BOM -->
+-        <mssql-jdbc.version>13.2.1.jre11</mssql-jdbc.version>
++        <mssql-jdbc.version>13.2.1.jre11-redhat-00001</mssql-jdbc.version>
+         <oracledb.version>23.5</oracledb.version>
+         <oracledb.container>mirror.gcr.io/gvenzl/oracle-free:${oracledb.version}-slim-faststart</oracledb.container>
+         <!-- this is the oracle driver version also used in the Quarkus BOM -->
+@@ -182,8 +182,8 @@
+         <!-- Test -->
+         <greenmail.version>2.1.3</greenmail.version>
+         <jmeter.version>2.10</jmeter.version>
+-        <junit.version>4.13.2</junit.version>
+-        <picketlink.version>2.7.0.Final</picketlink.version>
++        <junit.version>4.13.2.redhat-00001</junit.version>
++        <picketlink.version>2.7.0.Final-redhat-1</picketlink.version>
+         <!-- Needs to be aligned with Quarkus, handled in quarkus/set-quarkus-version.sh script -->
+         <version.surefire.plugin>3.5.4</version.surefire.plugin>
+         <xml-apis.version>1.4.01</xml-apis.version>
+@@ -231,7 +231,7 @@
+         </testframework.surefire.args>
+ 
+         <!-- webauthn support -->
+-        <webauthn4j.version>0.30.3.RELEASE</webauthn4j.version>
++        <webauthn4j.version>0.30.3.RELEASE-redhat-00001</webauthn4j.version>
+ 
+         <!-- Used to test SAML Galleon feature-pack layers discovery -->
+         <version.org.wildfly.glow>1.0.0.Alpha8</version.org.wildfly.glow>
+@@ -322,6 +322,58 @@
+     <dependencyManagement>
+ 
+         <dependencies>
++            <dependency>
++                <groupId>io.quarkus</groupId>
++                <artifactId>quarkus-logging-gelf-deployment</artifactId>
++                <version>3.33.4</version>
++                <type>jar</type>
++            </dependency>
++            <dependency>
++                <groupId>io.netty</groupId>
++                <artifactId>netty-all</artifactId>
++                <version>4.1.139.Final-redhat-00002</version>
++                <type>jar</type>
++            </dependency>
++            <dependency>
++                <groupId>com.fasterxml.jackson.dataformat</groupId>
++                <artifactId>jackson-dataformat-cbor</artifactId>
++                <version>2.21.8.redhat-00001</version>
++            </dependency>
++            <dependency>
++                <groupId>net.java.dev.jna</groupId>
++                <artifactId>jna-platform</artifactId>
++                <version>5.8.0.redhat-00003</version>
++            </dependency>
++            <dependency>
++                <groupId>net.java.dev.jna</groupId>
++                <artifactId>jna</artifactId>
++                <version>5.8.0.redhat-00003</version>
++            </dependency>
++            <dependency>
++                <groupId>org.eclipse.sisu</groupId>
++                <artifactId>org.eclipse.sisu.inject</artifactId>
++                <version>0.9.0.M4</version>
++            </dependency>
++            <dependency>
++                <groupId>com.opencsv</groupId>
++                <artifactId>opencsv</artifactId>
++                <version>5.11.2.redhat-00001</version>
++            </dependency>
++            <dependency>
++                <groupId>org.apache.commons</groupId>
++                <artifactId>commons-collections4</artifactId>
++                <version>4.5.0.redhat-00001</version>
++            </dependency>
++            <dependency>
++                <groupId>com.fasterxml.jackson.jakarta.rs</groupId>
++                <artifactId>jackson-jakarta-rs-yaml-provider</artifactId>
++                <version>2.21.8.redhat-00001</version>
++            </dependency>
++            <dependency>
++                <groupId>io.github.java-diff-utils</groupId>
++                <artifactId>java-diff-utils</artifactId>
++                <version>4.17.0.redhat-00001</version>
++            </dependency>
+             <dependency>
+                 <groupId>org.infinispan</groupId>
+                 <artifactId>infinispan-bom</artifactId>
+@@ -330,7 +382,7 @@
+                 <scope>import</scope>
+             </dependency>
+             <dependency>
+-                <groupId>io.quarkus.platform</groupId>
++                <groupId>com.redhat.quarkus.platform</groupId>
+                 <artifactId>quarkus-bom</artifactId>
+                 <version>${quarkus.version}</version>
+                 <type>pom</type>
+@@ -713,7 +765,7 @@
+             <dependency>
+                 <groupId>org.apache.mina</groupId>
+                 <artifactId>mina-core</artifactId>
+-                <version>2.2.9</version>
++                <version>2.2.9.redhat-00001</version>
+             </dependency>
+             <dependency>
+                 <groupId>org.apache.jmeter</groupId>
+@@ -1629,8 +1681,8 @@
+                 <!-- relative directory for galleon pack with layer spec files -->
+                 <saml.adapter.galleon.pack.metadata.dir>non-metadata</saml.adapter.galleon.pack.metadata.dir>
+                 <!-- WildFly Galleon Build related properties -->
+-                <org.wildfly.galleon-plugins.version>7.3.1.Final</org.wildfly.galleon-plugins.version>
+-                <org.jboss.galleon.version>6.0.4.Final</org.jboss.galleon.version>
++                <org.wildfly.galleon-plugins.version>7.3.1.Final-redhat-00003</org.wildfly.galleon-plugins.version>
++                <org.jboss.galleon.version>6.0.4.Final-redhat-00001</org.jboss.galleon.version>
+                 <org.wildfly.maven.plugins.licenses-plugin.version>2.3.1.Final</org.wildfly.maven.plugins.licenses-plugin.version>
+             </properties>
+         </profile>
+@@ -1649,8 +1701,8 @@
+                 <!-- relative directory for galleon pack with layer spec files -->
+                 <saml.adapter.galleon.pack.metadata.dir>metadata</saml.adapter.galleon.pack.metadata.dir>
+                 <!-- WildFly Galleon Build related properties -->
+-                <org.wildfly.galleon-plugins.version>7.3.1.Final</org.wildfly.galleon-plugins.version>
+-                <org.jboss.galleon.version>6.0.4.Final</org.jboss.galleon.version>
++                <org.wildfly.galleon-plugins.version>7.3.1.Final-redhat-00003</org.wildfly.galleon-plugins.version>
++                <org.jboss.galleon.version>6.0.4.Final-redhat-00001</org.jboss.galleon.version>
+                 <org.wildfly.maven.plugins.licenses-plugin.version>2.3.1.Final</org.wildfly.maven.plugins.licenses-plugin.version>
+             </properties>
+ 
+diff --git a/quarkus/tests/junit5/pom.xml b/quarkus/tests/junit5/pom.xml
+index 156000b..a0153c7 100644
+--- a/quarkus/tests/junit5/pom.xml
++++ b/quarkus/tests/junit5/pom.xml
+@@ -38,7 +38,7 @@
+         <kc.quarkus.tests.dist>raw</kc.quarkus.tests.dist>
+         <approvaltests.version>26.1.0</approvaltests.version>
+         <build-helper-maven-plugin.version>3.3.0</build-helper-maven-plugin.version>
+-        <maven-resolver-util.version>1.9.10</maven-resolver-util.version>
++        <maven-resolver-util.version>1.9.10.redhat-00001</maven-resolver-util.version>
+     </properties>
+ 
+     <dependencies>
+diff --git a/testsuite/integration-arquillian/pom.xml b/testsuite/integration-arquillian/pom.xml
+index f7aa8c5..ce72f96 100644
+--- a/testsuite/integration-arquillian/pom.xml
++++ b/testsuite/integration-arquillian/pom.xml
+@@ -41,7 +41,7 @@
+         <cache.server.java.home>${java.home}</cache.server.java.home>
+ 
+         <!--component versions-->
+-        <arquillian-core.version>1.9.3.Final</arquillian-core.version>
++        <arquillian-core.version>1.9.3.Final-redhat-00001</arquillian-core.version>
+         <arquillian.protocol.servlet.jakarta.version>10.0.0.Final</arquillian.protocol.servlet.jakarta.version>
+         <!--the version of shrinkwrap_resolver should align with the version in arquillian-bom-->
+         <shrinkwrap-resolver.version>3.2.1</shrinkwrap-resolver.version>
+@@ -54,7 +54,7 @@
+         <undertow-embedded.version>1.0.0.Final</undertow-embedded.version>
+         <version.org.wildfly.extras.creaper>2.0.3</version.org.wildfly.extras.creaper>
+         <jakarta.persistence-legacy.version>2.2.3</jakarta.persistence-legacy.version>
+-        <commons.validator.version>1.8.0</commons.validator.version>
++        <commons.validator.version>1.8.0.redhat-00002</commons.validator.version>
+ 
+         <!--migration properties-->
+         <migration.70.version>1.9.8.Final</migration.70.version>
+diff --git a/testsuite/integration-arquillian/tests/base/pom.xml b/testsuite/integration-arquillian/tests/base/pom.xml
+index cc8563b..1a1b313 100644
+--- a/testsuite/integration-arquillian/tests/base/pom.xml
++++ b/testsuite/integration-arquillian/tests/base/pom.xml
+@@ -42,7 +42,7 @@
+         <!--exclude cluster tests by default, enabled by 'auth-server-*-cluster' profiles in tests/pom.xml-->
+         <exclude.cluster>**/cluster/**/*Test.java</exclude.cluster>
+         <exclude.crossdc>**/crossdc/**/*Test.java</exclude.crossdc>
+-        <mvel.version>2.5.2.Final</mvel.version>
++        <mvel.version>2.5.2.Final-redhat-00002</mvel.version>
+         <systemrules.version>1.19.0</systemrules.version>
+         <common.resources>${basedir}/../../servers/auth-server/common</common.resources>
+         <auth.server.ipv6>false</auth.server.ipv6>
+@@ -66,7 +66,7 @@
+         <dependency>
+             <groupId>org.apache.commons</groupId>
+             <artifactId>commons-configuration2</artifactId>
+-            <version>2.15.1</version>
++            <version>2.15.1.redhat-00001</version>
+         </dependency>
+         <dependency>
+             <groupId>commons-io</groupId>
+diff --git a/testsuite/integration-arquillian/util/pom.xml b/testsuite/integration-arquillian/util/pom.xml
+index 5b47fa5..71ff5a7 100644
+--- a/testsuite/integration-arquillian/util/pom.xml
++++ b/testsuite/integration-arquillian/util/pom.xml
+@@ -57,7 +57,7 @@
+             <!-- Ability to compile/run jsp on undertow -->
+             <groupId>io.undertow.jastow</groupId>
+             <artifactId>jastow</artifactId>
+-            <version>2.2.5.Final</version>
++            <version>2.2.5.Final-redhat-00001</version>
+         </dependency>
+         <dependency>
+             <groupId>org.apache.commons</groupId>
+diff --git a/testsuite/model/pom.xml b/testsuite/model/pom.xml
+index 6130886..f2e02bb 100644
+--- a/testsuite/model/pom.xml
++++ b/testsuite/model/pom.xml
+@@ -35,7 +35,7 @@
+         <dependency>
+             <groupId>net.jcip</groupId>
+             <artifactId>jcip-annotations</artifactId>
+-            <version>1.0</version>
++            <version>1.0.0.redhat-00009</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+diff --git a/util/embedded-ldap/pom.xml b/util/embedded-ldap/pom.xml
+index 7a62984..68bd6dc 100644
+--- a/util/embedded-ldap/pom.xml
++++ b/util/embedded-ldap/pom.xml
+@@ -54,7 +54,7 @@
+         <dependency>
+             <groupId>org.jboss.slf4j</groupId>
+             <artifactId>slf4j-jboss-logmanager</artifactId>
+-            <version>2.0.1.Final</version>
++            <version>2.0.1.Final-redhat-00001</version>
+         </dependency>
+         <dependency>
+             <groupId>org.apache.mina</groupId>
