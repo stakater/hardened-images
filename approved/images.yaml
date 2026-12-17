@@ -388,6 +388,7 @@ images:
       "sha256:9025d39c0d66c5f051614f29ee4533e512e00d392cb34849a84734a094bc9d5d": ["v2.100.0-1"]
       "sha256:15e236f446f85b5f13b363ce64d6561d5d95cb0206bc12df63fdd42801165251": ["v2.100.0-3"]
       "sha256:fd37e7ca2ceb613885cd5241390317a10ba21c32be924f0503a032462f0dc0f3": ["v2.100.0-4"]
+      "sha256:d83f862ecea1ab60f6a6d082f3197e20134de83b202f268b2ffd0cbb092b19cc": ["v2.100.0-5"]
   - name: external-secrets
     purpose: "External Secrets Operator rebuilt from source on Red Hat UBI"
     source: factory
