@@ -450,14 +450,13 @@ If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
 ### Setup and secrets
-Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, plus one GitHub environment per Red Hat-hosted component. No repository secret is named per image:
+Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**. No repository secret is named per image:
 
 | Secret | Needed for | What |
 |---|---|---|
-| `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results and reads how a component is distributed |
-| `RH_REGISTRY_KEY`, in environment `rh-<image>` | Only components Red Hat hosts (setup A) | That component's registry key; the environment is limited to `main` (ADR-002 rev 15) |
+| `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results, reads how a component is distributed, and gives the component's registry login |
 
-New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry key but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
+New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry login but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
 **[docs/setup.md](docs/setup.md) is the step-by-step guide**: where each value comes from, where it goes in GitHub, the order to do things in, and what to check after the first publish. In short: add `RH_PYXIS_TOKEN` once; then per image, create the component and merge the PR that sets its ID. Only a Red Hat-hosted component also needs an entry in `RH_REGISTRY_KEYS`. That merge is the publish.
 

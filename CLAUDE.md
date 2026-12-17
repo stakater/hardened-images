@@ -151,9 +151,8 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   open-source software. Never add it without being asked, and never for an
   image of Stakater's own code (ADR-002).
 - **Secrets by reference only.** There is one Red Hat repository secret,
-  `RH_PYXIS_TOKEN`. Each component Red Hat hosts has its registry key as
-  `RH_REGISTRY_KEY` in its own GitHub environment, `rh-<image>`, made by a
-  person (ADR-002 rev 15). No repository secret is named per image, and none
+  `RH_PYXIS_TOKEN`. A component's registry login is read from Red Hat's API
+  with it at each publish (ADR-002 rev 21). No repository secret is named per image, and none
   is read by a computed name; never add one. Never read, echo or inline a secret's
   value, and never print an API response without redacting it.
 - **Human steps stay human.** Creating a Partner Connect component, submitting
@@ -293,7 +292,7 @@ scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or 
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it
-scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: derived username, key from its environment rh-<image>; rh-login-check.yaml runs it alone
+scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: username and password from Red Hat's API; rh-login-check.yaml runs it alone
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched

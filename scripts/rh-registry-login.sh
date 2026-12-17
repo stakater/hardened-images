@@ -1,49 +1,51 @@
 #!/usr/bin/env bash
 # Log in to Red Hat's partner registry for one component:
-#   scripts/rh-registry-login.sh <component-id> [image-name]
+#   RH_PYXIS_TOKEN=... scripts/rh-registry-login.sh <component-id>
 #
-# The username is derived from the component ID. The registry key comes from
-# (ADR-002 rev 15, story P.2j):
-#   RH_REGISTRY_KEY: this component's key alone, the secret of that name in
-#     the GitHub environment rh-<image name>, which the calling job opens.
-#     (Until 2026-12-09 one shared secret held every key; it is deleted.)
-# Fetching the key from Red Hat's API with RH_PYXIS_TOKEN was tried and is not
-# possible: the API does not return it (docs/setup.md, step 6c).
+# The username and password are the component's, as Red Hat's API gives them
+# for the shared API key (ADR-002 rev 21). Until 2026-12-16 the API did not
+# return them, and each component's key was stored by hand in an environment
+# of its own; on that day the registry refused every stored key (SA-10394).
+# Reading them at each login means a credential Red Hat changes is followed.
 #
-# Exit status:
-#   0  logged in
-#   3  no key is available for this component: the caller skips the Red Hat
-#      stage and says so. This is a normal state for a new image.
-#   1  anything else: a malformed secret, or the registry refused the login
+# Fails, and never skips: a component with an ID must reach Red Hat.
 #
-# The key is passed to the container engine on stdin and is never printed.
+# The API key goes to curl, and the password to the container engine, on
+# stdin. Neither is printed; on GitHub the password is masked as well.
 set -euo pipefail
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 REGISTRY=${RH_REGISTRY_HOST:-quay.io}
+BASE=${PYXIS_URL:-https://catalog.redhat.com/api/containers/v1}
 
-ID=${1:?usage: rh-registry-login.sh <component-id> [image-name]}
-IMAGE_NAME=${2:-}
-[[ "$ID" =~ ^[a-f0-9]{24}$ ]] || {
-  echo "rh-registry-login: '$ID' is not a Partner Connect component ID (24 hex characters)" >&2
+die() {
+  echo "rh-registry-login: $*" >&2
   exit 1
 }
-# ⚠️ From Red Hat's push instructions, as remembered. The first real login confirms it.
-USERNAME="redhat-isv-containers+$ID-robot"
 
-key=${RH_REGISTRY_KEY:-}
+ID=${1:?usage: rh-registry-login.sh <component-id>}
+[[ "$ID" =~ ^[a-f0-9]{24}$ ]] || die "'$ID' is not a Partner Connect component ID (24 hex characters)"
+: "${RH_PYXIS_TOKEN:?RH_PYXIS_TOKEN must be set (from a repository secret)}"
+KEY=$(printf '%s' "$RH_PYXIS_TOKEN" | tr -d '[:space:]')
 
-if [ -z "$key" ]; then
-  echo "rh-registry-login: no registry key for component $ID. Make the GitHub environment rh-${IMAGE_NAME:-<image name>}, limited to main, with the secret RH_REGISTRY_KEY holding this component's key (docs/setup.md, step 6b)." >&2
-  exit 3
+# The answer holds the password: a private file, removed on exit.
+umask 077
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+code=$(printf 'header = "X-API-KEY: %s"\n' "$KEY" |
+  curl --config - -s --max-time 30 -o "$body" -w '%{http_code}' "$BASE/projects/certification/id/$ID/secrets" || true)
+[ "$code" = 200 ] || die "Red Hat's API answered HTTP ${code:-none} for the registry credentials of component $ID"
+username=$(jq -r '.registry_credentials.username // ""' "$body" 2>/dev/null) || username=""
+password=$(jq -r '.registry_credentials.password // ""' "$body" 2>/dev/null) || password=""
+[ -z "$password" ] || [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$password"
+if [ -z "$username" ] || [ -z "$password" ]; then
+  die "Red Hat's API has no registry credentials for component $ID (Partner Connect → the component → its registry login)"
 fi
+# A push goes to the component's own repository; its credentials name it.
+[[ "$username" == *"$ID"* ]] || die "Red Hat's API gave credentials of another component for $ID. Not used."
 
-# Mask it in GitHub's log, in case anything downstream echoes it.
-[ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$key"
-
-if ! printf '%s' "$key" | "$ENGINE" login "$REGISTRY" -u "$USERNAME" --password-stdin >/dev/null 2>&1; then
-  echo "rh-registry-login: $REGISTRY refused the login for $USERNAME. Check RH_REGISTRY_KEY in environment rh-${IMAGE_NAME:-<image name>}." >&2
-  exit 1
+if ! printf '%s' "$password" | "$ENGINE" login "$REGISTRY" -u "$username" --password-stdin >/dev/null 2>&1; then
+  die "$REGISTRY refused the login for $username, with the credentials Red Hat's API gives"
 fi
-echo "rh-registry-login: logged in to $REGISTRY as $USERNAME" >&2
+echo "rh-registry-login: logged in to $REGISTRY as $username" >&2

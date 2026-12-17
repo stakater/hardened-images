@@ -12,7 +12,7 @@
 #               B. Red Hat lists it, we host it: submit the GHCR image. Needs
 #                  only RH_PYXIS_TOKEN. No login, no push, no copy.
 #               A. Red Hat hosts it: copy the same digest to Red Hat's registry
-#                  with the component's registry key, sign, attest, tag, submit.
+#                  with the component's registry login, sign, attest, tag, submit.
 #               See docs/red-hat-distribution.md.
 #
 # Four jobs:
@@ -48,16 +48,10 @@ on:
         type: boolean
         default: false
     # The secrets this pipeline uses. images.yaml (pull requests) passes
-    # none; publish.yaml passes "secrets: inherit", the only way the Red Hat
-    # job's environment secret arrives (see publish.yaml). All optional: a
+    # none; publish.yaml names the ones it passes. A
     # missing one is reported by the step that needs it.
     secrets:
       RH_PYXIS_TOKEN:
-        required: false
-      # Declared so the linter knows it; no caller passes it. The to Red Hat
-      # job opens environment rh-<image>, whose RH_REGISTRY_KEY GitHub uses
-      # (story P.2j, ADR-002 rev 15).
-      RH_REGISTRY_KEY:
         required: false
       SLACK_WEBHOOK_URL:
         required: false
@@ -532,10 +526,6 @@ jobs:
     name: to Red Hat
     needs: [build, release, openshift]
     if: ${{ needs.build.outputs.redhat == 'true' }}
-    # This component's registry key, and only it: the environment's secret
-    # RH_REGISTRY_KEY, limited to main (story P.2j, ADR-002 rev 15). A
-    # component with no environment yet gets an empty one, and the login skips.
-    environment: rh-${{ needs.build.outputs.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -632,32 +622,22 @@ jobs:
 
       # ---- setup A: Red Hat hosts it. Copy the same digest there, sign, submit.
 
-      # The username comes from the component ID; the key is RH_REGISTRY_KEY of
-      # this job's environment, rh-<image> (ADR-002 rev 15). If it gives no
-      # key, the job fails: a component with an ID must reach Red Hat.
+      # Red Hat's API gives the component's username and password for the shared
+      # API key (ADR-002 rev 21). Any failure fails the job: a component with
+      # an ID must reach Red Hat.
       - name: Log in to Red Hat's partner registry
         id: rhlogin
         if: ${{ steps.rhmode.outputs.hosted == 'true' }}
         env:
-          RH_REGISTRY_KEY: ${{ secrets.RH_REGISTRY_KEY }}
+          RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
           COMPONENT_ID: ${{ needs.build.outputs.component_id }}
         run: |
-          rc=0
-          scripts/rh-registry-login.sh "$COMPONENT_ID" "$(basename "$IMAGE_DIR")" || rc=$?
-          if [ "$rc" = "0" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          elif [ "$rc" = "3" ]; then
-            # A component ID with no key is a failure, not a skip: a green job
-            # must mean the image went to Red Hat.
-            echo "::error title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no registry key for component $COMPONENT_ID: environment rh-$(basename "$IMAGE_DIR") gave no RH_REGISTRY_KEY (docs/setup.md, step 6b)"
-            {
-              echo "### $IMAGE_DIR: staged to GHCR, **not published to Red Hat**"
-              echo "No registry key for component \`$COMPONENT_ID\`: environment \`rh-$(basename "$IMAGE_DIR")\` gave no \`RH_REGISTRY_KEY\` secret."
-            } >> "$GITHUB_STEP_SUMMARY"
+          if ! scripts/rh-registry-login.sh "$COMPONENT_ID"; then
+            echo "::error title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no login to Red Hat's registry for component $COMPONENT_ID (docs/setup.md, step 8)"
+            echo "### $IMAGE_DIR: staged to GHCR, **not published to Red Hat** (no login to its registry)" >> "$GITHUB_STEP_SUMMARY"
             exit 1
-          else
-            exit "$rc"
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       # Copy by digest, with no tag: what was staged and tested is what gets
       # certified, and the tag comes last, once it is signed there too
