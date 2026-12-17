@@ -489,6 +489,7 @@ images:
       "sha256:33eedc9399ce22ae059e1e9262228f11c13e1acd513da4a19afaa6ce9eb0b79f": ["9.2.1-1"]
       "sha256:4946eeacb49a1bc619bc1dc7c8b1357f3e142bcc9e4ae0a3cbd4f9c201944bcd": ["9.2.1-2"]
       "sha256:a4ac3d52874bfb18f6ee692490e19b0328e31e41ae27ce2f9e342fc82fa8d795": ["9.2.2-1"]
+      "sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc": ["9.2.2-2"]
   - name: function-extra-resources
     purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
     source: factory
