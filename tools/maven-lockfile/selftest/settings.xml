@@ -1,8 +1,0 @@
-<!-- The id is "central" because Maven serves an artifact from its local
-     repository only through the repository id it came from (_remote.repositories):
-     the plugin's own dependencies came from Central during the build. -->
-<settings>
-  <mirrors>
-    <mirror><id>central</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:8099</url></mirror>
-  </mirrors>
-</settings>
