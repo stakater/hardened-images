@@ -438,6 +438,7 @@ images:
       "sha256:8f8328f2b422edf1a28561a3b37aa30cd1eb4cec47d070972f3171c0d39abdb9": ["v1.5.0-7"]
       "sha256:66c08fd49a8003b286e2cfbb0aead198701621800cc10f78d9dcc8fa0b5b9c8b": ["v1.5.0-8"]
       "sha256:adad4c5947c80200070b35f789a1663e5fd2f5cd53b61219e8e91bac141bbe35": ["v1.5.0-9"]
+      "sha256:1c46ac68ecbceb192c6aaeaa2a1d6f291e8b37b9e7cdea91618246f8f9232fde": ["v1.5.0-10"]
   - name: provider-keycloak
     purpose: "Crossplane provider-keycloak rebuilt from source on Red Hat UBI"
     source: factory
