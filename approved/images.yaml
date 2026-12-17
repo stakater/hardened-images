@@ -183,6 +183,7 @@ images:
       "sha256:74c20f6f4bac44fdc2de16705a50f19127cf47df295055002a1a7b6aafe9e4e8": ["v1.11.4-5"]
       "sha256:8291d3e58edc33cf150bb1181af8837a7a73e3513a9ac79d095f6c00389f516e": ["v1.11.4-7"]
       "sha256:4f95bb20c9601eb4b957cb33e8ca8c9d91230d499e6f7913c17102e0a33afc9f": ["v1.11.4-8"]
+      "sha256:d75b2856d307c0d98e7a9bda938d8b533a3e878e0abbbb569583f99d16f0c06d": ["v1.11.4-9"]
 
   - name: kubectl
     purpose: kubectl with bash, grep, sed and awk, for jobs and hooks that script against the Kubernetes API. The one image for what used oc (SA-9806); pulls without a login.
