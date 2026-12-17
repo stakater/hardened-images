@@ -178,6 +178,7 @@ images:
       "sha256:80469b2fc87c2de1e171c5f3b84db529bf331aaf93dcf89e51511e17b7f7389c": ["v0.84.0-9"]
       "sha256:b4cf17f242c6c4b6fa3af6ab3a0c5b559536405f1c27c216201adfa90ca023e1": ["v0.84.0-11"]
       "sha256:af3ff1db2260a8d1b2b5195cebb1e22a6a54cddfbafadffcf7819ccbd4c07a9d": ["v0.84.0-12"]
+      "sha256:d4c2220fbdc3c342dd20e4c8a61277f201dc4fd763ce889f4a2c3e6efe10cfd1": ["v0.84.0-13"]
   - name: pushgateway
     purpose: Accepts metrics pushed by short-lived jobs.
     source: factory
