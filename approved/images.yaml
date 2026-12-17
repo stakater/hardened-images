@@ -114,6 +114,7 @@ images:
       "sha256:cd173dc03ddfc2c038a0c4cb4c0179187c4ffc6f7097a361111608450e24d930": ["v0.8.4-10"]
       "sha256:d37508425cd9a33a77633387b48933202e369076b747025c8ddc191fa94dc8a0": ["v0.8.4-12"]
       "sha256:113090a131517262f635ea9d98e2559bb62da82e041fa0d33d8ecb5176d2f851": ["v0.8.4-13"]
+      "sha256:77be69c9226718365ab68cd2f211d5ed3ae48cf80bdecf88263d6c069ca213c7": ["v0.8.4-14"]
   - name: etcd-backup-restore
     purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
     source: factory
