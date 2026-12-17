@@ -358,6 +358,7 @@ images:
       "sha256:6b59f174e0bccb91196208d4a2e94716e7417a1dce5ad697aeff0b40c8f86e80": ["v1.21.3-5"]
       "sha256:abf59c17ea8681932bdf589b66ab0975d1edeae2672844aa8626e941fa3dd674": ["v1.21.3-6"]
       "sha256:319a1adc8f5c12ec269b7541d1544b6d630a6ea7bf8b6f7f4331fbe6cae440db": ["v1.21.3-7"]
+      "sha256:504171baa25e9b68e3d74d70b4f54dbec707610e2d46fc6c4bffb18abfb9464e": ["v1.21.3-8"]
   - name: openbao-plugin-kms-aws
     purpose: "OpenBao's AWS KMS plugin (awskms seal), rebuilt from source on Red Hat UBI, for an init container to copy"
     source: factory
