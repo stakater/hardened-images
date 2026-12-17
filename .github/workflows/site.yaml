@@ -83,7 +83,10 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60 # ten images: signatures, signed SBOMs and a full scan each
+    # 60 images: signatures, signed SBOMs and two full scans each, about an hour
+    # and growing. At the old limit of 60 most runs were cut off and the site
+    # went stale (2026-12-17). Making it faster is SA-10397.
+    timeout-minutes: 180
     permissions:
       contents: read
       issues: read # the daily re-scan's open findings
