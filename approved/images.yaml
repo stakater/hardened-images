@@ -451,6 +451,7 @@ images:
       "sha256:d0a6ee99986e31fe31c42772ce92a8ffe410565249245b5d7409fc7b20fd24ac": ["v3.3.0-8"]
       "sha256:3e2a6f6ee7122a832f2f2905809ac4c7321c412801f918a5a35015a88299b9e4": ["v3.3.0-9"]
       "sha256:c8d8bd9c44d0d97499fdb1c78d7fb34fc4e50fc8479e93a4bbd8b8e613a7eeea": ["v3.3.0-10"]
+      "sha256:e8fa8234e207338f602ebcbf98c7c22eebaa1116f83449920641c6e0b5fbded2": ["v3.3.0-11"]
   - name: provider-kubernetes
     purpose: "Crossplane provider-kubernetes rebuilt from source on Red Hat UBI"
     source: factory
