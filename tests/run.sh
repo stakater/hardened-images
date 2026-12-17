@@ -3352,6 +3352,11 @@ profile_on_openshift() { # <SCC the pod gets: ours or another>
     grep -qE '^delete securitycontextconstraints.security.openshift.io smoke-image-good-[0-9]+' "$PF/ocp.log"
 }
 expect_pass "smoke-test: on OpenShift a profile gets an SCC of the run's own, for that namespace only, deleted after" profile_on_openshift ours
+# A pod's init container may run as an ordinary user (the one that waits for the
+# network policy does): an SCC of root only refused that pod, and OpenShift
+# admitted it under privileged instead (2026-12-17, SA-10414).
+scc_any_user() { sed -n '/"kind": "SecurityContextConstraints"/,/^}/p' "$PF/ocp.log" | tr -d ' \n' | grep -q '"runAsUser":{"type":"RunAsAny"}'; }
+expect_pass "smoke-test: the run's own SCC also admits a container of its pod that is not root" scc_any_user
 expect_fail "smoke-test: on OpenShift, the image admitted under another SCC than the run's own fails" "nfs under privileged" profile_on_openshift privileged
 
 # An extra manifest (a stub dependency) runs as the test's UID, never a fixed
