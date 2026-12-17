@@ -469,6 +469,7 @@ images:
       "sha256:d6fe9ecf4aec56aa39a22c7e2c49dd4e6bc1e58192cda85b6462fd088142d57c": ["v4.1.1-8"]
       "sha256:eefb8922b445024811dcb6c70ea58772faa0ec127037eb82dddaded199a92dd1": ["v4.1.1-9"]
       "sha256:7ce648e96b610c6e1c2418d39dee38212ce30578dd2202da75039633e2937e4e": ["v4.1.1-10"]
+      "sha256:8a5cdca6831472c0d5d456fb9f27df8e1c714bbaef20b725d8a0df1c4c0c9ba9": ["v4.1.1-11"]
   - name: api-syncagent
     purpose: "kcp API sync agent rebuilt from source on Red Hat UBI"
     source: factory
