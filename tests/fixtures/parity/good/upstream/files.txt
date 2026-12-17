@@ -1,0 +1,19 @@
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 ./
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 bin/
+-rwxr-xr-x  0 0      0      800000 Nov  1 00:00 bin/busybox
+lrwxrwxrwx  0 0      0           0 Nov  1 00:00 bin/sh -> /bin/busybox
+-r-xr-xr-x  0 0      0     9000000 Nov  1 00:00 bin/app
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 etc/
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 etc/app/
+-rw-r--r--  0 0      0         100 Nov  1 00:00 etc/app/config.yaml
+-rw-r--r--  0 0      0         100 Nov  1 00:00 etc/passwd
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 usr/
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 usr/bin/
+-r-xr-xr-x  0 0      0     9000000 Nov  1 00:00 usr/bin/app
+lrwxrwxrwx  0 0      0           0 Nov  1 00:00 usr/bin/vault -> /usr/bin/app
+-rwxr-xr-x  0 0      0       10000 Nov  1 00:00 usr/bin/scanelf
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 usr/local/
+drwxr-xr-x  0 0      0           0 Nov  1 00:00 usr/local/bin/
+-rwxr-xr-x  0 0      0        3000 Nov  1 00:00 usr/local/bin/docker-entrypoint.sh
+-rwxr-xr-x  0 0      0     5000000 Nov  1 00:00 app-helper
+-rw-r--r--  0 0      0         100 Nov  1 00:00 README.md

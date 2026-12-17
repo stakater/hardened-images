@@ -22,6 +22,8 @@ upstream:
   # renovate: datasource=github-tags depName=prometheus/pushgateway
   version: v1.11.4
   commit: 3e29338978f3046ba1a602d6cca520121ab91112   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/prometheus/pushgateway:v{version}
   license: Apache-2.0
 
 build:

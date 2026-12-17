@@ -23,6 +23,8 @@ upstream:
   # renovate: datasource=github-tags depName=kube-rbac-proxy/kube-rbac-proxy
   version: v0.23.1
   commit: 0766d1dbaf0c2c777887b4ccc3ecaef06e8938b3 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/brancz/kube-rbac-proxy:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. The Go module is

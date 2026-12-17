@@ -22,6 +22,8 @@ upstream:
   # renovate: datasource=github-tags depName=cloudnative-pg/cloudnative-pg
   version: v1.30.2
   commit: 30cca36d32328a78dc96c51db966ce629d5b72db   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/cloudnative-pg/cloudnative-pg:{version}
   license: Apache-2.0
 
 build:

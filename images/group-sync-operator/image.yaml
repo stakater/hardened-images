@@ -28,6 +28,8 @@ upstream:
   # renovate: datasource=github-tags depName=redhat-cop/group-sync-operator
   version: v0.1.3
   commit: 20edb8369f7ffda331e10cc922baff05bc9116c8   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/redhat-cop/group-sync-operator:v{version}
   license: Apache-2.0
 
 build:

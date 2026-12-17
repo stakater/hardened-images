@@ -19,6 +19,8 @@ upstream:
   # renovate: datasource=github-tags depName=traefik/traefik
   version: v3.8.0
   commit: 644b1f19cf031ec079cca10fad0c86e5ab7181b7 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/library/traefik:v{version}
   license: MIT
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only: the Go modules, the
@@ -95,3 +97,26 @@ deviations:
       When upstream moves to another Yarn, the build fails until this patch is
       regenerated for that version.
     upstreamPR: none # nothing to offer: upstream does not need it
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours runs /traefik directly; upstream's Alpine image (v3.8.0) has
+      /entrypoint.sh, which puts 'traefik' in front of arguments that start
+      with '-'. Traefik's chart passes only '--' arguments, so it works with
+      either. Arguments that start with 'traefik' fail on ours: not fixed
+      yet; SA-10175 tracks it.
+  - difference: cmd
+    reason: >-
+      See entrypoint: upstream's command is 'traefik', for its entrypoint
+      script.
+  - difference: /entrypoint.sh
+    reason: >-
+      See entrypoint; not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/traefik
+    reason: >-
+      Ours is /traefik, as upstream's scratch-based images had it;
+      upstream's Alpine image (v3.8.0) has /usr/local/bin/traefik; not fixed
+      yet; SA-10175 tracks it.

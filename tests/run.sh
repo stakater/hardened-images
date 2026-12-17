@@ -216,7 +216,14 @@ base-registry-not-red-hat|Containerfile|s#^ARG BASE_REGISTRY=.*#ARG BASE_REGISTR
 base-not-ubi|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=library/alpine#|26
 base-hardened-image-of-another-product|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/nginx#|26
 base-hardened-image-unpinned|Containerfile|s#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#; s#^ARG BASE_TAG=.*#ARG BASE_TAG=9.2.1#|10
+upstream-image-missing|image.yaml|/^  image: /d|35
+upstream-image-fixed-version|image.yaml|s/^  image: .*/  image: example.com\/example:1.2.3/|35
+upstream-image-by-digest|image.yaml|s/^  image: .*/&@sha256:0000000000000000000000000000000000000000000000000000000000000000/|35
+parity-unknown-difference|image.yaml|s/^  - difference: entrypoint/  - difference: entrypoints/|35
+parity-no-reason|image.yaml|/^    reason: ours runs the binary/d|35
 CASES
+dir=$(mutate upstream-no-image image.yaml 's/^  image: .*/  noImage: upstream publishes binaries only/')
+expect_pass "check-image: no upstream image, with the reason, passes rule 35" scripts/check-image.sh "$dir"
 
 # rule 26 (ADR-004 rev 4): a Red Hat hardened image is a runtime base only for
 # the image that is that product (hi/<name>), from Red Hat's registry, by digest.
@@ -864,15 +871,15 @@ expect_fail "new-image: refuses a language it has no template for" "no template"
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
-# check-image must flag exactly those four.
+# check-image must flag exactly those, and upstream's image.
 # The Rust scaffold the same: it must already meet rule 25.
 for scaffold in annotated rusty; do
   scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh "images/$scaffold" 2>&1)
   scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
-  if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 4" ]; then
-    ok "new-image: scaffold ($scaffold) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test) and 22 (version)"
+  if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 35 rule 4" ]; then
+    ok "new-image: scaffold ($scaffold) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test), 22 (version) and 35 (upstream's image)"
   else
-    ko "new-image: scaffold ($scaffold) fails only rules 4, 11, 14, 15, 21 and 22" "got: '$scaffold_rules'
+    ko "new-image: scaffold ($scaffold) fails only rules 4, 11, 14, 15, 21, 22 and 35" "got: '$scaffold_rules'
 $scaffold_out"
   fi
 done
@@ -1662,6 +1669,57 @@ dir=$(hygiene shadow-absent 'rm shadow')
 expect_pass "check-hygiene: an image with no /etc/shadow passes" scripts/check-hygiene.sh "$dir"
 dir=$(hygiene base-setuid 'printf "%s\n" "-rwsr-xr-x 0/0 100 2026-11-01 00:00 usr/bin/mount" >>files.txt; printf "usr/bin/mount\n" >>base-setuid.txt')
 expect_pass "check-hygiene: a setuid file that comes with the base image passes" scripts/check-hygiene.sh "$dir"
+
+# -------------------------------------------------------- check-parity.sh
+# Ours against upstream's published image (story T.2, SA-10157): a chart
+# written for upstream's image calls its entrypoint and its paths (SA-10156:
+# openbao-helm runs /usr/local/bin/docker-entrypoint.sh). The fixture: upstream
+# Alpine-like (BSD tar listing, user by name), ours UBI-like (GNU tar listing,
+# /bin a link to usr/bin), the entrypoint and user differences recorded.
+# Ours runs as 1002 there: 1001, the factory's user, needs no record.
+PA="$TMP/parity"
+parity() { # <case> <command that edits the copy, run inside it>
+  local dir="$PA/$1"
+  rm -rf "$dir" && mkdir -p "$dir" && cp -R "$FIX/parity/good/." "$dir/"
+  (cd "$dir" && eval "$2")
+  echo "$dir"
+}
+# It also shows what is not compared: distribution tools (busybox, scanelf)
+# and a link not named like the project's binaries (vault), which ours lacks,
+# and a configuration file named in the command.
+expect_pass "check-parity: ours with every difference recorded passes" scripts/check-parity.sh --compare "$FIX/parity/good"
+while IFS='|' read -r name edit pattern; do
+  [ -z "$name" ] && continue
+  dir=$(parity "$name" "$edit")
+  expect_fail "check-parity: $name fails" "$pattern" scripts/check-parity.sh --compare "$dir"
+done <<'CASES'
+ours lacks upstream's entrypoint script (SA-10156)|sed -i.bak '/docker-entrypoint.sh/d' ours/files.txt|/usr/local/bin/docker-entrypoint.sh differs
+ours lacks the project's binary at /bin (no /bin link)|sed -i.bak '/ bin -> usr.bin/d' ours/files.txt|/bin/app differs
+ours lacks an executable at the top of the filesystem|sed -i.bak '/app-helper/d' ours/files.txt|/app-helper differs
+an unrecorded difference in the command|sed -i.bak 's#"Cmd": \["server"#"Cmd": ["serve"#' ours/config.json|cmd differs
+an unrecorded difference in the entrypoint|jq 'del(.parity[0])' image.json >x && mv x image.json|entrypoint differs
+an unrecorded difference in the user|jq 'del(.parity[1])' image.json >x && mv x image.json|user differs
+a record of a difference that is not there|jq '.parity += [{"difference": "cmd", "reason": "r"}]' image.json >x && mv x image.json|cmd. is recorded.*remove the record
+a record without a reason|jq '.parity[0].reason = " "' image.json >x && mv x image.json|has no reason
+a user name that is not in /etc/passwd|sed -i.bak 's/^app:/other:/' upstream/passwd|cannot tell the user
+a missing listing|rm ours/files.txt|files.txt is missing
+CASES
+dir=$(parity same-program 'printf "{\"User\": \"1002\", \"Entrypoint\": [\"/opt/app/docker-entrypoint.sh\"], \"Cmd\": [\"server\", \"/etc/app/config.yaml\"]}" >ours/config.json; jq "del(.parity[0])" image.json >x && mv x image.json')
+expect_pass "check-parity: the same program at another path is the same entrypoint" scripts/check-parity.sh --compare "$dir"
+dir=$(parity factory-user 'sed -i.bak "s/\"User\": \"1002\"/\"User\": \"1001\"/" ours/config.json; jq "del(.parity[1])" image.json >x && mv x image.json')
+expect_pass "check-parity: our user 1001 needs no record" scripts/check-parity.sh --compare "$dir"
+dir=$(parity same-user 'sed -i.bak "s/\"User\": \"1002\"/\"User\": \"100:0\"/" ours/config.json; jq "del(.parity[1])" image.json >x && mv x image.json')
+expect_pass "check-parity: the same user, by name upstream and by number in ours, passes" scripts/check-parity.sh --compare "$dir"
+# Without an upstream image to compare with, image.yaml must say why.
+pimage() { # <case> <sed expression on image.yaml>
+  local dir
+  dir=$(mutate "parity-$1" image.yaml "$2")
+  echo "$dir"
+}
+dir=$(pimage no-image '/^  image: /d')
+expect_fail "check-parity: no upstream image and no reason fails" "names no upstream image" scripts/check-parity.sh example/ref:1 "$dir"
+dir=$(pimage no-image-why 's/^  image: .*/  noImage: upstream publishes binaries only/')
+expect_pass "check-parity: no upstream image, with the reason, passes" scripts/check-parity.sh example/ref:1 "$dir"
 
 # ------------------------------------------------------------ check-vex.sh
 # NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
@@ -2930,6 +2988,29 @@ expect_pass "changed-images: naming or renaming a consumer lists nothing" \
   cwaived "$CW_HEAD" "$(git -C "$CW" rev-parse HEAD~1)" '[]'
 expect_pass "changed-images: a field after the consumers lists the image" \
   cwaived "$(git -C "$CW" rev-parse HEAD~1)" "$(git -C "$CW" rev-parse HEAD)" '["images/a"]'
+# Nor is what check-parity.sh compares the image with (SA-10157).
+parity_change() { # <image.yaml before> <after> <expected-json>
+  local dir got
+  dir=$(mktemp -d "$TMP/changed-parity.XXXXXX")
+  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh "$dir/scripts/"
+  (
+    cd "$dir" || exit 1
+    git init -q -b main . && git config user.email test@example.com && git config user.name test
+    printf "$1" >images/a/image.yaml && git add . && git commit -q -m before
+    printf "$2" >images/a/image.yaml && git add . && git commit -q -m after
+  ) >/dev/null 2>&1
+  got=$(cd "$dir" && scripts/changed-images.sh "$(git rev-parse HEAD~1)" "$(git rev-parse HEAD)") || return 1
+  [ "$got" = "$3" ] || {
+    echo "expected $3, got $got"
+    return 1
+  }
+}
+UPY='upstream:\n  version: v1\n  license: MIT\n'
+UPI='upstream:\n  version: v1\n  image: r/a:{version}\n  license: MIT\n'
+PAR='parity:\n  - difference: cmd\n    reason: >-\n      why\n'
+expect_pass "changed-images: naming upstream's image and recording a difference lists nothing" parity_change "$UPY" "$UPI$PAR" '[]'
+expect_pass "changed-images: a version bump next to them lists the image" parity_change "$UPI$PAR" "${UPI/v1/v2}$PAR" '["images/a"]'
+expect_pass "changed-images: a field after the parity records lists the image" parity_change "$UPI$PAR" "$UPI${PAR}redhat:\n  componentId: x\n" '["images/a"]'
 
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.

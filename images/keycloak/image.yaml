@@ -18,6 +18,8 @@ upstream:
   # renovate: datasource=github-tags depName=keycloak/keycloak
   version: 26.6.9-redhat2
   commit: e5e003e1192ca08681ebbdfc33324e5d3a56ec89   # lightweight tag; tag must point at this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  noImage: upstream publishes no image of 26.6.9; this is the source of Red Hat's build of it, whose image needs a Red Hat login
   license: Apache-2.0
 
 build:

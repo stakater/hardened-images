@@ -38,6 +38,8 @@ upstream:
   # renovate: datasource=github-tags depName=valkey-io/valkey
   version: 9.2.2
   commit: c949477343c6fcdd984530d905f8b73f35951da8   # must be the base's server version too (Containerfile)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/valkey/valkey-bundle:{version}
   license: BSD-3-Clause
 
 build:

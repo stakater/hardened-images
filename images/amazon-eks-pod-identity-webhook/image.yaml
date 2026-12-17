@@ -27,6 +27,8 @@ upstream:
   # renovate: datasource=github-tags depName=aws/amazon-eks-pod-identity-webhook
   version: v0.6.20
   commit: 8f4079646a99eabc93316299483215dd6bea807d   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: public.ecr.aws/eks/amazon-eks-pod-identity-webhook:v{version}
   license: Apache-2.0
 
 build:

@@ -14,6 +14,8 @@ upstream:
   # renovate: datasource=github-tags depName=openbao/openbao
   version: v2.7.3
   commit: 0439ef5812538733afb277b4445a54706edc1db7   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/openbao/openbao:{version}
   # MPL-2.0 is not on the list ADR-002 rule 1(b) admits without sign-off.
   # Approved by the owner (Rasheed Amir) on 2026-11-28. What it asks of us is in
   # docs/licences-tldr.md: the files we change stay public (our patches are in
@@ -118,3 +120,15 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # ⚠️ assumed (SCO); the product was not stated when the image was approved
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours runs bao directly, as upstream's distroless variant does.
+      Upstream's script is at the same path
+      (/usr/local/bin/docker-entrypoint.sh) for charts that call it, as
+      openbao-helm does; as the default entrypoint it would need the openbao
+      user and the /openbao directories upstream's image has, unless
+      SKIP_CHOWN is set.

@@ -35,6 +35,8 @@ upstream:
   # renovate: datasource=github-tags depName=external-secrets/external-secrets
   version: v2.15.0
   commit: b872cf4b508f98af6dd9f2ced39c183438ce8f0d   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/external-secrets/external-secrets:v{version}
   license: Apache-2.0
 
 build:

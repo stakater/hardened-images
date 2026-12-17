@@ -237,7 +237,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit, prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -264,6 +264,7 @@ scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
 scripts/check-hygiene.sh       checks every image must pass: numeric user, entrypoint, safe PATH, no password hashes, no setuid files beyond the base's, no build leftovers
+scripts/check-parity.sh        ours against upstream's published image of the same version (image.yaml upstream.image): entrypoint, command, user, the paths charts call; each difference recorded under parity with a reason
 scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)

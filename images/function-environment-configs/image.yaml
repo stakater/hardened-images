@@ -21,6 +21,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/function-environment-configs
   version: v0.9.3
   commit: cd1a68ea5dbb5dd37faef13210f96a4f5a7c4f38 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/function-environment-configs:v{version}
   license: Apache-2.0
 # What kind of Crossplane package this is (scripts/check-package.sh,
 # scripts/xpkg-smoke.sh).

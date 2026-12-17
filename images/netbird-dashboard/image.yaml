@@ -24,6 +24,8 @@ upstream:
   # renovate: datasource=github-tags depName=netbirdio/dashboard
   version: v2.100.0
   commit: d189556664bb0445495b49f0e656d330d81013da   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/netbirdio/dashboard:v{version}
   # The repository's LICENSE is the AGPL-3.0 text. ⚠️ It does not say "only"
   # or "or later"; recorded as AGPL-3.0-only, the narrower reading, as for
   # netbird-management. AGPL is not admitted without sign-off (ADR-002 rule
@@ -108,3 +110,20 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO: NetBird's web UI (owner, 2026-12-04; issue #123)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Served by Red Hat's nginx, not Alpine's nginx under supervisord (see
+      the notes above); the start-up script is the first word of the
+      command.
+  - difference: cmd
+    reason: >-
+      See entrypoint: the start-up script, then nginx with our
+      configuration.
+  - difference: /usr/bin/supervisord
+    reason: >-
+      No supervisord: one process, nginx, after the start-up script (see
+      entrypoint).

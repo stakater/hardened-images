@@ -33,6 +33,8 @@ upstream:
   # renovate: datasource=github-tags depName=l7mp/stunner-gateway-operator
   version: v2.0.2
   commit: 2bb37090c7d3da4e5c5d25f0f639847fd1949c02   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/l7mp/stunner-gateway-operator:{version}
   license: Apache-2.0
 
 build:

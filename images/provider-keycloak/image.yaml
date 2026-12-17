@@ -29,6 +29,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/provider-keycloak
   version: v3.3.0
   commit: 061194c4290e36270494e160f13b22eca2d0390a   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/provider-keycloak:v{version}
   license: Apache-2.0
 
 # What kind of Crossplane package this is (scripts/check-package.sh,

@@ -1,0 +1,12 @@
+drwxr-xr-x 0/0 0 2026-11-01 00:00 ./
+lrwxrwxrwx 0/0 0 2026-11-01 00:00 bin -> usr/bin
+drwxr-xr-x 0/0 0 2026-11-01 00:00 etc/
+-rw-r--r-- 0/0 100 2026-11-01 00:00 etc/passwd
+drwxr-xr-x 0/0 0 2026-11-01 00:00 usr/
+drwxr-xr-x 0/0 0 2026-11-01 00:00 usr/bin/
+-r-xr-xr-x 1001/0 9000000 2026-11-01 00:00 usr/bin/app
+-rwxr-xr-x 0/0 100000 2026-11-01 00:00 usr/bin/bash
+drwxr-xr-x 0/0 0 2026-11-01 00:00 usr/local/
+drwxr-xr-x 0/0 0 2026-11-01 00:00 usr/local/bin/
+-r-xr-xr-x 0/0 3000 2026-11-01 00:00 usr/local/bin/docker-entrypoint.sh
+-r-xr-xr-x 0/0 5000000 2026-11-01 00:00 app-helper

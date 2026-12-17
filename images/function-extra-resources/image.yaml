@@ -22,6 +22,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/function-extra-resources
   version: v0.4.1
   commit: 963fcb4d9a6fb9d8af39087dec7d05d9f7078b70 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/function-extra-resources:v{version}
   license: Apache-2.0
 # What kind of Crossplane package this is (scripts/check-package.sh,
 # scripts/xpkg-smoke.sh).

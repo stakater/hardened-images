@@ -817,5 +817,27 @@ while IFS= read -r consumer; do
     err 32 "consumers: '$consumer' is not a product's name here; use one of: $CONSUMERS (a new product needs a label in site/app.js too)"
 done < <(printf '%s' "$JSON" | jq -r '(.consumers // [])[]')
 
+# rule 35: upstream's published image, to compare ours with (story T.2,
+# SA-10157; scripts/check-parity.sh), at the pinned version, or a reason why
+# there is none. Every recorded difference names what differs (entrypoint,
+# cmd, user, or an absolute path) and why.
+up_image=$(get .upstream.image)
+if [ -n "$up_image" ]; then
+  [[ "$up_image" =~ ^[^@:[:space:]{}]+:[^@:/[:space:]{}]*\{version\}[^@:/[:space:]{}]*$ ]] ||
+    err 35 "upstream.image must be <repository>:<tag> with {version} in the tag and no digest, got '$up_image'"
+elif [ -z "$(get .upstream.noImage)" ]; then
+  err 35 "upstream.image must name upstream's published image of this version, or upstream.noImage say why there is none"
+fi
+while IFS= read -r rec; do
+  [ -n "$rec" ] || continue
+  d=$(printf '%s' "$rec" | jq -r '.difference // ""')
+  [[ "$d" =~ ^(entrypoint|cmd|user|/[^[:space:]]+)$ ]] ||
+    err 35 "parity: '$d' is not a difference check-parity.sh reports (entrypoint, cmd, user, or an absolute path)"
+  printf '%s' "$rec" | jq -e '(.reason // "") | test("\\S")' >/dev/null ||
+    err 35 "parity: the difference '$d' has no reason"
+done <<EOF2
+$(printf '%s' "$JSON" | jq -c '(.parity // [])[]')
+EOF2
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

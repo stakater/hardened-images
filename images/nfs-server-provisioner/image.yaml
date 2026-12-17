@@ -36,6 +36,8 @@ upstream:
   # renovate: datasource=git-refs depName=https://github.com/kubernetes-sigs/nfs-ganesha-server-and-external-provisioner
   version: v6.5-gb8617ca
   commit: b8617caced94edd2acc897e0acf98f6702f380a3
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  noImage: upstream's newest image, v4.0.8, is older than the pinned commit
   # The 6.5 (NFS-Ganesha's version, as in upstream's own image v4.0.8) is the
   # appVersion of this file at that commit (ADR-002 rev 20; fetch-source.sh
   # checks it). Releases before 2026-12-16 are named v0.0.0-20261106214149-....

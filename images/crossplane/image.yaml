@@ -17,6 +17,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane/crossplane
   version: v2.5.0
   commit: 90f0698999e9537bc59774f1d9ba541ce112ba55   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane/crossplane:v{version}
   license: Apache-2.0
 
 build:
@@ -63,3 +65,12 @@ deviations:
     bumps:
       - golang.org/x/net v0.62.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /bin/crossplane
+    reason: >-
+      Same binary at /usr/local/bin/crossplane, on PATH. Crossplane's chart
+      does not name the path. A pod spec that runs /bin/crossplane by path
+      fails on ours: not fixed yet; SA-10175 tracks it.

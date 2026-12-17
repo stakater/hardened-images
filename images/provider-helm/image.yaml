@@ -24,6 +24,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/provider-helm
   version: v1.5.0
   commit: 3b8e155b2ab0919c6e2210e242e3bc3c71534ce9   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/provider-helm:v{version}
   license: Apache-2.0
 
 # What kind of Crossplane package this is. The smoke test creates a Provider

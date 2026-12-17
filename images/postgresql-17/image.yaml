@@ -31,6 +31,8 @@ upstream:
   # renovate: datasource=github-tags depName=postgres/postgres
   version: "17.12"
   commit: 702b3dc86d35bcc08c8e23cffa3c4d9fe9d32c85
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/cloudnative-pg/postgresql:{version}-minimal-trixie
   # PostgreSQL tags a release REL_<major>_<minor> (fetch-source.sh checks
   # this tag; the version is what the server reports and what releases are
   # tagged by).

@@ -24,6 +24,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/function-go-templating
   version: v0.13.3
   commit: 451e2a21fafc5ae7de2031bc3050cc11e1e51f31   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/function-go-templating:v{version}
   license: Apache-2.0
 
 # What kind of Crossplane package this is (scripts/check-package.sh,

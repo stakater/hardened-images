@@ -115,6 +115,24 @@ install the chart pinned in `tools.env` with the image overridden to ours,
 under restricted pod security, then run `helm test`. Reference: Chainguard
 ("the accepted Helm chart"), helm/chart-testing `ct install`.
 
+**Step 3a. Parity with upstream's image (SA-10157).** 🔨 In progress, 2026-12-17.
+Why: openbao-helm starts the server with `/bin/sh -ec "...
+/usr/local/bin/docker-entrypoint.sh bao server -config=..."`, and our image
+had no such script (SA-10156). Our tests ran `bao server -dev` themselves, so
+nothing saw it. Step 3 (the chart itself) would have; this is the cheap check
+that runs on every build before it. `scripts/check-parity.sh`, run by
+`scripts/test-image.sh`, reads both images without running them and compares
+Entrypoint, Cmd, the user, and every path a chart may call that upstream's
+image has and ours lacks; its header says exactly which. Each difference is
+fixed, or recorded under `parity` with a reason; an unrecorded one fails the
+build, and so does a record of a difference that is gone. `image.yaml` names
+upstream's image with `{version}` in its tag, so a version bump moves it too
+(`upstream.image`, or `upstream.noImage` with a reason, rule 35). Such an edit
+alone does not publish the image again (`scripts/changed-images.sh`). The
+recorded differences that may break a pod spec are in SA-10175. Reference:
+⚠️ none found: Chainguard and Docker Hardened Images promise drop-in
+replacements but publish no such check.
+
 **Step 4. Scenario parity with Hummingbird.** For each image Hummingbird
 also ships (etcd, dex, kube-state-metrics, prometheus), list its scenarios
 next to ours in the image's test file header, and add the missing ones.

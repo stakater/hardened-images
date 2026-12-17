@@ -18,6 +18,8 @@ upstream:
   # renovate: datasource=github-tags depName=gardener/etcd-druid
   version: v0.39.2
   commit: c57142e905586656803270ff8e641cd6d3ab51d9 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: europe-docker.pkg.dev/gardener-project/releases/gardener/etcd-druid:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module
@@ -65,3 +67,12 @@ deviations:
     bumps:
       - golang.org/x/net v0.58.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /etcd-druid
+    reason: >-
+      Same binary at /usr/local/bin/etcd-druid, on PATH. etcd-druid's chart
+      (v0.39.2) passes only args. A pod spec that runs /etcd-druid by path
+      fails on ours: not fixed yet; SA-10175 tracks it.

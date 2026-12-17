@@ -25,6 +25,8 @@ upstream:
   # renovate: datasource=github-tags depName=pgbouncer/pgbouncer
   version: "1.26.2"
   commit: b346c7d623d50fd0e681ef4b9fded0da249a2d78
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/cloudnative-pg/pgbouncer:{version}
   # PgBouncer tags a release pgbouncer_<major>_<minor>_<patch>.
   tag: pgbouncer_1_26_2
   license: ISC
