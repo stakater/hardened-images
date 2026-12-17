@@ -292,6 +292,7 @@ images:
       "sha256:0ca5f46c25bcb707ea660921bc8df8708af2dc9d8e25e8ce44675265869c8c4f": ["v0.23.1-4"]
       "sha256:53ba3c62dc0c92ee774a7d315c0f45bfcdac942ec317dac70eb7749d92d160c9": ["v0.23.1-6"]
       "sha256:84307f926a01d7dd1267f00f4acdc559efe44d7d9c710ea4e948caf3a5c76e2d": ["v0.23.1-7"]
+      "sha256:63d7a334c595ea68b8f78cadc74f4195581fb580b31e46ad30c4d5a2d41c5853": ["v0.23.1-8"]
   - name: vector
     purpose: "Vector, the observability data pipeline, rebuilt from source on Red Hat UBI"
     source: factory
