@@ -456,6 +456,7 @@ images:
       "sha256:4097fe51ec1ff9d6809417bb46797b08ac319fc1e0b2086c2e94d213e630b7a8": ["v1.4.1-7"]
       "sha256:5ed4f2ddde848dc0a0885ec9e1e79f4be0bcae186aaf1abc97661f836e7e6543": ["v1.4.1-8"]
       "sha256:64fe604728503d886790be7f1ffc5f7fe982726ae0844e7d91be17322b093d7a": ["v1.4.1-9"]
+      "sha256:355cdc53521e0f36bbf9b222d118e0f359d24dab40c36a3d493bef85c5d4d7e2": ["v1.4.1-10"]
   - name: provider-vault
     purpose: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
     source: factory
