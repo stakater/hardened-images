@@ -129,6 +129,15 @@ COPY --from=build /src/LICENSE /licenses/mozilla.txt
 # Same path as upstream's images.
 COPY --from=build --chown=1001:0 --chmod=0555 /out/bao /usr/bin/bao
 
+# Upstream's entrypoint script, at the path upstream's images have it:
+# openbao-helm starts the server with
+#   /bin/sh -ec "... /usr/local/bin/docker-entrypoint.sh bao server -config=..."
+# (SA-10156). From the pinned source, not downloaded: the one upstream's UBI
+# image (openbao-ubi) ships under that name. The Alpine one starts with
+# #!/usr/bin/dumb-init, which UBI does not have. With SKIP_CHOWN set, as the
+# chart sets it, it changes no owner and runs bao as the pod's user.
+COPY --from=build --chmod=0555 /src/.release/docker/ubi-docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
 # The API, and the web UI at /ui/, on 8200.
 EXPOSE 8200
 

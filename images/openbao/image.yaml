@@ -69,9 +69,15 @@ deviations:
 #     (2026-04-30). The Node image is a build stage only, nothing of it is
 #     shipped, but it gets no fixes (SA-9948).
 #   - Modelled on upstream's "distroless" variant: the binary at /usr/bin/bao
-#     as the entrypoint, no entrypoint script, no extra packages. Upstream's
-#     UBI variant installs packages and wraps bao in a script; ours cannot
-#     install packages (the build has no network) and does not need them.
+#     as the entrypoint, no extra packages. Upstream's script is shipped too,
+#     at /usr/local/bin/docker-entrypoint.sh, because openbao-helm starts the
+#     server with it (SA-10156); it is not our entrypoint. It is the one of
+#     upstream's UBI variant, and for a pod that sets SKIP_CHOWN, as the chart
+#     does: root, and BAO_REDIRECT_INTERFACE or BAO_CLUSTER_INTERFACE, need
+#     su and ip, which this image does not have.
+#   - No pidof either, which openbao-helm's preStop hook calls: the hook
+#     fails with a warning event (FailedPreStopHook) and the kubelet's own
+#     SIGTERM then stops bao cleanly (functional/test.bats checks it).
 #   - The commit date is not compiled in, so the same source gives the same
 #     binary. Version and commit are.
 test:
