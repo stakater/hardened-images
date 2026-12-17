@@ -234,6 +234,7 @@ images:
       "sha256:dd1c3119f79f28fdba9de1364fe73bd2cf9ca5491d215fbc7b884ef54a477b6b": ["v2.20.0-8"]
       "sha256:bf6b680a095d99a32b38f6811c2461afdf69758a449a9f12f71aba4091260e0f": ["v2.20.0-10"]
       "sha256:02321d25e30f2f8bbdafb8b1f21156b32593611b631962bfb49d62175bbffcbb": ["v2.20.0-11"]
+      "sha256:5042f6e997115e3ea627a0bf62f2ecddf5c6925d752e12d328f95febe4264d61": ["v2.20.0-12"]
   - name: prometheus
     purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
     source: factory
