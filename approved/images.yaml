@@ -271,6 +271,7 @@ images:
       "sha256:1921d468703b37655db3f0eb97eb9908cd282922e7e09cdea63e34e107247e94": ["v0.95.2-4"]
       "sha256:b85649ebf8afd6558002419b4f6e1b7f284fdf12fd13f000a94e3e940cf3dd07": ["v0.95.2-6"]
       "sha256:93fa478db364832edb4cd5333f8ce920f034c09cda4fc6c84701d7804a3fd0c9": ["v0.95.2-7"]
+      "sha256:eb33ea6acc060e310854450f4533a71dcc7a3119b1e2a3625d101f97ab5e79f4": ["v0.95.2-8"]
   - name: group-sync-operator
     purpose: "group-sync-operator rebuilt from source on Red Hat UBI"
     source: factory
