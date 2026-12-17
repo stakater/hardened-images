@@ -106,8 +106,8 @@ test:
 # Smoke test: smoke/deploy.sh (PostgreSQL, then Keycloak in production mode).
 
 redhat:
-  # Partner Connect container component (fill after creating the component)
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  # Partner Connect container component, the owner's (ID given 2026-12-16).
+  componentId: "6b15dd64e26eddf1c61ade0b"
 
 staging:
   visibility: public   # owner, 2026-12-13: SCO on vanilla Kubernetes pulls it
