@@ -634,6 +634,7 @@ images:
       "sha256:569ff1507de5ab196513a7a93d7a55a6c3a23a92c5912ea04a987622ca3f9914": ["v6.5-gb8617ca-1"]
       "sha256:a39556d536b9d1e279a4d78dd9fc8b43055007f646e29e0762157df9bdcbdb8d": ["v6.5-gb8617ca-2"]
       "sha256:57d1e82fdcaa0d35b477476bb475ccd2f3a9cd1d10c910c3db45774805d753b6": ["v6.5-gb8617ca-3"]
+      "sha256:02585c4368e5d114866fb9d81a470b60d6934703b3a03fb4c8bec78c101baafe": ["v6.5-gb8617ca-4"]
   - name: seaweedfs
     purpose: "SeaweedFS object store with an S3-compatible API, rebuilt from source on Red Hat UBI"
     source: factory
