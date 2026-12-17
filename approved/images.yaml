@@ -647,6 +647,7 @@ images:
     repository: ghcr.io/stakater/ubi/keycloak
     dmap:
       "sha256:ba6fa9c9cfb719c7744de5fd4dc9a346d5b81dfa2e4951db66e815f0b392861c": ["26.6.9-redhat2-1"]
+      "sha256:6e27f5bbf81e7a369d776cbc04c63f779f38c93b227983562d312e93de00919d": ["26.6.9-redhat2-2"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
