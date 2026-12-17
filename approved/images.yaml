@@ -124,6 +124,7 @@ images:
       "sha256:e0ab67e2c93ddb5449ad579d147834e45ea2b9953fd29a7c057b19c041f771da": ["v0.45.3-10"]
       "sha256:918415727dfa2ccfc54c453301c006cd757b00c65af2cd69a184675c20af2d7d": ["v0.45.3-12"]
       "sha256:34a765367c9b7c03fba3d154d2969cd07bc46ee90adddcd6d9b8cf325aa43c3a": ["v0.45.3-13"]
+      "sha256:ce49755e9916e5f95a7a7e78acdb0a4e0e4593d6f68b455868998e4a7526d811": ["v0.45.3-14"]
   - name: cloudnative-pg
     purpose: PostgreSQL operator that runs SCO's databases. Also the init container of every PostgreSQL pod it starts.
     source: factory
