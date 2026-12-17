@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797498362,
+  "image": "etcd-backup-restore",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/etcd-backup-restore@sha256:ce49755e9916e5f95a7a7e78acdb0a4e0e4593d6f68b455868998e4a7526d811",
+  "tag": "v0.45.3-14",
+  "commit": "d24e8ab495a0f8149fcbdbe97ffa4813fcb06615",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50004604963"
+}
