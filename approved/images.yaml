@@ -483,6 +483,7 @@ images:
       "sha256:f2e913d3bd268d1f065798aff809ab2047896e02749bfc11f5ad6967d62f8eca": ["v0.11.3-2"]
       "sha256:9744313f0cb6da2f2b060c5142d7629b4eb1080e352b243db388ebd137c33bd8": ["v0.11.3-3"]
       "sha256:7cdd9040666c3f4cc290407c5ed5af76f2f1da3a32b7346b28af6c6d27762afa": ["v0.11.3-4"]
+      "sha256:8237f042bdd785775ec9668355d3935680fc403810e214b5283a744986f6f768": ["v0.11.3-5"]
   - name: cert-manager-acmesolver
     purpose: "cert-manager ACME HTTP-01 solver rebuilt from source on Red Hat UBI"
     source: factory
