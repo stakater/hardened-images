@@ -347,6 +347,7 @@ images:
       "sha256:a0126efa742ca2d25f4f269438abb414e2c47f777e74f994f628a7288002dfca": ["v1.21.3-5"]
       "sha256:370f515db624d3e6861eb631ab3fe5842fdf5c91d4eaa2695692f8dea13e5629": ["v1.21.3-6"]
       "sha256:b0bec8bd9c8cadc9c9a7ea769a7168efb21d8db24fd6b3ca2621f74dcf8ca425": ["v1.21.3-7"]
+      "sha256:2545ef9989ce6a141bc796bda59ae79bb12ad43211a91dfc585ad572f183efe1": ["v1.21.3-8"]
   - name: cert-manager-webhook
     purpose: "cert-manager webhook rebuilt from source on Red Hat UBI"
     source: factory
