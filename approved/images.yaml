@@ -47,6 +47,7 @@ images:
     repository: ghcr.io/stakater/ubi/pgbouncer
     dmap:
       "sha256:0e146adb878f5dcce45aa8ab6793df799a479935918925e7fce0f8ac3bfd84f7": ["1.26.2-1"]
+      "sha256:5ccd22438947e980f6d348cf674e857b3588a18c6a26120f9a708648cae516b5": ["1.26.2-2"]
   - name: ubi-micro
     purpose: Base for small init containers and jobs that only copy or write files, in place of alpine and busybox (SA-9805).
     source: redhat
