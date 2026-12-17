@@ -450,6 +450,7 @@ images:
       "sha256:0487754883826bde808e86bf9230cf1e1e7222f9a0a27ebcb09420609c013735": ["v0.9.0-1"]
       "sha256:eeea8f49709024de4bc8fbbe5f11c415e169e0aa3656af2ccb4b3323d609ddc4": ["v0.9.0-3"]
       "sha256:7d059c663f8ab010db2466acfef4fea68339cddbb1bf7cc4246ee01c51997c89": ["v0.9.0-4"]
+      "sha256:db95df5f8ddbe289e7d478aba9ddd692ae7695423236bab51474e02aa47059e3": ["v0.9.0-5"]
   - name: valkey
     purpose: "Red Hat's Valkey with the JSON and search modules, built from source and loaded by default"
     source: factory
