@@ -336,6 +336,7 @@ images:
       "sha256:418acabcafe6898598bf41c4089ee1d8748ebc7514611e14bdfd67ebd7123f33": ["v1.21.3-5"]
       "sha256:3584489e25906b8e2f8b5f82b3fa0eaa8c994b23a37e6bffdae56fb35f25039f": ["v1.21.3-6"]
       "sha256:7ea6e075d3849ed9f69a2746a48ad44f848b2fb13269f3e7b0217ceb89944234": ["v1.21.3-7"]
+      "sha256:84f716e63998645ac8337a623fc92e4e0efb999df7892c221944e2c604373d11": ["v1.21.3-8"]
   - name: cert-manager-controller
     purpose: "cert-manager controller rebuilt from source on Red Hat UBI"
     source: factory
