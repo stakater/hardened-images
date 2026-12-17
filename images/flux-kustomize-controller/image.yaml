@@ -62,7 +62,7 @@ test:
 # a Git and chart server in the namespace. functional/test.bats then proves
 # the controller's job. stacks/flux runs our four images together.
 redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+  componentId: "6b20447b0825955687ddd010"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-13: a rebuild of Apache-2.0 software on UBI.
 staging:
