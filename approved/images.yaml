@@ -585,6 +585,12 @@ images:
     repository: ghcr.io/stakater/ubi/seaweedfs
     dmap:
       "sha256:92d13c6545cd9712608112fcb8c6e9711c3d172998a631979777d0dd8d368eed": ["4.57-2"]
+  - name: keycloak
+    purpose: "Keycloak identity and access management, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/keycloak
+    dmap:
+      "sha256:ba6fa9c9cfb719c7744de5fd4dc9a346d5b81dfa2e4951db66e815f0b392861c": ["26.6.9-redhat2-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
