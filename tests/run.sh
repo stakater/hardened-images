@@ -5103,6 +5103,14 @@ site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/s
 sdq() { jq -e "$1" "$SD/out/catalog.json" >/dev/null; } # sdq <jq filter that must be true>
 expect_pass "site-data: writes catalog.json" site_data "$SD/out"
 expect_pass "site-data: lists every image declared public" sdq '[.images[].name] | sort == ["listed","pub"]'
+# Several images at once (SA-10397): the result is the same, in the same order,
+# as one at a time, but for the times it was generated.
+site_workers() { # <workers> <out>
+  SITE_WORKERS=$1 site_data "$2" && (cd "$2" && find . -type f -name '*.json' | LC_ALL=C sort | while IFS= read -r f; do echo "$f"; jq -S 'del(.generated)' "$f"; done) >"$2.all"
+}
+site_same() { site_workers 1 "$SD/out-w1" && site_workers 5 "$SD/out-w5" && [ -s "$SD/out-w1.all" ] && cmp "$SD/out-w1.all" "$SD/out-w5.all"; }
+expect_pass "site-data: several images at a time give what one at a time gives" site_same
+expect_fail "site-data: a number of workers that is not one fails" "SITE_WORKERS" env SITE_WORKERS=0 SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-w0"
 expect_pass "site-data: an image not declared public is absent" sdq '[.images[].name] | index("priv") == null'
 expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
