@@ -37,7 +37,7 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # tests/run.sh checks that nothing the image and stack jobs run calls one, but
 # for check-image.sh (the build runs it first; make verify runs it for every
 # image) and this script (it only chooses; tests/run.sh tests the choice).
-STATIC_SCRIPTS='approved-add|approved-pr|auto-fix|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-secret-reads|check-tool|daily-report|e2e|fix-go-deps|fix-targets|history-push|maven-lockfile|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+STATIC_SCRIPTS='approved-add|approved-pr|auto-fix|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-secret-reads|check-tool|daily-report|e2e|fix-go-deps|fix-targets|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 
 json() { jq -R 'select(. != "")' | jq -cs .; }

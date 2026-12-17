@@ -1,7 +1,5 @@
 # Builds the factory's patched pipeline tools (ADR-003 decision 12):
-# tools/hermeto (until upstream releases its fix, issue #221) and
-# tools/maven-lockfile (story L.3, until upstream resolves packaging-less
-# BOMs as pom).
+# tools/hermeto, until upstream releases its fix (issue #221).
 #
 # Pull request: build each tool only. The build applies the patches and runs
 # the tool's self-test offline, so a patch that no longer applies, or no
@@ -31,7 +29,7 @@ on:
         description: The tool to publish (its directory under tools/)
         required: true
         type: choice
-        options: [hermeto, maven-lockfile]
+        options: [hermeto]
 
 permissions:
   contents: read
@@ -51,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [hermeto, maven-lockfile]
+        tool: [hermeto]
     env:
       TOOL_DIR: tools/${{ matrix.tool }}
       LOCAL_REF: localhost/stakater/tools/${{ matrix.tool }}:build
@@ -73,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [hermeto, maven-lockfile]
+        tool: [hermeto]
     # Two publishes of one tool must not race for the same tag.
     concurrency:
       group: tools-${{ matrix.tool }}
@@ -87,12 +85,10 @@ jobs:
       TOOL_DIR: tools/${{ matrix.tool }}
       LOCAL_REF: localhost/stakater/tools/${{ matrix.tool }}:build
       REPO: ghcr.io/stakater/tools/${{ matrix.tool }}
-      # The package's declared visibility. Public: the owner's decisions of
-      # 2026-12-04 for Hermeto (docs/setup.md §1b) and 2026-12-14 for
-      # maven-lockfile (story L.3). Pull-request builds and a local
-      # `make image` pull tools without a login. Hermeto is GPL-3.0 and
-      # maven-lockfile MIT; their source is upstream's, and our patches are
-      # in tools/<tool>/patches/.
+      # The package's declared visibility. Public: the owner's decision of
+      # 2026-12-04 for Hermeto (docs/setup.md §1b). Pull-request builds and a
+      # local `make image` pull tools without a login. Hermeto is GPL-3.0; its
+      # source is upstream's, and our patches are in tools/<tool>/patches/.
       VISIBILITY: public
       BEFORE: ${{ github.event.before }}
       DISPATCHED: ${{ inputs.tool }}
