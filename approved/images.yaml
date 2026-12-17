@@ -260,6 +260,7 @@ images:
       "sha256:83b3d6b5bc53aa458a9d07b97d41de53623087c5e1fe7ac237299490f2343e2e": ["v1.121.5-12"]
       "sha256:9672344151c547ceca0f12cad125f0f7a1ef5c76cae3f7fd6efa311eed3e85f2": ["v1.121.5-14"]
       "sha256:8d96a8d8e54e5aac62dd9c4f7f6da21024ea3414c85cd667e97d35f07f0ad53c": ["v1.121.5-15"]
+      "sha256:39ff38266661c485d7f5cf3264b6e61e9bd2235bf2db44c6fdfa0388beca32e3": ["v1.121.5-16"]
   - name: prometheus-config-reloader
     purpose: "prometheus-config-reloader rebuilt from source on Red Hat UBI"
     source: factory
