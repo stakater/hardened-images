@@ -473,6 +473,7 @@ images:
       "sha256:8f5b9e1c4d66f3bdfbbc61df85c03f5ac7e1265c08e21558465a4f512aaaa475": ["v0.13.3-1"]
       "sha256:cd1a41732040c9cbb310c96692b41f19ab1faf2aff72607b14dc49dbaae8ee0c": ["v0.13.3-2"]
       "sha256:3e690ad4a466f1d7451bd41d6418938fc11cb552fc0764eacdb633f780099a61": ["v0.13.3-3"]
+      "sha256:e3d4ca045e15d273ffbebae2c049e85ac414f14491aa66489a84c5c23d282091": ["v0.13.3-4"]
   - name: function-patch-and-transform
     purpose: "Crossplane function-patch-and-transform rebuilt from source on Red Hat UBI"
     source: factory
