@@ -97,6 +97,7 @@ console.log(rows.sort().join("\n"));
 for (const [t, names] of texts) console.log(`\n${line}\nFrom: ${[...names].sort().join(", ")}\n${line}\n${t}`);
 console.error(`ui-notices: ${rows.length} packages, ${texts.size} licence texts`);
 EOF
+
 RUN pnpm licenses list --prod --json --filter ./apps/admin-ui --filter ./apps/account-ui --filter ./themes-vendor >/tmp/licences.json && \
     mkdir -p /out && node /tmp/ui-notices.mjs </tmp/licences.json >/out/THIRD-PARTY-NOTICES-UI.txt
 
@@ -238,6 +239,7 @@ for t, jars in sorted(texts.items(), key=lambda x: min(x[1])):
     print(f"\n{line}\nFrom: {', '.join(sorted(jars))}\n{line}\n{t}")
 print(f"notices: {len(rows)} libraries, {len(texts)} licence and notice texts", file=sys.stderr)
 EOF
+
 RUN python3 /tmp/notices.py /tmp/keycloak /tmp/hermeto-output/deps/maven /src/LICENSE.txt >/tmp/THIRD-PARTY-NOTICES-JAVA.txt
 
 ########## runtime stage (certified) ##########
