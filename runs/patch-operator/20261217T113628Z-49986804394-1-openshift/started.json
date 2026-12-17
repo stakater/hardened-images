@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797507388,
+  "image": "patch-operator",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/patch-operator@sha256:626114abec965f809df176cf9e97621724cf15d6abba0e2f7df90f6d6cc9370e",
+  "tag": "v0.1.11-3",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}

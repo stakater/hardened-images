@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797486945,
+  "image": "kube-state-metrics",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kube-state-metrics@sha256:02321d25e30f2f8bbdafb8b1f21156b32593611b631962bfb49d62175bbffcbb",
+  "tag": "v2.20.0-11",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797486612,
+  "image": "cert-manager-cainjector",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/cert-manager-cainjector@sha256:7ea6e075d3849ed9f69a2746a48ad44f848b2fb13269f3e7b0217ceb89944234",
+  "tag": "v1.21.3-7",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}

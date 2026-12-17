@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797489443,
+  "image": "flux-kustomize-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/flux-kustomize-controller@sha256:6b0f59a24d76f20aa93607d94d93d4eaa721cdcb2b0d43e051cd25b1aeb504d0",
+  "tag": "v1.10.3-2",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}

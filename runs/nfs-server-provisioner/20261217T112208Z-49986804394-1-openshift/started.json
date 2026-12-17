@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797506528,
+  "image": "nfs-server-provisioner",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/nfs-server-provisioner@sha256:57d1e82fdcaa0d35b477476bb475ccd2f3a9cd1d10c910c3db45774805d753b6",
+  "tag": "v6.5-gb8617ca-3",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}

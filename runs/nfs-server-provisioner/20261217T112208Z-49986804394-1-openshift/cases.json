@@ -1,0 +1,38 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1292 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-nfs-server-provisioner-1797506566 admits the image's declared security profile; its pods are checked against it below"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the NFS server is up: rpcbind, nfs, mountd, statd and the lock manager are registered, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image runs under its declared security profile (root, CHOWN, DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, NET_BIND_SERVICE, SETGID, SETPCAP, SETUID): every other capability dropped, no privilege escalation, read-only root filesystem, nothing of the node; no other container has any of it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: admitted under another SCC than restricted-v2 (or, for the image, smoke-nfs-server-provisioner-1797506566): nfs-provisioner under privileged"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

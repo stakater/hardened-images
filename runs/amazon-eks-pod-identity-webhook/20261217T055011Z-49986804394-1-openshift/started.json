@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797486611,
+  "image": "amazon-eks-pod-identity-webhook",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/amazon-eks-pod-identity-webhook@sha256:bde6a33e979696dad29cf6a46e216833e21facc50b009374d28e5fb07a18251a",
+  "tag": "v0.6.20-2",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}

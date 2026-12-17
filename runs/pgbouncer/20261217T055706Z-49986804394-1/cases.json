@@ -1,0 +1,58 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-pgbouncer-1797487082 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: PgBouncer is up in front of PostgreSQL and answers a query (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a query through PgBouncer is answered by the server behind it, as the client's user"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: twenty clients at once share PgBouncer's two server connections; control: without it they get twenty"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a wrong password is refused, and so is a database PgBouncer was not given"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the admin console shows the app's pool to an admin; control: the app's user is refused"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: PgBouncer found the server by its Service's name, with c-ares"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

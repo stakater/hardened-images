@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797486611,
+  "image": "etcd-druid",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/etcd-druid@sha256:2cd66c70ac07f325654c8710129846c9c450e244a13bf1de4429250505036b9c",
+  "tag": "v0.39.2-13",
+  "commit": "33c16516626669f318375d3f64c37e8baa4685ff",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/49986804394"
+}
