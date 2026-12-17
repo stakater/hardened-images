@@ -1,14 +1,13 @@
-# Manual: writes an image's Maven lockfiles (scripts/maven-lockfile.sh, story
-# L.3) and pushes them, as one OCI image, to ghcr.io/stakater/lockfiles/<image>
+# Manual: records an image's Maven lockfile (scripts/maven-lockfile.sh, story
+# L.3): one build with the network, every file it downloads. Pushes it, as one OCI image, to ghcr.io/stakater/lockfiles/<image>
 # with a tag never used before (<upstream version>-<run id>). The summary
 # names its digest; a person pins that in images/<image>/image.yaml
 # (build.maven.lockfiles), and scripts/prefetch.sh fetches exactly that. The
-# lockfiles and summary are also uploaded as the run's artifact
+# lockfile and summary are also uploaded as the run's artifact
 # "maven-lockfile". Nothing here writes to the git repository.
 #
-# Why a workflow: one generation downloads about 2 GB from Red Hat's Maven
-# repository and Maven Central, and Central throttled a laptop for 24 hours
-# after two runs (2026-12-07, docs/planning/l3-keycloak.md). It runs from the
+# Why a workflow: the recording must be made on linux/amd64, what the image is
+# built on, because a build picks native files by platform. It runs from the
 # ref it is dispatched on, so a feature branch's image can be generated:
 #   gh workflow run maven-lockfile.yaml --ref <branch> -f image=<name>
 name: maven-lockfile
@@ -38,9 +37,9 @@ jobs:
       # To push the lockfile image to ghcr.io/stakater/lockfiles/<image>, and
       # nothing else: it is the only package this job writes.
       packages: write
-    # The 2026-12-07 local generation took 1 h 33 min; leave room for a slower
-    # runner and -Dreduced=false.
-    timeout-minutes: 300
+    # One build with the network took 7 minutes on a laptop; leave room for a slow
+    # runner and repository.
+    timeout-minutes: 60
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -71,7 +70,7 @@ jobs:
             { echo '```'; cat "$RUNNER_TEMP/maven-lockfile/summary.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
-      # Also on failure: lockfiles with an empty URL are the evidence to read.
+      # Also on failure, when there is something to read.
       - name: Upload
         if: ${{ !cancelled() }}
         uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0

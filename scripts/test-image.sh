@@ -157,7 +157,10 @@ start "starts as an arbitrary UID in group 0, as on OpenShift" --user 1234567:0
 # The binary reports the pinned upstream version (ADR-010 layer 4; copied from
 # Hummingbird's "versions" test). A build that compiled no version in, or the
 # wrong one, shows here.
-want=$(get .upstream.version)
+# test.version.expect: what the binary reports when the tag has a suffix it
+# does not (check-image rule 22: the tag must start with it).
+want=$(get .test.version.expect)
+[ -n "$want" ] || want=$(get .upstream.version)
 want=${want#v}
 vargs=()
 while IFS= read -r arg; do [ -n "$arg" ] && vargs+=("$arg"); done < <(printf '%s' "$JSON" | jq -r '(.test.version.command // [])[]')

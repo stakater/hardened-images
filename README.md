@@ -89,6 +89,7 @@ Images:
 | `prometheus-config-reloader` | prometheus-operator/prometheus-operator (`cmd/prometheus-config-reloader`, the reload sidecar of MTO's Prometheus). Tested next to our own `prometheus` | ⚠️ Not yet seen: first build is the pull request that adds it | `ghcr.io/stakater/ubi/prometheus-config-reloader`, public by declaration; nothing published yet | No component yet |
 | `opencost` | opencost/opencost | Yes | `ghcr.io/stakater/ubi/opencost`, public by declaration | Submitted 2026-11-27: `v1.121.5-6` is on Red Hat's registry, signed, certification in progress. Not published until export approval; then `registry.connect.redhat.com/stakater/opencost` |
 | `dex` | dexidp/dex | Yes | `ghcr.io/stakater/ubi/dex`, public by declaration | No component yet |
+| `keycloak` | keycloak/keycloak 26.6.9-redhat2 (Apache-2.0): the source of Red Hat's 26.6 stream, with dependencies aligned to Red Hat's builds (story L.3, SA-10081). Tested against PostgreSQL: realm, client and user, tokens, refused passwords, a restart, the admin console | Yes | `ghcr.io/stakater/ubi/keycloak`, public by declaration (owner, 2026-12-13); nothing published yet | No component ID set yet |
 | `kube-state-metrics` | kubernetes/kube-state-metrics | Yes | `ghcr.io/stakater/ubi/kube-state-metrics`, public by declaration | No component yet |
 | `prometheus` | prometheus/prometheus (server with its web UI built from source, and promtool) | Yes, on its pull request (2026-11-28); not merged | `ghcr.io/stakater/ubi/prometheus`, public by declaration; nothing published yet | No component yet |
 | `crossplane` | crossplane/crossplane (the core and its RBAC manager, not a provider) | Yes | `ghcr.io/stakater/ubi/crossplane`, public by declaration | No component yet |
@@ -449,14 +450,13 @@ If `RH_PYXIS_TOKEN` is missing, or a setup A component has no registry key, the 
 To republish one image after a pipeline change, run the `publish` workflow by hand with the image name.
 
 ### Setup and secrets
-Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**, plus one GitHub environment per Red Hat-hosted component. No repository secret is named per image:
+Pushing to GHCR needs no secrets. Red Hat needs **one repository secret**. No repository secret is named per image:
 
 | Secret | Needed for | What |
 |---|---|---|
-| `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results and reads how a component is distributed |
-| `RH_REGISTRY_KEY`, in environment `rh-<image>` | Only components Red Hat hosts (setup A) | That component's registry key; the environment is limited to `main` (ADR-002 rev 15) |
+| `RH_PYXIS_TOKEN` | Every component | Partner Connect API key. Submits certification results, reads how a component is distributed, and gives the component's registry login |
 
-New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry key but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
+New components are created Red Hat-hosted, which is the route that has been seen to deliver. The other route, where Red Hat lists an image that stays on GHCR, needs no registry login but is not proven: see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
 **[docs/setup.md](docs/setup.md) is the step-by-step guide**: where each value comes from, where it goes in GitHub, the order to do things in, and what to check after the first publish. In short: add `RH_PYXIS_TOKEN` once; then per image, create the component and merge the PR that sets its ID. Only a Red Hat-hosted component also needs an entry in `RH_REGISTRY_KEYS`. That merge is the publish.
 
@@ -468,7 +468,7 @@ make verify                  # checks on the repo: lint, image.yaml rules, scrip
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
 scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
-scripts/maven-lockfile.sh images/<name> <out>  # write a Maven image's lockfiles, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
+scripts/maven-lockfile.sh images/<name> <out>  # record a Maven image's lockfile from one build, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)
 make test-smoke              # prove the smoke test rejects broken images

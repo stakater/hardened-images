@@ -12,7 +12,8 @@
 #    submodule of an earlier one (or of ".", the main source): it must be
 #    pinned at the commit that parent records for its path (story L.2).
 # 4. Applies images/<name>/patches/*.patch, which may touch dependency
-#    manifests and lockfiles only.
+#    manifests and lockfiles only; in a pom.xml, only what ADR-003 decision
+#    16 allows (pom_check).
 # 5. Removes upstream's vendor/ directory when image.yaml sets
 #    build.dropVendor (ADR-003 §7).
 # .git is left in place: Hermeto refuses a source directory that is not a git
@@ -211,8 +212,125 @@ EOF2
 allowed() {
   case "$(basename "$1")" in
     go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json | Cargo.lock) return 0 ;;
+    lockfile.json) return 0 ;; # maven-lockfile's file: a Maven lockfile of our own (story L.3)
+    artifacts.lock.yaml) return 0 ;; # Hermeto's generic lock: only downloads image.yaml lists (rule 33)
+    pom.xml) return 0 ;;       # what may change in it is checked by pom_check
     *) return 1 ;;
   esac
+}
+
+# A pom.xml change (ADR-003 decision 18) is one of three things, and nothing
+# else: a <version> value or *.version property changed (SA-10100); the
+# Quarkus platform BOM import moved from io.quarkus.platform to Red Hat's
+# com.redhat.quarkus.platform; a managed dependency (groupId, artifactId,
+# literal version, type) added. The last two only in the root pom.xml, only
+# for a kind: alignment deviation, and only as Red Hat's published POM
+# (alignedTo) has them: the same managed dependency, and the same
+# quarkus.version. scripts/maven-align.sh writes such a patch.
+RH_MAVEN_REPO=${RH_MAVEN_REPO:-https://maven.repository.redhat.com/ga}
+POM_CHECK_AWK=$(
+  cat <<'AWK'
+# usage: awk -v FILE=<path> -f pomdiff.awk <before pom.xml> <after pom.xml>
+# Prints BAD, SWAP, ADD <file> <g:a:v>, QV <quarkus.version> lines.
+function tagof(l, t) { t = l; sub(/^[ \t]*</, "", t); sub(/>.*$/, "", t); return t }
+function closeof(l, t) { t = l; sub(/^[^<]*<[^>]*>[^<]*<\//, "", t); sub(/>.*$/, "", t); return t }
+function valof(l) { sub(/^[^>]*>/, "", l); sub(/<.*$/, "", l); return l }
+function blank(l) { sub(/>[^<]*</, "><", l); return l }
+function simple(l) { return l ~ /^[ \t]*<[A-Za-z0-9_.-]+>[^<]*<\/[A-Za-z0-9_.-]+>[ \t]*(<!--.*-->)?[ \t]*$/ && tagof(l) == closeof(l) }
+function isver(l, t) { t = tagof(l); return simple(l) && (t == "version" || t ~ /\.version$/) }
+function bad(m) { print "BAD " FILE ": " m; nbad++ }
+FNR == 1 { f++; dm = 0; inb = 0 }
+/<dependencyManagement>/ { dm = 1 }
+/<\/dependencyManagement>/ { dm = 0 }
+f == 1 {
+  nb++; B[nb] = $0
+  if (dm && /<dependency>/) { g = a = "" }
+  if (dm && simple($0) && tagof($0) == "groupId" && g == "") g = valof($0)
+  if (dm && simple($0) && tagof($0) == "artifactId" && a == "") a = valof($0)
+  if (dm && /<\/dependency>/) managed[g ":" a] = 1
+  next
+}
+# The patched file: a managed dependency that is new is held apart, the
+# rest is kept to compare line by line.
+dm && /^[ \t]*<dependency>[ \t]*$/ { inb = 1; nbl = 0; bl[++nbl] = $0; g = a = v = ""; shape = 1; next }
+inb {
+  bl[++nbl] = $0
+  if (/^[ \t]*<\/dependency>[ \t]*$/) {
+    inb = 0
+    # The Quarkus BOM moved to Red Hat's groupId is the same entry, compared below.
+    if (!((g ":" a) in managed) && !(g ":" a == "com.redhat.quarkus.platform:quarkus-bom" && ("io.quarkus.platform:quarkus-bom" in managed))) {
+      if (!shape || g == "" || a == "" || v == "" || v ~ /\$/) bad("added managed dependency " g ":" a " is not groupId, artifactId, a literal version and a type")
+      else print "ADD " FILE " " g ":" a ":" v
+      next
+    }
+    for (i = 1; i <= nbl; i++) K[++nk] = bl[i]
+    next
+  }
+  if (simple($0) && tagof($0) == "groupId" && g == "") g = valof($0)
+  else if (simple($0) && tagof($0) == "artifactId" && a == "") a = valof($0)
+  else if (simple($0) && tagof($0) == "version" && v == "") v = valof($0)
+  else if (!(simple($0) && tagof($0) == "type")) shape = 0
+  next
+}
+{ K[++nk] = $0 }
+END {
+  if (inb) for (i = 1; i <= nbl; i++) K[++nk] = bl[i]
+  if (nk != nb) { bad("lines added or removed other than whole managed dependencies (not a managed dependency)"); exit }
+  for (i = 1; i <= nb; i++) {
+    if (B[i] == K[i]) continue
+    if (isver(B[i]) && isver(K[i]) && blank(B[i]) == blank(K[i])) { if (tagof(K[i]) == "quarkus.version") print "QV " valof(K[i]); continue }
+    if (simple(B[i]) && simple(K[i]) && blank(B[i]) == blank(K[i]) && tagof(B[i]) == "groupId" && valof(B[i]) == "io.quarkus.platform" && valof(K[i]) == "com.redhat.quarkus.platform" && K[i + 1] ~ /<artifactId>quarkus-bom<\/artifactId>/) { print "SWAP " FILE; continue }
+    bad("not a version-only change: " B[i] " -> " K[i])
+  }
+}
+AWK
+)
+# The managed dependencies of a POM, as groupId:artifactId:version.
+# shellcheck disable=SC2016 # an awk program: $0 is awk's
+MANAGED_AWK='
+/<dependencyManagement>/ { dm = 1 } /<\/dependencyManagement>/ { dm = 0 }
+dm && /<dependency>/ { g = a = v = "" }
+dm && /<groupId>/ { g = $0; gsub(/.*<groupId>|<\/groupId>.*/, "", g) }
+dm && /<artifactId>/ { a = $0; gsub(/.*<artifactId>|<\/artifactId>.*/, "", a) }
+dm && /<version>/ { v = $0; gsub(/.*<version>|<\/version>.*/, "", v) }
+dm && /<\/dependency>/ { print g ":" a ":" v }'
+# pom_check <patch> <dir of the files before it>: run after the patch applied.
+pom_check() {
+  local patch=$1 before=$2 out="" f bad rel dev aligned g a v rhpom managed gav qv rhqv
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -f "$before/$f" ] || { out="$out
+BAD $f: a new pom.xml"; continue; }
+    [ -f "$OUT/$f" ] || { out="$out
+BAD $f: a removed pom.xml"; continue; }
+    out="$out
+$(awk -v FILE="$f" "$POM_CHECK_AWK" "$before/$f" "$OUT/$f")"
+  done <<<"$(cd "$before" && find . -name pom.xml | sed 's|^\./||'; printf '%s\n' "$new_poms")"
+  bad=$(printf '%s\n' "$out" | sed -n 's/^BAD //p' | head -n 3)
+  [ -z "$bad" ] || die "patch $patch: $bad. A pom.xml patch may change only <version> values and *.version properties (SA-10100), or align to Red Hat's builds as a kind: alignment deviation (ADR-003 decision 18)."
+  printf '%s\n' "$out" | grep -qE '^(SWAP|ADD) ' || return 0
+  rel="patches/$(basename "$patch")"
+  dev=$(printf '%s' "$JSON" | jq -c --arg p "$rel" '[(.deviations // [])[] | select(.patch == $p)][0] // {}')
+  aligned=$(jq -r 'if .kind == "alignment" then .alignedTo // "" else "" end' <<<"$dev")
+  [[ "$aligned" =~ ^[^:]+:[^:]+:[^:]*redhat-[^:]*$ ]] ||
+    die "patch $patch moves the Quarkus BOM or adds managed dependencies: only a kind: alignment deviation with alignedTo <groupId>:<artifactId>:<redhat version> may (ADR-003 decision 18)"
+  ! printf '%s\n' "$out" | grep -E '^(SWAP|ADD) ' | grep -qvE '^(SWAP|ADD) pom\.xml( |$)' ||
+    die "patch $patch: an alignment may move the Quarkus BOM or add managed dependencies in the root pom.xml only"
+  IFS=: read -r g a v <<<"$aligned"
+  rhpom=$(curl -fsS "$RH_MAVEN_REPO/${g//.//}/$a/$v/$a-$v.pom") || die "could not read Red Hat's $aligned from $RH_MAVEN_REPO"
+  managed=$(printf '%s\n' "$rhpom" | awk "$MANAGED_AWK")
+  while IFS= read -r gav; do
+    [ -z "$gav" ] && continue
+    printf '%s\n' "$managed" | grep -qxF "$gav" || die "patch $patch adds $gav, which Red Hat's $aligned does not manage"
+  done <<<"$(printf '%s\n' "$out" | sed -n 's/^ADD [^ ]* //p')"
+  if printf '%s\n' "$out" | grep -q '^SWAP '; then
+    printf '%s\n' "$managed" | grep -q '^com\.redhat\.quarkus\.platform:quarkus-bom:' ||
+      die "patch $patch moves the Quarkus BOM, but Red Hat's $aligned does not import com.redhat.quarkus.platform:quarkus-bom"
+    qv=$(printf '%s\n' "$out" | sed -n 's/^QV //p' | head -n 1)
+    rhqv=$(printf '%s\n' "$rhpom" | sed -n 's/.*<quarkus\.version>\([^<]*\)<\/quarkus\.version>.*/\1/p' | head -n 1)
+    [ -n "$qv" ] && [ "$qv" = "$rhqv" ] ||
+      die "patch $patch moves the Quarkus BOM, so it must set quarkus.version to Red Hat's '$rhqv' (it sets '$qv')"
+  fi
 }
 # SKIP_PATCHES=1 gives upstream's pristine source: scripts/fix-go-deps.sh
 # regenerates the dependency patch from it.
@@ -226,7 +344,20 @@ for patch in ${patches[@]+"${patches[@]}"}; do
     [ -z "$f" ] && continue
     allowed "$f" || die "patch $patch touches $f. Patches may change dependency manifests and lockfiles only (ADR-003 §6)."
   done <<<"$files"
+  # pom.xml: keep the files as they were, apply, then compare (pom_check).
+  poms=$(printf '%s\n' "$files" | grep -E '(^|/)pom\.xml$' || true)
+  before="" new_poms=""
+  if [ -n "$poms" ]; then
+    before=$(mktemp -d)
+    while IFS= read -r f; do
+      if [ -f "$OUT/$f" ]; then mkdir -p "$before/$(dirname "$f")" && cp "$OUT/$f" "$before/$f"; else new_poms="$new_poms$f"$'\n'; fi
+    done <<<"$poms"
+  fi
   git -C "$OUT" apply "$(cd "$(dirname "$patch")" && pwd)/$(basename "$patch")" || die "patch $patch does not apply to $VERSION"
+  if [ -n "$before" ]; then
+    pom_check "$patch" "$before"
+    rm -rf "$before"
+  fi
   echo "fetch-source: applied $(basename "$patch")" >&2
 done
 

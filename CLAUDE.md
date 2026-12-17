@@ -151,9 +151,8 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   open-source software. Never add it without being asked, and never for an
   image of Stakater's own code (ADR-002).
 - **Secrets by reference only.** There is one Red Hat repository secret,
-  `RH_PYXIS_TOKEN`. Each component Red Hat hosts has its registry key as
-  `RH_REGISTRY_KEY` in its own GitHub environment, `rh-<image>`, made by a
-  person (ADR-002 rev 15). No repository secret is named per image, and none
+  `RH_PYXIS_TOKEN`. A component's registry login is read from Red Hat's API
+  with it at each publish (ADR-002 rev 21). No repository secret is named per image, and none
   is read by a computed name; never add one. Never read, echo or inline a secret's
   value, and never print an API response without redacting it.
 - **Human steps stay human.** Creating a Partner Connect component, submitting
@@ -259,7 +258,8 @@ scripts/check-public.sh        this public repository names no private repositor
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
 scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it; for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
-scripts/maven-lockfile.sh      writes a Maven image's lockfiles with maven-lockfile (Red Hat GA, then Central; networked, never in a build), drops the reactor's own modules, and pushes them as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml; check <dir> refuses an empty URL or checksum (story L.3)
+scripts/maven-lockfile.sh      records a Maven image's lockfile: runs its build once with the network and lists every file Maven downloaded (Red Hat GA, then Central by Google's mirror; never in a build), pushed as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml (story L.3)
+scripts/maven-align.sh         writes a Maven image's kind: alignment patch from Red Hat's published POMs (alignedTo): versions, the Quarkus BOM, added managed dependencies (ADR-003 decision 18); fetch-source checks every pom.xml patch
 scripts/build-image.sh         fetch -> prefetch -> build with the network off
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
@@ -292,7 +292,7 @@ scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or 
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
 scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
 scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it
-scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: derived username, key from its environment rh-<image>; rh-login-check.yaml runs it alone
+scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: username and password from Red Hat's API; rh-login-check.yaml runs it alone
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
@@ -309,7 +309,6 @@ scripts/retest-openshift.sh    one image's daily re-test on OpenShift (one job p
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
-tools/maven-lockfile/          a patched maven-lockfile (ADR-003 decision 12; issue #430): upstream source at the pinned commit, one DEP-3 patch (a BOM resolved as its .pom), built as 5.19.2-stakater-1 with an offline self-test; published by tools.yaml
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)

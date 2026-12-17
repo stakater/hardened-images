@@ -1,0 +1,35 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/keycloak/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-16T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-102554"
+      },
+      "products": [
+        {
+          "@id": "pkg:maven/com.google.guava/guava@33.7.2.jre-redhat-00002"
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "The advisory (GHSA-xxph-c9ww-hj94) affects guava up to 33.7.1 and 33.7.2 fixes it. This is Red Hat's build of 33.7.2; trivy sorts its version, 33.7.2.jre-redhat-00002, before 33.7.2-android. Checked 2026-12-16: CompactHashMap.class and CompactHashSet.class, which the fix changes, are byte-identical to upstream's 33.7.2-jre and differ from 33.7.1-jre. grype does not report it.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-59250"
+      },
+      "products": [
+        {
+          "@id": "pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.2.1"
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "The advisory (GHSA-m494-w24q-6f7w) names 13.2.1.jre11 as the fixed version, and the image ships mssql-jdbc-13.2.1.jre11.jar. Its manifest says 13.2.1, which trivy sorts before 13.2.1.jre11. Checked 2026-12-16. grype does not report it.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
