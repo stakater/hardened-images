@@ -26,6 +26,8 @@ upstream:
   # renovate: datasource=github-tags depName=kubernetes/kubernetes
   version: v1.37.3
   commit: f81a9c5f95912fd97b7c8aa4966301aeae84a253   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: registry.k8s.io/kubectl:v{version}
   license: Apache-2.0
 
 build:
@@ -98,3 +100,11 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO's oc jobs (issue #133, Jira SA-9806)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /go-runner
+    reason: >-
+      Kubernetes' log-redirecting wrapper for its own components, not part
+      of kubectl; we build only kubectl.

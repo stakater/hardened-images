@@ -33,6 +33,8 @@ upstream:
   # renovate: datasource=github-tags depName=fluxcd/notification-controller
   version: v1.10.2
   commit: 8b17412fcb3447257d68687cf1a5ecc46bea1043 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/fluxcd/notification-controller:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the

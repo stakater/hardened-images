@@ -32,6 +32,8 @@ upstream:
   # renovate: datasource=github-tags depName=openbao/openbao-plugins
   version: kms-aws-v0.1.1
   commit: 229bc6b32bc58a1fe971a50edbfef534ad59efe8   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/openbao/openbao-plugin-kms-aws:v{version}
   # MPL-2.0 is not on the list ADR-002 rule 1(b) admits without sign-off. Same
   # licence and project as OpenBao (approved by the owner, 2026-11-28); what
   # it asks of us is in docs/licences-tldr.md. We change no upstream file.
@@ -112,3 +114,14 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO's OpenBao hubs that seal with AWS KMS (SA-9920)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      The image is an init container that copies the plugin into OpenBao's
+      plugin directory (see the notes above); the plugin cannot run alone.
+  - difference: cmd
+    reason: >-
+      Where the copy goes: /openbao/plugins/ (see entrypoint).

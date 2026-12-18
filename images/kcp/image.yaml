@@ -12,6 +12,8 @@ upstream:
   # renovate: datasource=github-tags depName=kcp-dev/kcp
   version: v0.33.6
   commit: 977a306445341854da352c534dfaa7ea40093c20 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/kcp-dev/kcp:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module
@@ -73,3 +75,24 @@ deviations:
       - golang.org/x/net v0.61.0 -> v0.64.0
       - google.golang.org/grpc v1.82.1 -> v1.83.2
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /usr/local/bin/kubectl
+    reason: >-
+      Upstream downloads a released kubectl into its image; we do not
+      re-ship binaries we did not build (ADR-002 rule 2). kcp's chart runs
+      /kcp and /kcp-front-proxy by path, which ours has.
+  - difference: /usr/local/bin/kubectl-create-workspace
+    reason: >-
+      A kubectl plugin, useless without kubectl (see
+      /usr/local/bin/kubectl).
+  - difference: /usr/local/bin/kubectl-kcp
+    reason: >-
+      A kubectl plugin, useless without kubectl (see
+      /usr/local/bin/kubectl).
+  - difference: /usr/local/bin/kubectl-ws
+    reason: >-
+      A kubectl plugin, useless without kubectl (see
+      /usr/local/bin/kubectl).

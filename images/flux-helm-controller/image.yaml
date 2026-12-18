@@ -35,6 +35,8 @@ upstream:
   # renovate: datasource=github-tags depName=fluxcd/helm-controller
   version: v1.7.3
   commit: e398cd10d266f435cc3945730133a7e3314c98be   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/fluxcd/helm-controller:v{version}
   license: Apache-2.0
 
 build:

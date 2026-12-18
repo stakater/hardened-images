@@ -1,0 +1,1 @@
+{"User": "app", "Entrypoint": ["docker-entrypoint.sh"], "Cmd": ["server", "/etc/app/config.yaml"], "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]}

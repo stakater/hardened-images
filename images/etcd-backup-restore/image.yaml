@@ -17,6 +17,8 @@ upstream:
   # renovate: datasource=github-tags depName=gardener/etcd-backup-restore
   version: v0.45.3
   commit: c62e81a3c420046f169d258698a86cbee48e632a # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: europe-docker.pkg.dev/gardener-project/releases/gardener/etcdbrctl:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only.

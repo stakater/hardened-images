@@ -29,6 +29,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/function-kcl
   version: v0.13.3
   commit: 578692b39833f9600cae3a829721da786106d083   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/function-kcl:v{version}
   license: Apache-2.0
 
 # What kind of Crossplane package this is (scripts/check-package.sh,
@@ -121,3 +123,12 @@ deviations:
       - github.com/klauspost/compress v1.20.1 -> v1.20.2
       - golang.org/x/net v0.61.0 -> v0.64.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /usr/local/bin/kcl
+    reason: >-
+      Upstream's base image (kcllang/kcl) carries the kcl command; ours does
+      not (see the notes above). The function does not call it: it runs KCL
+      through the engine compiled in.

@@ -25,6 +25,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/provider-kubernetes
   version: v1.4.1
   commit: 9a27a441d3f87c1fc183876c8b40ebfd3a2f027c   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/provider-kubernetes:v{version}
   license: Apache-2.0
 
 # What kind of Crossplane package this is. The smoke test creates a Provider

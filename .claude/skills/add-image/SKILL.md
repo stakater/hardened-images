@@ -74,6 +74,12 @@ Look at upstream's own Dockerfile and `go.mod` at the pinned tag to answer these
 In `image.yaml`:
 - `summary`, `description`.
 - `upstream.license`: the SPDX identifier.
+- `upstream.image`: upstream's published image of the same version, as
+  `<repository>:v{version}` (`{version}` stands for the pinned number), the
+  one upstream's chart deploys by default; or `upstream.noImage: <why>` if
+  there is none (rule 35). The image test compares ours with it (`scripts/check-parity.sh`):
+  keep upstream's entrypoint, command and binary paths where you can, and
+  record each difference that remains under `parity` with a reason.
 - `tags`: lowercase search terms for the catalog. They become `io.openshift.tags`.
 - `build.prefetch`: `gomod` with the path of the module that holds `go.mod`.
 - If upstream commits a `vendor/` directory and the prefetch rejects it

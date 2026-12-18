@@ -34,6 +34,8 @@ upstream:
   # renovate: datasource=github-tags depName=l7mp/stunner
   version: v2.0.2
   commit: ea262a03b9846574d63c5abffa1157854e9e566e   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/l7mp/stunnerd:{version}
   license: MIT
 
 build:
@@ -91,3 +93,20 @@ deviations:
     bumps:
       - golang.org/x/net v0.62.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      ENTRYPOINT stunnerd, with -c file:///stunnerd.conf as the command:
+      upstream's default does not load the file it ships (see the notes
+      above). The operator runs it by name (command stunnerd), on PATH here.
+  - difference: cmd
+    reason: >-
+      See entrypoint.
+  - difference: /usr/bin/stunnerd
+    reason: >-
+      Ours is /usr/local/bin/stunnerd; both are on PATH, which is how the
+      operator runs it. A pod spec that names /usr/bin/stunnerd fails on
+      ours: not fixed yet; SA-10175 tracks it.

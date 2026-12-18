@@ -39,6 +39,8 @@ upstream:
   # renovate: datasource=git-refs depName=https://github.com/openshift/rbac-permissions-operator
   version: v0.1.679-gcd638fa
   commit: cd638fad1aedb40ce2a5865a985b2b256fcded77
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  noImage: upstream publishes an image for some commits only, and none for the pinned one
   license: Apache-2.0
 
 # ADR-002 rule 1(c) exception (revision 16, check-image rule 28).

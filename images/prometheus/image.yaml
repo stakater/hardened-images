@@ -16,6 +16,8 @@ upstream:
   # renovate: datasource=github-tags depName=prometheus/prometheus
   version: v3.16.0
   commit: e2e28adeee2c5883d000fc82aca6008cfbf7e96d # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/prometheus/prometheus:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only: the Go modules, and

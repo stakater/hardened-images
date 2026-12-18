@@ -27,6 +27,8 @@ upstream:
   # renovate: datasource=github-tags depName=kubernetes-sigs/external-dns
   version: v0.24.0
   commit: c40894ac060e0920b2b49035df18005954f83a7a   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: registry.k8s.io/external-dns/external-dns:v{version}
   license: Apache-2.0
 
 build:

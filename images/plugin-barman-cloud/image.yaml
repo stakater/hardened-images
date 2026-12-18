@@ -25,6 +25,8 @@ upstream:
   # renovate: datasource=github-tags depName=cloudnative-pg/plugin-barman-cloud
   version: v0.16.0
   commit: cd3b9faeb18466bc1195688589dc20db2b247f15   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/cloudnative-pg/plugin-barman-cloud:v{version}
   license: Apache-2.0
 
 build:

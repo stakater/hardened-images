@@ -22,6 +22,8 @@ upstream:
   # renovate: datasource=github-tags depName=netbirdio/netbird
   version: v0.84.0
   commit: 22eac80ddcb056b2c4738309240bda2711bafd98   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/netbirdio/management:{version}
   # The repository has two licences: BSD-3-Clause for most of it, AGPL-3.0 for
   # management/, signal/, relay/ and combined/. This image is built from
   # management/, so it is AGPL-3.0, which ADR-002 rule 1(b) does not admit
@@ -103,3 +105,12 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO: private networks, in Stakater Cloud and optionally at a customer's (owner, 2026-11-28)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: cmd
+    reason: >-
+      --port 8080, an unprivileged port, as upstream's own UBI image
+      (management/Dockerfile.ubi); upstream's default image listens on 80 as
+      root.

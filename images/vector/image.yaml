@@ -32,6 +32,8 @@ upstream:
   # renovate: datasource=github-tags depName=vectordotdev/vector
   version: v0.63.0
   commit: 62db166791160b8fc567e127fc2bd4de55cfe665   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/timberio/vector:{version}-distroless-libc
   license: MPL-2.0
 
 build:

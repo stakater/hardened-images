@@ -33,6 +33,8 @@ upstream:
   # renovate: datasource=github-tags depName=fluxcd/kustomize-controller
   version: v1.10.3
   commit: 7981b14cca8877bbd0693880a2225bbc1c3da9a5 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/fluxcd/kustomize-controller:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
@@ -79,3 +81,16 @@ deviations:
     bumps:
       - golang.org/x/net v0.61.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      No tini (see the notes above): it reaps processes that git, ssh
+      and gpg leave behind, and only gpg runs here. Flux's manifests
+      pass args only. A gpg left as a zombie is not reaped: not fixed
+      yet; SA-10175 tracks it.
+  - difference: /sbin/tini
+    reason: >-
+      See entrypoint.

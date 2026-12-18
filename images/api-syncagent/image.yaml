@@ -11,6 +11,8 @@ upstream:
   # renovate: datasource=github-tags depName=kcp-dev/api-syncagent
   version: v0.9.0
   commit: 08402f476208ba3cd3770f8b013605f4bfc9446f # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/kcp-dev/api-syncagent:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module

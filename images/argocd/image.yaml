@@ -27,6 +27,8 @@ upstream:
   # renovate: datasource=github-tags depName=argoproj/argo-cd
   version: v3.6.7
   commit: 803c55c4f03d8800ec228b9c24dd302c23df2ec1 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/argoproj/argocd:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only: Argo CD's Go

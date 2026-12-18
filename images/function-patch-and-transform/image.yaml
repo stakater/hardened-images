@@ -22,6 +22,8 @@ upstream:
   # renovate: datasource=github-tags depName=crossplane-contrib/function-patch-and-transform
   version: v0.11.3
   commit: 110d4cc31c986cf51978cc843a8665493281ef50 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/function-patch-and-transform:v{version}
   license: Apache-2.0
 # What kind of Crossplane package this is (scripts/check-package.sh,
 # scripts/xpkg-smoke.sh).

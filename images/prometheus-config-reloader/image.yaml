@@ -27,6 +27,8 @@ upstream:
   # renovate: datasource=github-tags depName=prometheus-operator/prometheus-operator
   version: v0.95.2
   commit: a77fdf1862a4b99af15373607435d93af40d1646   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/prometheus-operator/prometheus-config-reloader:v{version}
   license: Apache-2.0
 
 build:

@@ -18,6 +18,8 @@ upstream:
   # renovate: datasource=github-tags depName=kubernetes/kube-state-metrics
   version: v2.20.0
   commit: 4ffeda2ef866b0fef372849825a803296483b336 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only.

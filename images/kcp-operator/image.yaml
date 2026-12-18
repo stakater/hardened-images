@@ -23,6 +23,8 @@ upstream:
   # renovate: datasource=github-tags depName=kcp-dev/kcp-operator
   version: v0.10.3
   commit: 2f4c2f969c8533f33427d876c7e5d7c3232bb729 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/kcp-dev/kcp-operator:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only. The module replaces

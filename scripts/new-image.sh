@@ -34,6 +34,9 @@ upstream:
   # renovate: datasource=github-tags depName=${REPO}
   version: ${VERSION}
   commit: ${COMMIT}
+  # TODO upstream's published image of this version, with {version} for the
+  # number in its tag (scripts/check-parity.sh compares ours with it), or noImage: <why none>
+  image: TODO
   license: TODO   # ADR-002 rule 1: Apache-2.0/MIT/BSD, else legal sign-off
 $(cat "$TEMPLATES/build.yaml")
 test:

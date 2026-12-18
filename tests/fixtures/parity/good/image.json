@@ -1,0 +1,8 @@
+{
+  "name": "app",
+  "upstream": { "image": "example.com/app:{version}", "version": "v1.2.3" },
+  "parity": [
+    { "difference": "entrypoint", "reason": "ours runs the binary directly; the script is at upstream's path for charts that call it" },
+    { "difference": "user", "reason": "the user of its package" }
+  ]
+}

@@ -14,6 +14,8 @@ upstream:
   # renovate: datasource=github-tags depName=dexidp/dex
   version: v2.46.1
   commit: 75eb19238e10fc4750e7efb05a4031b254b04029   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/dexidp/dex:v{version}
   license: Apache-2.0
 
 build:
@@ -113,3 +115,26 @@ staging:
 
 consumers:
   - multi-tenant-operator   # ⚠️ assumed from the roadmap; confirm which product deploys Dex
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      No docker-entrypoint: upstream's runs the config through gomplate, a
+      separate project we do not build (see the notes above). Dex's chart
+      passes 'dex serve ...' as args, which run dex directly here. A config
+      that relies on gomplate templating is not rendered: not fixed yet;
+      SA-10175 tracks it.
+  - difference: cmd
+    reason: >-
+      Our default config path is /etc/dex/config.yaml; upstream's is its
+      gomplate template /etc/dex/config.docker.yaml. Charts pass their own
+      args.
+  - difference: /usr/local/bin/docker-entrypoint
+    reason: >-
+      Upstream's gomplate wrapper, not built here (see entrypoint).
+  - difference: /usr/local/bin/gomplate
+    reason: >-
+      gomplate is a separate project; we do not re-ship binaries we did not
+      build (ADR-002 rule 2).

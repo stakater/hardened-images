@@ -36,6 +36,8 @@ upstream:
   # renovate: datasource=github-tags depName=upbound/provider-vault
   version: v4.1.1
   commit: 0f3c7d139f7dbb152d265f316009e3e275a3302a   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.upbound.io/upbound/provider-vault:v{version}
   license: Apache-2.0
 
 # What kind of Crossplane package this is (scripts/check-package.sh,

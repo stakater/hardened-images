@@ -7,7 +7,9 @@
 # not root, the architecture is amd64, and the container exits 0 for
 # image.yaml's test.command, both as its own user and as an arbitrary UID in
 # group 0 (how OpenShift runs it). The container gets no network. Also the
-# checks every image must pass (scripts/check-hygiene.sh), and for a
+# checks every image must pass (scripts/check-hygiene.sh), parity with
+# upstream's published image (scripts/check-parity.sh; reads that image from
+# its registry, so this step needs the network), and for a
 # Crossplane package (kind xpkg) that /package.yaml is a valid package.
 set -euo pipefail
 
@@ -117,6 +119,16 @@ else
   failures=$((failures + 1))
 fi
 rm -rf "$hy"
+
+# Parity with upstream's published image of the same version (story T.2,
+# SA-10157): its entrypoint, command, user, and the paths a chart written for
+# it calls. Every difference is fixed or recorded in image.yaml with a reason.
+# scripts/check-parity.sh says what is compared.
+if "$ROOT/scripts/check-parity.sh" "$REF" "$DIR"; then
+  :
+else
+  failures=$((failures + 1))
+fi
 
 # A Crossplane package (kind xpkg, story X.1): Crossplane reads /package.yaml
 # from the image, so check it is there and is what the specification asks.

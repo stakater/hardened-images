@@ -35,6 +35,8 @@ upstream:
   # renovate: datasource=github-tags depName=fluxcd/source-controller
   version: v1.10.3
   commit: 1c7923cf2e2395563da70d7a716ab6094be624ff   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/fluxcd/source-controller:v{version}
   license: Apache-2.0
 
 build:

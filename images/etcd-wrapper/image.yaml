@@ -17,6 +17,8 @@ upstream:
   # renovate: datasource=github-tags depName=gardener/etcd-wrapper
   version: v0.8.4
   commit: 762fc3acabffe4bf4e362a3733b90475701d5eb1 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: europe-docker.pkg.dev/gardener-project/releases/gardener/etcd-wrapper:v{version}
   license: Apache-2.0
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only.

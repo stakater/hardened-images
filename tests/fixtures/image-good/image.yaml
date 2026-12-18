@@ -10,6 +10,7 @@ upstream:
   # renovate: datasource=github-tags depName=example/example
   version: v1.2.3
   commit: 0123456789abcdef0123456789abcdef01234567
+  image: example.com/example:{version}
   license: Apache-2.0
 build:
   prefetch: '{"type": "gomod", "path": "."}'
@@ -31,3 +32,6 @@ smoke:
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 consumers: []
+parity:
+  - difference: entrypoint
+    reason: ours runs the binary, upstream's a script
