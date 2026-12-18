@@ -78,7 +78,3 @@ parity:
       binary after its module path, /ko-app/v5. Upstream's chart
       (deploy/helm/grafana-operator, v5.26.0) passes only args, so it runs
       either.
-  - difference: /ko-app/v5
-    reason: >-
-      See entrypoint. A pod spec that runs /ko-app/v5 by path fails on ours:
-      not fixed yet; SA-10175 tracks such gaps.
