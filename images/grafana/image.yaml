@@ -1,0 +1,28 @@
+kind: container
+name: grafana
+displayName: Stakater build of grafana
+summary: TODO one-line summary
+description: >-
+  TODO description. Rebuilt by Stakater from upstream source on Red Hat UBI.
+tags: []   # TODO catalog search terms, lowercase slugs (ADR-009)
+upstream:
+  repo: https://github.com/grafana/grafana
+  # renovate: datasource=github-tags depName=grafana/grafana
+  version: v13.4.0
+  commit: 4382f47d9e675888cc1d547a3c6dd559b255a358
+  # TODO upstream's published image of this version, with {version} for the
+  # number in its tag (scripts/check-parity.sh compares ours with it), or noImage: <why none>
+  image: TODO
+  license: TODO   # ADR-002 rule 1: Apache-2.0/MIT/BSD, else legal sign-off
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+test:
+  command: []   # TODO arguments that make the image start and exit 0, e.g. ["--help"]
+smoke:
+  port: 0        # TODO the port the image serves HTTP on
+  path: /healthz # TODO a path that answers 2xx when the image is healthy
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Staged to ghcr.io/stakater/ubi/grafana, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+consumers: []
