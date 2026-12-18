@@ -5417,6 +5417,15 @@ sxd() { jq -e "$2" "$SX/out/details/$1.json" >/dev/null; } # sxd <image> <filter
 # sxf <id> <package> <filter>: plain has exactly one finding with that id in that package, and the filter holds for it
 sxf() { sxd plain ".scan.findings | map(select(.id == \"$1\" and .pkg == \"$2\")) | length == 1 and (.[0] | $3)"; }
 expect_pass "site-data scan: writes catalog.json with a stub engine" sx_data
+# The gate gives both scanners the image's VEX file, so a finding recorded there
+# as fixed or not affected, with evidence, is none of the image's. The site
+# must agree: it said Keycloak had two fixable High ones the gate had cleared.
+vex_given() { # <image>: both scanners of the image itself got its VEX file
+  grep -q "^trivy .*-v [^ ]*/images/$1/vex.openvex.json:/vex.openvex.json:ro .*--vex /vex.openvex.json .*ubi/$1@" "$SX/calls" &&
+    grep "^grype .*registry:[^ ]*ubi/$1@" "$SX/calls" | grep -q -- '--vex /vex.openvex.json'
+}
+expect_pass "site-data: an image's VEX file is given to both scanners, as the gate gives it" vex_given hum
+expect_fail "site-data: an image without one is scanned without" "" vex_given plain
 expect_pass "site-data scan: an image both scanners read is scanned with both, and says so with their versions" \
   sxd plain '.scan.status == "scanned" and (.scan.scanners | map(.name + ":" + .state) == ["trivy:read", "grype:read"]) and (.scan.scanners | all(.version | test("^[0-9]+\\."))) and (.scan.scanner | test("^trivy [0-9.]+ and grype [0-9.]+$"))'
 expect_pass "site-data scan: every image is sent to both scanners" \

@@ -369,7 +369,7 @@ $trivy[0] as $t | $grype[0] as $g | $src[0] as $s
   end
 '
 
-# scan_release <reference by digest> <image name if it has compiled-in sources, else empty>
+# scan_release <reference by digest> <image name if it has compiled-in sources, else empty> [<VEX file>]
 # Prints the scan, with its findings. The two scanners run side by side: each
 # pulls the image, and one after the other would add their times for every image.
 # An image with compiled-in sources (ADR-008 rev 4) carries their list at
@@ -377,17 +377,26 @@ $trivy[0] as $t | $grype[0] as $g | $src[0] as $s
 # when given the file, so it is taken out of the image (crane export, no
 # rebuild) and given to grype, as scan-image.sh does.
 scan_release() {
-  local ref=$1 sources=$2 tpid
+  local ref=$1 sources=$2 vex=${3:-} tpid
+  # As the gate does (scan-image.sh): a finding the image's VEX file records as
+  # fixed or not affected is not one of its findings. A temporary exception
+  # (affected, under_investigation) stays one: no scanner drops those.
+  local vex_mount=() vex_flag=()
+  if [ -n "$vex" ] && [ -f "$vex" ]; then
+    vex_mount=(-v "$vex:/vex.openvex.json:ro")
+    vex_flag=(--vex /vex.openvex.json)
+  fi
   echo null >"$work/trivy.json"
   echo null >"$work/grype.json"
   echo null >"$work/grype-src.json"
   {
-    "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" "$TRIVY_IMAGE" image --platform linux/amd64 \
+    "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" ${vex_mount[@]+"${vex_mount[@]}"} "$TRIVY_IMAGE" image --platform linux/amd64 ${vex_flag[@]+"${vex_flag[@]}"} \
       --cache-backend memory --skip-db-update --skip-java-db-update --scanners vuln --no-progress --format json "$ref" >"$work/trivy.out" 2>/dev/null &&
       jq -e '.SchemaVersion' "$work/trivy.out" >/dev/null 2>&1 && mv "$work/trivy.out" "$work/trivy.json"
   } &
   tpid=$!
-  if grype "registry:$ref" -o json >"$work/grype.out" 2>/dev/null && jq -e '.matches' "$work/grype.out" >/dev/null 2>&1; then
+  if "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" ${vex_mount[@]+"${vex_mount[@]}"} -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false \
+    "$GRYPE_IMAGE" "registry:$ref" ${vex_flag[@]+"${vex_flag[@]}"} -o json >"$work/grype.out" 2>/dev/null && jq -e '.matches' "$work/grype.out" >/dev/null 2>&1; then
     mv "$work/grype.out" "$work/grype.json"
   fi
   wait "$tpid" || true
@@ -465,7 +474,7 @@ details() {
     # A scan of the newest release, every severity, fixable or not, by both
     # scanners (scan_release). The CVE gate at build time is narrower: fixable
     # critical and high only.
-    scan=$(scan_release "$ref" "$sources")
+    scan=$(scan_release "$ref" "$sources" "$(cd "$IMAGES/$name" && pwd)/vex.openvex.json")
     summary=$(printf '%s' "$scan" | jq -c 'del(.findings)')
   fi
   # Large values go through files, not the command line (ARG_MAX: a big scan failed with "Argument list too long").
