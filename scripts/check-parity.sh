@@ -60,7 +60,8 @@ entries() {
     if ((i = index(line, " -> ")) > 0) { target = substr(line, i + 4); line = substr(line, 1, i - 1) }
     else if ((i = index(line, " link to ")) > 0) { line = substr(line, 1, i - 1); t = "-" }
     n = split(line, f, " "); p = f[n]
-    sub(/^\.\//, "", p); sub(/\/$/, "", p)
+    # "./x" (GNU tar), "x", or "/x" (the layer ko writes lists absolute paths)
+    sub(/^\.\//, "", p); sub(/^\//, "", p); sub(/\/$/, "", p)
     if (p == "" || p == ".") next
     type = (t == "d") ? "d" : (t == "l") ? "l" : "f"
     print type, (f[1] ~ /x/ ? "x" : "-"), p, target
