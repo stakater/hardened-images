@@ -809,12 +809,13 @@ if [ -n "$profile" ]; then
   [ -e "$DIR/smoke/deploy.sh" ] || err 31 "test.securityProfile needs smoke/deploy.sh: the generic smoke pod is always restricted"
 fi
 
-# rule 32: consumers are products under the one name the catalogue site has a
-# label for (site/app.js PRODUCTS); another spelling shows as another product.
+# rule 32: consumers are products under one name each (the evidence for
+# admission (d), ADR-002 rule 1); another spelling would count as another
+# product. Internal: the catalogue site does not show them (owner, 2026-12-18).
 CONSUMERS="multi-tenant-operator stakater-cloud-orchestrator reloader-enterprise"
 while IFS= read -r consumer; do
   [ -z "$consumer" ] || [[ " $CONSUMERS " == *" $consumer "* ]] ||
-    err 32 "consumers: '$consumer' is not a product's name here; use one of: $CONSUMERS (a new product needs a label in site/app.js too)"
+    err 32 "consumers: '$consumer' is not a product's name here; use one of: $CONSUMERS"
 done < <(printf '%s' "$JSON" | jq -r '(.consumers // [])[]')
 
 [ "$errors" -eq 0 ] || exit 1

@@ -653,7 +653,6 @@ one_image() {
       tags: (.tags // []),
       repository: $repo,
       upstream: { repo: .upstream.repo, version: .upstream.version, commit: .upstream.commit, license: .upstream.license },
-      consumers: (.consumers // []),
       deviations: [ (.deviations // [])[] | { reason, fixes: (.fixes // []), bumps: (.bumps // []), upstreamPR } ],
       base: { image: $base, digest: $base_digest },
       toolchain: (if $go == "" then null else ("Go " + $go) end),

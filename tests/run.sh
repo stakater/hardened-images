@@ -660,21 +660,19 @@ CASES
 dir=$(profile_image profile-no-deploy "$PROFILE_OK" no-deploy)
 expect_fail "check-image: a security profile without smoke/deploy.sh fails rule 31" "rule 31:.*deploy.sh" scripts/check-image.sh "$dir"
 
-# rule 32: a consumer is a product under the one name the catalogue site
-# knows; "sco" next to "stakater-cloud-orchestrator" was shown as a second
-# product (owner, 2026-12-15).
+# rule 32: a consumer is a product under one name; "sco" next to
+# "stakater-cloud-orchestrator" counted as a second product (owner, 2026-12-15).
 dir=$(mutate consumer-known image.yaml 's/^consumers: \[\]/consumers: [stakater-cloud-orchestrator, multi-tenant-operator]/')
 expect_pass "check-image: known products as consumers pass rule 32" scripts/check-image.sh "$dir"
 dir=$(mutate consumer-unknown image.yaml 's/^consumers: \[\]/consumers: [sco]/')
 expect_fail "check-image: a consumer under another name fails rule 32" "rule 32:.*sco" scripts/check-image.sh "$dir"
-consumers_on_site() { # every name rule 32 allows is one the site has a label for
-  local c
-  grep -q '^CONSUMERS="[a-z]' scripts/check-image.sh || return 1
-  while read -r c; do
-    grep -q "\"$c\":" site/app.js || { echo "$c has no label in site/app.js"; return 1; }
-  done < <(sed -n 's/^CONSUMERS="\(.*\)"$/\1/p' scripts/check-image.sh | tr ' ' '\n')
+# The catalogue site shows no product an image is used by (owner, 2026-12-18):
+# its data does not carry them, and its pages do not show them.
+no_used_by_on_site() {
+  ! grep -n 'consumers' scripts/site-data.sh site/*.js site/*.html &&
+    ! grep -n 'Used by' site/*.js site/*.html
 }
-expect_pass "site: every consumer rule 32 allows has a label" consumers_on_site
+expect_pass "site: no 'used by' in the site's data or pages" no_used_by_on_site
 
 # rule 30 (story G.1, ADR-003 revision 14 (a)): a source used for the headers
 # of a UBI library (headersFor: <package>) is at the version the lock installs,
@@ -5114,8 +5112,8 @@ expect_fail "site-data: a number of workers that is not one fails" "SITE_WORKERS
 expect_pass "site-data: an image not declared public is absent" sdq '[.images[].name] | index("priv") == null'
 expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
-expect_pass "site-data: consumers and deviations are carried over" \
-  sdq '.images[] | select(.name=="pub") | .consumers == ["product-one"] and .deviations[0].fixes == ["CVE-2026-0001"] and .deviations[0].upstreamPR == "none yet"'
+expect_pass "site-data: deviations are carried over; the products that use an image are not (owner, 2026-12-18)" \
+  sdq '.images[] | select(.name=="pub") | (has("consumers") | not) and .deviations[0].fixes == ["CVE-2026-0001"] and .deviations[0].upstreamPR == "none yet"'
 expect_pass "site-data: a declared security profile is carried over, and none is null" \
   sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
     and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'

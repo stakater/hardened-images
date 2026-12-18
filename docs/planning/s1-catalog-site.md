@@ -44,7 +44,7 @@ render it in the browser.
 
 - `scripts/site-data.sh <out-dir>` writes `<out-dir>/catalog.json`:
   - per image declared public: name, display name, summary, description, tags,
-    upstream repository, version and commit, licence, consumers, deviations
+    upstream repository, version and commit, licence, deviations
     (reason, fixes, bumps, upstream PR), base image and digest, toolchain, the
     kind of smoke test, the functional test's own description, the stacks it
     is in;
@@ -140,7 +140,7 @@ render it in the browser.
 
 - the output is valid JSON with one entry per public image;
 - an image not declared public is **absent**;
-- upstream pin, licence, consumers and deviations are carried over exactly;
+- upstream pin, licence and deviations are carried over exactly;
 - an image with the placeholder component ID has Red Hat status
   "not submitted"; with a real ID and no network, "unknown", not "certified";
 - offline, releases are empty and nothing is marked verified;

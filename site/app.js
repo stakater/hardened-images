@@ -3,7 +3,6 @@
 // no build step. Every value from the data is set as text, never as HTML.
 "use strict";
 
-const PRODUCTS = { "multi-tenant-operator": "MTO", "stakater-cloud-orchestrator": "SCO", "reloader-enterprise": "Reloader", reloader: "Reloader" };
 const SIGNER = "stakater/hardened-images/.github/workflows/build-certify.yaml";
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NEGLIGIBLE", "UNKNOWN"];
 // Licences that let anyone use, change and ship the software as long as the
@@ -39,8 +38,6 @@ function svg(path, size) {
 }
 const tick = (size = 16) => svg("M4 10.5 8.2 14.5 16 5.5", size);
 
-const product = (slug) => PRODUCTS[slug] || slug;
-const products = (image) => image.consumers.map(product);
 const latest = (image) => image.releases[0] || null;
 const modules = (image) => image.deviations.reduce((n, d) => n + d.bumps.length, 0);
 const fixes = (image) => image.deviations.flatMap((d) => d.fixes);
@@ -144,8 +141,7 @@ function footer(data) {
 function renderCatalog(data, root, foot) {
   // view: which tile filters the table ("all", "patched", "listed"); also in the URL hash.
   const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0, listed: (i) => i.redhat.status === "listed" };
-  const state = { product: "All", query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
-  const allProducts = ["All", ...Array.from(new Set(data.images.flatMap(products))).sort()];
+  const state = { query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
   const patched = data.images.filter((i) => i.deviations.length > 0).length;
   const listed = data.images.filter((i) => i.redhat.status === "listed").length;
 
@@ -156,10 +152,9 @@ function renderCatalog(data, root, foot) {
   const hero = el("section", { class: "hero" },
     el("div", {},
       el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
-      el("p", { class: "lede" }, "The hardened images Stakater's products use. Each one is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not.")),
+      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images. Each one is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not.")),
     stats);
 
-  const chips = el("div", { class: "chips", role: "group", "aria-label": "Filter by product" });
   const tbody = el("tbody", {});
   const empty = el("p", { class: "quiet", hidden: true }, "No image matches.");
 
@@ -174,14 +169,9 @@ function renderCatalog(data, root, foot) {
         document.getElementById("images").scrollIntoView({ behavior: "smooth" });
       },
     }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-n" }, n))));
-    chips.replaceChildren(...allProducts.map((name) => el("button", {
-      type: "button", class: "chip", "aria-pressed": String(state.product === name),
-      onclick: () => { state.product = name; draw(); },
-    }, name)));
     const q = state.query.trim().toLowerCase();
     const rows = data.images.filter((i) =>
       VIEWS[state.view](i) &&
-      (state.product === "All" || products(i).includes(state.product)) &&
       (q === "" || i.name.includes(q) || upstreamName(i).toLowerCase().includes(q) || i.tags.some((t) => t.includes(q))));
     empty.hidden = rows.length > 0;
     tbody.replaceChildren(...rows.map((i) => {
@@ -195,7 +185,6 @@ function renderCatalog(data, root, foot) {
           el("div", { class: "sub" }, upstreamName(i))),
         el("td", {}, el("span", { class: "mono nowrap" }, rel ? rel.tag : "not published"),
           i.container ? el("div", { class: "sub" }, megabytes(i.container.size) + " · " + i.container.architecture) : null),
-        el("td", {}, products(i).join(", ") || "–"),
         el("td", {}, licenceCell(i)),
         el("td", {},
           scan
@@ -215,9 +204,9 @@ function renderCatalog(data, root, foot) {
 
   const search = el("input", { id: "q", type: "search", placeholder: "Image or upstream project", oninput: (e) => { state.query = e.target.value; draw(); } });
   const list = el("section", { id: "images", class: "stack" },
-    el("div", { class: "tools" }, chips, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
+    el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
     el("div", { class: "table-box" }, el("table", { class: "wide" },
-      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Used by", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
+      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
     empty,
     el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
@@ -319,7 +308,6 @@ function containerTab(image, details, data) {
         fact("Base image", el("span", {}, image.base.image, el("div", { class: "mono wrap-any small" }, image.base.digest))),
         fact("Toolchain", image.toolchain),
         fact("Licence", image.upstream.license),
-        fact("Used by", products(image).join(", ")),
         fact("Registry", image.repository, true),
         image.redhat.address ? fact("Red Hat's address", image.redhat.address, true) : null)),
     el("section", { class: "card" },
@@ -712,7 +700,6 @@ function renderImage(data, details, name, root, foot, crumb) {
         el("div", {}, el("dt", {}, "Size"), el("dd", {}, image.container ? megabytes(image.container.size) : "–")),
         el("div", {}, el("dt", {}, "Last built"), el("dd", {}, image.container ? day(image.container.created) : "–")),
         el("div", {}, el("dt", {}, "Last tested"), el("dd", {}, el("a", { href: "#tests" }, lastTested(image)))),
-        el("div", {}, el("dt", {}, "Used by"), el("dd", {}, products(image).join(", ") || "–")),
         el("div", {}, el("dt", {}, "Licence"), el("dd", {}, licenceCell(image)))),
       cveCard),
     ref
