@@ -50,7 +50,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Publication waits on Red Hat's export approval, so a pull from Red Hat's address is **not yet seen** |
 | **Daily re-scan** of published images, one issue per image, automatic fix pull request | Built. The re-scan was run by hand against the three published images (no findings). The scheduled run, the issue and the automatic pull request have **not run yet** |
 | **UBI packages in an image, from a lockfile** (ADR-003 decision 15, story U.1) | Built, ⚠️ not yet used by an image: `make test-hermetic` (every PR) prefetches a test fixture's locked UBI package with Hermeto's `rpm` fetcher and installs it with the network off. Argo CD (story B) is the first image to use it. A Renovate base bump of an image with a lock fails check-image rule 27 until `scripts/rpm-lock.sh` is run on it |
-| **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1`, pinned by digest in `tools.env`; every build prefetches with it |
+| **Patched Hermeto** (ADR-003 decision 12) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1` (0.64.0 plus the cargo fix, for Vector, issue #221), pinned by digest in `tools.env`; every build prefetches with it. ⚠️ Story H.1 moves it to 0.66.0 (the cargo fix is upstream's now) with one patch to the pnpm fetcher's tarball names (issue #493), for Grafana: built and self-tested, not yet published, and its patch not yet offered upstream |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
 **Licences:** [one page](docs/licences-tldr.md) on what each licence lets us do; [the full guide](docs/licences.md) for the detail.
@@ -394,7 +394,7 @@ scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
 Makefile                        # make verify (checks on the repo), make image (build + check one image)
 tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
-tools/hermeto/                  # a patched Hermeto, while its fix waits upstream (ADR-003 decision 12, issue #221): Containerfile, patches, self-test
+tools/hermeto/                  # a patched Hermeto, while its fix waits upstream (ADR-003 decision 12, issue #493): Containerfile, patches, self-test
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)
 .github/workflows/images.yaml         # calls it on pull requests for the images the change can affect (pr-images.sh; read-only)

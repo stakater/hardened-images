@@ -883,6 +883,12 @@ clusters from images we patch, and never pulls Redis.*
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
 
+**Story H.1 — Hermeto 0.66 for pnpm 11 and 12 lockfiles, so Grafana's web UI can be built** 👍 *(approved by the owner 2026-12-18: "yes approve the Hermeto story"; Jira SA-10431, SA-10334; planning: [h1-hermeto-pnpm-12](planning/h1-hermeto-pnpm-12.md))*
+*As the factory team, I want our Hermeto to prefetch pnpm 11 and 12 projects correctly, so that Grafana, which the owner decided to build ourselves and validate with grafana-operator, can have its web UI built from source with the network off.*
+- **Why:** our Hermeto 0.64 cannot read pnpm 11+ lockfiles (fixed upstream in 0.65); 0.66 reads them but stores `@types/ramda` and `types-ramda` of the same version under one tarball name; pnpm 12's offline install from Hermeto's output is unproven (hermeto#1802 open).
+- **Shape:** `tools/hermeto` on 0.66.0, the cargo patch dropped if upstream has it (#1876), one new patch for per-package tarball names with an offline self-test, `HERMETO_IMAGE` moved, every image re-tested; then Grafana's image and the grafana stack.
+- **Done:** see the planning doc's Done means.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):

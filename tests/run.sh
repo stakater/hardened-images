@@ -806,9 +806,9 @@ while IFS='|' read -r name file expr pattern; do
   expect_fail "check-tool: $name" "$pattern" scripts/check-tool.sh "$(mutate_tool "$name" "$file" "$expr")"
 done <<'CASES'
 base not pinned by digest|Containerfile|s#^FROM \([^@]*\)@sha256:.*#FROM \1#|FROM .* not pinned by digest
-patch not offered upstream|patches/0001-cargo-inherited-workspace-version.patch|/^Forwarded:/d|Forwarded
-patch marked not forwarded|patches/0001-cargo-inherited-workspace-version.patch|s#^Forwarded: .*#Forwarded: no#|Forwarded
-patch without a tracking issue|patches/0001-cargo-inherited-workspace-version.patch|/^Bug-Stakater:/d|Bug-Stakater
+patch not offered upstream|patches/0001-pnpm-scoped-tarball-name.patch|/^Forwarded:/d|Forwarded
+patch marked not forwarded|patches/0001-pnpm-scoped-tarball-name.patch|s#^Forwarded: .*#Forwarded: no#|Forwarded
+patch without a tracking issue|patches/0001-pnpm-scoped-tarball-name.patch|/^Bug-Stakater:/d|Bug-Stakater
 CASES
 dir=$(mutate_tool no-patches Containerfile 's/^/&/')
 rm -rf "$dir/patches"
