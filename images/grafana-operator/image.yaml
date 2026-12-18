@@ -80,8 +80,12 @@ test:
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
-# Staged to ghcr.io/stakater/ubi/grafana-operator, private by default. To make it public,
-# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-18: a rebuild of Apache-2.0 software on UBI. (The first publish
+# stopped because GHCR had created the package public while this said
+# nothing: SA-10444.)
+staging:
+  visibility: public
 consumers:
   - stakater-cloud-orchestrator   # SCO: its grafana-operator chart (production inventory, SA-10329)
 
