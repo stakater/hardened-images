@@ -1716,6 +1716,23 @@ pimage() { # <case> <sed expression on image.yaml>
   dir=$(mutate "parity-$1" image.yaml "$2")
   echo "$dir"
 }
+# Reading an image: an export that breaks off fails, with the reason, after
+# one more try; it is never compared as if the image were small.
+cat >"$PA/engine" <<'ENGINE'
+#!/usr/bin/env bash
+# A stand-in engine: no local images; crane answers a digest and a config,
+# and every export breaks off. Anything else (yq) goes to the real engine.
+case " $* " in
+  *" image inspect "*) exit 1 ;;
+  *" digest "*) echo "sha256:$(printf '0%.0s' $(seq 64))" ;;
+  *" config "*) echo '{"config": {"User": "1001"}}' ;;
+  *" export "*) printf 'not a whole tar'; exit 1 ;;
+  *) exec "${REAL_ENGINE:-docker}" "$@" ;;
+esac
+ENGINE
+chmod +x "$PA/engine"
+dir=$(pimage export-breaks 's/^  image: .*/  image: example.com\/example:{version}/')
+expect_fail "check-parity: an image whose download breaks off fails, and says so" "could not read the image" env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PA/engine" scripts/check-parity.sh example/ref:1 "$dir"
 dir=$(pimage no-image '/^  image: /d')
 expect_fail "check-parity: no upstream image and no reason fails" "names no upstream image" scripts/check-parity.sh example/ref:1 "$dir"
 dir=$(pimage no-image-why 's/^  image: .*/  noImage: upstream publishes binaries only/')

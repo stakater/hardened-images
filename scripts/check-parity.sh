@@ -266,26 +266,31 @@ digest=$(crane digest "$UP") || {
 }
 UP=${UP%:*}@$digest
 
-# rootfs <side> <tar on stdin>: keep the listing and /etc/passwd
-rootfs() {
-  cat >"$work/$1/rootfs.tar"
-  tar -tvf "$work/$1/rootfs.tar" >"$work/$1/files.txt" 2>/dev/null || true
-  tar -xOf "$work/$1/rootfs.tar" etc/passwd >"$work/$1/passwd" 2>/dev/null || rm -f "$work/$1/passwd"
-  rm -f "$work/$1/rootfs.tar"
+# read_image <side> <ref>: its config, the listing of its files and its
+# /etc/passwd, from the engine if it has the image, else from the registry.
+# A download that breaks off (a large image, a network blip) is tried once
+# more; a listing from a cut-off archive is never compared: it fails.
+read_image() {
+  local side=$1 ref=$2 dir="$work/$1" try cid inspect
+  for try in 1 2; do
+    if [ "$side" = ours ] && inspect=$("$ENGINE" image inspect "$ref" 2>/dev/null); then
+      printf '%s' "$inspect" | jq '.[0].Config' >"$dir/config.json" &&
+        cid=$("$ENGINE" create --platform linux/amd64 "$ref") &&
+        { "$ENGINE" export "$cid" >"$dir/rootfs.tar"; local rc=$?; "$ENGINE" rm -f "$cid" >/dev/null; [ "$rc" -eq 0 ]; }
+    else
+      crane config --platform linux/amd64 "$ref" | jq -e '.config' >"$dir/config.json" &&
+        crane export --platform linux/amd64 "$ref" - >"$dir/rootfs.tar"
+    fi && tar -tvf "$dir/rootfs.tar" >"$dir/files.txt" 2>/dev/null && break
+    [ "$try" = 2 ] && {
+      echo "FAIL - parity: could not read the image $ref ($side), twice"
+      exit 1
+    }
+    echo "parity: reading $ref ($side) broke off; once more" >&2
+  done
+  tar -xOf "$dir/rootfs.tar" etc/passwd >"$dir/passwd" 2>/dev/null || rm -f "$dir/passwd"
+  rm -f "$dir/rootfs.tar"
 }
-if inspect=$("$ENGINE" image inspect "$REF" 2>/dev/null); then
-  printf '%s' "$inspect" | jq '.[0].Config' >"$work/ours/config.json"
-  cid=$("$ENGINE" create --platform linux/amd64 "$REF")
-  "$ENGINE" export "$cid" | rootfs ours
-  "$ENGINE" rm -f "$cid" >/dev/null
-else
-  crane config --platform linux/amd64 "$REF" | jq '.config' >"$work/ours/config.json"
-  crane export --platform linux/amd64 "$REF" - | rootfs ours
-fi
-crane config --platform linux/amd64 "$UP" | jq '.config' >"$work/upstream/config.json" || {
-  echo "FAIL - parity: could not read upstream's image $UP"
-  exit 1
-}
-crane export --platform linux/amd64 "$UP" - | rootfs upstream
+read_image ours "$REF"
+read_image upstream "$UP"
 echo "--- parity with upstream's image $(jq -r '.upstream.image' "$work/image.json"), $digest"
 compare "$work"
