@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797573299,
+  "image": "prometheus-config-reloader",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/prometheus-config-reloader@sha256:eb33ea6acc060e310854450f4533a71dcc7a3119b1e2a3625d101f97ab5e79f4",
+  "tag": "v0.95.2-8",
+  "commit": "d095450d7919989dc16f1e6627488d67e7f740ce",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50235154186"
+}
