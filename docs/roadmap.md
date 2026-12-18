@@ -883,6 +883,12 @@ clusters from images we patch, and never pulls Redis.*
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
 
+**Story O.2 — sell the hardened images as access and service** 📝 *(drafted 2026-12-18 from the owner's question whether the published images can be limited to use with Stakater products; decision: ADR-013, proposed; Jira SA-10427)*
+*As the owner of the hardened-images offering, I want customers to pay for access to every patched release and for the service around it, so that the offering earns without a licence restriction we could not enforce.*
+- **Why:** the images are upstream open source; their licences let anyone use them, and GPL, AGPL and MPL forbid adding restrictions. What can be controlled is who pulls which release, and what only Stakater provides.
+- **Shape (option B of ADR-013, if chosen):** a second, private repository per image holding every release, with per-customer credentials; the public repository keeps the newest release; the products ship the credential; the catalogue site says which releases are public.
+- **Done:** ADR-013 accepted with an option chosen; then a planning doc. Nothing is built before that.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):

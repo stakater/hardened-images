@@ -50,6 +50,7 @@ status, image names or version numbers here; they go stale.
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
 | How an upstream Helm chart is hardened (in the product's own wrapper chart; the factory publishes no charts), and what the factory supplies for it | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
 | The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
+| How the hardened-images offering is sold: access and service, never a narrower licence (proposed) | `docs/adr/ADR-013-entitled-access.md`, `docs/roadmap.md` story O.2 |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
@@ -58,7 +59,7 @@ status, image names or version numbers here; they go stale.
 2. `docs/method.md` — how we work: story → plan → red → green → verify → audit.
 3. `docs/roadmap.md` — the stories and their lifecycle state.
 4. `docs/adr/` — the decisions. ADR-001 is how we record them; ADR-002 is the
-   umbrella; 003–012 are its parts. Check each ADR's status line.
+   umbrella; 003–013 are its parts. Check each ADR's status line.
 5. `docs/references.md` — the prior art each decision copies.
 
 ## Workflow (the short form of `docs/method.md`)
