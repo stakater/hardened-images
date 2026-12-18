@@ -79,3 +79,19 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # CloudNativePG's Pooler (SA-10382)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: cmd
+    reason: >-
+      Upstream's names /etc/pgbouncer/pgbouncer.ini; ours ships no
+      default configuration. CloudNativePG's Pooler passes its own
+      (internal/cmd/manager/pgbouncer/run/cmd.go, v1.30.2), and so does
+      smoke/deploy.sh.
+  - difference: /usr/sbin/pgbouncer
+    reason: >-
+      Ours is /usr/bin/pgbouncer, the path CloudNativePG's Pooler runs
+      (v1.30.2, internal/cmd/manager/pgbouncer/run/cmd.go). A pod spec
+      that names /usr/sbin/pgbouncer fails on ours: not fixed yet;
+      SA-10175 tracks it.

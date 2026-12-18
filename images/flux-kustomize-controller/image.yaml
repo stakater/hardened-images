@@ -81,3 +81,16 @@ deviations:
     bumps:
       - golang.org/x/net v0.61.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      No tini (see the notes above): it reaps processes that git, ssh
+      and gpg leave behind, and only gpg runs here. Flux's manifests
+      pass args only. A gpg left as a zombie is not reaped: not fixed
+      yet; SA-10175 tracks it.
+  - difference: /sbin/tini
+    reason: >-
+      See entrypoint.

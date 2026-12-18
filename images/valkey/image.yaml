@@ -261,3 +261,89 @@ staging:
 
 consumers:
   - reloader-enterprise   # the gateway's store (SA-10080)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours runs Red Hat's valkey-server directly (the base, unchanged),
+      with the modules loaded by the default command (see the notes
+      above); upstream's bundle-docker-entrypoint.sh adds the same
+      --loadmodule arguments and drops root. A chart that passes its own
+      command keeps working; one that passes only extra arguments to
+      upstream's script must add the modules itself.
+  - difference: cmd
+    reason: >-
+      See entrypoint.
+  - difference: user
+    reason: >-
+      Ours is Red Hat's valkey user, 65532; upstream's starts as root
+      and drops to valkey in its script, which ours has no need of (see
+      entrypoint).
+  - difference: /usr/local/bin/valkey-server
+    reason: >-
+      Red Hat's Valkey puts its programs in /usr/bin, on PATH, where
+      valkey-server, valkey-cli and the rest are; a pod spec that names
+      /usr/local/bin fails on ours: not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/valkey-cli
+    reason: >-
+      Red Hat's Valkey puts its programs in /usr/bin, on PATH, where
+      valkey-server, valkey-cli and the rest are; a pod spec that names
+      /usr/local/bin fails on ours: not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/valkey-benchmark
+    reason: >-
+      Red Hat's Valkey puts its programs in /usr/bin, on PATH, where
+      valkey-server, valkey-cli and the rest are; a pod spec that names
+      /usr/local/bin fails on ours: not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/valkey-check-aof
+    reason: >-
+      Red Hat's Valkey puts its programs in /usr/bin, on PATH, where
+      valkey-server, valkey-cli and the rest are; a pod spec that names
+      /usr/local/bin fails on ours: not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/valkey-check-rdb
+    reason: >-
+      Red Hat's Valkey puts its programs in /usr/bin, on PATH, where
+      valkey-server, valkey-cli and the rest are; a pod spec that names
+      /usr/local/bin fails on ours: not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/valkey-sentinel
+    reason: >-
+      Red Hat's Valkey puts its programs in /usr/bin, on PATH, where
+      valkey-server, valkey-cli and the rest are; a pod spec that names
+      /usr/local/bin fails on ours: not fixed yet; SA-10175 tracks it.
+  - difference: /usr/local/bin/redis-server
+    reason: >-
+      Upstream's redis-* names for Valkey's programs, for software
+      written for Redis; Red Hat's Valkey ships none. Not fixed yet;
+      SA-10175 tracks it.
+  - difference: /usr/local/bin/redis-cli
+    reason: >-
+      Upstream's redis-* names for Valkey's programs, for software
+      written for Redis; Red Hat's Valkey ships none. Not fixed yet;
+      SA-10175 tracks it.
+  - difference: /usr/local/bin/redis-benchmark
+    reason: >-
+      Upstream's redis-* names for Valkey's programs, for software
+      written for Redis; Red Hat's Valkey ships none. Not fixed yet;
+      SA-10175 tracks it.
+  - difference: /usr/local/bin/redis-check-aof
+    reason: >-
+      Upstream's redis-* names for Valkey's programs, for software
+      written for Redis; Red Hat's Valkey ships none. Not fixed yet;
+      SA-10175 tracks it.
+  - difference: /usr/local/bin/redis-check-rdb
+    reason: >-
+      Upstream's redis-* names for Valkey's programs, for software
+      written for Redis; Red Hat's Valkey ships none. Not fixed yet;
+      SA-10175 tracks it.
+  - difference: /usr/local/bin/redis-sentinel
+    reason: >-
+      Upstream's redis-* names for Valkey's programs, for software
+      written for Redis; Red Hat's Valkey ships none. Not fixed yet;
+      SA-10175 tracks it.
+  - difference: /usr/local/bin/bundle-docker-entrypoint.sh
+    reason: >-
+      See entrypoint.
+  - difference: /usr/local/bin/docker-entrypoint.sh
+    reason: >-
+      See entrypoint.

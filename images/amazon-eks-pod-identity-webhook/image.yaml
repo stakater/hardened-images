@@ -78,3 +78,23 @@ deviations:
     bumps:
       - golang.org/x/net v0.63.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours runs /usr/local/bin/webhook; upstream's runs Kubernetes' log
+      wrapper /go-runner with /webhook as the command. Neither is built
+      here: go-runner is not part of this project.
+  - difference: cmd
+    reason: >-
+      See entrypoint.
+  - difference: /go-runner
+    reason: >-
+      Kubernetes' log-redirecting wrapper, not part of this project; we
+      build only the webhook.
+  - difference: /webhook
+    reason: >-
+      Ours is /usr/local/bin/webhook, on PATH. A pod spec that runs
+      /webhook by path fails on ours: not fixed yet; SA-10175 tracks it.

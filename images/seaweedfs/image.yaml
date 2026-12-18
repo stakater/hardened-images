@@ -98,3 +98,17 @@ deviations:
     bumps:
       - golang.org/x/net v0.62.0 -> v0.64.0
     upstreamPR: none yet
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours runs /usr/bin/weed; upstream's /entrypoint.sh turns a role
+      name (master, volume, filer, s3) into weed's arguments.
+      SeaweedFS's chart runs 'exec /usr/bin/weed ...' itself
+      (k8s/charts/seaweedfs/templates), which ours has; 'weed <role>'
+      works as the image's arguments here too.
+  - difference: /entrypoint.sh
+    reason: >-
+      See entrypoint; not fixed yet; SA-10175 tracks it.
