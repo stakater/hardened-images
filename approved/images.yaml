@@ -651,6 +651,12 @@ images:
     dmap:
       "sha256:ba6fa9c9cfb719c7744de5fd4dc9a346d5b81dfa2e4951db66e815f0b392861c": ["26.6.9-redhat2-1"]
       "sha256:6e27f5bbf81e7a369d776cbc04c63f779f38c93b227983562d312e93de00919d": ["26.6.9-redhat2-2"]
+  - name: grafana-operator
+    purpose: "Grafana Operator, which runs Grafana and keeps its dashboards and data sources in Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/grafana-operator
+    dmap:
+      "sha256:e3ef3aad1db20bb864e84cc2d4fed52c6a77664d1455ca4cf09afcb7a7a81952": ["v5.26.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
