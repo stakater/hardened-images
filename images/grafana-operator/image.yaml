@@ -38,6 +38,22 @@ build:
   # root (github.com/grafana/grafana-operator/v5).
   prefetch: '{"type": "gomod", "path": "."}'
 
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net, reported by both trivy
+      and grype on the first build (2026-12-18), not fixed in v5.26.0, the
+      newest release. Upstream's master already requires x/net v0.65.0
+      (unreleased), so this goes with the next release. Made with "go get"
+      only; x/net v0.64.0 requires x/crypto v0.60.0.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # fixed on upstream's master, not yet released
+
 # Differences from upstream's image (built with ko on distroless), on purpose:
 #   - UBI minimal, USER 1001 in place of 65532;
 #   - the binary at /usr/local/bin/grafana-operator in place of /ko-app/v5 (ko
