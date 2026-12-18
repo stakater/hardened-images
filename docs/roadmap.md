@@ -883,6 +883,13 @@ clusters from images we patch, and never pulls Redis.*
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
 
+**Story O.1 — admit images for the hardened-images offering, not only for a Stakater product** 📝 *(drafted 2026-12-18 from the owner's direction: "I am planning that we start selling hardened images as separate product offering"; decision: ADR-002 revision 22, proposed)*
+*As the owner of the hardened-images offering, I want to admit an image that customers need even when no Stakater product deploys it, by a decision I record and that the checks enforce, so that the catalogue can grow by demand while every image stays a commitment someone made on purpose.*
+- **Why:** rule 1(d) admits an image only when a Stakater product deploys it. An offering sold on its own needs images its buyers ask for.
+- **Shape:** `admission.offering` in `image.yaml` (reason, owner, decided), and a `check-image.sh` rule: an image has `consumers` or `admission.offering`, never neither, and an offering record has all three fields. The `add-image` skill asks which applies. The catalogue site already shows no product (2026-12-18).
+- **Done:** the rule passes its red-first cases; ADR-002 revision 22 is accepted; every image on `main` passes it (all have `consumers` today). No image is admitted for the offering in this story.
+- **Before approval:** the four open questions in ADR-002 revision 22 (public patch SLA, retirement notice, what demand is enough, legal on copyleft), or a decision to approve without them.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
