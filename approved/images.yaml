@@ -152,6 +152,7 @@ images:
       "sha256:0212ed819b20696c7ac8736ff82a87f3d00831083204a5550819390529c7204e": ["v2.7.3-11"]
       "sha256:a185bf01c7f0e17b63311d399efd280ca19b5bbe9a1e75beabe9fb559b5ff0ea": ["v2.7.3-12"]
       "sha256:48bf1f06725644e33102b5a19a3ac48e980b9f52e411016170a2df2249ec5724": ["v2.7.3-13"]
+      "sha256:0459d52b955bd75cfc0735d46ca08a8db06aeb9e9830339fa97940848be92405": ["v2.7.3-14"]
   - name: netbird-management
     purpose: NetBird control plane for SCO's private networks.
     source: factory
