@@ -102,8 +102,6 @@ main.wrap { padding-top: 36px; padding-bottom: 72px; display: flex; flex-directi
 
 .tools { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { min-height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .search { display: flex; align-items: center; gap: 8px; }
 .search label { font-size: 14px; color: var(--muted); }
 .search input { min-height: 44px; width: 260px; max-width: 100%; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--surface); color: var(--ink); }
