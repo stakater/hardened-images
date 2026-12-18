@@ -1,0 +1,36 @@
+Description: pnpm: give a scoped package's tarball a name no unscoped package can have
+ The pnpm fetcher named a scoped package's tarball "<scope>-<name>-<version>.tgz",
+ which is also the name of the unscoped package "<scope>-<name>" at that version.
+ Grafana v13.4.0's lockfile has both @types/ramda@0.30.1 and types-ramda@0.30.1:
+ both were saved as types-ramda-0.30.1.tgz, one overwrote the other, and the
+ checksum check then failed for the one overwritten. "+" is not allowed in an npm
+ package name, so "<scope>+<name>-<version>.tgz" cannot collide. The lockfile
+ Hermeto writes for the hermetic build uses the same property, so it names the
+ new file. Upstream's npm fetcher (npm/resolver.py) has the same naming scheme;
+ not changed here.
+Author: Stakater (story H.1)
+Bug-Stakater: https://github.com/stakater/hardened-images/issues/493
+Forwarded: no (a person forwards it: Hermeto's AI contribution policy requires a human author and submitter)
+Last-Update: 2026-12-18
+
+diff --git a/hermeto/core/package_managers/javascript/pnpm/project.py b/hermeto/core/package_managers/javascript/pnpm/project.py
+index 2e00a25..c3d4a28 100644
+--- a/hermeto/core/package_managers/javascript/pnpm/project.py
++++ b/hermeto/core/package_managers/javascript/pnpm/project.py
+@@ -110,9 +110,14 @@ class PnpmPackage:
+ 
+     @property
+     def tarball_filename(self) -> str:
+-        """Return the tarball filename."""
++        """Return the tarball filename.
++
++        A scoped package is named "<scope>+<name>-<version>.tgz": "+" is not allowed in an
++        npm package name, so @types/ramda (types+ramda-0.30.1.tgz) can never collide with the
++        unscoped package types-ramda (types-ramda-0.30.1.tgz).
++        """
+         if self.scope:
+-            return f"{self.scope}-{self.name}-{self.version}.tgz"
++            return f"{self.scope}+{self.name}-{self.version}.tgz"
+ 
+         return f"{self.name}-{self.version}.tgz"
+ 

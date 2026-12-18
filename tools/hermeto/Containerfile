@@ -3,7 +3,7 @@
 # .github/workflows/tools.yaml; tools.env pins the result by digest.
 # The upstream digest is the only base, and Renovate keeps it current. A bump
 # whose release already contains a patch fails below: drop that patch then.
-FROM ghcr.io/hermetoproject/hermeto:0.64.0@sha256:b941a5258887a47deb3d741fa4a3183ec7ec3a99c1c4d0be9aa10c1d15fe0b9a
+FROM ghcr.io/hermetoproject/hermeto:0.66.0@sha256:b6abb749da1615e4b93b2c90d6a13a76c9bf53467b9de0b008c91529cd58926e
 
 # Upstream installs Hermeto into /venv; patches are against its source tree.
 ARG SITE=/venv/lib/python3.12/site-packages
@@ -11,10 +11,23 @@ COPY patches/ /tmp/patches/
 # git apply, not patch: the image has git and no patch. No fuzz: a patch that
 # does not apply exactly fails the build.
 RUN for p in /tmp/patches/*.patch; do git -C "$SITE" apply --verbose "$p" || exit 1; done && \
-    rm -rf /tmp/patches "$SITE"/hermeto/core/package_managers/cargo/__pycache__
+    rm -rf /tmp/patches "$SITE"/hermeto/core/package_managers/javascript/pnpm/__pycache__
 
+# Self-test, offline: a scoped package and an unscoped one whose names would
+# collide ("@types/ramda" and "types-ramda", both 0.30.1, as in Grafana's
+# lockfile) get two different tarball files. Upstream 0.66.0 gives both
+# types-ramda-0.30.1.tgz (story H.1, issue #493); the patch must fix that.
+RUN --network=none /venv/bin/python -c 'from pathlib import Path; \
+from hermeto.core.package_managers.javascript.pnpm.project import PnpmPackage as P, NPM_REGISTRY_URL as R; \
+from hermeto.core.package_managers.javascript.pnpm.main import _mirror_tarball_path as m; \
+a = P("@types/ramda@0.30.1", "types", "ramda", "0.30.1", R + "/@types/ramda/-/ramda-0.30.1.tgz"); \
+b = P("types-ramda@0.30.1", "", "types-ramda", "0.30.1", R + "/types-ramda/-/types-ramda-0.30.1.tgz"); \
+pa, pb = m(Path("/d"), a), m(Path("/d"), b); \
+assert pa != pb, f"one tarball file for two packages: {pa}"; \
+print("selftest pnpm:", pa.name, pb.name)'
 # Self-test, offline: prefetch a crate whose root package inherits its version.
-# Upstream 0.64.0 crashes here; the build must not produce an image that does.
+# Upstream fixed this in 0.65 (hermetoproject/hermeto#1876, our patch until
+# 0.64.0); the test stays so a regression cannot slip in.
 # Hermeto refuses a repository without an origin remote; it is never contacted.
 COPY selftest/ /tmp/selftest/src/
 RUN --network=none git -C /tmp/selftest/src init -q && \

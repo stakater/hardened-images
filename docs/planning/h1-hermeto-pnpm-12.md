@@ -123,3 +123,53 @@ Not changing: the build scripts, the pipeline's order, any image's own files
   grafana-operator with our Grafana.
 - `tools.env` comment, ADR-003 decision 12's list of carried patches, and
   `docs/roadmap.md` H.1 updated; SA-10431 and SA-10334 closed with evidence.
+
+## Findings, 2026-12-18 (steps 1 to 4 run locally)
+
+- **Step 1 done.** Hermeto 0.66.0 has hermetoproject/hermeto#1876 (`cargo/resolver.py`
+  line 140 at the tag), so the cargo patch is dropped; the cargo self-test passes on
+  upstream 0.66.0 without it.
+- **Step 2 done.** `tools/hermeto/patches/0001-pnpm-scoped-tarball-name.patch`: a scoped
+  package's tarball is `<scope>+<name>-<version>.tgz`. Self-test in the tool's build,
+  offline: on upstream 0.66.0 it fails (`AssertionError: one tarball file for two
+  packages: /d/npm/types-ramda-0.30.1.tgz`), with the patch it passes
+  (`types+ramda-0.30.1.tgz types-ramda-0.30.1.tgz`). Issue #493 tracks dropping it.
+  ⚠️ Not yet offered upstream: `Forwarded: no`, so `scripts/check-tool.sh` (and so
+  `make verify`) fails until a person forwards it and puts the pull request's URL there.
+- **The prefetch works.** The patched 0.66.0 tool prefetched Grafana v13.4.0's pnpm
+  dependencies: 2,856 npm tarballs, 1.7 GB, every one checked against its integrity
+  ("All dependencies fetched successfully"); `types+ramda-0.30.1.tgz` and
+  `types-ramda-0.30.1.tgz` side by side.
+- **Step 4 stops: pnpm 12 does not install offline from Hermeto's output.** pnpm
+  12.25.1 (`ghcr.io/pnpm/pnpm:12.25.1@sha256:b500fcca…`) on Node 26.13.0, network off:
+  1. `ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE` ("Cannot update
+     packageManagerDependencies"): Hermeto keeps only the last document of a pnpm 11+
+     lockfile (`PnpmLock.from_file`, `documents[-1]`) and writes only that back, so the
+     first document, pnpm's own (`packageManagerDependencies: pnpm 12.25.1` with its
+     executables' integrity), is lost. Restoring it by hand clears this. A small,
+     referenced patch (pnpm.io/lockfile, the comment in Hermeto's own code) would keep it.
+  2. With that restored: `relative URL without a base` for every registry package.
+     Hermeto writes a registry package's `resolution.tarball` as a bare file name, to be
+     resolved against `registry=file://…/deps/pnpm/npm/`; pnpm 12's fetcher does not
+     resolve it (the note in `images/prometheus/Containerfile`).
+  3. With each tarball rewritten by hand to an absolute `file://` URL:
+     `ERR_PNPM_RESOLUTION_SHAPE_MISMATCH`, "2856 lockfile entries failed verification:
+     a registry-style dependency path is backed by a non-registry resolution". pnpm 12
+     verifies that a registry package keeps a registry resolution, so any rewrite of the
+     lockfile, which is how Hermeto's pnpm support works, is refused.
+  So pnpm 12 needs the lockfile left as upstream wrote it and the tarballs served as a
+  registry (package metadata plus tarballs at registry paths, over HTTP inside the
+  build). Hermeto does not do that, no reference we hold does it for pnpm, and
+  hermetoproject/hermeto#1802 ("Add support for pnpm 12") is open with no design. That
+  is beyond a small patch (ADR-002 rule 7): the story stops here for a decision.
+
+## Options for the owner (Grafana's web UI)
+
+1. Wait for upstream Hermeto's pnpm 12 support (#1802), and ship the tool change
+   (0.66.0 plus the tarball-name patch) now: it is needed on any path.
+2. A story of its own: serve the prefetched tarballs as a local npm registry inside the
+   build stage (metadata generated from the lockfile, a static server on localhost, no
+   network), with an ADR-003 decision and the risk named, since no reference does it.
+3. Build Grafana's UI with pnpm 11 against a lockfile we regenerate with pnpm 11: a
+   patch to upstream's lockfile, which ADR-002 rule 2 allows only for dependency bumps
+   that fix a vulnerability; so not without an ADR change.
