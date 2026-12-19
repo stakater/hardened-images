@@ -865,8 +865,9 @@ clusters from images we patch, and never pulls Redis.*
 - **Why:** SCO deploys itself with Argo CD (a back-office tool, not
   customer-facing; Flux is the customer-facing GitOps, owner 2026-12-13).
   Upstream's image is Ubuntu with release binaries downloaded at build time,
-  and upstream's install runs Redis 8, whose licences we do not accept
-  (`docs/licences.md`). A spike (2026-12-12) synced an Application with only
+  and upstream's install runs Redis 8 (RSALv2, SSPLv1 or AGPLv3; AGPLv3 would
+  need the owner's sign-off, `docs/licences.md`), where our Valkey (BSD) does
+  the job with no conditions. A spike (2026-12-12) synced an Application with only
   the Redis image swapped for our Valkey.
 - **Shape:** one image `argocd` for every component (server, repo server,
   application controller, ApplicationSet controller, notifications, Dex

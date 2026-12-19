@@ -154,7 +154,14 @@ amount of care makes them safe.
 
 - **This is why forks exist.** OpenBao is the open-source fork of Vault made
   when Vault moved to BUSL; OpenTofu is the same for Terraform; Valkey for
-  Redis. Rebuild the fork, never the original.
+  Redis. Rebuild the fork, never the original, while the original's licence
+  is source-available only. **Redis is the exception that came back:** Redis
+  7.4 to 7.8 is RSALv2/SSPLv1 only (never), but Redis 8 and later is offered
+  under RSALv2, SSPLv1 **or AGPLv3**, the user's choice, and AGPLv3 is OSI
+  open source (redis.io/legal/licenses, checked 2026-12-19). Taken under
+  AGPLv3, Redis 8 is "ask first", like any AGPL software. Valkey (BSD) stays
+  the default where it does the job: it has no conditions and is already
+  built here.
 - **A licence can change between versions.** Vault 1.14 is MPL-2.0; later
   versions are BUSL. The licence is re-checked on every upstream bump.
 
