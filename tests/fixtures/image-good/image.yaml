@@ -35,3 +35,12 @@ consumers: []
 parity:
   - difference: entrypoint
     reason: ours runs the binary, upstream's a script
+charts:
+  - name: example
+    chart: oci://example.com/charts/example
+    version: 1.2.3
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image:
+      repository: image.repository
+      tag: image.tag
+    helmTest: true
