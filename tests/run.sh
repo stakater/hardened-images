@@ -6104,6 +6104,25 @@ done
 expect_fail "hook: a failing verify fails the hook" "" \
   bash -c "printf '%s' '{\"file_path\":\"$ROOT/Makefile\"}' | VERIFY_CMD=false scripts/verify-hook.sh"
 
+
+# ------------------------------------------------- agent permission rules
+# An agent asks a human before an action that is hard to undo or speaks for
+# Stakater elsewhere (story Q.1, gate 7): merging, deleting a branch or an API
+# object, starting the publish, tools or cluster-hygiene workflows, and
+# commenting or opening a pull request in another repository (-R / --repo).
+agent_ask() { # <rule>: .claude/settings.json asks before it
+  jq -e --arg r "$1" '.permissions.ask | index($r)' .claude/settings.json >/dev/null ||
+    { echo "no ask rule $1 in .claude/settings.json"; return 1; }
+}
+for rule in 'Bash(gh pr merge:*)' 'Bash(git push --delete *)' 'Bash(git push * --delete *)' \
+  'Bash(gh api -X DELETE *)' 'Bash(gh api * --method DELETE *)' \
+  'Bash(gh workflow run publish*)' 'Bash(gh workflow run tools*)' 'Bash(gh workflow run cluster-hygiene*)' \
+  'Bash(gh issue comment * -R *)' 'Bash(gh issue comment * --repo *)' 'Bash(gh pr create * -R *)' 'Bash(gh pr create * --repo *)'; do
+  expect_pass "agent permissions: asks a human before $rule" agent_ask "$rule"
+done
+expect_pass "agent permissions: no rule asks before every git push" bash -c "! jq -e '.permissions.ask | map(select(test(\"^Bash\\\\(git push( \\\\*)?:\\\\*\\\\)$\"))) | length > 0' .claude/settings.json >/dev/null"
+expect_pass "agent permissions: the verify hook is still there" jq -e '.hooks.PostToolUse[0].hooks[0].command | test("verify-hook.sh")' .claude/settings.json
+
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
 # repository by name (owner, 2026-12-06). The pattern is split so this file
