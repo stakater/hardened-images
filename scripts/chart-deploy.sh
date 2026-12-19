@@ -127,6 +127,14 @@ verb=install
   die "$CHART_NAME: helm $verb of chart $(field version) failed: $(tail -n 5 "$work/install.log")"
 echo "ok   - chart $CHART_NAME $(field version) ${verb}ed with the image under test, under restricted pod security with no route to the internet"
 
+# Every pod of the release Ready. helm --wait does not wait for a StatefulSet
+# whose update strategy is OnDelete (openbao-helm's): a server that never
+# starts would only show in the helm test.
+if ! kubectl -n "$NS" wait pod -l "app.kubernetes.io/instance=$RELEASE" --for=condition=Ready --timeout="$((TIMEOUT * 3))s" >"$work/wait.log" 2>&1; then
+  die "$CHART_NAME: the chart's pods are not Ready: $(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" --no-headers 2>&1 | head -n 5)"
+fi
+echo "ok   - every pod of the chart is Ready"
+
 # The image under test, not a default: some pod of the release runs it.
 running=$(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" -o json 2>/dev/null |
   jq -r --arg ref "$IMAGE" '[.items[] | select(.metadata.deletionTimestamp == null) | select([.spec.containers[].image] | index($ref))] | length')

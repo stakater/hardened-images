@@ -1856,6 +1856,7 @@ esac
 STUB
 cat >"$CHT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
+case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
 also=""
 [ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
 printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$TEST_IMAGE" "$also"
@@ -1866,11 +1867,13 @@ ct_deploy() { # <image dir> <chart name>
     CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
 }
 ct_deploy_upstream() { CHT_ALSO=example.com/example:1.2.3 ct_deploy "$@"; }
+ct_deploy_not_ready() { CHT_NOT_READY=1 ct_deploy "$@"; }
 good_digest="sha256:$(printf 'chart archive' | if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)"
 dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    image:\n      registry: server.image.registry\n      repository: server.image.repository\n      tag: server.image.tag\n")
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
 expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
 expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+expect_fail "chart-deploy: a chart whose pods never become Ready fails (helm --wait skips OnDelete StatefulSets)" "not Ready" ct_deploy_not_ready "$dir" app
 expect_fail "chart-deploy: a pod of the chart on upstream's own image fails" "runs upstream's image \\(example.com/example:1.2.3\\)" ct_deploy_upstream "$dir" app
 dir=$(ct_image oci-moved "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: sha256:$(printf '0%.0s' $(seq 64))\n    image:\n      repository: image.repository\n")
 expect_fail "chart-deploy: a chart whose archive does not match its pinned digest is refused" "image.yaml pins" ct_deploy "$dir" app
