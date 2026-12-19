@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797706467,
+  "image": "openbao",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/openbao@sha256:dc2328b9164fc3ac562d1177e78df9a636f3781134e21bd7b6cf332225fe5079",
+  "tag": "v2.7.3-15",
+  "commit": "0064182862c108df68b7a8811a1aa04a71b9a427",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50526336385"
+}
