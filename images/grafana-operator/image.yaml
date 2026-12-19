@@ -103,3 +103,10 @@ parity:
       See entrypoint. A pod spec that runs /ko-app/v5 by path fails on ours:
       not fixed yet; SA-10175 tracks such gaps. Seen once check-parity read
       ko's absolute paths (SA-10429).
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18

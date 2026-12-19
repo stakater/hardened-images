@@ -26,16 +26,18 @@ else
 fi
 
 # image.yaml at <rev> without comments, blank lines, the test waivers
-# (test.functionalWaiver, test.openshiftWaiver), the consumers, and what
-# check-parity.sh reads (upstream.image, upstream.noImage, parity): adding or
-# renewing a waiver changes what is tested, not the image (owner, 2026-12-04,
-# ADR-007 rev 5), so does a parity record, and a consumer says only who uses it.
+# (test.functionalWaiver, test.openshiftWaiver, chartsWaiver), the consumers,
+# what check-parity.sh reads (upstream.image, upstream.noImage, parity) and
+# the charts the chart test installs (charts, story T.3): adding or renewing a
+# waiver changes what is tested, not the image (owner, 2026-12-04, ADR-007 rev
+# 5), so does a parity record or a declared chart, and a consumer says only
+# who uses it.
 without_waivers() { # <rev> <dir>
   git show "$1:$2/image.yaml" 2>/dev/null | awk '
     /^[[:space:]]*(#|$)/ { next }
     /^  (functionalWaiver|openshiftWaiver):/ { skip = 1; next }
     /^consumers:/ { skip = 2; next }
-    /^parity:/ { skip = 3; next }
+    /^(parity|charts|chartsWaiver):/ { skip = 3; next }
     skip != 3 && /^  (image|noImage): / { skip = 0; next }
     skip == 1 && /^    / { next }
     skip == 2 && /^ *- / { next }
@@ -48,7 +50,7 @@ printf '%s\n' "$files" |
   while IFS= read -r dir; do
     # Only images that exist at <after>, with a plain slug name.
     [[ "$dir" =~ ^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || continue
-    # Only image.yaml changed, and only in its waivers, consumers, parity or comments: not listed.
+    # Only image.yaml changed, and only in its waivers, consumers, parity, charts or comments: not listed.
     if [ "$(printf '%s\n' "$files" | grep "^$dir/")" = "$dir/image.yaml" ] &&
       git cat-file -e "$BEFORE:$dir/image.yaml" 2>/dev/null &&
       [ "$(without_waivers "$BEFORE" "$dir")" = "$(without_waivers "$AFTER" "$dir")" ]; then

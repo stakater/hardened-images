@@ -301,6 +301,52 @@ expect_fail "check-image: a waiver more than 30 days ahead fails rule 21" "rule 
 dir=$(waived func-both later 2026-12-20) && cp -R "$FIX/image-good/functional" "$dir/"
 expect_fail "check-image: a waiver next to a functional test fails rule 21" "rule 21:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# rule 36 (story T.3): every image declares the Helm charts that deploy it,
+# pinned, with how each is told to use the image under test; or, until it
+# does, a waiver with a reason and a date at most 30 days ahead. "Today" is
+# 2026-12-01 here (RULE_NOW).
+no_charts() { # <case-name> <yaml to append>: the good fixture without its charts
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk '/^charts:/ { skip = 1; next } skip && /^[^ ]/ { skip = 0 } !skip' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  printf '%b' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(no_charts charts-none '')
+expect_fail "check-image: an image that declares no chart and no waiver fails rule 36" "rule 36:.*charts" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(no_charts charts-waived 'chartsWaiver:\n  reason: declares its charts in its own pull request\n  until: 2026-12-20\n')
+expect_pass "check-image: a charts waiver with a reason and a date within 30 days passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(no_charts charts-waiver-no-reason 'chartsWaiver:\n  until: 2026-12-20\n')
+expect_fail "check-image: a charts waiver without a reason fails rule 36" "rule 36:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(no_charts charts-waiver-expired 'chartsWaiver:\n  reason: later\n  until: 2026-11-20\n')
+expect_fail "check-image: a charts waiver whose date has passed fails rule 36" "rule 36:.*expired" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(no_charts charts-waiver-far 'chartsWaiver:\n  reason: later\n  until: 2027-03-01\n')
+expect_fail "check-image: a charts waiver more than 30 days ahead fails rule 36" "rule 36:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate charts-and-waiver image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'chartsWaiver:\n  reason: later\n  until: 2026-12-20\n' >>"$dir/image.yaml"
+expect_fail "check-image: charts and a charts waiver together fail rule 36" "rule 36:.*waiver" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+while IFS='|' read -r name expr pattern; do
+  [ -z "$name" ] && continue
+  dir=$(mutate "$name" image.yaml "$expr")
+  expect_fail "check-image: $name fails rule 36" "rule 36:.*$pattern" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+done <<'CASES'
+chart-unpinned-version|/^    version: 1.2.3$/d|version
+chart-remote-without-digest|/^    digest: sha256:/d|digest
+chart-digest-not-a-digest|s/^    digest: sha256:.*/    digest: latest/|digest
+chart-no-image-values|/^      repository: image.repository/d|image
+chart-no-source|/^    chart: oci/d|either chart
+chart-name-not-a-slug|s/^  - name: example/  - name: Not A Slug/|name
+chart-values-file-missing|s/^    helmTest: true/    values: charts\/nothing.values.yaml/|values
+chart-helm-test-not-boolean|s/^    helmTest: true/    helmTest: sometimes/|helmTest
+CASES
+dir=$(mutate chart-from-source image.yaml 's#^    chart: oci://example.com/charts/example#    source: deploy/helm/example#; /^    digest: sha256:/d')
+expect_pass "check-image: a chart from the pinned source needs no digest (rule 36)" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-source-escapes image.yaml 's#^    chart: oci://example.com/charts/example#    source: ../outside#; /^    digest: sha256:/d')
+expect_fail "check-image: a chart source outside the upstream source fails rule 36" "rule 36:.*source" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-values-file image.yaml 's/^    helmTest: true/    values: charts\/example.values.yaml/') && mkdir -p "$dir/charts" && printf 'replicas: 1\n' >"$dir/charts/example.values.yaml"
+expect_pass "check-image: a chart with its values file in the image's directory passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-duplicate image.yaml 's/^consumers: \[\]/consumers: []/') && printf '  - name: example\n    source: deploy/helm/other\n    version: 1.0.0\n    image:\n      reference: image\n' >>"$dir/image.yaml"
+expect_fail "check-image: two charts with one name fail rule 36" "rule 36:.*twice" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
 # rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
 # OpenShift cluster does not give says so with test.openshiftWaiver, a reason
 # and a date at most 30 days ahead. The daily OpenShift re-test then does not
@@ -879,10 +925,10 @@ expect_fail "new-image: refuses a language it has no template for" "no template"
 for scaffold in annotated rusty; do
   scaffold_out=$(cd "$SANDBOX" && scripts/check-image.sh "images/$scaffold" 2>&1)
   scaffold_rules=$(printf '%s\n' "$scaffold_out" | grep -Eo ': rule [0-9]+:' | sort -u | tr -d ':\n')
-  if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 35 rule 4" ]; then
-    ok "new-image: scaffold ($scaffold) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test), 22 (version) and 35 (upstream's image)"
+  if [ "$scaffold_rules" = " rule 11 rule 14 rule 15 rule 21 rule 22 rule 35 rule 36 rule 4" ]; then
+    ok "new-image: scaffold ($scaffold) fails only rule 4 (licence), 11 (test command), 14 (smoke test), 15 (tags), 21 (functional test), 22 (version), 35 (upstream's image) and 36 (charts)"
   else
-    ko "new-image: scaffold ($scaffold) fails only rules 4, 11, 14, 15, 21, 22 and 35" "got: '$scaffold_rules'
+    ko "new-image: scaffold ($scaffold) fails only rules 4, 11, 14, 15, 21, 22, 35 and 36" "got: '$scaffold_rules'
 $scaffold_out"
   fi
 done
@@ -3032,6 +3078,12 @@ PAR='parity:\n  - difference: cmd\n    reason: >-\n      why\n'
 expect_pass "changed-images: naming upstream's image and recording a difference lists nothing" parity_change "$UPY" "$UPI$PAR" '[]'
 expect_pass "changed-images: a version bump next to them lists the image" parity_change "$UPI$PAR" "${UPI/v1/v2}$PAR" '["images/a"]'
 expect_pass "changed-images: a field after the parity records lists the image" parity_change "$UPI$PAR" "$UPI${PAR}redhat:\n  componentId: x\n" '["images/a"]'
+# Nor are the charts the chart test installs, or their waiver (story T.3).
+CHW='chartsWaiver:\n  reason: >-\n    later\n  until: 2027-01-18\n'
+CHS='charts:\n  - name: a\n    source: deploy/helm/a\n    version: 1.0.0\n    image:\n      repository: image.repository\n'
+expect_pass "changed-images: adding a charts waiver lists nothing" parity_change "$UPI" "$UPI$CHW" '[]'
+expect_pass "changed-images: replacing the waiver with declared charts lists nothing" parity_change "$UPI$CHW" "$UPI$CHS" '[]'
+expect_pass "changed-images: a field after the charts lists the image" parity_change "$UPI$CHS" "$UPI${CHS}redhat:\n  componentId: x\n" '["images/a"]'
 
 # --------------------------------------------------- freshness-lib.sh
 # A decision from a stale checkout is not CI's (story Q.1, gate 4): on
