@@ -884,6 +884,18 @@ clusters from images we patch, and never pulls Redis.*
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
 
+**Story H.2 — pnpm 12 installs offline from a registry-shaped prefetch** 👍 *(approved by the owner 2026-12-19: "approve H.2 and T.3 stories"; drafted 2026-12-18 at the owner's request, after story H.1 found that pnpm 12 refuses Hermeto's rewritten lockfile; Jira SA-10443; needs H.1; planning: [h2-pnpm-12-registry-layout](planning/h2-pnpm-12-registry-layout.md))*
+*As the factory team, I want a pnpm 12 project's dependencies served to its install, inside the offline build, the way a registry serves them, with upstream's lockfile left exactly as written, so that Grafana's web UI (and any other pnpm 12 project) builds from source with the network off.*
+- **Why:** Hermeto points pnpm at the prefetch by rewriting `pnpm-lock.yaml`. pnpm 12 rejects every form of that rewrite: bare file names ("relative URL without a base"), and on 12.25.1 absolute `file://` too (`ERR_PNPM_RESOLUTION_SHAPE_MISMATCH`, H.1, 2026-12-18). It also refuses the lockfile once Hermeto drops its first document (`ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`).
+- **Reference:** Hermeto's maintainers, hermetoproject/hermeto#1802 (2026-11-26): across pnpm 10.34.4, 11.9.0 and 12.11.2, "the only thing that works on all three is laying the mirror out like a real registry folder and letting pnpm derive the path itself instead of us overriding it". Asked upstream for plans and a timeline on 2026-12-18.
+- **Shape, in order of preference:**
+  1. **Upstream does it.** If #1802 lands as a registry layout in a Hermeto release, bump to it (as H.1 did) and drop our pnpm patches.
+  2. **Our Hermeto writes the registry layout** (a patch in `tools/hermeto/patches/`, ADR-003 decision 12, offered upstream by a person): package metadata and tarballs at registry paths, the lockfile untouched, both documents kept.
+  3. **The build serves that layout on loopback.** A static file server in the web-UI build stage, with the network still off (127.0.0.1 only), and pnpm's `registry` pointed at it, so pnpm checks every tarball against the lockfile's own integrity. ⚠️ Needs a reference for serving packages on loopback inside a `--network=none` build, or a revision of ADR-003 that names the gap.
+- **Checks, red first:** a pnpm 12 fixture project that installs offline with the lockfile byte-for-byte unchanged, with a scoped and an unscoped package of the same name, and that fails when a tarball is missing or altered. Then Grafana v13.4.0's web UI.
+- **Not doing:** rewriting or regenerating upstream's lockfile with another pnpm (that builds from inputs upstream never wrote; ADR-002 rule 2); taking upstream's prebuilt frontend from its release tarball (that re-ships upstream binaries).
+- **Done:** Grafana's web UI built offline with pnpm 12 in the factory's pipeline, and the `images/grafana` PR (SA-10334) unblocked.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
