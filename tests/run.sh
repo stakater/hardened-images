@@ -1701,6 +1701,7 @@ a record of a difference that is not there|jq '.parity += [{"difference": "cmd",
 a record without a reason|jq '.parity[0].reason = " "' image.json >x && mv x image.json|has no reason
 a user name that is not in /etc/passwd|sed -i.bak 's/^app:/other:/' upstream/passwd|cannot tell the user
 a missing listing|rm ours/files.txt|files.txt is missing
+ours lacks upstream's entrypoint, listed with a leading slash as in a ko image|printf -- '-r-xr-xr-x 0/0 100 1970-01-01 00:00 /ko-app/app\n' >>upstream/files.txt; jq '.Entrypoint = ["/ko-app/app"]' upstream/config.json >x && mv x upstream/config.json|/ko-app/app differs
 CASES
 dir=$(parity same-program 'printf "{\"User\": \"1002\", \"Entrypoint\": [\"/opt/app/docker-entrypoint.sh\"], \"Cmd\": [\"server\", \"/etc/app/config.yaml\"]}" >ours/config.json; jq "del(.parity[0])" image.json >x && mv x image.json')
 expect_pass "check-parity: the same program at another path is the same entrypoint" scripts/check-parity.sh --compare "$dir"

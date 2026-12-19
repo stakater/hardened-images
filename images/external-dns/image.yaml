@@ -99,3 +99,14 @@ staging:
 
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-12-12)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /ko-app/external-dns
+    reason: >-
+      Ours is /bin/external-dns (see the notes above); upstream's ko image
+      has /ko-app/external-dns. Upstream's chart passes only arguments, so it
+      runs either. A pod spec that runs /ko-app/external-dns by path fails on
+      ours: not fixed yet; SA-10175 tracks such gaps. Seen once check-parity
+      read ko's absolute paths (SA-10429).
