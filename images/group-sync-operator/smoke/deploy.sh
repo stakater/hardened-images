@@ -13,7 +13,8 @@
 # is not part of this image (issue #134), so metrics are off here.
 # Passes when the operator's pod is Ready and has not restarted.
 # smoke/cleanup.sh removes what this creates outside the namespace.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

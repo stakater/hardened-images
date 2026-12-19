@@ -28,7 +28,8 @@
 # An all-zero <base> (not a pull request) lists everything. Images and stacks
 # that no longer exist at <head> are left out. The publish workflow does not
 # use this: it publishes what changed-images.sh lists.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 export LC_ALL=C # one sort order for sort, comm and the JSON lists
 
 BASE=${1:?usage: pr-images.sh <base-sha> <head-sha>}

@@ -11,7 +11,8 @@
 # Passes when NFS, mountd and statd are registered with rpcbind and the pod has
 # not restarted. What it does is the functional test's job.
 # smoke/cleanup.sh removes what this makes outside the namespace.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

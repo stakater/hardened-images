@@ -10,7 +10,8 @@
 #
 # Changes files only. It commits nothing and opens nothing: the caller decides.
 # A person reviews the result (ADR-002 rule 6).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DIR=${1:?usage: auto-fix.sh images/<name> <findings.jsonl>}

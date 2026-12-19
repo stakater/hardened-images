@@ -3,7 +3,8 @@
 #   scripts/check-image.sh images/<name>
 # Reports every broken rule as "rule N: ..." and exits 1 if any is broken.
 # The rules and their reasons are in docs/planning/dx2-make-verify.md.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

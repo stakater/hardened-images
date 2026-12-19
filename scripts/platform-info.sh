@@ -11,7 +11,8 @@
 #
 # Fails, printing nothing, if the cluster cannot be read: a platform is never
 # guessed.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 node_image=
 if [ "${1:-}" = --kind ]; then

@@ -19,7 +19,8 @@
 # names the pod (default management), its Secret <name>-config and its claim
 # <name>-data. A Secret that already exists is kept, so a second pod from
 # another image finds the same encryption key with the same data.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

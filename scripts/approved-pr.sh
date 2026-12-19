@@ -19,7 +19,8 @@
 #
 # REMOTE_URL (default: this checkout's origin) may carry a token; it is never
 # printed. RUN_URL names the publish run in the text. Needs gh, git and jq.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 PUBLISHED=${1:?usage: approved-pr.sh <published-dir>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

@@ -24,7 +24,8 @@
 # For tests/run.sh only: RETEST_REF=<repo>:<tag>@<digest> names the release,
 # skipping the registry lookup, the pull and the source fetch; RETEST_SMOKE is
 # run instead of the smoke test, with the same arguments.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

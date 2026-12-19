@@ -7,7 +7,8 @@
 #   gomod   a Go module in the binary       -> bump the dependency
 #   stdlib  the Go standard library         -> bump the toolchain
 #   other   anything else
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 REPORT=${1:?usage: scan-findings.sh <trivy.json>}
 jq -e 'has("Results")' "$REPORT" >/dev/null 2>&1 || {

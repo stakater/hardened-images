@@ -11,7 +11,8 @@
 # --print writes the message that would be sent and sends nothing.
 # Exit 3: no webhook is configured, so nothing was sent. The caller decides
 # whether that matters; for a publish it must not fail the release.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 SITE=${NOTIFY_SITE:-https://stakater.github.io/hardened-images}
 print=false

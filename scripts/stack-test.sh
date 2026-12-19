@@ -18,7 +18,8 @@
 # STACK_SKIP_BUILD=1 reuses images already built (localhost/stakater/<name>:build).
 # STACK_NO_CLUSTER=1 runs test.sh against the current kubeconfig, with no kind
 # cluster and no image loading; the unit tests use it.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

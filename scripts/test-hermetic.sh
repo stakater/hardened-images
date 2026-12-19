@@ -6,7 +6,8 @@
 #   1. with the network: must succeed (control: the fixture and URL work)
 #   2. with --network=none, as build-image.sh builds: must fail
 # Without the control, a failure in 2 could be a broken fixture, not isolation.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

@@ -11,7 +11,8 @@
 # upstream's published image (scripts/check-parity.sh; reads that image from
 # its registry, so this step needs the network), and for a
 # Crossplane package (kind xpkg) that /package.yaml is a valid package.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

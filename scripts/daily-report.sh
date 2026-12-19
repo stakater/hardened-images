@@ -26,7 +26,8 @@
 # telling "not published" from "no result". DAILY_IMAGES_DIR (default
 # images/), DAILY_DATE (default today, UTC), NOTIFY_SITE, GITHUB_SERVER_URL,
 # GITHUB_REPOSITORY, GITHUB_RUN_ID.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

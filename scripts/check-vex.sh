@@ -15,7 +15,8 @@
 # checks the same, then prints only the unexpired temporary exceptions, one
 # per line as "<vulnerability> <expiry>", for the CVE gate to set aside: no
 # scanner honours an affected or under_investigation statement by itself.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

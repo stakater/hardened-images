@@ -3,6 +3,7 @@
 # test namespace (scripts/smoke-test.sh runs this last; the namespace, with
 # kcp and the agent in it, it deletes itself).
 set -uo pipefail
+# errexit off: best-effort cleanup: every step runs even if an earlier one fails (check-scripts.sh, story Q.1)
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/../../../scripts/lib.sh"

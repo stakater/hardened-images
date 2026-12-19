@@ -15,7 +15,8 @@
 #
 # Environment: RUN_URL and RUN_ID for the record, GITHUB_SHA (the repository
 # commit), GITHUB_STEP_SUMMARY if set. Everything retest-image.sh reads.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DIR=${1:?usage: retest-openshift.sh images/<name> <out-dir> <records-dir>}

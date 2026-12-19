@@ -6,7 +6,8 @@
 # each extra test result (the OpenShift run's). Every call goes through
 # cosign-retry.sh. A release is tagged only after this succeeds (ADR-002
 # rule 3, rev 17), so it runs on a digest and refuses anything else.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 REF=${1:?usage: sign-image.sh <repository@sha256:digest> <evidence-dir> [<test-result.json>...]}
 EV=${2:?usage: sign-image.sh <repository@sha256:digest> <evidence-dir> [<test-result.json>...]}

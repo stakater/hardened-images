@@ -29,7 +29,8 @@
 #   VECTOR_PART         all (default), store (the S3 store only) or vector
 #                       (the Vector pod only)
 # Passes when what it deployed is ready and has not restarted.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

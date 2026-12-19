@@ -19,7 +19,8 @@
 # Passes when kcp answers /readyz, the agent's pod is Ready and has not
 # restarted, and the agent has taken the APIExport (its name annotation).
 # smoke/cleanup.sh removes what this creates outside the namespace.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

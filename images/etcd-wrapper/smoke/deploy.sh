@@ -19,7 +19,8 @@
 # names the pod (default etcd-smoke), and ETCD_DATA_CLAIM, if set, keeps the
 # data on that PersistentVolumeClaim instead of an emptyDir, so a second pod
 # from another image finds it.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

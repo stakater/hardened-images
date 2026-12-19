@@ -21,7 +21,8 @@
 # Uses the network (git, Red Hat's Maven repository). Writes the patch, then
 # runs fetch-source.sh on the image, which checks the patch as it would for a
 # build. RH_MAVEN_REPO overrides the repository (tests use a file:// one).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

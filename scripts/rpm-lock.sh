@@ -12,7 +12,8 @@
 # build. The generator has no published image, so it runs from its own
 # recipe in UBI 9 (UBI_IMAGE), at the tag and commit pinned in tools.env.
 # Leaves the old lock in place if anything fails.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

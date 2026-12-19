@@ -19,7 +19,8 @@
 #
 # The list is approved/images.yaml, or APPROVED_LIST if set. Every layer that
 # asks "is this image allowed?" calls this script; none keeps its own copy.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh

@@ -6,7 +6,8 @@
 # IDs it fixes accumulate; the bumps are replaced, because the patch is
 # regenerated in full each time. An existing upstreamPR is kept. Everything
 # else in image.yaml, comments included, is left as it is.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

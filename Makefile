@@ -21,15 +21,18 @@ TOOL_DIRS       ?= $(patsubst %/,%,$(wildcard tools/*/))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved e2e test \
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-scripts e2e test \
         test-result \
 	build test-image scan preflight image test-hermetic test-gate publish-rehearsal smoke smoke-openshift test-smoke stack site
 
-verify: lint check-renovate check-images check-tools check-approved check-public test ## run every check
+verify: lint check-renovate check-images check-tools check-approved check-public check-scripts test ## run every check
 	@echo "verify: all checks passed"
 
 check-public: ## this public repository names no private repository (scripts/check-public.sh)
 	scripts/check-public.sh
+
+check-scripts: ## every script says where it failed: set -Eeuo pipefail and an ERR trap (scripts/check-scripts.sh, story Q.1)
+	scripts/check-scripts.sh
 
 lint: lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go
 

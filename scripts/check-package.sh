@@ -11,7 +11,8 @@
 #   - it depends on no package outside stakater/: Crossplane would pull that
 #     one from upstream's registry.
 # Story X.1, docs/planning/x1-crossplane-packages.md.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

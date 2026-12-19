@@ -4,7 +4,8 @@
 # The Containerfile applies the patches and runs the tool's self-test offline,
 # so a build that succeeds has the fix. stdout: the upstream version, read from
 # the FROM line (the tag before the digest); everything else goes to stderr.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

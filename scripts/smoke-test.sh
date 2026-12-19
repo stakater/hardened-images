@@ -78,7 +78,8 @@
 # the sweep: a finalizer holds it, and a person must clear it.
 # Every run fails if a CRD appeared of a group the file does not list.
 # SMOKE_LEFTOVER_TIMEOUT  seconds to wait for deletions to finish (default 180)
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

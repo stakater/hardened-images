@@ -11,7 +11,8 @@
 #   EXPECT_VCS_REF      the commit of the repository that built it
 #   EXPECT_BASE_DIGEST  the base image digest pinned in the Containerfile
 #   SOURCE_REPO         the building repository (default: this one)
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 LABELS=${1:?usage: check-labels.sh <labels.json> <image.json>}
 IMAGE=${2:?usage: check-labels.sh <labels.json> <image.json>}

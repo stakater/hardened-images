@@ -10,7 +10,8 @@
 # manifest by the digest it reads from the archive (OCI distribution allows a
 # PUT by digest). The same image saved again gives the same digest, so a
 # second push is a no-op.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
