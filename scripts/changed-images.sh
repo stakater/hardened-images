@@ -13,6 +13,10 @@ set -euo pipefail
 
 BEFORE=${1:?usage: changed-images.sh <before-sha> <after-sha>}
 AFTER=${2:?usage: changed-images.sh <before-sha> <after-sha>}
+# A decision from a stale checkout is not CI's decision (story Q.1, gate 4).
+# shellcheck source=scripts/freshness-lib.sh
+. "$(dirname "$0")/freshness-lib.sh"
+assert_fresh changed-images.sh
 
 if [[ "$BEFORE" =~ ^0+$ ]]; then
   files=$(git ls-tree -r --name-only "$AFTER" -- images/)

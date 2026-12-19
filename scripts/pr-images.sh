@@ -33,6 +33,10 @@ export LC_ALL=C # one sort order for sort, comm and the JSON lists
 
 BASE=${1:?usage: pr-images.sh <base-sha> <head-sha>}
 HEAD=${2:?usage: pr-images.sh <base-sha> <head-sha>}
+# A decision from a stale checkout is not CI's decision (story Q.1, gate 4).
+# shellcheck source=scripts/freshness-lib.sh
+. "$(dirname "$0")/freshness-lib.sh"
+assert_fresh pr-images.sh
 SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # tests/run.sh checks that nothing the image and stack jobs run calls one, but
 # for check-image.sh (the build runs it first; make verify runs it for every
