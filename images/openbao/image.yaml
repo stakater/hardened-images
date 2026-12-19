@@ -133,9 +133,20 @@ parity:
       user and the /openbao directories upstream's image has, unless
       SKIP_CHOWN is set.
 
-# Story T.3, rule 36: the Helm charts that deploy this image are declared in
-# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
-# gives. Until then, this waiver (the rule fails after the date).
-chartsWaiver:
-  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
-  until: 2027-01-18
+# The Helm chart that deploys this image (story T.3, rule 36): upstream's
+# openbao-helm, the chart whose start script our image once lacked
+# (SA-10156). scripts/chart-test.sh installs it with this image.
+charts:
+  - name: openbao
+    chart: https://openbao.github.io/openbao-helm
+    repoChart: openbao
+    version: 0.30.8
+    # sha256 of openbao-0.30.8.tgz, checked 2026-12-19
+    digest: sha256:a1a202d6300de36b3be9d924d52ba7dd24c6a1c7cd5b660b9bbda975f725f02b
+    image:
+      registry: server.image.registry
+      repository: server.image.repository
+      tag: server.image.tag
+    values: charts/openbao.values.yaml
+    helmTest: true
+    testPod: "{release}-0"

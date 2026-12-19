@@ -1,0 +1,26 @@
+# Values for the chart test of openbao in openbao-helm (story T.3, rule 36).
+# Only what the test needs: one server, started the way the chart starts it
+# (/usr/local/bin/docker-entrypoint.sh bao server -dev, SA-10156), with the
+# root token the functional test uses, under restricted pod security, and
+# nothing cluster-scoped. The image itself is set by the chart test.
+injector:
+  enabled: false
+server:
+  dev:
+    enabled: true
+    devRootToken: smoke-root
+  # A ClusterRoleBinding: cluster-scoped, and not needed for the test.
+  authDelegator:
+    enabled: false
+  dataStorage:
+    enabled: false
+  statefulSet:
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      container:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
