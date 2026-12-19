@@ -9,7 +9,7 @@
 #   (b) Apache-2.0 (LICENSE at the tag; ui/ and gitops-engine/ are Apache-2.0
 #       too). The tools built into the image: Helm and Kustomize Apache-2.0,
 #       tini and Git LFS MIT. Redis is not used: Argo CD's cache is our Valkey
-#       (BSD-3-Clause), never Redis 8 (RSALv2/SSPLv1/AGPLv3, docs/licences.md);
+#       (BSD-3-Clause), in place of Redis 8 (RSALv2/SSPLv1/AGPLv3: AGPLv3 would need the owner's sign-off; Valkey is BSD and built here, docs/licences.md);
 #   (c) maintained: v3.6.7 released 2026-12-15;
 #   (d) SCO deploys it (owner, 2026-12-12): its back-office tool that deploys
 #       SCO itself, not customer-facing (Flux is the customer-facing GitOps).
