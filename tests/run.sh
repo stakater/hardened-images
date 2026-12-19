@@ -226,7 +226,41 @@ upstream-image-fixed-version|image.yaml|s/^  image: .*/  image: example.com\/exa
 upstream-image-by-digest|image.yaml|s/^  image: .*/&@sha256:0000000000000000000000000000000000000000000000000000000000000000/|35
 parity-unknown-difference|image.yaml|s/^  - difference: entrypoint/  - difference: entrypoints/|35
 parity-no-reason|image.yaml|/^    reason: ours runs the binary/d|35
+licence-not-in-policy|image.yaml|s/license: Apache-2.0/license: WTFPL/|37
+licence-never|image.yaml|s/license: Apache-2.0/license: BUSL-1.1/|37
+licence-ask-first-no-signoff|image.yaml|s/license: Apache-2.0/license: AGPL-3.0-only/|37
 CASES
+# rule 37 (story Q.1, gate 6): the licence policy is data, docs/licences.yaml.
+# An ask-first licence passes only with the owner's sign-off for this image.
+lic_policy() { # <case-name> <sign-off lines for image-good, or empty>: a policy file
+  local f="$TMP/$1.licences.yaml"
+  { printf 'licences:\n  Apache-2.0: allowed\n  AGPL-3.0-only: ask-first\n  BUSL-1.1: never\nsignoffs:\n'
+    [ -z "$2" ] || printf '  image-good:\n%s\n' "$2"; } >"$f"
+  echo "$f"
+}
+SIGNOFF='    license: AGPL-3.0-only
+    by: Rasheed Amir (owner)
+    date: 2026-11-28
+    version: v1.2.3'
+dir=$(mutate licence-ask-first-signed image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')
+expect_pass "check-image: an ask-first licence with the owner's sign-off passes rule 37" \
+  env LICENCE_POLICY="$(lic_policy signed "$SIGNOFF")" scripts/check-image.sh "$dir"
+expect_fail "check-image: a sign-off for another licence fails rule 37" "rule 37:.*MPL-2.0" \
+  env LICENCE_POLICY="$(lic_policy other-licence "${SIGNOFF/AGPL-3.0-only/MPL-2.0}")" scripts/check-image.sh "$dir"
+expect_fail "check-image: a sign-off without a date fails rule 37" "rule 37:.*date" \
+  env LICENCE_POLICY="$(lic_policy no-date "$(grep -v date <<<"$SIGNOFF")")" scripts/check-image.sh "$dir"
+expect_fail "check-image: a policy it cannot read fails, never passes" "licences" \
+  env LICENCE_POLICY="$TMP/no-such-licences.yaml" scripts/check-image.sh "$FIX/image-good"
+signoffs_match() { # every sign-off in docs/licences.yaml names an image with that licence
+  local rc=0 name lic
+  while IFS=$'\t' read -r name lic; do
+    [ -f "images/$name/image.yaml" ] || { echo "sign-off for $name: no images/$name"; rc=1; continue; }
+    grep -qE "^  license: $lic\$" "images/$name/image.yaml" || { echo "sign-off for $name: its licence is not $lic"; rc=1; }
+  done < <("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -r '.signoffs | to_entries | .[] | .key + "\t" + .value.license' <docs/licences.yaml)
+  return $rc
+}
+expect_pass "licences.yaml: every sign-off names an image of this repository, with that licence" signoffs_match
+
 dir=$(mutate upstream-no-image image.yaml 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-image: no upstream image, with the reason, passes rule 35" scripts/check-image.sh "$dir"
 

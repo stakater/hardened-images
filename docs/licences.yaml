@@ -1,0 +1,93 @@
+# Licence policy as data (story Q.1, gate 6). scripts/check-image.sh rule 37
+# reads it; docs/licences.md explains each group and what each licence asks
+# of us, and docs/licences-tldr.md is the one-page version.
+#
+# licences: every SPDX identifier an image's upstream.license may name.
+#   allowed    use it, keep the licence files and credits
+#   ask-first  allowed only with the owner's sign-off for that image (below)
+#   never      not admitted (source-available, or no licence)
+# An identifier not listed here fails rule 37: add it, in its group, in the
+# same pull request, with the reason in docs/licences.md.
+licences:
+  Apache-2.0: allowed
+  MIT: allowed
+  BSD-2-Clause: allowed
+  BSD-3-Clause: allowed
+  ISC: allowed
+  Zlib: allowed
+  Unicode-3.0: allowed
+  CC0-1.0: allowed
+  OFL-1.1: allowed
+  MPL-2.0: ask-first
+  PostgreSQL: ask-first
+  LGPL-2.1-only: ask-first
+  LGPL-2.1-or-later: ask-first
+  LGPL-3.0-only: ask-first
+  LGPL-3.0-or-later: ask-first
+  GPL-2.0-only: ask-first
+  GPL-2.0-or-later: ask-first
+  GPL-3.0-only: ask-first
+  GPL-3.0-or-later: ask-first
+  AGPL-3.0-only: ask-first
+  AGPL-3.0-or-later: ask-first
+  BUSL-1.1: never
+  SSPL-1.0: never
+  Elastic-2.0: never
+  NOASSERTION: never
+
+# signoffs: the owner's yes for an ask-first licence, one per image (by its
+# directory name). license must equal the image's upstream.license; version is
+# the upstream version the licence was read at. Taken from each image's
+# admission record and docs/licences-tldr.md ("Who said yes to what"), on
+# 2026-12-19; version is the one each image was admitted at (git history).
+signoffs:
+  netbird-dashboard:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner)
+    date: 2026-12-04
+    version: v2.100.0
+  netbird-management:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner)
+    date: 2026-11-28
+    version: v0.84.0
+  netbird-relay:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner)
+    date: 2026-11-28
+    version: v0.84.0
+  netbird-signal:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner)
+    date: 2026-11-28
+    version: v0.84.0
+  openbao:
+    license: MPL-2.0
+    by: Rasheed Amir (owner)
+    date: 2026-11-28
+    version: v2.7.3
+  openbao-plugin-kms-aws:
+    license: MPL-2.0
+    by: Rasheed Amir (owner)
+    date: 2026-12-05
+    version: kms-aws-v0.1.1
+  vector:
+    license: MPL-2.0
+    by: Rasheed Amir (owner)
+    date: 2026-12-04
+    version: v0.63.0
+  postgresql-16:
+    license: PostgreSQL
+    by: Rasheed Amir (owner), SA-10362
+    date: 2026-12-15
+    version: REL_16_16
+  postgresql-17:
+    license: PostgreSQL
+    by: Rasheed Amir (owner), SA-10362
+    date: 2026-12-15
+    version: REL_17_12
+  postgresql-18:
+    license: PostgreSQL
+    by: Rasheed Amir (owner), SA-10362
+    date: 2026-12-15
+    version: REL_18_7
