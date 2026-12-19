@@ -74,10 +74,19 @@ Never `main`. Never a branch named `auto/*`: the workflows own those.
   marks on the ticket are unverified.
 - A vulnerability: `/fix-cve`.
 
-**If admission fails** (a Red Hat image we can ship, a licence that needs a
-sign-off the ticket does not record, an unmaintained upstream, no product that
-deploys it, no lockfile, or a language the factory cannot build yet): write
-nothing. Comment the evidence on the ticket, add the label
+**The owner's decisions on the ticket count.** A comment on the ticket that
+records the owner's decision, with the date, settles that condition: building
+ours although Red Hat ships one (`admission.redHat`), admitting it to the
+catalogue with no product deploying it (`admission.catalogue`), a licence
+sign-off, or an exception to (c) (`admission.exception`). Copy the owner's
+words and date into `image.yaml`. Nothing else settles one, and you never
+decide one yourself (ADR-002 rule 1, revision 22).
+
+**If admission fails** (a Red Hat image we can ship and no decision to build
+ours, a licence that needs a sign-off the ticket does not record, an
+unmaintained upstream without an exception, no product that deploys it and
+no decision to admit it to the catalogue, no lockfile, or a language the
+factory cannot build yet): write nothing. Comment the evidence on the ticket, add the label
 `needs-owner-decision`, move it back to `To Do`, unassign it, and stop.
 
 ## 6. Verify
