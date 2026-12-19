@@ -9,8 +9,9 @@ Needs story U.1 (UBI packages from a lockfile, merged as PR #410).
 
 Upstream's image (`quay.io/argoproj/argocd`) is Ubuntu 26.04 with Helm,
 Kustomize and Git LFS downloaded as release binaries at build time, and
-upstream's install runs Redis 8 for the cache, whose licences (RSALv2, SSPLv1,
-AGPLv3) we do not ship (`docs/licences.md`). SCO must install in air-gapped
+upstream's install runs Redis 8 for the cache (RSALv2, SSPLv1 or AGPLv3; under
+AGPLv3 it would need the owner's sign-off, `docs/licences.md`). Valkey (BSD),
+already built here, does the job with no conditions. SCO must install in air-gapped
 clusters, OpenShift and vanilla Kubernetes, from images the factory patches.
 A spike on 2026-12-12 showed that upstream's `install.yaml` with only the
 Redis image swapped for our Valkey syncs an Application from a git server in
