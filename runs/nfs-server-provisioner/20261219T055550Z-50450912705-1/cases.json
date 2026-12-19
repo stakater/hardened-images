@@ -1,0 +1,66 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-nfs-server-provisioner-1797659815 admits the image's declared security profile; its pods are checked against it below"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the NFS server is up: rpcbind, nfs, mountd, statd and the lock manager are registered, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image runs under its declared security profile (root, CHOWN, DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, NET_BIND_SERVICE, SETGID, SETPCAP, SETUID): every other capability dropped, no privilege escalation, read-only root filesystem, nothing of the node; no other container has any of it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a claim gets a volume on this NFS server; control: a claim of another provisioner's class does not"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ReadWriteMany: two pods mount the volume at once, and each reads what the other wrote"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: two pods that change one file a hundred times in turn lose no change"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a root client gives a file away and still sets its permissions and times; control: another user may not"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the data outlives the pods that wrote it: a third pod reads it after both are gone"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the claim deletes the volume, and its directory on the server"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
