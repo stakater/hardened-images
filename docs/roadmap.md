@@ -883,6 +883,18 @@ clusters from images we patch, and never pulls Redis.*
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
 
+**Story T.3 — every image is tested in the charts that deploy it, in every pipeline** 📝 *(drafted 2026-12-19 at the owner's request: "increase our depth of tests so we ensure the images we build are working properly, and ensure they work with the helm charts we use, and they are tested in pipelines as well"; absorbs SA-9847, T.2 step 3)*
+*As a product team or a customer deploying our images with a Helm chart, I want each image proven in the exact charts we deploy it with, not only on its own, so that a passing factory build means the chart works too.*
+- **Why:** a factory image can pass every test of its own and still fail in a chart. openbao-helm called a script our image lacked (SA-10156); a chart's test values pinned only a tag (catalog#5543); a ko path difference hid behind a blind spot (SA-10429). Today only Crossplane, and the images whose smoke test installs upstream's chart (cert-manager, grafana-operator), are tested through a chart; T.2 step 3 (SA-9847) was never started.
+- **Shape:**
+  1. **Each image declares the charts that deploy it**, in `image.yaml` (`charts:`): upstream's chart, pinned by version and digest, and the wrapper charts our products ship (from the approved list's in-use files). A check (rule) fails an image with none, or a waiver with a reason and a date, like the functional-test rule.
+  2. **Chart test** (`scripts/chart-test.sh`): install each declared chart with the image overridden to the build under test, under restricted pod security with no route to the internet; wait until Ready; run the chart's own `helm test` if it has one; then the image's functional test against the chart's install; then `helm upgrade` from the chart's previous version with our previous release, and the functional test again (data kept). Leaves nothing behind.
+  3. **A control for every chart test:** the same install with the do-nothing stand-in image must fail, so the test proves the image, not just the chart.
+  4. **Consumer contract tests:** a product or customer may hand over a test of how they use an image (for example a rate limiter's Lua script against our Valkey), kept in `images/<name>/contracts/`, run in every build. A contract test failing blocks the release, so a customer's use is never broken silently.
+  5. **In every pipeline:** on the pull request for the image (kind); before promotion to Red Hat and daily on the published release (OpenShift, level 2), next to the existing re-test.
+- **Reference:** Chainguard ("the accepted Helm chart"); helm/chart-testing `ct install` and `ct upgrade`; the catalog's chart install tests (install, run twice, upgrade from `main`), which already do this for SCO's charts.
+- **Done:** every image either declares its charts and passes them on kind and OpenShift, with the control failing, or carries a dated waiver; the first contract test runs; `docs/testing.md` and ADR-010 updated (a revision).
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
