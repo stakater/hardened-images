@@ -80,6 +80,15 @@ In `image.yaml`:
   there is none (rule 35). The image test compares ours with it (`scripts/check-parity.sh`):
   keep upstream's entrypoint, command and binary paths where you can, and
   record each difference that remains under `parity` with a reason.
+- `charts` (rule 36, story T.3): the Helm charts that deploy the image, each
+  pinned (an `oci://` chart, or an `https://` repository with `repoChart`, at
+  a `version` and `digest`; or `source:` a path in the pinned upstream source,
+  with its `version`), with `image` naming the values paths that set the
+  image under test (`repository` and `tag`, or `reference`), and `helmTest`
+  if the chart ships helm tests; optional `values` (a file in the image's
+  directory) and `upgradeFrom`. The chart test installs each one
+  (`docs/planning/t3-images-in-their-charts.md`). If no chart deploys it yet:
+  `chartsWaiver` with a `reason` and an `until` at most 30 days ahead.
 - `tags`: lowercase search terms for the catalog. They become `io.openshift.tags`.
 - `build.prefetch`: `gomod` with the path of the module that holds `go.mod`.
 - If upstream commits a `vendor/` directory and the prefetch rejects it

@@ -35,6 +35,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 REF=${1:?usage: smoke-openshift.sh <image-ref> images/<name>}
 DIR=${2:?usage: smoke-openshift.sh <image-ref> images/<name>}
 SMOKE_TEST=${SMOKE_TEST:-$ROOT/scripts/smoke-test.sh}
+CHART_TEST=${CHART_TEST:-$ROOT/scripts/chart-test.sh}
 PLATFORM_INFO=${PLATFORM_INFO:-$ROOT/scripts/platform-info.sh}
 
 BIN=$(mktemp -d)
@@ -60,6 +61,10 @@ SMOKE_PROJECT_REQUEST="$project" \
   SMOKE_REQUIRE_SCC=restricted-v2 \
   SMOKE_LEFTOVERS=fail \
   "$SMOKE_TEST" "$REF" "$DIR" || rc=$?
+# Then the image in each Helm chart it declares (story T.3), on OpenShift too.
+SMOKE_PROJECT_REQUEST="$project" SMOKE_RUN_AS_USER="" SMOKE_REQUIRE_SCC=restricted-v2 \
+  SMOKE_LEFTOVERS=fail HELM="$BIN/helm" SMOKE_TEST="$SMOKE_TEST" \
+  "$CHART_TEST" "$REF" "$DIR" || rc=1
 
 if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
   if ! "$PLATFORM_INFO" >"$SMOKE_PLATFORM_OUT"; then

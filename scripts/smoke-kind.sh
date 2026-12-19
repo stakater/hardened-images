@@ -44,4 +44,8 @@ fi
 kind load docker-image "$REF" --name "$CLUSTER" >&2
 # The cluster is deleted next, so a leftover is reported, not failed; on a
 # long-lived cluster (level 2) it fails the run.
-SMOKE_LEFTOVERS=${SMOKE_LEFTOVERS:-report} "$ROOT/scripts/smoke-test.sh" "$REF" "$DIR"
+rc=0
+SMOKE_LEFTOVERS=${SMOKE_LEFTOVERS:-report} "$ROOT/scripts/smoke-test.sh" "$REF" "$DIR" || rc=$?
+# Then the image in each Helm chart it declares (story T.3), on this cluster.
+SMOKE_LEFTOVERS=${SMOKE_LEFTOVERS:-report} "$ROOT/scripts/chart-test.sh" "$REF" "$DIR" || rc=1
+[ "$rc" -eq 0 ] || exit "$rc"
