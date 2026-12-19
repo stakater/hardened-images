@@ -46,6 +46,7 @@ status, image names or version numbers here; they go stale.
 | How an image reaches a customer through Red Hat | `docs/red-hat-distribution.md` |
 | What the public catalogue site shows, and from what | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
+| How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
 | How an upstream Helm chart is hardened (in the product's own wrapper chart; the factory publishes no charts), and what the factory supplies for it | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
@@ -83,6 +84,7 @@ through a normal PR. A change to the pipeline, the rules or an ADR needs a story
 
 | What | When | Where |
 |---|---|---|
+| `/pick-up-ticket` | Working a factory ticket from Jira to a pull request: only tickets a person labelled `agent-ready`; it runs the skills below and never merges. A person's guide: `docs/contributing.md` | `.claude/skills/pick-up-ticket/SKILL.md` |
 | `/add-image` | Adding a new upstream project to the factory | `.claude/skills/add-image/SKILL.md` |
 | `/fix-cve` | The CVE gate or the re-scan reports a vulnerability in an image | `.claude/skills/fix-cve/SKILL.md` |
 | Daily re-scan | Scans the newest published release of every image, keeps one issue per image, and opens a fix pull request on branch `auto/fix-<image>`. It never merges | `.github/workflows/rescan.yaml`, `scripts/auto-fix.sh` |
