@@ -5,7 +5,8 @@
 # Run immediately before a push. A release tag is never overwritten
 # (ADR-002 rule 3): if it exists, the release number was computed wrongly or
 # another publish got there first, and the run must stop.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 REPO=${1:?usage: assert-tag-free.sh <repository> <tag>}
 TAG=${2:?usage: assert-tag-free.sh <repository> <tag>}

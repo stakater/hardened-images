@@ -13,7 +13,8 @@
 #
 # Needs TEST_NAMESPACE (the namespace Crossplane runs in), and takes
 # TEST_RUN_AS_USER and TEST_TIMEOUT. Uses only kubectl and jq.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 ACTION=${1:?usage: functional-helper-function.sh install|remove <name> [<image-reference>]}
 NAME=${2:?usage: functional-helper-function.sh install|remove <name> [<image-reference>]}

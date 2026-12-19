@@ -15,6 +15,7 @@
 # replaces one, and verification needs one that is valid. A second signature
 # of the same digest by the same workflow changes nothing a consumer checks.
 set -uo pipefail
+# errexit off: it reads each attempt's exit status itself, to retry or stop (check-scripts.sh, story Q.1)
 
 ATTEMPTS=4
 # cosign reports every failure with exit 1, so the text decides. The first

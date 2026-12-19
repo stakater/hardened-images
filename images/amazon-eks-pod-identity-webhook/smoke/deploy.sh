@@ -20,7 +20,8 @@
 # capabilities, no route to the internet.
 #
 # Passes when the webhook answers /healthz over TLS and runs TEST_IMAGE.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

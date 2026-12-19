@@ -12,7 +12,8 @@
 # An image whose redhat.componentId is still the placeholder is not publishable.
 # That is a normal state while Partner Connect is pending, so it is reported,
 # not treated as an error. A malformed ID is an error.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

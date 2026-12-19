@@ -10,7 +10,8 @@
 #   the tag holds the source's digest  -> this promotion already happened: carry on
 #   the tag holds anything else        -> fail, and write nothing
 # A registry that cannot be read is a failure, never "free" (list-tags.sh).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

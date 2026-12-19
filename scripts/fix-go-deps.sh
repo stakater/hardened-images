@@ -15,7 +15,8 @@
 # build.prefetch (cert-manager builds cmd/<name>, a module of its own).
 #   scripts/fix-go-deps.sh --module-dir images/<name>
 # prints that directory, relative to the source root.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

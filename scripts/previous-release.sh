@@ -5,7 +5,8 @@
 # Prints the newest published release of the image, of any version, by digest
 # (<staging repository>@sha256:...), or nothing when none is published yet.
 # Fails if the registry cannot be read: "nothing published" is never guessed.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

@@ -11,7 +11,8 @@
 # E2E_IMAGE_<NAME> overrides an approved image, only to show a test fails
 # against a broken one. E2E_CLUSTER names the cluster (default
 # hardened-images-e2e); E2E_KEEP=1 keeps it afterwards.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

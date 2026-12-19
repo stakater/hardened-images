@@ -5,6 +5,7 @@
 # them, go only if this run created them (delete_run_objects, ADR-007 rev 6
 # rule 1).
 set -uo pipefail
+# errexit off: best-effort cleanup: every step runs even if an earlier one fails (check-scripts.sh, story Q.1)
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/../../../scripts/lib.sh"

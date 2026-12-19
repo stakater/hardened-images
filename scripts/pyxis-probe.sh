@@ -13,7 +13,8 @@
 # not secrets (its name, status, base type, repository name).
 # On a refusal it prints the API's own error message, with the key scrubbed.
 # The API key is sent through curl's stdin config, never on a command line.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 BASE=${PYXIS_URL:-https://catalog.redhat.com/api/containers/v1}
 ID=${1:?usage: pyxis-probe.sh <component-id>}

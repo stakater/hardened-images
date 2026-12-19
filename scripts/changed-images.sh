@@ -9,7 +9,8 @@
 # new tests, and the daily re-test runs them on the published release, so a
 # merge need not publish a new release of the same software (T.2, owner's
 # decision 2026-12-03).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 BEFORE=${1:?usage: changed-images.sh <before-sha> <after-sha>}
 AFTER=${2:?usage: changed-images.sh <before-sha> <after-sha>}

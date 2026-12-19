@@ -14,7 +14,8 @@
 #                      warning: safer than declared, but not what was intended
 #   anything else, or no answer -> fail. "Could not tell" is never assumed
 #   to mean private.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 REPO=${1:?usage: assert-visibility.sh ghcr.io/<owner>/<path> <public|private>}
 DECLARED=${2:?usage: assert-visibility.sh ghcr.io/<owner>/<path> <public|private>}

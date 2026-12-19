@@ -5,6 +5,7 @@
 # every CRD a smoke test installs: on the throwaway cluster used for pull
 # requests they go with the cluster.
 set -uo pipefail
+# errexit off: best-effort cleanup: every step runs even if an earlier one fails (check-scripts.sh, story Q.1)
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 kubectl delete --ignore-not-found --wait=false "gatewayclass.gateway.networking.k8s.io/traefik-$NS" \

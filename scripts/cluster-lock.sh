@@ -33,7 +33,8 @@
 # <job> is CLUSTER_LOCK_JOB if set (a matrix job names its entry), else
 # GITHUB_JOB. kubectl from KUBECTL_IMAGE (tools.env) if the machine has none;
 # credentials are the runner pod's service account.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

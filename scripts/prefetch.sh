@@ -6,7 +6,8 @@
 #   hermeto-output/   the dependencies and bom.json (the dependency SBOM)
 #   hermeto.env       environment the Containerfile sources before building
 # This is the only step of the build that uses the network.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

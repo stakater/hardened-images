@@ -26,7 +26,8 @@
 # kubectl comes from KUBECTL_IMAGE and helm from HELM_IMAGE (tools.env). Credentials are whatever it
 # finds: the pod's service account on the in-cluster runner, a kubeconfig on a
 # laptop. See docs/planning/p2b-level2-openshift.md.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

@@ -6,7 +6,8 @@
 # Receives the tool-use payload as JSON on stdin. On failure the output goes to
 # stderr, which Claude Code feeds back to the agent.
 # VERIFY_CMD overrides the command (used by tests/run.sh).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 payload="$(cat)"
 

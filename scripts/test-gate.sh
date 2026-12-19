@@ -12,7 +12,8 @@
 #      and the method are clean, so the failure in 1 is zlib's).
 # Needs the network for the base and the vulnerability databases. Each
 # case's evidence is kept in GATE_OUT (default .ctx/test-gate/<case>).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

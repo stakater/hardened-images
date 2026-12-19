@@ -6,6 +6,7 @@
 # (the plugin's included) and the *.cnpg.io CRDs this run created (the
 # plugin's included). This removes the rest this run created.
 set -uo pipefail
+# errexit off: best-effort cleanup: every step runs even if an earlier one fails (check-scripts.sh, story Q.1)
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/../../../scripts/lib.sh"

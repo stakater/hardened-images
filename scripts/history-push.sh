@@ -11,7 +11,8 @@
 # retries, so no record is lost.
 #
 # HISTORY_URL may carry a token; it is never printed.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 RECORDS=${1:?usage: history-push.sh <records-dir>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

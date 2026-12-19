@@ -11,7 +11,8 @@
 # smoke test, scripts/test-result.sh and the mutation check already read; and a
 # JUnit report per file in TEST_REPORT_DIR (default .ctx/test-reports).
 # The exit status is bats's: non-zero if any case failed.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

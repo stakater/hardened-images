@@ -6,7 +6,8 @@
 # (~/.docker/config.json, or the file named by REGISTRY_AUTH_FILE), if any. A repository that does not exist yet has no
 # tags; any other failure is an error.
 # REGISTRY_INSECURE=1 allows a plain-HTTP registry (the local rehearsal).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

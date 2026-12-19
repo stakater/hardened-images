@@ -39,7 +39,8 @@
 # SITE_OFFLINE=1 skips the registry, GitHub and Red Hat (the unit tests).
 # SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_EXTERNAL point at other inputs;
 # SITE_HISTORY_DIR at a checkout of the history branch (read even offline).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

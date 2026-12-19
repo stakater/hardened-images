@@ -12,7 +12,8 @@
 # otherwise its GitHub purl at the pinned commit, which identifies the source
 # but which no vulnerability database matches. Writes nothing when the image
 # has no compiled-in source.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

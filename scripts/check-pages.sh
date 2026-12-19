@@ -12,7 +12,8 @@
 # on and an open issue  -> close it, exit 0.
 # the setting cannot be read -> exit 1: a check that cannot run never passes.
 # Uses the gh CLI with the token in GH_TOKEN. Needs issues: write.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 REPO=${1:?usage: check-pages.sh <owner/repo>}
 TITLE="GitHub Pages is switched off: the catalogue site is down"

@@ -8,7 +8,8 @@
 # unless the destination ends up with exactly the source digest. With no tag
 # the copy is by digest only: the tag comes after signing (ADR-002 rule 3,
 # rev 17), from promote-image.sh.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

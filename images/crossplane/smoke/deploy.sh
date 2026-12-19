@@ -8,7 +8,8 @@
 #
 # Passes when the init step has installed the CRDs and both deployments
 # (crossplane and its RBAC manager) are available.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/../../../scripts/lib.sh"

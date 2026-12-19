@@ -14,7 +14,8 @@
 # PROMETHEUS_SMOKE_NAME names the pod (default prometheus) and its claim
 # <name>-data, and PROMETHEUS_CONFIG, if set, names a ConfigMap mounted over
 # /etc/prometheus in place of the configuration file in the image.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

@@ -11,7 +11,8 @@
 # failed and an open issue  -> update its text.
 # passed and an open issue  -> close it.
 # Uses the gh CLI with the token in GH_TOKEN. Needs issues: write.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 IMAGE=${1:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
 TAG=${2:?usage: report-test.sh <image-name> <tag> <passed|failed> <log-file>}
