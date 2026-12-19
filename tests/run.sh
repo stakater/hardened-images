@@ -261,6 +261,45 @@ signoffs_match() { # every sign-off in docs/licences.yaml names an image with th
 }
 expect_pass "licences.yaml: every sign-off names an image of this repository, with that licence" signoffs_match
 
+# check-source-licence.sh (story Q.1, gate 6): the upstream source's licence
+# scan finds upstream.license and nothing in 'never'. Fixture reports stand in
+# for trivy's.
+SL="$TMP/source-licence"
+mkdir -p "$SL"
+sl_report() { # <name> <licence:file>...: a trivy-shaped licence report
+  local n=$1 lic f items=""
+  shift
+  for x in "$@"; do
+    lic=${x%%:*} f=${x#*:}
+    items="$items{\"Name\":\"$lic\",\"FilePath\":\"$f\"},"
+  done
+  printf '{"Results":[{"Class":"license-file","Licenses":[%s]}]}\n' "${items%,}" >"$SL/$n.json"
+  echo "$SL/$n.json"
+}
+sl() { SOURCE_LICENCE_SCAN="$1" scripts/check-source-licence.sh "$2" "$SL/no-source" "$SL/ev-$(basename "$1" .json)"; }
+expect_pass "source licence: the declared licence found, nothing never, passes" \
+  sl "$(sl_report ok Apache-2.0:LICENSE MIT:ui/LICENSE)" "$FIX/image-good"
+expect_fail "source licence: the declared licence not found fails, naming what was" "does not find it.*MIT" \
+  sl "$(sl_report missing MIT:LICENSE)" "$FIX/image-good"
+expect_fail "source licence: a 'never' licence anywhere in the source fails, with its file" "never.*BUSL-1.1: vendor/x/LICENSE" \
+  sl "$(sl_report busl Apache-2.0:LICENSE BUSL-1.1:vendor/x/LICENSE)" "$FIX/image-good"
+expect_fail "source licence: a 'never' licence inside an expression fails" "never.*SSPL-1.0" \
+  sl "$(sl_report expr Apache-2.0:LICENSE '(SSPL-1.0 OR AGPL-3.0):redis/LICENSE')" "$FIX/image-good"
+expect_pass "source licence: BSL-1.0 (Boost) is not BUSL-1.1" \
+  sl "$(sl_report boost Apache-2.0:LICENSE BSL-1.0:third_party/boost/LICENSE)" "$FIX/image-good"
+dir=$(mutate source-agpl image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')
+expect_pass "source licence: trivy's AGPL-3.0 matches upstream.license AGPL-3.0-only" \
+  sl "$(sl_report agpl AGPL-3.0:LICENSE)" "$dir"
+printf 'not json\n' >"$SL/garbage.json"
+expect_fail "source licence: a report that is not trivy's fails, never passes" "not a trivy report" \
+  sl "$SL/garbage.json" "$FIX/image-good"
+expect_fail "source licence: no source to scan fails" "no source" \
+  scripts/check-source-licence.sh "$FIX/image-good" "$SL/no-source"
+expect_pass "source licence: the evidence lists each licence and its file" \
+  grep -qx "$(printf 'MIT\tui/LICENSE')" "$SL/ev-ok/source-licences.txt"
+expect_pass "build-image.sh checks the source's licences after the fetch, before the build" \
+  bash -c "grep -n 'fetch-source.sh\|check-source-licence.sh\|prefetch.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'fetch-source.sh.*check-source-licence.sh.*prefetch.sh'"
+
 dir=$(mutate upstream-no-image image.yaml 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-image: no upstream image, with the reason, passes rule 35" scripts/check-image.sh "$dir"
 

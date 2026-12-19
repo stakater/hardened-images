@@ -25,6 +25,9 @@ REF="localhost/stakater/$NAME:build"
 rm -rf "$CTX"
 mkdir -p "$CTX"
 "$ROOT/scripts/fetch-source.sh" "$DIR" "$CTX/src"
+# The source carries the declared licence and nothing in 'never' (story Q.1,
+# gate 6); its report goes with the evidence.
+"$ROOT/scripts/check-source-licence.sh" "$DIR" "$CTX/src" "$CTX/evidence" >&2
 "$ROOT/scripts/prefetch.sh" "$DIR" "$CTX"
 # The compiled-in sources list (ADR-008 rev 4), when there are any: the
 # Containerfile copies sources.spdx.json to /usr/share/<name>/.
