@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# A fix comes with a test that fails without it (story Q.1, gate 2):
+#   scripts/check-regression-test.sh <base> <head>
+#
+# A pull request is a fix when its branch starts with fix/, or a commit
+# subject in <base>..<head> says fix, fixes, fixed or fixing. A fix must
+# change a test: tests/, an image's functional/ or contracts/, or a stack's
+# test.sh. Not asked of:
+#   - a change to docs only (docs/, *.md);
+#   - a vulnerability fix: branch auto/fix-* (the re-scan's), or every fix
+#     subject names a CVE; the CVE gate is its test (ADR-008);
+#   - a pull request with the label no-regression-test, which a person adds
+#     with the reason in the pull request (an agent asks first,
+#     .claude/settings.json).
+# With RUN_ON_BASE=1 and a change under tests/, it also runs the head's
+# tests/run.sh on the merge base's code, and fails unless at least one case
+# fails there: a test that passes without the fix does not test it.
+#
+# Environment: BRANCH (the pull request's branch), LABELS (its labels,
+# comma-separated), RUN_ON_BASE. .github/workflows/regression-test.yaml runs it.
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
+
+BASE=${1:?usage: check-regression-test.sh <base> <head>}
+HEAD=${2:?usage: check-regression-test.sh <base> <head>}
+BRANCH=${BRANCH:-}
+LABELS=${LABELS:-}
+
+say() { echo "check-regression-test: $*"; }
+fail() {
+  echo "check-regression-test: $*" >&2
+  exit 1
+}
+
+# Commits, not names: in the base's worktree below, HEAD names the base.
+HEAD=$(git rev-parse --verify -q "$HEAD^{commit}") || fail "cannot read the commit $2"
+mb=$(git merge-base "$BASE" "$HEAD" 2>/dev/null) || fail "cannot read the commits $BASE..$2 (a shallow checkout? fetch-depth 0)"
+subjects=$(git log --no-merges --format=%s "$mb..$HEAD")
+files=$(git diff --name-only "$mb" "$HEAD")
+
+FIX_WORD='(^|[^[:alnum:]])fix(es|ed|ing)?([^[:alnum:]]|$)'
+fix_subjects=$(grep -Ei "$FIX_WORD" <<<"$subjects" || true)
+case "$BRANCH" in
+  fix/*) is_fix=1 ;;
+  *) [ -n "$fix_subjects" ] && is_fix=1 || is_fix=0 ;;
+esac
+[ "$is_fix" = 1 ] || {
+  say "not a fix (branch '$BRANCH', no commit subject says fix): no regression test asked"
+  exit 0
+}
+
+if [ -n "$files" ] && ! grep -vqE '^docs/|\.md$' <<<"$files"; then
+  say "a fix to the docs only: no regression test asked"
+  exit 0
+fi
+case "$BRANCH" in
+  auto/fix-*)
+    say "the re-scan's vulnerability fix: the CVE gate is its test"
+    exit 0
+    ;;
+esac
+if [ -n "$fix_subjects" ] && ! grep -vqE 'CVE-[0-9]{4}-[0-9]+' <<<"$fix_subjects"; then
+  say "a vulnerability fix (every fix commit names a CVE): the CVE gate is its test"
+  exit 0
+fi
+case ",$LABELS," in
+  *,no-regression-test,*)
+    say "a fix without a regression test, by the label no-regression-test: its reason is in the pull request"
+    exit 0
+    ;;
+esac
+
+tests_changed=$(grep -E '^tests/|^images/[^/]+/(functional|contracts)/|^stacks/[^/]+/test\.sh$' <<<"$files" || true)
+[ -n "$tests_changed" ] ||
+  fail "a fix with no regression test: change tests/, an image's functional/ or contracts/, or a stack's test.sh, with a case that fails without the fix. Or a person adds the label no-regression-test, with the reason in the pull request. Files changed: $(tr '\n' ' ' <<<"$files")"
+say "a fix, with tests changed: $(tr '\n' ' ' <<<"$tests_changed")"
+
+grep -q '^tests/' <<<"$tests_changed" || {
+  say "no change under tests/: a functional test is proven by the smoke test's run against a do-nothing image, not here"
+  exit 0
+}
+[ "${RUN_ON_BASE:-}" = 1 ] || exit 0
+
+# The head's tests on the merge base's code: at least one case must fail.
+wt=$(mktemp -d "${TMPDIR:-/tmp}/regression-base.XXXXXX")
+cleanup() { git worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"; }
+trap cleanup EXIT
+git worktree add -q --detach "$wt" "$mb"
+git -C "$wt" checkout -q "$HEAD" -- tests
+say "running the head's tests/run.sh on the merge base $(git rev-parse --short "$mb")"
+if (cd "$wt" && tests/run.sh) >"$wt.log" 2>&1; then
+  tail -3 "$wt.log" >&2
+  rm -f "$wt.log"
+  fail "the head's tests all pass on the base too: none of them fails without the fix, so none tests it"
+fi
+grep -E '^FAIL - ' "$wt.log" | head -10 | sed 's/^/  without the fix: /'
+rm -f "$wt.log"
+say "the head's tests fail on the base, as a regression test must"

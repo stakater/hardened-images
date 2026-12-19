@@ -1,0 +1,44 @@
+# A fix comes with a test that fails without it (story Q.1, gate 2):
+# scripts/check-regression-test.sh on every pull request. Its own workflow, so
+# that adding or removing the label no-regression-test runs only this check.
+# Reads the repo only: no secrets, no registry push, no publish.
+name: regression-test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-test-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  regression-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the pull request's commits and its merge base
+      # A fix whose tests changed runs the head's tests/run.sh on the base,
+      # which needs the container engine the runner has.
+      - name: A fix has a test that fails without it
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.head_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          RUN_ON_BASE: "1"
+          ENGINE: docker
+        run: scripts/check-regression-test.sh "$BASE" "$HEAD"

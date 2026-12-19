@@ -6427,11 +6427,68 @@ agent_ask() { # <rule>: .claude/settings.json asks before it
 for rule in 'Bash(gh pr merge:*)' 'Bash(git push --delete *)' 'Bash(git push * --delete *)' \
   'Bash(gh api -X DELETE *)' 'Bash(gh api * --method DELETE *)' \
   'Bash(gh workflow run publish*)' 'Bash(gh workflow run tools*)' 'Bash(gh workflow run cluster-hygiene*)' \
-  'Bash(gh issue comment * -R *)' 'Bash(gh issue comment * --repo *)' 'Bash(gh pr create * -R *)' 'Bash(gh pr create * --repo *)'; do
+  'Bash(gh issue comment * -R *)' 'Bash(gh issue comment * --repo *)' 'Bash(gh pr create * -R *)' 'Bash(gh pr create * --repo *)' \
+  'Bash(gh pr edit *no-regression-test*)'; do
   expect_pass "agent permissions: asks a human before $rule" agent_ask "$rule"
 done
 expect_pass "agent permissions: no rule asks before every git push" bash -c "! jq -e '.permissions.ask | map(select(test(\"^Bash\\\\(git push( \\\\*)?:\\\\*\\\\)$\"))) | length > 0' .claude/settings.json >/dev/null"
 expect_pass "agent permissions: the verify hook is still there" jq -e '.hooks.PostToolUse[0].hooks[0].command | test("verify-hook.sh")' .claude/settings.json
+
+# ------------------------------------------------- check-regression-test.sh
+# A fix comes with a test that fails without it (story Q.1, gate 2). Each case
+# is a small git repository: a base commit, then the pull request's commits.
+RG="$TMP/regression"
+rg_repo() { # <name> <branch> <commit subject> <file:content>...: base, then one commit
+  local d="$RG/$1" branch=$2 subject=$3 x
+  shift 3
+  rm -rf "$d" && mkdir -p "$d" && git -C "$d" init -q -b main
+  mkdir -p "$d/tests" "$d/scripts"
+  printf '#!/usr/bin/env bash\necho "1 passed, 0 failed"\n' >"$d/tests/run.sh"
+  printf 'echo add\n' >"$d/scripts/add.sh"
+  chmod +x "$d/tests/run.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
+  git -C "$d" switch -q -c "$branch"
+  for x in "$@"; do
+    mkdir -p "$d/$(dirname "${x%%:*}")"
+    printf '%s\n' "${x#*:}" >"$d/${x%%:*}"
+  done
+  chmod +x "$d/tests/run.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm "$subject"
+  echo "$d"
+}
+rg() { # <repo> [env...]: the check on main..HEAD of that repository
+  local d=$1
+  shift
+  (cd "$d" && env BRANCH="$(git rev-parse --abbrev-ref HEAD)" "$@" "$ROOT/scripts/check-regression-test.sh" main HEAD)
+}
+d=$(rg_repo feature feat/x "Add a thing" "scripts/add.sh:echo more")
+expect_pass "regression test: a change that is not a fix is not asked for one" rg "$d"
+d=$(rg_repo fix-no-test fix/x "Fix the add script" "scripts/add.sh:echo fixed")
+expect_fail "regression test: a fix with no test fails" "a fix with no regression test" rg "$d"
+d=$(rg_repo fix-word feat/y "scripts: fixes the off-by-one in add" "scripts/add.sh:echo fixed")
+expect_fail "regression test: 'fixes' in a commit subject makes it a fix" "a fix with no regression test" rg "$d"
+d=$(rg_repo prefix feat/z "Add a prefix option" "scripts/add.sh:echo prefix")
+expect_pass "regression test: 'prefix' is not 'fix'" rg "$d"
+d=$(rg_repo fix-docs fix/typo "Fix a typo in the README" "README.md:fixed" "docs/a.md:fixed")
+expect_pass "regression test: a fix to the docs only is not asked for a test" rg "$d"
+d=$(rg_repo fix-label fix/x "Fix the add script" "scripts/add.sh:echo fixed")
+expect_pass "regression test: a fix with the label no-regression-test passes, and says so" rg "$d" LABELS="bug,no-regression-test"
+d=$(rg_repo fix-functional fix/x "Fix the image" "images/a/Containerfile:FROM x" "images/a/functional/test.sh:echo test")
+expect_pass "regression test: a fix with a functional test passes" rg "$d"
+d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  'tests/run.sh:#!/usr/bin/env bash
+grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
+expect_pass "regression test: a fix whose new test fails on the base passes" rg "$d" RUN_ON_BASE=1
+d=$(rg_repo fix-test-green fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  'tests/run.sh:#!/usr/bin/env bash
+echo "2 passed, 0 failed"')
+expect_fail "regression test: a fix whose tests pass on the base too fails (they do not test the fix)" "pass on the base" rg "$d" RUN_ON_BASE=1
+d=$(rg_repo fix-cve feat/bump "Fix CVE-2026-12345 in golang.org/x/net" "scripts/add.sh:echo bumped")
+expect_pass "regression test: a vulnerability fix that names its CVE is left to the CVE gate" rg "$d"
+d=$(rg_repo fix-auto auto/fix-opencost "bump x/net" "scripts/add.sh:echo bumped")
+expect_pass "regression test: the re-scan's auto/fix-* pull request is left to the CVE gate" rg "$d"
+expect_fail "regression test: a commit range it cannot read fails" "cannot read" \
+  bash -c "cd '$d' && BRANCH=fix/x '$ROOT/scripts/check-regression-test.sh' no-such-base HEAD"
 
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
