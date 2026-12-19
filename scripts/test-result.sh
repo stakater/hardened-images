@@ -70,7 +70,7 @@ add() { # <file>
 add "$DIR/image.yaml"
 # Every file of the functional test (test.sh and, for bats, test.bats), and the smoke fixtures.
 for f in "$DIR"/functional/* "$DIR"/smoke/*; do add "$f"; done
-for f in test-image.sh check-labels.sh check-hygiene.sh check-parity.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh; do
+for f in test-image.sh check-labels.sh check-hygiene.sh check-parity.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh chart-test.sh chart-deploy.sh chart-postrender.sh; do
   add "$ROOT/scripts/$f"
 done
 
