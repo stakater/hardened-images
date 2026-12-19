@@ -17,10 +17,10 @@ report; do not scaffold.
 
 | Condition | How to check |
 |---|---|
-| (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog. An image licensed only as part of another Red Hat product does not count |
+| (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog, and `registry.access.redhat.com/hi/<name>` first. An image licensed only as part of another Red Hat product does not count. If Red Hat ships one, the image is admitted only if the owner decided to build ours anyway (ADR-002 rev 22): record `admission.redHat` (`image`, `reason`, `owner`, `decided`) with the owner's words and date, from the ticket or the owner. Never decide it yourself |
 | (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires |
 | (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 28). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
-| (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers` |
+| (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers`. If none does, the image is admitted only if the owner decided to admit it to the catalogue as a product of its own (ADR-002 rev 22): record `admission.catalogue` (`reason`, `owner`, `decided`) from the ticket or the owner, and leave `consumers` empty. Never decide it yourself |
 
 Also confirm upstream commits a lockfile (`go.sum` for Go). Without one the
 image is not admitted (ADR-003).

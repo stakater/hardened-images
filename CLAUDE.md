@@ -112,9 +112,13 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    defaults are the single source of truth for an image's bases (ADR-004).
 4. **Consumers reference artifacts by digest only**, never by tag (ADR-002).
 5. **Admission is deliberate.** Every admitted image is a permanent patching
-   commitment; all four admission conditions must hold (ADR-002 rule 1). The
-   only exception is to (c), recorded by the owner in `image.yaml` as
-   `admission.exception` and reviewed by a date (check-image rule 28).
+   commitment; all four admission conditions must hold (ADR-002 rule 1).
+   Only the owner can make an exception, recorded in `image.yaml`: to (c) as
+   `admission.exception`, reviewed by a date (check-image rule 28); to (a) as
+   `admission.redHat` (our build although Red Hat ships one); to (d) as
+   `admission.catalogue` (in the catalogue as a product of its own, no
+   product deploys it yet) (ADR-002 rev 22). (b) has none. An agent never
+   writes one the owner has not decided.
 6. **No invention.** A new pattern needs a reference in `docs/references.md`, or
    an ADR that names the missing reference as a risk (ADR-002 rule 7).
 7. **CVE exceptions are OpenVEX statements**, never committed scanner ignore
