@@ -865,8 +865,9 @@ clusters from images we patch, and never pulls Redis.*
 - **Why:** SCO deploys itself with Argo CD (a back-office tool, not
   customer-facing; Flux is the customer-facing GitOps, owner 2026-12-13).
   Upstream's image is Ubuntu with release binaries downloaded at build time,
-  and upstream's install runs Redis 8, whose licences we do not accept
-  (`docs/licences.md`). A spike (2026-12-12) synced an Application with only
+  and upstream's install runs Redis 8 (RSALv2, SSPLv1 or AGPLv3; AGPLv3 would
+  need the owner's sign-off, `docs/licences.md`), where our Valkey (BSD) does
+  the job with no conditions. A spike (2026-12-12) synced an Application with only
   the Redis image swapped for our Valkey.
 - **Shape:** one image `argocd` for every component (server, repo server,
   application controller, ApplicationSet controller, notifications, Dex
@@ -882,6 +883,51 @@ clusters from images we patch, and never pulls Redis.*
   Applications from a git server in the namespace, applies a change from
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
+
+**Story T.3 — every image is tested in the charts that deploy it, in every pipeline** 👍 *(approved by the owner 2026-12-19: "approve H.2 and T.3 stories"; drafted 2026-12-19 at the owner's request: "increase our depth of tests so we ensure the images we build are working properly, and ensure they work with the helm charts we use, and they are tested in pipelines as well"; absorbs SA-9847, T.2 step 3; planning: [t3-images-in-their-charts](planning/t3-images-in-their-charts.md))*
+*As a product team or a customer deploying our images with a Helm chart, I want each image proven in the exact charts we deploy it with, not only on its own, so that a passing factory build means the chart works too.*
+- **Why:** a factory image can pass every test of its own and still fail in a chart. openbao-helm called a script our image lacked (SA-10156); a chart's test values pinned only a tag (catalog#5543); a ko path difference hid behind a blind spot (SA-10429). Today only Crossplane, and the images whose smoke test installs upstream's chart (cert-manager, grafana-operator), are tested through a chart; T.2 step 3 (SA-9847) was never started.
+- **Shape:**
+  1. **Each image declares the charts that deploy it**, in `image.yaml` (`charts:`): upstream's chart, pinned by version and digest, and the wrapper charts our products ship (from the approved list's in-use files). A check (rule) fails an image with none, or a waiver with a reason and a date, like the functional-test rule.
+  2. **Chart test** (`scripts/chart-test.sh`): install each declared chart with the image overridden to the build under test, under restricted pod security with no route to the internet; wait until Ready; run the chart's own `helm test` if it has one; then the image's functional test against the chart's install; then `helm upgrade` from the chart's previous version with our previous release, and the functional test again (data kept). Leaves nothing behind.
+  3. **A control for every chart test:** the same install with the do-nothing stand-in image must fail, so the test proves the image, not just the chart.
+  4. **Consumer contract tests:** a product or customer may hand over a test of how they use an image (for example a rate limiter's Lua script against our Valkey), kept in `images/<name>/contracts/`, run in every build. A contract test failing blocks the release, so a customer's use is never broken silently.
+  5. **In every pipeline:** on the pull request for the image (kind); before promotion to Red Hat and daily on the published release (OpenShift, level 2), next to the existing re-test.
+- **Reference:** Chainguard ("the accepted Helm chart"); helm/chart-testing `ct install` and `ct upgrade`; the catalog's chart install tests (install, run twice, upgrade from `main`), which already do this for SCO's charts.
+- **Done:** every image either declares its charts and passes them on kind and OpenShift, with the control failing, or carries a dated waiver; the first contract test runs; `docs/testing.md` and ADR-010 updated (a revision).
+**Story H.2 — pnpm 12 installs offline from a registry-shaped prefetch** 👍 *(approved by the owner 2026-12-19: "approve H.2 and T.3 stories"; drafted 2026-12-18 at the owner's request, after story H.1 found that pnpm 12 refuses Hermeto's rewritten lockfile; Jira SA-10443; needs H.1; planning: [h2-pnpm-12-registry-layout](planning/h2-pnpm-12-registry-layout.md))*
+*As the factory team, I want a pnpm 12 project's dependencies served to its install, inside the offline build, the way a registry serves them, with upstream's lockfile left exactly as written, so that Grafana's web UI (and any other pnpm 12 project) builds from source with the network off.*
+- **Why:** Hermeto points pnpm at the prefetch by rewriting `pnpm-lock.yaml`. pnpm 12 rejects every form of that rewrite: bare file names ("relative URL without a base"), and on 12.25.1 absolute `file://` too (`ERR_PNPM_RESOLUTION_SHAPE_MISMATCH`, H.1, 2026-12-18). It also refuses the lockfile once Hermeto drops its first document (`ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`).
+- **Reference:** Hermeto's maintainers, hermetoproject/hermeto#1802 (2026-11-26): across pnpm 10.34.4, 11.9.0 and 12.11.2, "the only thing that works on all three is laying the mirror out like a real registry folder and letting pnpm derive the path itself instead of us overriding it". Asked upstream for plans and a timeline on 2026-12-18.
+- **Shape, in order of preference:**
+  1. **Upstream does it.** If #1802 lands as a registry layout in a Hermeto release, bump to it (as H.1 did) and drop our pnpm patches.
+  2. **Our Hermeto writes the registry layout** (a patch in `tools/hermeto/patches/`, ADR-003 decision 12, offered upstream by a person): package metadata and tarballs at registry paths, the lockfile untouched, both documents kept.
+  3. **The build serves that layout on loopback.** A static file server in the web-UI build stage, with the network still off (127.0.0.1 only), and pnpm's `registry` pointed at it, so pnpm checks every tarball against the lockfile's own integrity. ⚠️ Needs a reference for serving packages on loopback inside a `--network=none` build, or a revision of ADR-003 that names the gap.
+- **Checks, red first:** a pnpm 12 fixture project that installs offline with the lockfile byte-for-byte unchanged, with a scoped and an unscoped package of the same name, and that fails when a tarball is missing or altered. Then Grafana v13.4.0's web UI.
+- **Not doing:** rewriting or regenerating upstream's lockfile with another pnpm (that builds from inputs upstream never wrote; ADR-002 rule 2); taking upstream's prebuilt frontend from its release tarball (that re-ships upstream binaries).
+- **Done:** Grafana's web UI built offline with pnpm 12 in the factory's pipeline, and the `images/grafana` PR (SA-10334) unblocked.
+
+**Story Q.1 — gates that stop an agent's mistakes before they merge** 👍 *(approved by the owner 2026-12-19: "approve Q.1; and all those gates! I will protect the main later". Gate 5 (protecting `main`) stays with the owner, for later (SA-10385); gates 1–4 and 6–8 are this story. Drafted the same day at the owner's request: "what gates can we add so AI can't mess up? and pipelines and gates block it"; planning: [q1-gates-against-agent-mistakes](planning/q1-gates-against-agent-mistakes.md))*
+*As the owner of a factory where AI agents write most changes, I want deterministic gates that block the kinds of mistakes agents have made, so that a human reviews intent and ownership, not every line.*
+- **Why:** since 2026-11-25, 271 of 323 merged pull requests were written by an AI agent. In one day (2026-12-18), agent work shipped:
+  - a check with a blind spot (ko's absolute paths, SA-10429);
+  - a guard too narrow for a tag with a digest (catalog#5543, found after a 60-minute CI timeout);
+  - two scripts that stopped without saying why;
+  - a decision read from a stale local checkout;
+  - a licence claim recalled, not checked (Redis 8, #502).
+
+  None reached a customer. Today 0 of the 81 scripts trap errors, and `main` is not protected.
+- **Shape**, one gate per failure:
+  1. **Real-world sweep:** a pull request that changes a check (`scripts/check-*.sh`, `test-image.sh`, `scan-image.sh`) runs it over every published image and its upstream image in CI. It must not lose a finding the old check had, and every new failure is listed for the reviewer.
+  2. **Regression from every incident:** a pull request whose commits cite a bug ticket must change a test that fails without the fix (checked by running `tests/run.sh` on the base and the head).
+  3. **Error trap in every script:** a lint in `make verify` requires `set -euo pipefail` and an `ERR` trap that prints the script, line and command, in every `scripts/*.sh`, with a red-first case.
+  4. **Freshness guard:** `changed-images.sh`, `pr-images.sh` and `publish-plan.sh` print the commit they ran on, and when run outside CI refuse a checkout behind `origin/main` unless told to.
+  5. **Protect `main`, as code**: **not in this story.** The owner protects `main` later (2026-12-19; SA-10385). Recorded here so the gates are complete: a ruleset in the repository with required checks (`verify`, the image checks), no direct pushes, and CODEOWNERS review for `scripts/check-*`, `.github/`, `docs/adr/`, `docs/licences*` and `CLAUDE.md`.
+  6. **Licence policy as data:** `licences.yaml` (allowed, ask first, never, each with its sign-offs), licence detection in the build (the scanner's license scan of the image), and a failure when the detected licence differs from `image.yaml` or needs a sign-off that isn't recorded.
+  7. **Agent permission rules:** this repository's `.claude/settings.json` asks a human before `gh pr merge`, branch deletion, the publish and tools workflows, and any comment or pull request on another organisation's repository.
+  8. **An independent reviewer**, advisory: an automated review on every pull request by a separate agent that sees the diff and not the author's reasoning. It comments; it never gates.
+- **Reference:** the "linter-first" principle (planning meeting, 2026-12-08); OpenSSF Scorecard's branch-protection and code-review checks (the repository already runs Scorecard); ShellCheck's guidance on `set -e` pitfalls.
+- **Done:** gates 1–4, 6 and 7 block on pull requests, each shown failing on the incident that motivated it (the ko-path check, the tag-with-digest guard, a script with no trap, a stale checkout, an unrecorded sign-off); gate 8 comments on pull requests; `docs/method.md` and `CLAUDE.md` describe them.
 
 ## Backlog (one line each, all 📝 Draft)
 

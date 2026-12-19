@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Remove what smoke/deploy.sh created outside the test namespace
+# (scripts/smoke-test.sh runs this last; the namespace it deletes itself): the
+# chart's CRDs. The operator was namespace-scoped, so nothing else is
+# cluster-scoped. Only what this run created, by name (delete_run_objects,
+# ADR-007 rev 6 rule 1): a cluster may run another grafana-operator.
+# The test namespace goes first, so the operator is gone and a finalizer on a
+# Grafana resource does not hold the CRD: the smoke test deletes it before
+# this runs.
+set -uo pipefail
+
+# shellcheck source=scripts/lib.sh
+. "$(dirname "$0")/../../../scripts/lib.sh"
+
+delete_run_objects customresourcedefinitions '\.grafana\.integreatly\.org$'

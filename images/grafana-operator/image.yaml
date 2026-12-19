@@ -1,0 +1,100 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-18 (Jira SA-10335):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/grafana-operator
+#       does not exist (NAME_UNKNOWN), and Red Hat's catalog lists no
+#       grafana-operator of Red Hat's own (only other vendors' builds). SCO
+#       installs upstream's from the community operator catalog;
+#   (b) Apache-2.0: LICENSE at the tag; go.sum is committed;
+#   (c) maintained: v5.26.0 released 2026-11-16;
+#   (d) SCO deploys it (its grafana-operator chart, OLM, community-operators,
+#       grafana-operator.v5.16.0; production inventory, SA-10329). Built at
+#       the newest release, not SCO's v5.16.0: an older release would start a
+#       year behind on its dependencies; SCO moves up with the image swap.
+# Grafana itself is not built here: Red Hat ships hi/grafana, which failed our
+# gate on 2026-12-18 (13 fixable HIGH in golang.org/x/net), and it is AGPL-3.0,
+# which needs the owner's sign-off before we build it (SA-10334).
+kind: container
+name: grafana-operator
+displayName: Stakater build of grafana-operator
+summary: "Grafana Operator, which runs Grafana and keeps its dashboards and data sources in Kubernetes resources, rebuilt from source on Red Hat UBI"
+description: >-
+  The Grafana Operator manages Grafana instances and their configuration as Kubernetes resources: it runs Grafana, and creates and keeps in step its dashboards, folders, data sources, alert rules and contact points, in its own instances or in an external Grafana. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [grafana, grafana-operator, dashboards, observability, operator]
+
+upstream:
+  repo: https://github.com/grafana/grafana-operator
+  # renovate: datasource=github-tags depName=grafana/grafana-operator
+  version: v5.26.0
+  commit: 4f0097ff5dc58a0652931b4f932bfc527b2b03c2   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/grafana/grafana-operator:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/grafana/grafana-operator/v5).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net, reported by both trivy
+      and grype on the first build (2026-12-18), not fixed in v5.26.0, the
+      newest release. Upstream's master already requires x/net v0.65.0
+      (unreleased), so this goes with the next release. Made with "go get"
+      only; x/net v0.64.0 requires x/crypto v0.60.0.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # fixed on upstream's master, not yet released
+
+# Differences from upstream's image (built with ko on distroless), on purpose:
+#   - UBI minimal, USER 1001 in place of 65532;
+#   - the binary at /usr/local/bin/grafana-operator in place of /ko-app/v5 (ko
+#     names it after the module path's last element). Upstream's chart passes
+#     only arguments, so it runs this image (see parity below).
+#   - The version is compiled in as upstream's ko build does it
+#     (embeds.Version, .ko.yaml).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  version:
+    none: >-
+      The binary has no version flag (its kong CLI declares none; main.go at
+      the pinned commit). The version is compiled in, as upstream's ko build
+      does (embeds.Version), and logged once at start-up ("setup ... version").
+
+# Smoke test: smoke/deploy.sh installs upstream's own chart from the pinned
+# source (deploy/helm/grafana-operator), with its CRDs, this image, the
+# operator watching the test namespace only, and RELATED_IMAGE_GRAFANA set to
+# Grafana pinned by digest (GRAFANA_IMAGE, tools.env): the operator's
+# air-gapped mode. functional/test.bats then has it run a Grafana and keep a
+# folder and a dashboard in it.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
+# 2026-12-18: a rebuild of Apache-2.0 software on UBI. (The first publish
+# stopped because GHCR had created the package public while this said
+# nothing: SA-10444.)
+staging:
+  visibility: public
+consumers:
+  - stakater-cloud-orchestrator   # SCO: its grafana-operator chart (production inventory, SA-10329)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours is /usr/local/bin/grafana-operator; upstream's ko image names the
+      binary after its module path, /ko-app/v5. Upstream's chart
+      (deploy/helm/grafana-operator, v5.26.0) passes only args, so it runs
+      either.

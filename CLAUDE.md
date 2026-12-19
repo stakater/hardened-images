@@ -229,6 +229,11 @@ Rules for working with it:
   pull requests or issues: describe it ("SCO's charts", "MTO's operator").
   Nor is a private repository's commit hash. `scripts/check-public.sh`
   (in `make verify`) fails on a private repository's path. Owner, 2026-12-06.
+- **Licence claims are checked, not recalled.** Before saying a licence
+  allows or forbids something, read the project's own licence page or
+  `LICENSE` at that version, and state the version, the date checked and the
+  source. `docs/licences.md` is policy (what needs a sign-off), not a register
+  of what each project's licence is ("Check before you claim").
 - **Docs move with the change.** A change that leaves the README, an ADR
   reference or this file stale is unfinished.
 - **One step, one script.** Each pipeline step is a script in `scripts/` that
