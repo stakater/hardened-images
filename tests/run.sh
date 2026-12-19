@@ -7,6 +7,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
 FIX="tests/fixtures"
 TMP="$ROOT/tests/.tmp"
+# The scripts that decide what is built or published refuse a checkout behind
+# origin/main outside CI (scripts/freshness-lib.sh, story Q.1 gate 4). The
+# throwaway repositories these tests make have no origin, so the guard is off
+# here; its own cases below turn it back on.
+export ALLOW_STALE=1
 rm -rf "$TMP"
 mkdir -p "$TMP"
 trap '[ -n "${KEEP_TMP:-}" ] || rm -rf "$TMP"' EXIT
@@ -2889,7 +2894,7 @@ expect_fail "fix-go-deps: no Go module is an error" "Go module" scripts/fix-go-d
 # -------------------------------------------------------- changed-images.sh
 CH="$TMP/changed"
 mkdir -p "$CH/scripts" "$CH/images/a" "$CH/images/b" "$CH/docs"
-cp scripts/changed-images.sh "$CH/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/freshness-lib.sh "$CH/scripts/" 2>/dev/null
 (
   cd "$CH" || exit 1
   git init -q -b main .
@@ -2928,7 +2933,7 @@ expect_pass "changed-images: an all-zero before lists every image" \
 # re-test runs it on the published release (T.2, owner's decision 2026-12-03).
 CT="$TMP/changed-tests"
 mkdir -p "$CT/scripts" "$CT/images/a/functional" "$CT/images/a/smoke"
-cp scripts/changed-images.sh "$CT/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/freshness-lib.sh "$CT/scripts/" 2>/dev/null
 (
   cd "$CT" || exit 1
   git init -q -b main .
@@ -2959,7 +2964,7 @@ expect_pass "changed-images: a change to the tests and the image lists the image
 # 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
 CW="$TMP/changed-waivers"
 mkdir -p "$CW/scripts" "$CW/images/a"
-cp scripts/changed-images.sh "$CW/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/freshness-lib.sh "$CW/scripts/" 2>/dev/null
 (
   cd "$CW" || exit 1
   git init -q -b main .
@@ -3008,7 +3013,7 @@ expect_pass "changed-images: a field after the consumers lists the image" \
 parity_change() { # <image.yaml before> <after> <expected-json>
   local dir got
   dir=$(mktemp -d "$TMP/changed-parity.XXXXXX")
-  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh "$dir/scripts/"
+  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh scripts/freshness-lib.sh "$dir/scripts/"
   (
     cd "$dir" || exit 1
     git init -q -b main . && git config user.email test@example.com && git config user.name test
@@ -3028,6 +3033,34 @@ expect_pass "changed-images: naming upstream's image and recording a difference 
 expect_pass "changed-images: a version bump next to them lists the image" parity_change "$UPI$PAR" "${UPI/v1/v2}$PAR" '["images/a"]'
 expect_pass "changed-images: a field after the parity records lists the image" parity_change "$UPI$PAR" "$UPI${PAR}redhat:\n  componentId: x\n" '["images/a"]'
 
+# --------------------------------------------------- freshness-lib.sh
+# A decision from a stale checkout is not CI's (story Q.1, gate 4): on
+# 2026-12-18 an old copy of changed-images.sh listed 60 images to publish
+# where CI's listed none. A clone behind its origin's main refuses to decide.
+FR="$TMP/freshness"
+rm -rf "$FR" && mkdir -p "$FR"
+(
+  git init -q --bare -b main "$FR/origin.git"
+  git clone -q "$FR/origin.git" "$FR/up" 2>/dev/null
+  cd "$FR/up" || exit 1
+  git config user.email t@example.com && git config user.name t
+  mkdir -p scripts images/a && cp "$ROOT/scripts/changed-images.sh" "$ROOT/scripts/freshness-lib.sh" scripts/
+  printf 'name: a\n' >images/a/image.yaml && git add . && git commit -q -m one && git push -q origin main
+  git clone -q "$FR/origin.git" "$FR/stale" 2>/dev/null
+  printf 'name: a\nkind: container\n' >images/a/image.yaml && git commit -qam two && git push -q origin main
+  git clone -q "$FR/origin.git" "$FR/current" 2>/dev/null
+) >/dev/null 2>&1
+fresh_run() { # <clone> [env...]: changed-images.sh on its last commit, guard on
+  local dir=$1
+  shift
+  (cd "$FR/$dir" && env -u CI -u ALLOW_STALE "$@" scripts/changed-images.sh HEAD~0 HEAD 2>&1)
+}
+expect_fail "freshness: a checkout behind origin/main refuses to decide what to publish" "behind origin/main" fresh_run stale
+expect_pass "freshness: ALLOW_STALE=1 runs anyway, and says so" bash -c "out=\$(cd '$FR/stale' && env -u CI ALLOW_STALE=1 scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q 'ALLOW_STALE=1: not checked'"
+expect_pass "freshness: a current checkout decides, and names the commit" bash -c "out=\$(cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q 'current with origin/main'"
+expect_pass "freshness: in CI it only names the commit" bash -c "out=\$(cd '$FR/stale' && env -u ALLOW_STALE CI=true scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q '(CI)'"
+expect_pass "freshness: the decision itself still goes to standard output, as JSON" bash -c "cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>/dev/null | jq -e 'type == \"array\"' >/dev/null"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -3037,7 +3070,7 @@ expect_pass "changed-images: a field after the parity records lists the image" p
 PR="$TMP/pr-images"
 mkdir -p "$PR/scripts" "$PR/docs" "$PR/stacks/s"
 for i in a b c d e ee f g; do mkdir -p "$PR/images/$i/functional"; done
-cp scripts/pr-images.sh "$PR/scripts/" 2>/dev/null
+cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
 (
   cd "$PR" || exit 1
   git init -q -b main .
