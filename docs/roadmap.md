@@ -896,6 +896,28 @@ clusters from images we patch, and never pulls Redis.*
 - **Not doing:** rewriting or regenerating upstream's lockfile with another pnpm (that builds from inputs upstream never wrote; ADR-002 rule 2); taking upstream's prebuilt frontend from its release tarball (that re-ships upstream binaries).
 - **Done:** Grafana's web UI built offline with pnpm 12 in the factory's pipeline, and the `images/grafana` PR (SA-10334) unblocked.
 
+**Story Q.1 — gates that stop an agent's mistakes before they merge** 📝 *(drafted 2026-12-19 at the owner's request: "what gates can we add so AI can't mess up? and pipelines and gates block it")*
+*As the owner of a factory where AI agents write most changes, I want deterministic gates that block the kinds of mistakes agents have made, so that a human reviews intent and ownership, not every line.*
+- **Why:** since 2026-11-25, 271 of 323 merged pull requests were written by an AI agent. In one day (2026-12-18), agent work shipped:
+  - a check with a blind spot (ko's absolute paths, SA-10429);
+  - a guard too narrow for a tag with a digest (catalog#5543, found after a 60-minute CI timeout);
+  - two scripts that stopped without saying why;
+  - a decision read from a stale local checkout;
+  - a licence claim recalled, not checked (Redis 8, #502).
+
+  None reached a customer. Today 0 of the 81 scripts trap errors, and `main` is not protected.
+- **Shape**, one gate per failure:
+  1. **Real-world sweep:** a pull request that changes a check (`scripts/check-*.sh`, `test-image.sh`, `scan-image.sh`) runs it over every published image and its upstream image in CI. It must not lose a finding the old check had, and every new failure is listed for the reviewer.
+  2. **Regression from every incident:** a pull request whose commits cite a bug ticket must change a test that fails without the fix (checked by running `tests/run.sh` on the base and the head).
+  3. **Error trap in every script:** a lint in `make verify` requires `set -euo pipefail` and an `ERR` trap that prints the script, line and command, in every `scripts/*.sh`, with a red-first case.
+  4. **Freshness guard:** `changed-images.sh`, `pr-images.sh` and `publish-plan.sh` print the commit they ran on, and when run outside CI refuse a checkout behind `origin/main` unless told to.
+  5. **Protect `main`, as code** (SA-10385, brought forward from "after all images are published"): a ruleset in the repository with required checks (`verify`, the image checks), no direct pushes, and CODEOWNERS review for `scripts/check-*`, `.github/`, `docs/adr/`, `docs/licences*` and `CLAUDE.md`.
+  6. **Licence policy as data:** `licences.yaml` (allowed, ask first, never, each with its sign-offs), licence detection in the build (the scanner's license scan of the image), and a failure when the detected licence differs from `image.yaml` or needs a sign-off that isn't recorded.
+  7. **Agent permission rules:** this repository's `.claude/settings.json` asks a human before `gh pr merge`, branch deletion, the publish and tools workflows, and any comment or pull request on another organisation's repository.
+  8. **An independent reviewer**, advisory: an automated review on every pull request by a separate agent that sees the diff and not the author's reasoning. It comments; it never gates.
+- **Reference:** the "linter-first" principle (planning meeting, 2026-12-08); OpenSSF Scorecard's branch-protection and code-review checks (the repository already runs Scorecard); ShellCheck's guidance on `set -e` pitfalls.
+- **Done:** gates 1–7 block on `main`, each shown failing on the incident that motivated it (the ko-path check, the tag-with-digest guard, a script with no trap, a stale checkout, an unrecorded sign-off); gate 8 comments on pull requests; `docs/method.md` and `CLAUDE.md` describe them.
+
 ## Backlog (one line each, all 📝 Draft)
 
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
