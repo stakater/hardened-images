@@ -883,7 +883,7 @@ clusters from images we patch, and never pulls Redis.*
   git, finds Argo CD's keys in Valkey, and fails on a path not in git and
   with the image replaced by one that does nothing.
 
-**Story T.3 — every image is tested in the charts that deploy it, in every pipeline** 📝 *(drafted 2026-12-19 at the owner's request: "increase our depth of tests so we ensure the images we build are working properly, and ensure they work with the helm charts we use, and they are tested in pipelines as well"; absorbs SA-9847, T.2 step 3)*
+**Story T.3 — every image is tested in the charts that deploy it, in every pipeline** 👍 *(approved by the owner 2026-12-19: "approve H.2 and T.3 stories"; drafted 2026-12-19 at the owner's request: "increase our depth of tests so we ensure the images we build are working properly, and ensure they work with the helm charts we use, and they are tested in pipelines as well"; absorbs SA-9847, T.2 step 3)*
 *As a product team or a customer deploying our images with a Helm chart, I want each image proven in the exact charts we deploy it with, not only on its own, so that a passing factory build means the chart works too.*
 - **Why:** a factory image can pass every test of its own and still fail in a chart. openbao-helm called a script our image lacked (SA-10156); a chart's test values pinned only a tag (catalog#5543); a ko path difference hid behind a blind spot (SA-10429). Today only Crossplane, and the images whose smoke test installs upstream's chart (cert-manager, grafana-operator), are tested through a chart; T.2 step 3 (SA-9847) was never started.
 - **Shape:**
