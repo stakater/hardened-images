@@ -56,6 +56,8 @@ Not legal advice. When in doubt, ask before you build.
 
 ## Who said yes to what
 
+The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image rule 37); this table explains them.
+
 | Software | Licence | Decision |
 |---|---|---|
 | The ten images built here | Apache-2.0 | ✅ Fine |

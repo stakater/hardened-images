@@ -2,6 +2,8 @@
 
 **In a hurry? Read [licences-tldr.md](licences-tldr.md), one page.**
 
+**The policy itself is data: [licences.yaml](licences.yaml).** Each licence's group (allowed, ask-first, never) and each image's sign-off live there, and `scripts/check-image.sh` rule 37 fails an image whose licence is not listed, is never, or is ask-first without the owner's sign-off for that image (story Q.1, gate 6). This page explains the groups; when they differ, change both in one pull request.
+
 Every image in this factory is someone else's software, rebuilt and given to
 customers. The upstream licence decides whether we may do that, and what we owe
 in return. This page says, for each licence we are likely to meet, what is
