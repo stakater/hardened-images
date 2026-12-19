@@ -23,6 +23,10 @@ REGISTRY=${PUBLISH_REGISTRY:-quay.io/redhat-isv-containers}
 STAGING=${STAGING_REGISTRY:-ghcr.io/stakater/ubi}
 
 DIR=${1:?usage: publish-plan.sh images/<name>}
+# A decision from a stale checkout is not CI's decision (story Q.1, gate 4).
+# shellcheck source=scripts/freshness-lib.sh
+. "$(dirname "$0")/freshness-lib.sh"
+assert_fresh publish-plan.sh
 DIR=${DIR%/}
 
 JSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$DIR/image.yaml") || {
