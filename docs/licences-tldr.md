@@ -41,8 +41,11 @@ Not legal advice. When in doubt, ask before you build.
   as our own. We say "Stakater build of X".
 - **One repository can have two licences.** NetBird's client is BSD; its servers
   are AGPL. Check the part you are building.
-- **Licences change.** Vault was MPL and is now BUSL. Check again on every new
-  version.
+- **Licences change, both ways.** Vault went from MPL to BUSL; Redis went to
+  source-available and then added AGPLv3 again in Redis 8. Check the project's
+  own licence page, at the version, before saying "allowed" or "not allowed",
+  and write the date you checked ([licences.md](licences.md), "Check before
+  you claim").
 - **A Helm chart has its own licence.** Usually the project's, not always:
   Vault's chart is MPL while Vault is BUSL; NetBird's chart is BSD while its
   servers are AGPL. Record each wrapped chart's licence; one that is not in

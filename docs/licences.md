@@ -282,6 +282,45 @@ Needing the owner, in short: **openbao** (MPL-2.0 chart: confirm), **vault**
    decided and when.
 6. On every upstream bump, check it again.
 
+## Check before you claim
+
+A licence statement goes stale: projects relicense, both away from open source
+and back to it. Redis went BSD, then source-available only, then added AGPLv3
+again; this page said "never Redis" after that stopped being true (corrected
+2026-12-19, at the owner's challenge). So:
+
+- **A claim about a licence names the version and the date it was checked,**
+  and the source: the project's own licence page or `LICENSE` at that tag.
+  "Redis 8 offers AGPLv3 (redis.io/legal/licenses, checked 2026-12-19)", not
+  "Redis is not open source".
+- **This page is policy, not a register of projects.** It says what needs a
+  sign-off. What a project's licence *is* at a version is read from the
+  project, every time it matters: before telling the owner or a customer
+  "allowed" or "not allowed", and on every bump.
+- **"Never" is for a licence, not for a project.** BUSL, SSPL, RSAL and Elastic
+  License are never. A project under one today may offer an open-source
+  licence tomorrow (Redis 8, Elasticsearch); one under an open-source licence
+  may move away (Vault, Terraform). Re-check the project; don't rule it out
+  by name.
+
+**Projects whose licence changed** (each row checked at the date shown; check
+again before relying on it):
+
+| Project | Versions | Licence | Checked | Source |
+|---|---|---|---|---|
+| Redis | 7.2 and earlier | BSD-3-Clause | 2026-12-19 | redis.io/legal/licenses |
+| Redis | 7.4 to 7.8 | RSALv2 or SSPLv1 (never) | 2026-12-19 | redis.io/legal/licenses |
+| Redis | 8 and later | RSALv2, SSPLv1 **or AGPLv3**, the user's choice: **ask first** under AGPLv3. Its modules (RediSearch, RedisJSON, RedisTimeSeries, RedisBloom) likewise | 2026-12-19 | redis.io/legal/licenses; redis.io/blog/agplv3 |
+| Valkey | all | BSD-3-Clause (the Linux Foundation fork of Redis 7.2) | 2026-12-19 | valkey-io/valkey `COPYING` (built here) |
+| Elasticsearch, Kibana | 7.11 to before the 8.16 line | SSPL or Elastic License (never) | 2026-12-19 | elastic.co/blog/elasticsearch-is-open-source-again |
+| Elasticsearch, Kibana | from the 8.16 line (announced 2024-08-29) | SSPL, Elastic License **or AGPLv3**: ask first under AGPLv3 | 2026-12-19 | same |
+| Grafana, Loki, Tempo | Grafana 7.5.5 and earlier; Loki 2.2.1; Tempo 0.6.0 | Apache-2.0 | 2026-12-19 | grafana.com/licensing; Grafana's community forum (version boundaries) |
+| Grafana, Loki, Tempo | Grafana 8 and later; the next Loki and Tempo releases | AGPL-3.0: ask first (Grafana signed off 2026-12-18) | 2026-12-19 | grafana.com/blog/2021/04/20/grafana-loki-tempo-relicensing-to-agplv3 |
+| Terraform | 1.5.7 and earlier | MPL-2.0 | 2026-12-19 | HashiCorp licensing FAQ; OpenTofu is the MPL fork |
+| Terraform | 1.6.0 and later | BUSL-1.1 (never) | 2026-12-19 | same |
+| Vault | 1.14.x and earlier | MPL-2.0 (⚠️ the last MPL patch release is disputed, 1.14.1 or 1.14.8: read `LICENSE` at the tag) | 2026-12-19 | HashiCorp licensing FAQ; OpenBao is the MPL fork (built here) |
+| Vault | 1.15 and later | BUSL-1.1 (never) | 2026-12-19 | same |
+
 ## Where we stand
 
 | Image | Licence | Status |
