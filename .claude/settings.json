@@ -12,5 +12,26 @@
         ]
       }
     ]
+  },
+  "permissions": {
+    "ask": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr merge *)",
+      "Bash(git push --delete *)",
+      "Bash(git push * --delete *)",
+      "Bash(gh api -X DELETE *)",
+      "Bash(gh api * -X DELETE *)",
+      "Bash(gh api --method DELETE *)",
+      "Bash(gh api * --method DELETE *)",
+      "Bash(gh workflow run publish*)",
+      "Bash(gh workflow run tools*)",
+      "Bash(gh workflow run cluster-hygiene*)",
+      "Bash(gh issue comment * -R *)",
+      "Bash(gh issue comment * --repo *)",
+      "Bash(gh pr create * -R *)",
+      "Bash(gh pr create * --repo *)",
+      "Bash(gh pr comment * -R *)",
+      "Bash(gh pr comment * --repo *)"
+    ]
   }
 }
