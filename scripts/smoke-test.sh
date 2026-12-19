@@ -81,7 +81,8 @@
 # SMOKE_DEPLOY, SMOKE_CLEANUP  a deploy and cleanup script to use instead of
 #                    smoke/deploy.sh and smoke/cleanup.sh (scripts/chart-test.sh)
 # SMOKE_TEST_POD     with a deploy script: the pod the functional test talks to
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

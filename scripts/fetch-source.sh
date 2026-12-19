@@ -18,7 +18,8 @@
 #    build.dropVendor (ADR-003 §7).
 # .git is left in place: Hermeto refuses a source directory that is not a git
 # repository. scripts/prefetch.sh removes it once the prefetch is done.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

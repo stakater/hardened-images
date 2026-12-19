@@ -20,7 +20,8 @@
 # It invents nothing. A case is listed only if its "ok   - " or "FAIL - " line
 # is in a log. The run passed only if the tests exited 0, a log holds at
 # least one passed case, and none failed. A missing platform is "unknown".
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 DIR=${1:?usage: test-record.sh images/<name> <evidence-dir> <out-dir>}
 EVIDENCE=${2:?usage: test-record.sh images/<name> <evidence-dir> <out-dir>}

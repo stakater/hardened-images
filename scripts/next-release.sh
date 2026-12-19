@@ -5,7 +5,8 @@
 # Tags are <upstream-version>-<release>. Reads one tag per line on stdin and
 # prints the highest existing release plus one, or 1 if there is none. Tags for
 # other versions, and anything that is not <version>-<number>, are ignored.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 VERSION=${1:?usage: next-release.sh <upstream-version> < tags}
 

@@ -16,7 +16,8 @@
 # it after the smoke test on the same cluster; smoke-openshift.sh on OpenShift).
 # CHART_PREVIOUS_IMAGE (or SMOKE_PREVIOUS_IMAGE): the previous release, for
 # upgradeFrom. SMOKE_TEST: the smoke test to run (tests use a stand-in).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

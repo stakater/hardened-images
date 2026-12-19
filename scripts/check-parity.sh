@@ -39,7 +39,8 @@
 # (CRANE_IMAGE, tools.env). --compare runs the comparison alone on a directory
 # holding ours/ and upstream/ (each config.json, files.txt as `tar -tv` lists
 # it, passwd if the image has one) and image.json (image.yaml as JSON).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

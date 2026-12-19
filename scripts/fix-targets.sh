@@ -4,7 +4,8 @@
 # Prints one "module@vX.Y.Z" per module with a finding of class gomod: the
 # highest fixed version in the same major version as the one installed, so
 # that one bump clears every finding for that module without a major upgrade.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 FINDINGS=${1:?usage: fix-targets.sh <findings.jsonl>}
 jq -rs '

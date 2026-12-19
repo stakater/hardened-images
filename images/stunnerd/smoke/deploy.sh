@@ -16,7 +16,8 @@
 #     renders for a UDPRoute to one backend;
 #   - a Service in front of it, as the operator makes for a Gateway.
 # Passes when the echo servers run and stunnerd is Ready without restarts.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

@@ -26,7 +26,8 @@
 # A scanner that could not run (say, its database download failed) is retried
 # three times with backoff, then fails the gate as "could not run", apart from
 # findings (SA-9931). The VEX file itself is checked first (scripts/check-vex.sh).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

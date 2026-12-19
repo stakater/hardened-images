@@ -13,7 +13,8 @@
 # there and not declared in image.yaml. If it cannot be read, this fails: the
 # pipeline must never guess which registry to publish to.
 # See docs/red-hat-distribution.md.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 BASE=${PYXIS_URL:-https://catalog.redhat.com/api/containers/v1}
 ID=${1:?usage: rh-component-info.sh <component-id>}

@@ -13,7 +13,8 @@
 # and layout survive; the result must pass `approved.sh lint` or the file is
 # left as it was. The list is approved/images.yaml, or APPROVED_LIST if set.
 # The publish workflow runs this and opens the pull request; a person merges.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh

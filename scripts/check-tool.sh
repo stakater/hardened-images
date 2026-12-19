@@ -4,7 +4,8 @@
 # Its base is pinned by digest, it has patches, and every patch says where
 # upstream has it (Forwarded: <URL>) and which issue drops it (Bug-Stakater:).
 # Reports every broken rule and exits 1 if any is broken.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 DIR=${1:?usage: check-tool.sh tools/<name>}
 DIR=${DIR%/}

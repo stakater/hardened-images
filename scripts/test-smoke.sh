@@ -9,7 +9,8 @@
 #   smoke-needs-internet fetches from the internet at start-up and gives up without it
 # A smoke test that passes these would pass anything. The matching positive
 # case is a real image passing `make smoke`.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

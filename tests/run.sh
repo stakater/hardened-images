@@ -6337,6 +6337,44 @@ done
 expect_fail "hook: a failing verify fails the hook" "" \
   bash -c "printf '%s' '{\"file_path\":\"$ROOT/Makefile\"}' | VERIFY_CMD=false scripts/verify-hook.sh"
 
+# ------------------------------------------------------- check-scripts.sh
+# Every script says where it failed (story Q.1, gate 3): two new scripts
+# ended silently on 2026-12-18. set -Eeuo pipefail and an ERR trap, or
+# errexit off on purpose with the reason; libraries and exec wrappers exempt.
+CS="$TMP/check-scripts"
+mkdir -p "$CS"
+# shellcheck disable=SC2016 # the trap line, literally: it expands when the script runs
+TRAP_LINE='trap '"'"'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2'"'"' ERR'
+cs_script() { # <file> <body after the shebang>
+  printf '#!/usr/bin/env bash\n%s\n' "$2" >"$CS/$1"
+  chmod +x "$CS/$1"
+}
+cs_script good.sh "set -Eeuo pipefail
+$TRAP_LINE
+cat /no/such/file
+echo unreachable"
+cs_script no-trap.sh "set -Eeuo pipefail
+echo hi"
+cs_script no-big-e.sh "set -euo pipefail
+$TRAP_LINE
+echo hi"
+cs_script errexit-off.sh "set -uo pipefail
+# errexit off: best-effort cleanup, every step runs
+kubectl delete x || true"
+cs_script errexit-off-silent.sh "set -uo pipefail
+kubectl delete x"
+cs_script wrapper.sh "# shared: see that script
+exec \"\$(dirname \"\$0\")/../other/deploy.sh\" \"\$@\""
+cs_script my-lib.sh "helper() { :; }"
+expect_pass "check-scripts: set -Eeuo pipefail with an ERR trap passes" scripts/check-scripts.sh "$CS/good.sh"
+expect_fail "check-scripts: a script without an ERR trap fails, by name" "no-trap.sh: no ERR trap" scripts/check-scripts.sh "$CS/no-trap.sh"
+expect_fail "check-scripts: set -euo pipefail without -E fails (functions would not inherit the trap)" "no-big-e.sh: its first set line must be 'set -Eeuo pipefail'" scripts/check-scripts.sh "$CS/no-big-e.sh"
+expect_pass "check-scripts: errexit off on purpose, with the reason, passes" scripts/check-scripts.sh "$CS/errexit-off.sh"
+expect_fail "check-scripts: errexit off without a reason fails" "errexit-off-silent.sh: runs without errexit" scripts/check-scripts.sh "$CS/errexit-off-silent.sh"
+expect_pass "check-scripts: a one-line exec wrapper is exempt" scripts/check-scripts.sh "$CS/wrapper.sh"
+expect_pass "check-scripts: a sourced library (*-lib.sh) is exempt" scripts/check-scripts.sh "$CS/my-lib.sh"
+expect_fail "check-scripts: the trap names the script, the line, the command and its exit status" "good.sh: failed at line 4: cat /no/such/file \(exit 1\)" "$CS/good.sh"
+expect_pass "check-scripts: every script of this repository says where it fails" scripts/check-scripts.sh
 
 # ------------------------------------------------- agent permission rules
 # An agent asks a human before an action that is hard to undo or speaks for

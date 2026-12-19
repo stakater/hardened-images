@@ -7,7 +7,8 @@
 # Findings and an open issue  -> update its text.
 # No findings, an open issue  -> close it.
 # Uses the gh CLI with the token in GH_TOKEN. Needs issues: write.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 IMAGE=${1:?usage: report-findings.sh <image-name> <tag> <findings.jsonl>}
 TAG=${2:?usage: report-findings.sh <image-name> <tag> <findings.jsonl>}

@@ -21,7 +21,8 @@
 # the node cannot pull from a registry inside the cluster. It is the same
 # image Crossplane read the package from.
 # Story X.1, docs/planning/x1-crossplane-packages.md.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

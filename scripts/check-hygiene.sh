@@ -22,7 +22,8 @@
 #   - nothing left behind by the build: no .git directory, nothing in /tmp or
 #     /var/tmp (dockle DKL-LI-0003).
 # Reports every failure and exits 1 if there is any.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 DIR=${1:?usage: check-hygiene.sh <directory>}
 failures=0

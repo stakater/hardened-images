@@ -12,7 +12,8 @@
 #
 # The API key goes to curl, and the password to the container engine, on
 # stdin. Neither is printed; on GitHub the password is masked as well.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

@@ -9,7 +9,8 @@
 # the base, whether or not the base moved: a fixed RPM is published before a
 # base that carries it, and a lock resolved against an old base fails
 # check-image rule 27 (ADR-003 decision 15). changed=true if either changed.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

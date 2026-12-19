@@ -7,7 +7,8 @@
 #   scripts/check-public.sh <dir>    every file under <dir> (for the tests)
 #
 # Exit status: 0 clean, 1 a private repository is named (each file listed).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # Split so that this file does not match itself.
 PATTERN="stakater""-ab/"

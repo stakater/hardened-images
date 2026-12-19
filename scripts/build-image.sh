@@ -6,7 +6,8 @@
 # Prints the local image reference on stdout; everything else goes to stderr.
 # CTX overrides the build context directory (default .ctx/<name>).
 # RELEASE sets the image's release label (default 0: not a published build).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

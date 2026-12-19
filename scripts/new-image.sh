@@ -5,7 +5,8 @@
 # (default go) picks scripts/templates/<language>/: its Containerfile, and its
 # build.yaml, the build: block of image.yaml (ADR-003 decision 13 for rust).
 # Resolves the tag to its commit (ADR-003) so image.yaml is pinned from day one.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag}; LANG_=${4:-go}
 TEMPLATES="$(dirname "$0")/templates/${LANG_}"
 [[ "$LANG_" =~ ^[a-z]+$ ]] && [ -f "$TEMPLATES/Containerfile" ] && [ -f "$TEMPLATES/build.yaml" ] ||

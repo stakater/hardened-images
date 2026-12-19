@@ -13,7 +13,8 @@
 # and only then tags it. cosign is a stand-in here, so the order and the resume
 # are rehearsed, not cosign: real signing and submission to Red Hat need real
 # credentials and write to public services.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

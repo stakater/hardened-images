@@ -29,7 +29,8 @@
 # Passes when every Deployment and StatefulSet is available, each Argo CD
 # container runs TEST_IMAGE, nothing restarted, and the git server answers.
 # smoke/cleanup.sh removes the CRDs this run installed.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

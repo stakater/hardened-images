@@ -20,7 +20,8 @@
 #      installed first with CHART_PREVIOUS_IMAGE, then upgraded to this one.
 #   3. Passes only if some pod of the release runs the image under test, every
 #      workload is ready, and, with helmTest, the chart's own helm test passes.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

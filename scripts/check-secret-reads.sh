@@ -21,7 +21,8 @@
 # software under test or the operators a test installs read with their own
 # service accounts' rights. tests/run.sh runs it on every functional test,
 # smoke script and stack test (make verify).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 [ "$#" -gt 0 ] || {
   echo "usage: check-secret-reads.sh <file>..." >&2

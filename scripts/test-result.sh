@@ -21,7 +21,8 @@
 # It invents nothing: a check is listed only if its "ok   - " line is in a
 # log. It refuses to write a predicate if a log is missing, holds a failure,
 # or holds no passed check.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

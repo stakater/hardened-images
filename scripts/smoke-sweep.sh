@@ -22,7 +22,8 @@
 # shares the concurrency group openshift-smoke, and holds the cluster lock
 # (scripts/cluster-lock.sh) against other repositories' jobs. Fails if it
 # cannot list or delete.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

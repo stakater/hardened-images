@@ -8,7 +8,8 @@
 #   - with TEST_RUN_AS_USER set (kind), that UID in group 0, as OpenShift
 #     assigns one; unset (OpenShift), the cluster's own.
 # Manifests come on stdin and go to stdout, as Helm passes them.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

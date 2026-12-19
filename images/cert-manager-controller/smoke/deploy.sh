@@ -22,7 +22,8 @@
 # Passes when the three deployments are available, the component under test
 # runs TEST_IMAGE without restarts, and the API server accepts a cert-manager
 # resource through the webhook (what startupapicheck would check).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}

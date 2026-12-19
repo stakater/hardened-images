@@ -4,6 +4,7 @@
 # nothing else deletes them. Only this run's: the StorageClass carries the
 # namespace's name.
 set -uo pipefail
+# errexit off: best-effort cleanup: every step runs even if an earlier one fails (check-scripts.sh, story Q.1)
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 NAME=nfs-provisioner-$NS
 kubectl -n "$NS" delete pods,persistentvolumeclaims --all --wait=false >/dev/null 2>&1

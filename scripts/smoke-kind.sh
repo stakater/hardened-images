@@ -11,7 +11,8 @@
 #
 # This approximates OpenShift's restricted security context with Kubernetes'
 # restricted pod security. It is NOT a test on OpenShift.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"

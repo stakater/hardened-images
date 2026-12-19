@@ -6,6 +6,7 @@
 # run created, by name (delete_run_objects, ADR-007 rev 6 rule 1): a cluster
 # may run another cert-manager, whose objects carry the same chart labels.
 set -uo pipefail
+# errexit off: best-effort cleanup: every step runs even if an earlier one fails (check-scripts.sh, story Q.1)
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/../../../scripts/lib.sh"
