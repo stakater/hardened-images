@@ -46,6 +46,7 @@ status, image names or version numbers here; they go stale.
 | How an image reaches a customer through Red Hat | `docs/red-hat-distribution.md` |
 | What the public catalogue site shows, and from what | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
+| How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail) |
 | How an upstream Helm chart is hardened (in the product's own wrapper chart; the factory publishes no charts), and what the factory supplies for it | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
@@ -83,6 +84,7 @@ through a normal PR. A change to the pipeline, the rules or an ADR needs a story
 
 | What | When | Where |
 |---|---|---|
+| `/pick-up-ticket` | Working a factory ticket from Jira to a pull request: only tickets a person labelled `agent-ready`; it runs the skills below and never merges. A person's guide: `docs/contributing.md` | `.claude/skills/pick-up-ticket/SKILL.md` |
 | `/add-image` | Adding a new upstream project to the factory | `.claude/skills/add-image/SKILL.md` |
 | `/fix-cve` | The CVE gate or the re-scan reports a vulnerability in an image | `.claude/skills/fix-cve/SKILL.md` |
 | Daily re-scan | Scans the newest published release of every image, keeps one issue per image, and opens a fix pull request on branch `auto/fix-<image>`. It never merges | `.github/workflows/rescan.yaml`, `scripts/auto-fix.sh` |
@@ -178,6 +180,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it gates promotion to Red Hat, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Cluster, for an image that cannot run restricted | The owner may allow an image root and named capabilities: `test.securityProfile` in `image.yaml` (check-image rule 31, ADR-010 rev 5). The smoke test checks every pod for anything more, and on OpenShift makes an SCC of the run's own for it. Never say "restricted" of such an image | `scripts/smoke-test.sh` |
 | Functional | What the image does, not just that it starts. **Required for every image** (ADR-010): `functional/test.sh` runs against the running image and its exit status decides. An image without one carries `test.functionalWaiver` in `image.yaml`, with a reason and a date at most 30 days ahead on which the rule fails. The same test runs wherever the pipeline has a cluster | `images/<name>/functional/test.sh`, run by `scripts/smoke-test.sh` |
+| Chart | The image in each Helm chart that deploys it (`charts:` in `image.yaml`, rule 36, story T.3): the chart pinned by version and digest, installed under the same restrictions with no route to the internet, every pod on the image under test (none on upstream's), the chart's own `helm test`, the functional test against that install, an upgrade from `upgradeFrom` with the previous release, and the do-nothing stand-in must fail. Runs after the smoke test on kind and on OpenShift; an image with a dated `chartsWaiver` is skipped and says so | `scripts/chart-test.sh`, `scripts/chart-deploy.sh`, `scripts/chart-postrender.sh`, `scripts/chart-cleanup.sh` |
 | Stack | Images that only work together are built from the same checkout and run with each other, not with upstream's builds of their peers | `stacks/<name>/images`, `stacks/<name>/test.sh`, run by `scripts/stack-test.sh`, `make stack STACK=<name>` |
 | End to end | A PR run goes prefetch → offline build → SBOM → CVE gate → preflight → publish rehearsal against a local registry; a separate job proves builds cannot reach the network | `build-certify.yaml`, `make test-hermetic` |
 
@@ -242,7 +245,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -278,6 +281,7 @@ scripts/test-hermetic.sh       proves a build step cannot reach the network, and
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
 scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
+scripts/chart-test.sh          the image in each Helm chart its image.yaml declares (T.3): smoke-test.sh with chart-deploy.sh (pinned fetch, digest check, helm install through chart-postrender.sh, helm test) as its deploy step and chart-cleanup.sh as its cleanup; smoke-kind.sh and smoke-openshift.sh run it after the smoke test
 scripts/bats.sh                runs a functional/test.bats with bats from the pinned BATS_IMAGE (ADR-010 decision 10)
 tests/e2e/, scripts/e2e.sh     payload and upgrade tests in Go (sigs.k8s.io/e2e-framework) on a throwaway kind cluster; make e2e, and nightly in CI
 scripts/functional-lib.sh      helpers a functional test may source: restart a pod from its own definition (cleanly or by force), start a client pod that has curl

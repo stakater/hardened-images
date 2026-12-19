@@ -78,6 +78,9 @@
 # the sweep: a finalizer holds it, and a person must clear it.
 # Every run fails if a CRD appeared of a group the file does not list.
 # SMOKE_LEFTOVER_TIMEOUT  seconds to wait for deletions to finish (default 180)
+# SMOKE_DEPLOY, SMOKE_CLEANUP  a deploy and cleanup script to use instead of
+#                    smoke/deploy.sh and smoke/cleanup.sh (scripts/chart-test.sh)
+# SMOKE_TEST_POD     with a deploy script: the pod the functional test talks to
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -167,8 +170,12 @@ JSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$DIR/image.yaml") || {
 # An image that cannot be tested as one bare pod (it needs an init step, or its
 # own chart) ships smoke/deploy.sh and deploys itself. Otherwise the generic
 # pod below is used, and needs a port and a path to ask.
-DEPLOY="$DIR/smoke/deploy.sh"
-CLEANUP="$DIR/smoke/cleanup.sh"
+# SMOKE_DEPLOY and SMOKE_CLEANUP replace them: scripts/chart-test.sh deploys
+# the image with one of the Helm charts it declares (story T.3), and the rest
+# of this test runs unchanged. SMOKE_TEST_POD then names the pod the image's
+# functional test talks to.
+DEPLOY="${SMOKE_DEPLOY:-$DIR/smoke/deploy.sh}"
+CLEANUP="${SMOKE_CLEANUP:-$DIR/smoke/cleanup.sh}"
 custom=false
 [ -e "$DEPLOY" ] && custom=true
 # A Crossplane package (kind xpkg, story X.1) is not run as a bare pod either:
@@ -738,7 +745,7 @@ if [ -d "$DIR/functional" ]; then
   [ -x "$ftest" ] || fail "functional test $ftest is missing or not executable"
   echo "--- functional test: $ftest"
   test_pod=smoke
-  [ "$custom" = false ] || test_pod=""
+  [ "$custom" = false ] || test_pod="${SMOKE_TEST_POD:-}"
   if TEST_POD="$test_pod" test_env "$ftest"; then
     echo "ok   - functional test passed"
   else
@@ -840,6 +847,18 @@ if [ -d "$DIR/functional" ]; then
     [ "$(jq '.items | length' <<<"$replaced")" -gt 0 ] ||
       fail "mutation: nothing in the namespace runs the image under test, so it cannot be replaced (does the deploy script use TEST_IMAGE?)"
     kubectl -n "$NS" replace -f - <<<"$replaced" >/dev/null || fail "mutation: could not replace the image under test"
+    # A StatefulSet whose update strategy is OnDelete (openbao-helm's default)
+    # keeps its running pods on the old template: delete the ones that still
+    # run the image under test, so the StatefulSet makes them again with the
+    # stand-in.
+    # Only those: every other workload moves its pods itself.
+    ondelete=$(kubectl -n "$NS" get statefulsets -o json | jq -c '[.items[] | select(.spec.updateStrategy.type == "OnDelete") | .metadata.name]') ||
+      fail "mutation: could not list the StatefulSets"
+    kubectl -n "$NS" get pods -o json | jq -r --arg ref "$REF" --argjson sts "$ondelete" '.items[]
+      | select(.metadata.deletionTimestamp == null)
+      | select(any(.metadata.ownerReferences[]?; .kind == "StatefulSet" and (.name as $n | $sts | index($n))))
+      | select([.spec.containers[].image] | index($ref)) | .metadata.name' |
+      while IFS= read -r p; do kubectl -n "$NS" delete pod "$p" --wait=false >/dev/null 2>&1 || true; done
     wait_until_replaced
   fi
   if TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest" >/dev/null 2>&1; then

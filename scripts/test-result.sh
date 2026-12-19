@@ -69,9 +69,9 @@ add() { # <file>
   jq -cn --arg name "$(rel "$1")" --arg sum "$(sha256 "$1")" '{ name: $name, digest: { sha256: $sum } }' >>"$config"
 }
 add "$DIR/image.yaml"
-# Every file of the functional test (test.sh and, for bats, test.bats), and the smoke fixtures.
-for f in "$DIR"/functional/* "$DIR"/smoke/*; do add "$f"; done
-for f in test-image.sh check-labels.sh check-hygiene.sh check-parity.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh; do
+# Every file of the functional test (test.sh and, for bats, test.bats), the smoke fixtures, and the chart test's values files (T.3).
+for f in "$DIR"/functional/* "$DIR"/smoke/* "$DIR"/charts/*; do add "$f"; done
+for f in test-image.sh check-labels.sh check-hygiene.sh check-parity.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh chart-test.sh chart-deploy.sh chart-postrender.sh chart-cleanup.sh; do
   add "$ROOT/scripts/$f"
 done
 

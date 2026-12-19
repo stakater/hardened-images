@@ -47,6 +47,11 @@ smoke:
   path: /healthz # TODO a path that answers 2xx when the image is healthy
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# TODO the Helm charts that deploy this image (rule 36, story T.3): name,
+# chart (oci:// or https:// with repoChart) + version + digest, or source:
+# <path in the upstream source> + version; image: { repository, tag } values
+# paths; helmTest. Or chartsWaiver: { reason, until } at most 30 days ahead.
+charts: []
 # Staged to ghcr.io/stakater/ubi/${NAME}, private by default. To make it public,
 # add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
 consumers: []

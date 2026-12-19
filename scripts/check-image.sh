@@ -841,5 +841,69 @@ done <<EOF2
 $(printf '%s' "$JSON" | jq -c '(.parity // [])[]')
 EOF2
 
+# rule 36 (story T.3, ADR-010): the Helm charts that deploy this image, so the
+# chart test (scripts/chart-test.sh) installs each with the image under test.
+# Each is pinned: an oci:// chart, or an https:// repository with repoChart,
+# at a version and a digest; or a chart in the pinned upstream source
+# (source: <relative path>), whose version says which chart that is. image
+# names the values paths that make the chart use the image under test:
+# repository (and tag, and registry), or reference for a full image
+# reference. upgradeFrom (a remote chart's earlier version, pinned by
+# upgradeFromDigest) and testPod (the pod the functional test talks to) are
+# optional. Until an
+# image declares its charts, chartsWaiver: a reason, and a date at most 30
+# days ahead on which this rule fails (like rule 21). NOW overrides the time.
+charts=$(printf '%s' "$JSON" | jq -c '.charts // empty')
+charts_waiver=$(printf '%s' "$JSON" | jq -c '.chartsWaiver // empty')
+n_charts=$(printf '%s' "$JSON" | jq -r '(.charts // []) | if type == "array" then length else -1 end')
+if [ "$n_charts" = -1 ]; then
+  err 36 "charts must be a list of the charts that deploy the image"
+elif [ "$n_charts" -gt 0 ] && [ -n "$charts_waiver" ]; then
+  err 36 "chartsWaiver is set, but the image declares charts: remove the waiver"
+elif [ "$n_charts" -eq 0 ] && [ -z "$charts_waiver" ]; then
+  err 36 "no charts: declare the Helm charts that deploy the image (charts:, story T.3), or set chartsWaiver with a reason and an until date"
+elif [ -n "$charts_waiver" ]; then
+  cw_reason=$(printf '%s' "$charts_waiver" | jq -r '.reason // ""')
+  cw_until=$(printf '%s' "$charts_waiver" | jq -r '.until // ""')
+  [ -n "$cw_reason" ] || err 36 "chartsWaiver needs a reason: why the image declares no chart yet"
+  cw_state=$(jq -rn --arg until "$cw_until" --argjson now "${NOW:-$(date +%s)}" '
+    (($until + "T23:59:59Z") | fromdateiso8601) as $end
+    | if $end < $now then "expired" elif ($end - $now) > (31 * 86400) then "far" else "ok" end' 2>/dev/null) || cw_state=unreadable
+  case "$cw_state" in
+    ok) ;;
+    expired) err 36 "chartsWaiver expired on $cw_until: declare the image's charts" ;;
+    far) err 36 "chartsWaiver until $cw_until is more than 30 days ahead" ;;
+    *) err 36 "chartsWaiver needs until, a date (YYYY-MM-DD) at most 30 days ahead, got '$cw_until'" ;;
+  esac
+else
+  while IFS= read -r msg; do
+    [ -n "$msg" ] && err 36 "$msg"
+  done < <(printf '%s' "$charts" | jq -r '
+    def path_ok: type == "string" and test("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$");
+    ([.[] | .name // ""] | group_by(.)[] | select(length > 1) | "the chart name \(.[0]) is declared twice"),
+    (.[] | (.name // "") as $n |
+      (if ($n | test("^[a-z0-9][a-z0-9-]*$") | not) then "a chart needs a name, a lowercase slug, got \"\($n)\"" else empty end),
+      (if (.chart != null) == (.source != null) then "\($n): give either chart (oci:// or https://) or source (a path in the pinned upstream source)" else empty end),
+      (if .chart != null and ((.chart | test("^(oci|https)://\\S+$")) | not) then "\($n): chart must be an oci:// or https:// address, got \(.chart)" else empty end),
+      (if (.chart // "" | startswith("https://")) and ((.repoChart // "") == "") then "\($n): an https:// chart repository needs repoChart, the chart name in it" else empty end),
+      (if .source != null and (((.source | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.source | split("/") | index("..")) != null)) then "\($n): source must be a relative path inside the upstream source, got \(.source)" else empty end),
+      (if (.version // "" | tostring) == "" then "\($n): version, the chart version, is required" else empty end),
+      (if .chart != null and ((.digest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): a remote chart is pinned by digest (sha256:<64 hex>), got \(.digest // "nothing")" else empty end),
+      (if (.image | type) != "object" then "\($n): image names the values paths that set the image under test (repository and tag, or reference)"
+       elif ((.image.repository // .image.reference) | path_ok | not) then "\($n): image needs repository (and tag) or reference, each a values path like server.image.repository"
+       elif (.image.tag != null and (.image.tag | path_ok | not)) then "\($n): image.tag must be a values path, got \(.image.tag)"
+       else empty end),
+      (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
+      (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
+      (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
+      (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
+      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to ({release} is the release name)" else empty end))')
+  while IFS=$'\t' read -r cname cvalues; do
+    [ -n "$cvalues" ] || continue
+    case "$cvalues" in /* | *..*) err 36 "$cname: values must be a file in the image's directory, got $cvalues"; continue ;; esac
+    [ -f "$DIR/$cvalues" ] || err 36 "$cname: the values file $cvalues is not in $DIR"
+  done < <(printf '%s' "$charts" | jq -r '.[] | select(.values != null) | [.name // "?", .values] | @tsv')
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"
