@@ -69,6 +69,8 @@ charts:
     values: charts/openbao.values.yaml   # optional, in the image's directory: restricted, offline settings
     helmTest: true                    # the chart ships helm tests: run them
     upgradeFrom: 0.30.6               # optional: the chart version to upgrade from
+    upgradeFromDigest: sha256:…       # its archive's digest; required with upgradeFrom for a remote chart
+    testPod: "{release}-0"            # optional: the pod the functional test talks to
 chartsWaiver:                         # instead of charts:, when none applies yet
   reason: "…"
   until: 2027-01-31                   # at most 30 days ahead, like test.functionalWaiver

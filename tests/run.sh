@@ -337,6 +337,8 @@ chart-no-source|/^    chart: oci/d|either chart
 chart-name-not-a-slug|s/^  - name: example/  - name: Not A Slug/|name
 chart-values-file-missing|s/^    helmTest: true/    values: charts\/nothing.values.yaml/|values
 chart-helm-test-not-boolean|s/^    helmTest: true/    helmTest: sometimes/|helmTest
+chart-upgrade-unpinned|s/^    helmTest: true/    upgradeFrom: 1.2.2/|upgradeFromDigest
+chart-registry-not-a-path|s/^      tag: image.tag/      registry: "not a path"/|image.registry
 CASES
 dir=$(mutate chart-from-source image.yaml 's#^    chart: oci://example.com/charts/example#    source: deploy/helm/example#; /^    digest: sha256:/d')
 expect_pass "check-image: a chart from the pinned source needs no digest (rule 36)" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
@@ -1787,6 +1789,104 @@ dir=$(pimage no-image '/^  image: /d')
 expect_fail "check-parity: no upstream image and no reason fails" "names no upstream image" scripts/check-parity.sh example/ref:1 "$dir"
 dir=$(pimage no-image-why 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-parity: no upstream image, with the reason, passes" scripts/check-parity.sh example/ref:1 "$dir"
+
+# ------------------------------------------------------- chart-test.sh
+# Story T.3: the image in each Helm chart it declares, through smoke-test.sh.
+# No cluster here: a stand-in smoke test, helm and kubectl show what reaches
+# them; the cluster runs are the images' own (smoke-kind.sh, smoke-openshift.sh).
+CHT="$TMP/chart-test"
+mkdir -p "$CHT/bin"
+# The post-renderer: every pod template gets the no-internet label and init
+# container, and on kind the arbitrary UID in group 0; nothing else changes.
+ct_manifest='apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: x
+spec:
+  template:
+    spec:
+      containers:
+      - name: c
+        image: i
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s'
+ct_render() { printf '%s\n' "$ct_manifest" | TEST_NO_INTERNET_INIT='{"name":"wait-for-no-internet","image":"ubi"}' TEST_RUN_AS_USER="$1" scripts/chart-postrender.sh; }
+ct_has() { # <uid> <yq expression that must print true>
+  [ "$(ct_render "$1" | "${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" ea "$2")" = true ]
+}
+expect_pass "chart-postrender: a pod template gets the no-internet label" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.metadata.labels."stakater.com/no-internet"] | .[0] == "true"'
+expect_pass "chart-postrender: and the no-internet init container, first" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.initContainers[0].name] | .[0] == "wait-for-no-internet"'
+expect_pass "chart-postrender: and the arbitrary UID in group 0 on kind" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext | ((.runAsUser == 1000680000) and (.runAsGroup == 0))] | .[0]'
+expect_pass "chart-postrender: on OpenShift (no UID given) the cluster's UID is left to it" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.runAsUser == null] | .[0]'
+expect_pass "chart-postrender: a Service is left alone" ct_has 1000680000 '[select(.kind == "Service") | .metadata.labels == null] | .[0]'
+
+# chart-test.sh: what reaches the smoke test, per chart.
+ct_image() { # <case> <yaml appended after the good fixture without its charts>
+  local dir
+  dir=$(mutate "ct-$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  awk '/^charts:/ { skip = 1; next } skip && /^[^ ]/ { skip = 0 } !skip' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  printf '%b' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+cat >"$CHT/smoke" <<'STUB'
+#!/usr/bin/env bash
+echo "smoke $1 deploy=$(basename "$SMOKE_DEPLOY") cleanup=$(basename "$SMOKE_CLEANUP") chart=$CHART_NAME pod=$SMOKE_TEST_POD"
+STUB
+chmod +x "$CHT/smoke"
+ct() { SMOKE_TEST="$CHT/smoke" HELM=/bin/echo scripts/chart-test.sh "$@"; }
+ct_says() { # <image dir> <pattern the output must have>
+  local out
+  out=$(ct example/ref:1 "$1") && printf '%s\n' "$out" | grep -q -- "$2"
+}
+dir=$(ct_image waived 'chartsWaiver:\n  reason: declares its charts later\n  until: 2026-12-20\n')
+expect_pass "chart-test: an image with a charts waiver says so and passes" ct_says "$dir" '^skip - chart test: image-good declares no chart yet'
+dir=$(ct_image bare '')
+expect_fail "chart-test: an image with no chart and no waiver fails" "declares no chart and has no chartsWaiver" ct example/ref:1 "$dir"
+dir=$(ct_image two 'charts:\n  - name: one\n    source: deploy/helm/one\n    version: 1.0.0\n    image:\n      repository: image.repository\n    testPod: "{release}-0"\n  - name: two\n    source: deploy/helm/two\n    version: 2.0.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: each chart runs the smoke test with the chart deploy step" ct_says "$dir" 'smoke example/ref:1 deploy=chart-deploy.sh cleanup=chart-cleanup.sh chart=one pod=ct-one-0'
+expect_pass "chart-test: ... the second chart too" ct_says "$dir" 'chart=two pod=$'
+expect_fail "chart-test: an unknown chart name is refused" "no chart named three" ct example/ref:1 "$dir" three
+
+# chart-deploy.sh: the chart is the pinned one, or nothing is installed.
+cat >"$CHT/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  pull) d=""; while [ $# -gt 0 ]; do [ "$1" = --destination ] && d=$2; shift; done; printf 'chart archive' >"$d/example-1.2.3.tgz" ;;
+  install | upgrade) printf '%s\n' "$@" >"${CT_HELM_ARGS:?}" ;;
+  test) exit 0 ;;
+esac
+STUB
+cat >"$CHT/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
+also=""
+[ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
+printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$TEST_IMAGE" "$also"
+STUB
+chmod +x "$CHT/bin/helm" "$CHT/bin/kubectl"
+ct_deploy() { # <image dir> <chart name>
+  PATH="$CHT/bin:$PATH" HELM="$CHT/bin/helm" CT_HELM_ARGS="$CHT/args" TEST_NAMESPACE=ns TEST_IMAGE=registry.example.com/team/app:1.2.3@sha256:abc \
+    CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
+}
+ct_deploy_upstream() { CHT_ALSO=example.com/example:1.2.3 ct_deploy "$@"; }
+ct_deploy_not_ready() { CHT_NOT_READY=1 ct_deploy "$@"; }
+good_digest="sha256:$(printf 'chart archive' | if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)"
+dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    image:\n      registry: server.image.registry\n      repository: server.image.repository\n      tag: server.image.tag\n")
+expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
+expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
+expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+expect_fail "chart-deploy: a chart whose pods never become Ready fails (helm --wait skips OnDelete StatefulSets)" "not Ready" ct_deploy_not_ready "$dir" app
+expect_fail "chart-deploy: a pod of the chart on upstream's own image fails" "runs upstream's image \\(example.com/example:1.2.3\\)" ct_deploy_upstream "$dir" app
+dir=$(ct_image oci-moved "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: sha256:$(printf '0%.0s' $(seq 64))\n    image:\n      repository: image.repository\n")
+expect_fail "chart-deploy: a chart whose archive does not match its pinned digest is refused" "image.yaml pins" ct_deploy "$dir" app
+mkdir -p "$CHT/src/deploy/helm/app" && printf 'apiVersion: v2\nname: app\nversion: 9.9.9\n' >"$CHT/src/deploy/helm/app/Chart.yaml"
+dir=$(ct_image source-version "charts:\n  - name: app\n    source: deploy/helm/app\n    version: 1.0.0\n    image:\n      repository: image.repository\n")
+expect_fail "chart-deploy: a chart in the source at another version than declared is refused" "is version 9.9.9, image.yaml declares 1.0.0" ct_deploy "$dir" app
+dir=$(ct_image upgrade "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    upgradeFrom: 1.2.2\n    upgradeFromDigest: $good_digest\n    image:\n      repository: image.repository\n")
+expect_fail "chart-deploy: upgradeFrom without the previous release fails, and says why" "needs the previous published release" ct_deploy "$dir" app
 
 # ------------------------------------------------------------ check-vex.sh
 # NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
@@ -4196,12 +4296,18 @@ cat >"$SO/platform-info" <<'STUB'
 echo "platform-info $*" >>"$SO_LOG"
 printf '{"platform":"%s","kubernetes-version":"v1.33.5","openshift-version":"4.20.3"}\n' "${STUB_PLATFORM:-openshift}"
 STUB
-chmod +x "$SO/engine" "$SO/smoke-test" "$SO/platform-info"
+# The chart test (story T.3): after the smoke test, with the same restrictions.
+cat >"$SO/chart-test" <<'STUB'
+#!/usr/bin/env bash
+echo "chart-test $* scc=$SMOKE_REQUIRE_SCC leftovers=$SMOKE_LEFTOVERS uid=[${SMOKE_RUN_AS_USER-unset}] project=[${SMOKE_PROJECT_REQUEST:-}] smoke=$SMOKE_TEST" >>"$SO_LOG"
+exit "${STUB_CHART_EXIT:-0}"
+STUB
+chmod +x "$SO/engine" "$SO/smoke-test" "$SO/platform-info" "$SO/chart-test"
 so_run() { # <log> [VAR=value...]
   local log=$1
   shift
   : >"$log"
-  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test" PLATFORM_INFO="$SO/platform-info" "$@" \
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test" CHART_TEST="$SO/chart-test" PLATFORM_INFO="$SO/platform-info" "$@" \
     scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good"
 }
 smoke_openshift_contract() {
@@ -4220,6 +4326,12 @@ smoke_openshift_contract() {
 KUBECTL_IMAGE=$(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-)
 HELM_IMAGE=$(grep '^HELM_IMAGE=' tools.env | cut -d= -f2-)
 expect_pass "smoke-openshift: kubectl and helm from the pinned images,a fresh project, UID from the cluster, restricted-v2 required, leftovers fail" smoke_openshift_contract
+smoke_openshift_charts() {
+  so_run "$SO/charts.log" >/dev/null 2>&1 || return 1
+  grep -qx "chart-test registry.example/img@sha256:abc tests/fixtures/image-good scc=restricted-v2 leftovers=fail uid=\[\] project=\[1\] smoke=$SO/smoke-test" "$SO/charts.log"
+}
+expect_pass "smoke-openshift: then the chart test, under the same restrictions (T.3)" smoke_openshift_charts
+expect_fail "smoke-openshift: a failing chart test fails the run" "" so_run "$SO/charts-fail.log" STUB_CHART_EXIT=1
 smoke_openshift_fixed() {
   so_run "$SO/fixed.log" SMOKE_NAMESPACE=certified-images-smoke >/dev/null 2>&1 || return 1
   grep -q '^SMOKE_NAMESPACE=\[certified-images-smoke\]$' "$SO/fixed.log" &&
@@ -4873,6 +4985,7 @@ case "$*" in
     fi ;;
   *'get pods -o json'*) printf '{"items":[]}' ;;
   *'get deployments -o json'*) printf '{"items":[]}' ;;
+  *'get statefulsets -o json'*) printf '{"items":[]}' ;;
   *'get deploymentruntimeconfig.pkg.crossplane.io'*)
     if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then exit 1; fi
     printf '{"apiVersion":"pkg.crossplane.io/v1beta1","kind":"DeploymentRuntimeConfig","metadata":{"name":"x"},"spec":{"deploymentTemplate":{"spec":{"selector":{},"template":{"spec":{"containers":[{"name":"package-runtime","image":"registry.example/img@sha256:abc"}]}}}}}}' ;;

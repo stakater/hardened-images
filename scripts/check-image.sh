@@ -846,7 +846,10 @@ EOF2
 # at a version and a digest; or a chart in the pinned upstream source
 # (source: <relative path>), whose version says which chart that is. image
 # names the values paths that make the chart use the image under test:
-# repository (and tag), or reference for a full image reference. Until an
+# repository (and tag, and registry), or reference for a full image
+# reference. upgradeFrom (a remote chart's earlier version, pinned by
+# upgradeFromDigest) and testPod (the pod the functional test talks to) are
+# optional. Until an
 # image declares its charts, chartsWaiver: a reason, and a date at most 30
 # days ahead on which this rule fails (like rule 21). NOW overrides the time.
 charts=$(printf '%s' "$JSON" | jq -c '.charts // empty')
@@ -890,7 +893,10 @@ else
        elif (.image.tag != null and (.image.tag | path_ok | not)) then "\($n): image.tag must be a values path, got \(.image.tag)"
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
-      (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end))')
+      (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
+      (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
+      (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
+      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to ({release} is the release name)" else empty end))')
   while IFS=$'\t' read -r cname cvalues; do
     [ -n "$cvalues" ] || continue
     case "$cvalues" in /* | *..*) err 36 "$cname: values must be a file in the image's directory, got $cvalues"; continue ;; esac
