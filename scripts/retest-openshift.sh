@@ -53,6 +53,10 @@ RECORD_TRIGGER=retest RECORD_REF="${ref%:*}@$(value digest)" RECORD_TAG="$(value
   RECORD_EXIT="$exit_status" RECORD_RUN="${RUN_ID:-local}" \
   "$ROOT/scripts/test-record.sh" "$DIR" "$OUT/$name" "$RECORDS"
 echo "$name: $result on OpenShift"
+if [ "$result" = infrastructure ]; then
+  echo "::error title=Not re-tested on OpenShift (outside outage)::$name $(value tag): $(value cause). Not the image (SA-10522): no issue is opened."
+  exit 1
+fi
 if [ "$result" != passed ]; then
   echo "::error title=Published image fails on OpenShift::$name $(value tag). Its log is above; report-openshift keeps its issue."
   exit 1

@@ -505,6 +505,44 @@ rt_os_fail() {
     GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
 }
 expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+# SA-10522: on 2026-12-20 Red Hat's signature server answered 500, the
+# OpenShift test cluster could not pull the test's own UBI init image, and
+# the daily re-test reported ~30 published images as failing. An outside
+# outage (a registry's 5xx, a signature fetch, rate limiting, a timeout) is
+# "infrastructure": tried once more, then reported as that, never as the
+# image failing.
+RTI="$TMP/retest-infra"
+mkdir -p "$RTI"
+SIG500='Warning   Failed   pod/smoke   Failed to pull image "registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:969c": unable to pull image or OCI artifact: pull image err: copying system image from manifest list: reading signatures: reading signature from https://access.redhat.com/webassets/docker/content/sigstore/ubi9/ubi-minimal@sha256=24c2/signature-17: received unexpected HTTP status: 500 Internal Server Error'
+printf 'ok   - pod admitted\nFAIL - the pod did not become Ready within 120s\n%s\n' "$SIG500" >"$RTI/sig500.log"
+printf 'FAIL - x\nFailed to pull image "docker.io/library/busybox:1": toomanyrequests: You have reached your pull rate limit\n' >"$RTI/ratelimit.log"
+printf 'FAIL - x\nFailed to pull image "ghcr.io/stakater/ubi/x@sha256:aa": rpc error: manifest unknown\n' >"$RTI/unknown.log"
+printf 'FAIL - functional: stores a row\n' >"$RTI/real.log"
+expect_pass "test-infra-cause: a signature server's 500 on a pull is infrastructure, and says which image" \
+  bash -c "scripts/test-infra-cause.sh '$RTI/sig500.log' | grep -q 'ubi9/ubi-minimal.*HTTP status: 500'"
+expect_pass "test-infra-cause: a registry's rate limit is infrastructure" \
+  bash -c "scripts/test-infra-cause.sh '$RTI/ratelimit.log' | grep -q toomanyrequests"
+expect_pass "test-infra-cause: an image that does not exist is not infrastructure" \
+  bash -c "[ -z \"\$(scripts/test-infra-cause.sh '$RTI/unknown.log')\" ]"
+expect_pass "test-infra-cause: a functional failure is not infrastructure" \
+  bash -c "[ -z \"\$(scripts/test-infra-cause.sh '$RTI/real.log')\" ]"
+# A stand-in smoke test that hits the outage on its first run, then passes.
+# shellcheck disable=SC2016 # the stand-in's own variables
+printf '#!/usr/bin/env bash\nn=$(cat "%s/count" 2>/dev/null || echo 0); echo $((n + 1)) >"%s/count"\n[ "$n" -ge 1 ] && { echo "ok   - passed"; exit 0; }\ncat "%s/sig500.log"; exit 1\n' "$RTI" "$RTI" "$RTI" >"$RTI/flaky.sh"
+# shellcheck disable=SC2016 # the stand-in's own variables
+printf '#!/usr/bin/env bash\ncat "%s/sig500.log"; exit 1\n' "$RTI" >"$RTI/outage.sh"
+chmod +x "$RTI/flaky.sh" "$RTI/outage.sh"
+rt_infra() { # <stand-in>: retest-image.sh's key=value lines
+  rm -f "$RTI/count"
+  rwl 60 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RTI/$1" RETEST_INFRA_WAIT=0 \
+    scripts/retest-image.sh "$FIX/image-good" "$RTI/out-$1" 2>/dev/null
+}
+expect_pass "retest-image: an outside outage is tried once more, and a pass then is a pass" \
+  bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; rt_infra flaky.sh | grep -qx 'result=passed'"
+expect_pass "retest-image: an outage on both tries is infrastructure, with its cause, not a failure" \
+  bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; out=\$(rt_infra outage.sh); grep -qx 'result=infrastructure' <<<\"\$out\" && grep -q '^cause=.*HTTP status: 500' <<<\"\$out\""
+expect_pass "retest-image: a real failure is not tried again, and stays failed" \
+  bash -c "$(declare -f rwl); out=\$(rwl 30 env RETEST_REF='$RT_REF' RETEST_SMOKE='$RT/fail.sh' RETEST_INFRA_WAIT=0 scripts/retest-image.sh '$FIX/image-good' '$RTI/out-real' 2>/dev/null); grep -qx 'result=failed' <<<\"\$out\""
 # The publish run's OpenShift job has no build of its own, like the daily
 # re-test: it must fetch the pinned source (deploy scripts install upstream's
 # chart or CRDs from it) and pull the image (the Crossplane package test saves
@@ -4795,6 +4833,14 @@ expect_pass "report-test: a pass and an open issue: closes it" gh_did "^issue cl
 retest_report "" passed
 expect_pass "report-test: a pass and no issue: does nothing" \
   bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+retest_report 7 infrastructure
+expect_pass "report-test: infrastructure (SA-10522): an open issue is left alone, neither updated nor closed" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+retest_report "" infrastructure
+expect_pass "report-test: infrastructure (SA-10522): no issue is opened" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+expect_pass "retest.yaml: an image the outage kept from being tested is reported apart from one that fails (SA-10522)" \
+  bash -c "grep -q 'infrastructure' .github/workflows/retest.yaml"
 expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
   env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
 

@@ -10,7 +10,8 @@
 #
 # Writes <output-dir>/test.log and platform.json (and the pinned source to <output-dir>/src,
 # for tests that install upstream's chart) and prints key=value lines: published, tag,
-# ref, digest, result (passed or failed); or, on OpenShift for an image with
+# ref, digest, result (passed, failed, or infrastructure with its cause: an
+# outside outage on two tries, SA-10522); or, on OpenShift for an image with
 # test.openshiftWaiver, only waived=<reason>. Exits 0 whether the test passes or
 # fails; it fails only if it could not look. The caller decides what a failed
 # test means.
@@ -92,10 +93,33 @@ else
   smoke=("$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR")
 fi
 [ -z "${RETEST_SMOKE:-}" ] || smoke[0]=$RETEST_SMOKE
-if run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" \
-  SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1; then
+run_test() {
+  run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" \
+    SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1
+}
+# An outside outage (a registry's or signature server's 5xx, rate limiting, a
+# timeout: scripts/test-infra-cause.sh) is not the image failing (SA-10522):
+# try once more after RETEST_INFRA_WAIT seconds (default 300); if the outage
+# is still there, the result is "infrastructure", with its cause.
+if run_test; then
   echo "result=passed"
   tail -n 30 "$OUT/test.log" >&2
+elif cause=$("$ROOT/scripts/test-infra-cause.sh" "$OUT/test.log") && [ -n "$cause" ]; then
+  echo "retest-image: not the image: an outside outage ($cause); once more in ${RETEST_INFRA_WAIT:-300} s" >&2
+  cp "$OUT/test.log" "$OUT/test-first.log"
+  sleep "${RETEST_INFRA_WAIT:-300}"
+  if run_test; then
+    echo "result=passed"
+    echo "retried=$cause"
+    tail -n 30 "$OUT/test.log" >&2
+  elif cause2=$("$ROOT/scripts/test-infra-cause.sh" "$OUT/test.log") && [ -n "$cause2" ]; then
+    echo "result=infrastructure"
+    echo "cause=$cause2"
+    tail -n 60 "$OUT/test.log" >&2
+  else
+    echo "result=failed"
+    tail -n 200 "$OUT/test.log" >&2
+  fi
 else
   echo "result=failed"
   tail -n 200 "$OUT/test.log" >&2
