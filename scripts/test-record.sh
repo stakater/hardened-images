@@ -15,7 +15,8 @@
 # Environment: RECORD_TRIGGER (publish|retest, required), RECORD_REF (image by
 # digest, required), RECORD_TAG, RECORD_URL, RECORD_COMMIT, RECORD_STARTED and
 # RECORD_FINISHED (epoch seconds; default now), RECORD_EXIT (the tests' exit
-# status; default 0), RECORD_RUN (run id; default "local").
+# status; default 0), RECORD_RUN (run id; default "local"), RECORD_INFRA_CAUSE
+# (an outside outage kept the run from testing: result ERROR, SA-10526).
 #
 # It invents nothing. A case is listed only if its "ok   - " or "FAIL - " line
 # is in a log. The run passed only if the tests exited 0, a log holds at
@@ -74,8 +75,14 @@ jq -n --argjson ts "$STARTED" --arg image "$NAME" --arg trigger "$TRIGGER" --arg
   + (if $commit != "" then { commit: $commit } else {} end)
   + (if $url != "" then { url: $url } else {} end)' >"$record/started.json"
 
-jq -n --argjson ts "$FINISHED" --argjson passed "$passed" --argjson metadata "$platform" '
-  { timestamp: $ts, passed: $passed, result: (if $passed then "SUCCESS" else "FAILURE" end), metadata: $metadata }' \
+# RECORD_INFRA_CAUSE: an outside outage kept the run from testing the image
+# (retest-image.sh's result=infrastructure, SA-10522). Such a run did not pass,
+# but it did not fail the image either: Prow's ERROR, with the cause in the
+# metadata, which the daily report counts apart (SA-10526).
+jq -n --argjson ts "$FINISHED" --argjson passed "$passed" --argjson metadata "$platform" --arg cause "${RECORD_INFRA_CAUSE:-}" '
+  { timestamp: $ts, passed: $passed,
+    result: (if $passed then "SUCCESS" elif $cause != "" then "ERROR" else "FAILURE" end),
+    metadata: ($metadata + (if $passed or $cause == "" then {} else { "infra-cause": $cause } end)) }' \
   >"$record/finished.json"
 
 echo "test-record: $NAME $TRIGGER $(jq -r .result "$record/finished.json"), $(jq 'map(select(.result == "passed")) | length' "$record/cases.json") passed, $(jq 'map(select(.result == "failed")) | length' "$record/cases.json") failed, on $(jq -r '.platform + " " + (."kubernetes-version" // "")' <<<"$platform") -> $record"

@@ -6010,6 +6010,15 @@ expect_pass "test-record: a FAIL line is a failed case and the run is FAILURE" \
 expect_pass "test-record: the failed case is named" trec fail 'map(select(.result == "failed")) | .[0].name == "smoke: functional: stores a row"' cases.json
 expect_pass "test-record: without a platform file the platform is unknown" trec fail '.metadata.platform == "unknown"' finished.json
 expect_pass "test-record: writes a record when the logs are missing" rec "$TR/none" 0
+# SA-10526: a run an outside outage kept from testing is Prow's ERROR, with
+# its cause, not FAILURE (the daily report counts it apart).
+mkdir -p "$TR/outage" && printf 'FAIL - the pod did not become Ready within 120s\n' >"$TR/outage/test.log"
+expect_pass "test-record: writes an outage's record" \
+  env RECORD_INFRA_CAUSE="registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500" \
+  RECORD_TRIGGER=retest RECORD_REF=ghcr.io/stakater/ubi/x@sha256:aa RECORD_EXIT=1 RECORD_RUN=outage RECORD_STARTED=1764770000 \
+  scripts/test-record.sh images/x "$TR/outage" "$TR/out"
+expect_pass "test-record: an outside outage is ERROR, not FAILURE, and names its cause (SA-10526)" \
+  trec outage '.passed == false and .result == "ERROR" and (.metadata."infra-cause" | test("HTTP status: 500"))' finished.json
 expect_pass "test-record: no log means FAILURE with no cases, even with exit 0" \
   bash -c "jq -e '.passed == false' '$TR/out/x/'*'-none/finished.json' >/dev/null && jq -e 'length == 0' '$TR/out/x/'*'-none/cases.json' >/dev/null"
 expect_pass "test-record: a non-zero exit is FAILURE even when every line passed" \
@@ -6706,6 +6715,18 @@ dr_hasnt() {
   t=$(dr "$set" "$@") && ! grep -qF -- "$want" <<<"$t"
 }
 expect_pass "daily-report: all green says so, with the date and how many images" dr_has green "Daily test report 2026-12-07: no failures, 3 images"
+# SA-10526: a run an outside outage kept from testing (finished.json result
+# ERROR) is "not tested", with its cause, never "failed".
+for i in alpha beta gamma; do dr_rec outage "$i" kind true "$OKC"; done
+dr_rec outage gamma openshift true "$OKC"
+dr_rec outage alpha openshift false '[{"name":"smoke: the pod did not become Ready within 120s","result":"failed"}]'
+o="$DR/outage/alpha/20261207T060000Z-99-1-openshift/finished.json"
+jq -c '. + {result: "ERROR", metadata: (.metadata + {"infra-cause": "registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500"})}' "$o" >"$o.new" && mv "$o.new" "$o"
+expect_pass "daily-report: an outside outage is 'not tested' in the head, not failed (SA-10526)" \
+  dr_has outage "0 failed, 1 not tested (outside outage), 3 images"
+expect_pass "daily-report: and its line names the image and the cause" \
+  dr_has outage "*alpha* on OpenShift: not tested, an outside outage: registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500"
+expect_pass "daily-report: the platform line counts it apart" dr_has outage "1 not tested"
 expect_pass "daily-report: it names the kind version from the records" dr_has green "kind v0.31.0 (Kubernetes v1.36.4)"
 expect_pass "daily-report: it names the OpenShift version from the records" dr_has green "OpenShift 4.21.32 (Kubernetes v1.34.9)"
 expect_pass "daily-report: it counts per platform" dr_has green "kind: 3 passed"
