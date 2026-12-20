@@ -56,7 +56,7 @@ container_security='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":t
 
 manifests=$(helm template mariadb-operator "$work/mariadb-operator" --namespace "$NS" \
   --set crds.enabled=true --set currentNamespaceOnly=true |
-  kubectl create --dry-run=client -o json -f -) || die "could not render upstream's chart"
+  kubectl -n "$NS" create --dry-run=client -o json -f -) || die "could not render upstream's chart"
 manifests=$(jq -s --arg image "$IMAGE" --arg mariadb "$MARIADB" --argjson pod "$pod_security" \
   --argjson sc "$container_security" --argjson init "$init_list" '
   { apiVersion: "v1", kind: "List", items: [ .[] | (.items // [.])[] ] }
@@ -73,6 +73,8 @@ manifests=$(jq -s --arg image "$IMAGE" --arg mariadb "$MARIADB" --argjson pod "$
   die "the chart did not render exactly one deployment (the operator; currentNamespaceOnly leaves out the webhook and cert-controller)"
 cluster_scoped=$(jq -r '[.items[] | select(.kind | IN("ClusterRole", "ClusterRoleBinding", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "Namespace")) | "\(.kind)/\(.metadata.name)"] | join(" ")' <<<"$manifests")
 [ -z "$cluster_scoped" ] || die "the chart rendered cluster-scoped objects besides its CRDs: $cluster_scoped"
+# The chart's templates name no namespace: "-n" above gives them the test
+# namespace (without it the client fills in "default").
 # Server-side: the CRDs are too large for the annotation client-side apply keeps.
 kubectl -n "$NS" apply --server-side --force-conflicts -f - <<<"$manifests" >/dev/null || die "could not apply upstream's chart"
 
