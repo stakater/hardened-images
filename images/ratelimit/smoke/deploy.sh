@@ -9,7 +9,9 @@
 # valkey_pod) behind the Service "valkey", and the image under test behind the
 # Service "ratelimit", with the functional test's configuration from the
 # ConfigMap "ratelimit-config", as upstream's README runs it on Kubernetes
-# (RUNTIME_WATCH_ROOT=false for a mounted ConfigMap). Also a client pod with
+# (RUNTIME_WATCH_ROOT=false for a mounted ConfigMap; RUNTIME_IGNOREDOTFILES,
+# or it also reads the ConfigMap's hidden ..<timestamp> copy and refuses the
+# domain as a duplicate, seen in CI 2026-12-20). Also a client pod with
 # curl (UBI minimal), which the functional test uses. Passes when both are
 # Ready, the service has not restarted, and one request is answered OK.
 # Everything is in the namespace, so there is no cleanup.sh.
@@ -89,7 +91,8 @@ jq -n --arg image "$IMAGE" --arg config "$config" --arg password "$PASSWORD" --a
             { name: "LOG_LEVEL", value: "info" },
             { name: "RUNTIME_ROOT", value: "/data" },
             { name: "RUNTIME_SUBDIRECTORY", value: "ratelimit" },
-            { name: "RUNTIME_WATCH_ROOT", value: "false" } ],
+            { name: "RUNTIME_WATCH_ROOT", value: "false" },
+            { name: "RUNTIME_IGNOREDOTFILES", value: "true" } ],
           ports: [ { containerPort: 8080 }, { containerPort: 8081 }, { containerPort: 6070 } ],
           volumeMounts: [ { name: "config", mountPath: "/data/ratelimit/config", readOnly: true } ],
           readinessProbe: { httpGet: { path: "/healthcheck", port: 8080 }, periodSeconds: 2, failureThreshold: 60 },
