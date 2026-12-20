@@ -6490,6 +6490,56 @@ expect_pass "regression test: the re-scan's auto/fix-* pull request is left to t
 expect_fail "regression test: a commit range it cannot read fails" "cannot read" \
   bash -c "cd '$d' && BRANCH=fix/x '$ROOT/scripts/check-regression-test.sh' no-such-base HEAD"
 
+# ---------------------------------------------------------- check-sweep.sh
+# A changed check runs, old and new, over every image; a finding the old one
+# had and the new one lost fails, unless the pull request says it is intended
+# (story Q.1, gate 1). Each case is a small git repository whose
+# scripts/check-image.sh is a stub that prints one line per word in the
+# image's findings file.
+SW="$TMP/sweep"
+sw_repo() { # <name> <base stub body> <head stub body>: base commit, then head
+  local d="$SW/$1"
+  rm -rf "$d" && mkdir -p "$d/scripts" "$d/images/a" "$d/images/b" && git -C "$d" init -q -b main
+  cp scripts/check-sweep.sh scripts/lib.sh "$d/scripts/"
+  cp tools.env "$d/tools.env"
+  printf 'one two\n' >"$d/images/a/findings"
+  printf 'three\n' >"$d/images/b/findings"
+  printf '#!/usr/bin/env bash\n%s\n' "$2" >"$d/scripts/check-image.sh"
+  chmod +x "$d/scripts/check-image.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
+  printf '#!/usr/bin/env bash\n%s\n' "$3" >"$d/scripts/check-image.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m head
+  echo "$d"
+}
+sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images
+  local d=$1
+  shift
+  (cd "$d" && env SWEEP_CHECKS=check-image.sh "$@" scripts/check-sweep.sh HEAD~1)
+}
+# shellcheck disable=SC2016 # stub bodies: they expand in the stub
+ALL='for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+# shellcheck disable=SC2016 # a stub body
+NO_TWO='for w in $(cat "$1/findings"); do [ "$w" = two ] || echo "FAIL - $w"; done; exit 1'
+# shellcheck disable=SC2016 # a stub body
+MORE='for w in $(cat "$1/findings") four; do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo same "$ALL" "$ALL")
+expect_pass "check sweep: the same findings, old and new, pass" sw "$d"
+d=$(sw_repo lost "$ALL" "$NO_TWO")
+expect_fail "check sweep: a finding the new check lost fails, with the image and the finding" "images/a.*lost.*FAIL - two" sw "$d"
+expect_pass "check sweep: a lost finding the pull request lists as intended passes" sw "$d" INTENDED="Some text
+intended: FAIL - two"
+d=$(sw_repo more "$ALL" "$MORE")
+expect_pass "check sweep: a new finding passes, and is listed for the reviewer" \
+  bash -c "cd '$d' && SWEEP_CHECKS=check-image.sh scripts/check-sweep.sh HEAD~1 | grep -q 'new.*FAIL - four'"
+# shellcheck disable=SC2016 # a stub body
+d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
+expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
+d=$(sw_repo crash "$ALL" 'exit 3')
+expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+d=$(sw_repo unchanged "$ALL" "$ALL")
+expect_pass "check sweep: no check changed, nothing to sweep" \
+  bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
+
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
 # repository by name (owner, 2026-12-06). The pattern is split so this file

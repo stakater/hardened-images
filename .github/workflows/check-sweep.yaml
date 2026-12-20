@@ -1,0 +1,47 @@
+# A changed check, old and new, over every image (story Q.1, gate 1):
+# scripts/check-sweep.sh on pull requests that change a check it sweeps. A
+# finding the new version lost fails, unless the pull request's body lists it
+# as "intended: <text>"; an image it could not check fails.
+# Reads the repo and public packages only: no secrets, no push, no publish.
+name: check-sweep
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the body lists what is intended
+    paths:
+      - scripts/check-image.sh
+      - scripts/check-labels.sh
+      - scripts/check-parity.sh
+      - scripts/lib.sh
+      - tools.env
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-sweep-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check-sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base, for the old version of each check
+      - name: Every image, old check and new
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          INTENDED: ${{ github.event.pull_request.body }}
+          ENGINE: docker
+          CI: "true"
+        run: scripts/check-sweep.sh "$BASE"
