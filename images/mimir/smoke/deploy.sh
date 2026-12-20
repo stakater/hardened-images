@@ -6,7 +6,8 @@
 # restricted pod security: non-root, a read-only root filesystem, no
 # capabilities. Its configuration (a ConfigMap, at /etc/mimir) is upstream's
 # demo configuration (docs/configurations/demo.yaml at mimir-3.2.7), made to
-# keep everything under /data, a volume: -target=all, every component in one
+# keep everything under /data, a volume (the ruler's directory too, which the
+# demo leaves at its default under the working directory): -target=all, every component in one
 # process, with filesystem storage, one replica per series, and no usage
 # statistics sent to Grafana. A Service "mimir" in front of it lets the
 # functional test's clients reach it.
@@ -64,6 +65,10 @@ data:
         kvstore:
           store: memberlist
         replication_factor: 1
+    # Mimir's default is ./data-ruler/, under the working directory (/),
+    # which is read-only (seen in CI, 2026-12-20).
+    ruler:
+      rule_path: /data/ruler
     ruler_storage:
       backend: filesystem
       filesystem:
