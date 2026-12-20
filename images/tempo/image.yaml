@@ -72,13 +72,17 @@ deviations:
     reason: >-
       golang.org/x/net v0.62.0 in v3.1.2 has two vulnerabilities fixed in
       v0.64.0, the same two the factory fixed in Prometheus and Loki (OSV,
-      checked 2026-12-20). Fixed on upstream's main (grafana/tempo#8620,
-      2026-12-15), not in v3.1.2, upstream's latest release, nor on its
-      release-v3.1 branch. go get also raised golang.org/x/crypto, which
-      x/net v0.64.0 requires.
-    fixes: [CVE-2026-97044, CVE-2026-97047]
+      checked 2026-12-20); fixed on upstream's main (grafana/tempo#8620,
+      2026-12-15). github.com/apache/thrift v0.24.0 has five HIGH
+      vulnerabilities fixed in v0.25.0 (grype, CI run 50632391763,
+      2026-12-20); fixed on upstream's main (grafana/tempo#8300,
+      2026-11-06). Neither is in v3.1.2, upstream's latest release, nor on
+      its release-v3.1 branch. go get also raised golang.org/x/crypto,
+      which x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047, CVE-2026-82458, CVE-2026-63772, CVE-2026-83663, CVE-2026-94637, CVE-2026-66055]
     bumps:
       - golang.org/x/net v0.62.0 -> v0.64.0
+      - github.com/apache/thrift v0.24.0 -> v0.25.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
 
 # Differences from upstream's image (docker.io/grafana/tempo), on purpose:

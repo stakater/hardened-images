@@ -1,5 +1,5 @@
 diff --git a/go.mod b/go.mod
-index 4167695e..451aa879 100644
+index 4167695e..65a7284a 100644
 --- a/go.mod
 +++ b/go.mod
 @@ -101,7 +101,7 @@ require (
@@ -11,6 +11,15 @@ index 4167695e..451aa879 100644
  	golang.org/x/sync v0.25.0
  	golang.org/x/time v0.15.0
  	google.golang.org/api v0.287.1
+@@ -129,7 +129,7 @@ require (
+ 	github.com/andybalholm/brotli v1.2.7 // indirect
+ 	github.com/antchfx/xmlquery v1.5.1 // indirect
+ 	github.com/antchfx/xpath v1.3.6 // indirect
+-	github.com/apache/thrift v0.24.0 // indirect
++	github.com/apache/thrift v0.25.0 // indirect
+ 	github.com/armon/go-metrics v0.4.1 // indirect
+ 	github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4 // indirect
+ 	github.com/aws/aws-sdk-go-v2 v1.43.4 // indirect
 @@ -408,7 +408,7 @@ require (
  	go.uber.org/multierr v1.11.0 // indirect
  	go.yaml.in/yaml/v4 v4.0.0-rc.6 // indirect
@@ -21,10 +30,19 @@ index 4167695e..451aa879 100644
  	golang.org/x/mod v0.42.0 // indirect
  	golang.org/x/oauth2 v0.36.0 // indirect
 diff --git a/go.sum b/go.sum
-index db5a9326..2444a2b2 100644
+index db5a9326..1062646e 100644
 --- a/go.sum
 +++ b/go.sum
-@@ -1096,6 +1096,8 @@ golang.org/x/crypto v0.23.0/go.mod h1:CKFgDieR+mRhux2Lsu27y0fO304Db0wZe70UKqHu0v
+@@ -83,6 +83,8 @@ github.com/antchfx/xpath v1.3.6 h1:s0y+ElRRtTQdfHP609qFu0+c6bglDv20pqOViQjjdPI=
+ github.com/antchfx/xpath v1.3.6/go.mod h1:i54GszH55fYfBmoZXapTHN8T8tkcHfRgLyVwwqzXNcs=
+ github.com/apache/thrift v0.24.0 h1:zy31L1a49QTNB2bG1BBfMXol3yJrTH975G3pPubQVLQ=
+ github.com/apache/thrift v0.24.0/go.mod h1:zPt6WxgvTOM6hF92y8C+MkEM5LMxZuk4JcQOiU4Esvs=
++github.com/apache/thrift v0.25.0 h1:6LLlvoPjy8Cc/0b5TYRcTR3RZa2W0at3WQRcOkDwVGs=
++github.com/apache/thrift v0.25.0/go.mod h1:4lwyToijD9T70w7GlevFk7FnpY60Wv8I8krMkF6FkAo=
+ github.com/armon/go-metrics v0.4.1 h1:hR91U9KYmb6bLBYLQjyM+3j+rcd/UhE+G78SFnF8gJA=
+ github.com/armon/go-metrics v0.4.1/go.mod h1:E6amYzXo6aW1tqzoZGT755KkbgrJsSdpwZ+3JqfkOG4=
+ github.com/aws/aws-msk-iam-sasl-signer-go v1.0.4 h1:2jAwFwA0Xgcx94dUId+K24yFabsKYDtAhCgyMit6OqE=
+@@ -1096,6 +1098,8 @@ golang.org/x/crypto v0.23.0/go.mod h1:CKFgDieR+mRhux2Lsu27y0fO304Db0wZe70UKqHu0v
  golang.org/x/crypto v0.31.0/go.mod h1:kDsLvtWBEx7MV9tJOj9bnXsPbxwJQ6csT/x4KIN4Ssk=
  golang.org/x/crypto v0.59.0 h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=
  golang.org/x/crypto v0.59.0/go.mod h1:veDyUwATGs3c+vN3VfTbzViMGXeTBk3WyhBOkn+F/4U=
@@ -33,7 +51,7 @@ index db5a9326..2444a2b2 100644
  golang.org/x/exp v0.0.0-20260727155853-b88d891fe743 h1:ex206bKw+v3K0dm3andkrIF+ijyQKJG1pLgwQ2PYdQM=
  golang.org/x/exp v0.0.0-20260727155853-b88d891fe743/go.mod h1:EdfpwwqSu+0Li0mzskwHU6FWDV3t9Q+RZDo3QMUtL3Q=
  golang.org/x/mod v0.2.0/go.mod h1:s0Qsj1ACt9ePp/hMypM3fl4fZqREWJwdYDEqhRiZZUA=
-@@ -1128,6 +1130,8 @@ golang.org/x/net v0.25.0/go.mod h1:JkAGAh7GEvH74S6FOH42FLoXpXbE/aqXSrIQjXgsiwM=
+@@ -1128,6 +1132,8 @@ golang.org/x/net v0.25.0/go.mod h1:JkAGAh7GEvH74S6FOH42FLoXpXbE/aqXSrIQjXgsiwM=
  golang.org/x/net v0.33.0/go.mod h1:HXLR5J+9DxmrqMwG9qjGCxZ+zKXxBru04zlTvWlWuN4=
  golang.org/x/net v0.62.0 h1:18ELalfM5+XNRwzM2nYqXsZQ9ByS1uhj2O/U7+5jqRY=
  golang.org/x/net v0.62.0/go.mod h1:WgDCOTH8iwtB66T4/GfI94AHo/hhdb7Hah9NDseQfiI=
