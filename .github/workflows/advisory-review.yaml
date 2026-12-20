@@ -1,0 +1,49 @@
+# An independent reviewer comments on every pull request (story Q.1, gate 8):
+# scripts/advisory-review.sh. Advisory: it never fails a run and never decides
+# a gate. Only this repository's own pull requests (a fork gets no secret and
+# no review). It may comment, nothing else.
+# Needs, added by a person: the repository secret AI_REVIEW_API_KEY and the
+# repository variable AI_REVIEW_MODEL. Without them it says it is not
+# configured.
+name: advisory-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisory-review-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  advisory-review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write # the one comment
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the merge base, for the diff
+      - name: Review the diff
+        env:
+          AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/advisory-review.sh "$BASE" "$HEAD"
