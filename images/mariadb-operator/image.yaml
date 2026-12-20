@@ -77,9 +77,10 @@ redhat:
 # second chart, mariadb-operator-crds (or its crds.enabled dependency, a
 # file:// chart in the same repository), and scripts/chart-test.sh installs
 # one chart per entry, with nothing installed first. Until it can, the smoke
-# test installs both charts from the pinned source (smoke/deploy.sh).
+# test installs both charts from the pinned source (smoke/deploy.sh). The
+# chart test gaining that is SA-10562.
 chartsWaiver:
-  reason: "Upstream's mariadb-operator chart needs its CRDs chart (mariadb-operator-crds) installed first, and chart-test.sh installs one chart per entry with nothing before it; the smoke test installs both from the pinned source meanwhile (SA-10533)."
+  reason: "Upstream's mariadb-operator chart needs its CRDs chart (mariadb-operator-crds) installed first, and chart-test.sh installs one chart per entry with nothing before it; the smoke test installs both from the pinned source meanwhile. Lifted by SA-10562."
   until: 2027-01-19
 
 # Staged to ghcr.io/stakater/ubi/mariadb-operator, private. Never public: customers get
