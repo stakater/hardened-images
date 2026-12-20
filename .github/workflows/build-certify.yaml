@@ -146,8 +146,9 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Log in to GHCR (staging)
-        if: ${{ steps.mode.outputs.stage == 'true' }}
+      # Always: a pull request reads the tags and the previous release of a
+      # private package (story DS.3); a publish also pushes.
+      - name: Log in to GHCR
         uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io

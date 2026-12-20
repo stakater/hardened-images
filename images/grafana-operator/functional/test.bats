@@ -30,7 +30,10 @@ setup_file() {
 teardown_file() {
   kubectl -n "$NS" delete grafanadashboards.grafana.integreatly.org,grafanafolders.grafana.integreatly.org \
     -l "smoke-run=$RUN" --wait=false >/dev/null 2>&1 || true
-  kubectl -n "$NS" delete grafanas.grafana.integreatly.org "$G" --wait=false >/dev/null 2>&1 || true
+  # Wait for the run's Grafana to go, so the next run (the smoke test runs
+  # this twice) does not start its own beside one still shutting down
+  # (SA-10459).
+  kubectl -n "$NS" delete grafanas.grafana.integreatly.org "$G" --wait=true --timeout=120s >/dev/null 2>&1 || true
   kubectl -n "$NS" delete pod grafana-client --wait=false >/dev/null 2>&1 || true
 }
 
@@ -51,6 +54,23 @@ api() {
 grafana_ready() {
   [ "$(kubectl -n "$NS" get grafanas.grafana.integreatly.org "$G" -o jsonpath='{.status.stage}/{.status.stageStatus}' 2>/dev/null)" = complete/success ]
 }
+# grafana_ready_nudged: grafana_ready, and while it is not, once every 30 s a
+# changed annotation on the Grafana resource, which makes the operator look
+# again. SA-10459: when Grafana is slow to start (SQLite lock retries), the
+# operator's first calls fail and it backs off; Grafana came up, its pod was
+# Ready, but the operator had not looked again before the test's deadline.
+# The test still needs the operator's own "complete/success" and Grafana's
+# API to answer; the nudge only stops a stale back-off from hiding it.
+grafana_ready_nudged() {
+  grafana_ready && return 0
+  local now
+  now=$(date +%s)
+  if [ $((now - ${LAST_NUDGE:-0})) -ge 30 ]; then
+    LAST_NUDGE=$now
+    kubectl -n "$NS" annotate --overwrite grafanas.grafana.integreatly.org "$G" "smoke-nudge=$now" >/dev/null 2>&1 || true
+  fi
+  return 1
+}
 # titles <query>: the titles Grafana's search finds for a query
 titles() { api "/api/search?query=$1" | jq -r '.[].title'; }
 has_title() { titles "$1" | grep -qx "$2"; }
@@ -70,8 +90,12 @@ spec:
     analytics:
       reporting_enabled: "false"
       check_for_updates: "false"
+    # SQLite's write-ahead log: fewer "database is locked" retries while
+    # Grafana migrates its database at start (SA-10459).
+    database:
+      wal: "true"
 YAML
-  eventually 300 grafana_ready ||
+  eventually 300 grafana_ready_nudged ||
     fail "the Grafana resource did not become ready: $(kubectl -n "$NS" get grafanas.grafana.integreatly.org "$G" -o jsonpath='{.status}' 2>&1)"
   run kubectl -n "$NS" get deployment "$G-deployment" -o jsonpath='{.spec.template.spec.containers[0].image}'
   assert_success

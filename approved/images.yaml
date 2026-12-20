@@ -658,6 +658,24 @@ images:
     repository: ghcr.io/stakater/ubi/grafana-operator
     dmap:
       "sha256:e3ef3aad1db20bb864e84cc2d4fed52c6a77664d1455ca4cf09afcb7a7a81952": ["v5.26.0-1"]
+  - name: ratelimit
+    purpose: "Envoy rate limit service rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/ratelimit
+    dmap:
+      "sha256:bd18c9347b1a354ebc553d45e73a6f31afe98d7e7c0bb8047205ade12c869e5e": ["v0.0.0-20261215000003-1a27121a9a93-1"]
+  - name: tempo
+    purpose: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/tempo
+    dmap:
+      "sha256:02d3e658b869835b70577c2f8ba3722e2754028e628b08fab665fa5cb0d30a75": ["v3.1.2-1"]
+  - name: loki
+    purpose: "Grafana Loki log aggregation system rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/loki
+    dmap:
+      "sha256:549d7e48b32b4ffbeb872a4b7bb17a0645167109b686352b15709c3d603c6e87": ["v3.7.11-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

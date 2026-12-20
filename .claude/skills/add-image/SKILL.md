@@ -151,9 +151,9 @@ In `image.yaml`:
   reason and an `until` date at most 30 days ahead. See
   `images/kubectl/functional/test.sh`.
 - `consumers`: the product(s) from admission (d).
-- Do not add `staging.visibility: public`. Staging is private by default;
-  making an image public is the owner's decision. If the owner asks for it,
-  it is only for rebuilds of open-source software.
+- Never add `staging.visibility: public`: every factory image is private
+  (ADR-002 rev 23, owner 2026-12-20), and customers get it from the
+  distribution channel.
 - Leave `redhat.componentId` as the placeholder. A person fills it in step 6.
 
 In the Containerfile:

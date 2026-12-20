@@ -1,0 +1,196 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10470. Admission (ADR-002 rule 1), checked 2026-12-20:
+#   (a) no Red Hat image: registry.access.redhat.com/hi/operaton answers 404,
+#       and the Red Hat Ecosystem Catalog has no repository named like
+#       operaton (API, 0 results);
+#   (b) Apache-2.0: LICENSE at v2.2.3, and GitHub's licence for the
+#       repository. The two extra sources shipped in the image:
+#       operaton/operaton-docker (its start scripts) Apache-2.0,
+#       vishnubob/wait-for-it MIT, krallin/tini MIT;
+#   (c) maintained: v2.2.3 released 2026-12-18, last push 2026-12-19, not
+#       archived. Operaton is the Apache-2.0 continuation of Camunda 7 CE
+#       (archived); Camunda 8 is under the Camunda License 1.0, not admitted
+#       (owner, 2026-12-19, on the ticket);
+#   (d) by the owner's decision: admission.catalogue below.
+# Upstream commits no Maven lockfile: ours is recorded (ADR-003 decision 18 c).
+# Its two web UIs commit package-lock.json (ADR-003 decision 8).
+kind: container
+name: operaton
+displayName: Stakater build of Operaton
+summary: "Operaton BPMN process engine (Operaton Run), rebuilt from source on Red Hat UBI"
+description: >-
+  Operaton is an open-source BPMN and DMN process engine, the continuation of Camunda 7 Community Edition. This is Operaton Run, its Spring Boot distribution: the engine, its REST API and the Cockpit, Tasklist and Admin web apps. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [operaton, bpmn, dmn, workflow, process-engine, camunda]
+
+admission:
+  # ADR-002 rule 1 (d) by decision (revision 22): the owner's words and date,
+  # from SA-10470: "catalog is a product itself! and it won't be just part of
+  # SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+upstream:
+  repo: https://github.com/operaton/operaton
+  # renovate: datasource=github-releases depName=operaton/operaton
+  version: v2.2.3
+  commit: 686bcc0005d7db13919b58a10f27d80f05dae2ee   # lightweight tag; tag must point at this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh):
+  # Operaton Run, the distribution this image builds. Its Dockerfile is in
+  # operaton/operaton-docker (DISTRO=operaton).
+  image: docker.io/operaton/operaton:{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). The two web UIs' npm packages (their
+  # package-lock.json files; ADR-003 decision 8). The Maven artifacts (one
+  # x-maven entry) are added by scripts/prefetch.sh from the lockfile image
+  # in build.maven.lockfiles.
+  prefetch: '[{"type": "npm", "path": "webapps/frontend"}, {"type": "npm", "path": "webapps-neo/frontend"}]'
+  # Built from their own pinned sources (ADR-003 decision 10), as upstream's
+  # image ships them. No renovate comment: each follows upstream's image.
+  extraSources:
+    # operaton.sh and operaton-lib.sh: upstream's image's start scripts (its
+    # Cmd, ./operaton.sh). operaton-docker publishes no tags; this is its
+    # main branch on 2026-12-20, the newest commit before upstream's 2.2.3
+    # image was published (2026-12-19).
+    - path: _sources/operaton-docker
+      repo: https://github.com/operaton/operaton-docker
+      untagged: "operaton-docker has no tags; main at 2026-12-16 (865ac138, 'bump alpine from 3.24 to 3.25'), the commit upstream's 2.2.3 image was built from"
+      commit: 865ac13800b9fcd00808cbc308691af1828b2374
+    # wait-for-it.sh: operaton-lib.sh runs it when WAIT_FOR is set; upstream's
+    # image downloads this commit of it into /usr/local/bin.
+    - path: _sources/wait-for-it
+      repo: https://github.com/vishnubob/wait-for-it
+      untagged: "the commit upstream's Dockerfile downloads wait-for-it.sh from (a454892f); the project has no release"
+      commit: a454892f3c2ebbc22bd15e446415b8fcb7c1cfa4
+    # tini: the image's entrypoint, as upstream's (/sbin/tini --). The start
+    # scripts run Java as a child of bash, which as process 1 would ignore
+    # SIGTERM; tini passes it on. Not in UBI's repositories. As images/argocd.
+    - path: _sources/tini
+      repo: https://github.com/krallin/tini
+      version: v0.19.0
+      commit: de40ad007797e0dcd8b7126f27bb87401d224240
+    # cmake: tini builds with it, and the gcc image has none (as images/argocd).
+    # Not shipped.
+    - path: _sources/cmake
+      repo: https://github.com/Kitware/CMake
+      version: v3.31.12
+      commit: 6acf7153156bb45038be62e79a32ed5a6ea2d00e
+  # The module and flags of the build, used by scripts/maven-lockfile.sh and,
+  # the same, by the Containerfile: Operaton Run's distribution
+  # (distro/run/distro, operaton-bpm-<version>.tar.gz) and every module it
+  # needs, as upstream's release workflow builds it (-Pdistro-run, default).
+  # skip.frontend.build: the web UIs are built in their own stage. Tests are
+  # neither compiled nor run (maven.test.skip=true, as Hermeto's offline
+  # settings.xml also sets): every test-jar dependency upstream declares is in
+  # a profile, no-test-skip, active only when maven.test.skip is not set, so
+  # setting it to false (as images/keycloak) dropped bpmn-model's test-jar
+  # dependency while still compiling its tests, which then failed
+  # (maven-lockfile run 50646921110, 2026-12-20).
+  # with-sources=true (upstream's parent POM profile "sources", which its
+  # release turns on): every module builds its sources jar. spin's
+  # dataformat-all shades its siblings with createSourcesJar, which needs
+  # their sources jars; without them Maven took Operaton's released ones from
+  # Maven Central (maven-lockfile run 50650798839), against invariant 1.
+  # Not aligned to Red Hat's builds (ADR-003 decision 18 a, b): Red Hat
+  # builds no Operaton, so there is no Red Hat POM to align to; the
+  # dependencies are upstream's, from Maven Central.
+  maven:
+    # Every file one build of this image downloaded, with its sha256, as one
+    # OCI image (ADR-003 decision 18 c): recorded by the workflow
+    # maven-lockfile, run 50658477195, 2026-12-20 (1,849 files: 1,672 from
+    # Maven Central by Google's mirror, 177 from Red Hat's GA repository; no
+    # org.operaton file). A new version, patch, toolchain or argument below
+    # needs a new recording.
+    lockfiles: ghcr.io/stakater/lockfiles/operaton@sha256:9a28597bfdbdede3717d42af0c980ef50b84e8f1825de2d653169b40489ae956
+    args: ["-pl", "distro/run/distro", "-am", "-DskipTests", "-Dmaven.test.skip=true", "-Dwith-sources=true", "-Dskip.frontend.build=true", "-Dmaven.build.cache.enabled=false"]
+
+# Deviations from upstream (ADR-002 rule 2): one lockfile completed, at
+# the same versions, and one vulnerable npm package bumped.
+deviations:
+  - patch: patches/0001-complete-webapps-lockfile.patch
+    kind: lockfile
+    reason: >-
+      Upstream's webapps/frontend/package-lock.json (v2.2.3) names 565 of its
+      1,059 packages by exact version only, with no resolved URL and no
+      integrity; npm wrote it that way, and upstream's online npm ci looks
+      each one up in the registry. Hermeto prefetches only packages with a
+      resolved URL, so the offline npm ci failed on the first one
+      (zeebe-dmn-moddle, ENOTCACHED; CI run of 2026-12-20). This patch adds,
+      to those 565 entries only, the registry tarball URL and sha512
+      integrity that registry.npmjs.org publishes for that exact name and
+      version (read 2026-12-20), as nixpkgs' npm-lockfile-fix does (pm2,
+      snyk, garm). No version, dependency or package is added, removed or
+      changed. It also writes the two GitHub dependencies
+      (angular-data-depend, requirejs-angular-define) as git+https in place
+      of git+ssh, at the same commits, as package.json names them: Hermeto
+      cannot clone over ssh. Regenerate on every upstream bump.
+    upstreamPR: none; upstream's online build does not need it. Offering upstream a lockfile written with resolved and integrity is a follow-up
+  - patch: patches/0002-bump-vulnerable-npm-packages.patch
+    reason: >-
+      A fixable HIGH vulnerability in DOMPurify, bundled into the new web
+      apps (webapps-neo) and found by trivy in the image (CI run of
+      2026-12-20). v2.2.3's webapps-neo/frontend/package-lock.json locks
+      3.4.17; 3.5.0 fixes it. Bumped in the lockfile only to 3.5.1, which
+      package.json's ^3.4.17 allows, with the registry's URL and integrity,
+      and the version the other web apps (webapps/frontend) and upstream's
+      main branch already lock (checked 2026-12-20). Drop when an upstream
+      release carries it.
+    fixes:
+      - CVE-2026-144292
+    bumps:
+      - dompurify 3.4.17 -> 3.5.1
+    upstreamPR: none; upstream's main branch already locks 3.5.1
+
+# Differences from upstream's image, on purpose (none that check-parity.sh
+# compares: entrypoint, command, user 1000, /sbin/tini and
+# /usr/local/bin/wait-for-it.sh are as upstream's):
+#   - Built from source here; upstream's image unpacks its release tarball.
+#   - UBI 9 with Red Hat's OpenJDK 21 runtime, in place of Alpine with
+#     OpenJDK 17 (upstream also publishes -jdk21 images).
+#   - No MySQL or PostgreSQL JDBC driver in configuration/userlib, no
+#     Swagger UI (internal/swaggerui) and no Prometheus JMX agent
+#     (javaagent/): upstream's image downloads them from Maven Central beside
+#     the distribution; they are not part of Operaton's build. Only the H2
+#     driver the distribution ships is there. A follow-up adds them.
+#   - The web UIs are built with the npm of the pinned Node image, not the
+#     npm version upstream's parent POM installs (version.npm).
+#   - No sbom.cdx.json in /operaton: upstream's distribution ships an SBOM
+#     of upstream's own build, which does not describe this image. Its SBOMs
+#     are the pipeline's, attached to the image.
+test:
+  command: ["./operaton.sh", "--help"]
+  version:
+    # The distribution names its web app jars after the version it was built
+    # at; no command of the image prints the version without starting it.
+    entrypoint: /usr/bin/ls
+    command: ["/operaton/internal/webapps"]
+
+# Smoke test: Operaton Run as upstream's image starts it (./operaton.sh: the
+# REST API, the web apps and the example), with its default H2 database in
+# /operaton/operaton-h2-default (relative to the working directory) and
+# Spring Boot's working files in /tmp, both writable volumes. Ready when the
+# REST API lists the default engine. functional/test.sh then deploys a BPMN
+# process and a DMN decision through the REST API and runs them.
+smoke:
+  port: 8080
+  path: /engine-rest/engine
+  writable: ["/operaton/operaton-h2-default", "/tmp"]
+
+redhat:
+  # Partner Connect container component ID; a person fills it in (add-image step 6).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+consumers: []   # none yet: admitted to the catalogue by the owner's decision (admission.catalogue)
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18

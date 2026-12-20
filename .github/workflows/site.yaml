@@ -92,6 +92,7 @@ jobs:
       contents: read
       issues: read # the daily re-scan's open findings
       attestations: read # whether each release's provenance verifies
+      packages: read # each release's tags, labels and signatures, once private (story DS.3)
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -101,6 +102,13 @@ jobs:
           persist-credentials: false
           # The whole history: each release's view compares the commits that built it and the one before.
           fetch-depth: 0
+      # The factory's packages become private (story DS.3): reading them needs a login.
+      - name: Log in to GHCR (read)
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Generate the site
         env:
           GH_TOKEN: ${{ github.token }}

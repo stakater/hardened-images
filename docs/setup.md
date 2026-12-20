@@ -32,6 +32,8 @@ an issue or a chat.
 | 8 | Check the publish run and Partner Connect | Factory team | GitHub, Partner Connect | publish |
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
 | 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
+| 11 | Turn on the advisory reviewer: the secret `AI_REVIEW_API_KEY` and the variable `AI_REVIEW_MODEL` | Factory owner, repo admin | the provider (OpenRouter by default), GitHub | repo |
+| 12 | Before the packages go private: give the OpenShift test cluster a GHCR read login (story DS.3) | Cluster owner, factory owner | GitHub, the OpenShift test cluster | repo |
 
 Steps 6 and 7 can be done in either order. If the component ID is set but
 `RH_PYXIS_TOKEN` is missing, the run stages
@@ -364,6 +366,45 @@ Slack installed, in the channel:
 ```
 
 ⚠️ Renovate has not opened a pull request on this repository yet (step 2).
+
+## 11. The advisory reviewer (story Q.1, gate 8)
+
+Workflow `advisory-review` runs `scripts/advisory-review.sh` on every pull
+request from this repository: a model reviews the diff against `CLAUDE.md` and
+posts one comment, updated on each push. It never fails a run. Until both of
+these exist it says "not configured" and does nothing else:
+
+1. An API key for an OpenAI-compatible chat completions API: OpenRouter by
+   default (`AI_REVIEW_API_URL` in the workflow changes the provider). Create it
+   at the provider, with a spending limit.
+2. `gh secret set AI_REVIEW_API_KEY` and paste it at the prompt (never into a
+   file, a commit or a chat).
+3. `gh variable set AI_REVIEW_MODEL --body '<the provider's model id>'`: the
+   owner's choice of model; changing it needs no code change.
+
+Forks get no secret and no review (the job runs only when the pull request's
+branch is in this repository).
+
+## 12. The OpenShift test cluster reads private images (story DS.3)
+
+Once the factory's packages are private, the OpenShift test cluster pulls
+published images (`smoke-openshift.sh`, the daily re-test, the upgrade test's
+previous release) only with a GHCR login. CI's own jobs already log in with
+the workflow token; the cluster's nodes need their own, before the switch:
+
+1. A read-only credential for `ghcr.io/stakater/ubi/*`: a fine-grained token
+   or a machine user with `read:packages` only, owned by the factory owner.
+   ⚠️ Which kind of credential GitHub accepts for reading an organisation's
+   private packages from outside Actions: check GitHub's packages docs.
+2. Add it to the cluster's global pull secret (`openshift-config/pull-secret`,
+   key `ghcr.io`), the cluster's documented way to give every node a
+   registry login (`oc set data secret/pull-secret -n openshift-config
+   --from-file=.dockerconfigjson=<merged file>`). The nodes roll out the change.
+3. Check: a pod in a scratch project runs a private factory image by digest.
+
+Without it, every OpenShift test of a private image fails to pull (as on
+2026-12-20, when Red Hat's signature server failed every pull of the test's
+init image).
 
 ## For the next image
 

@@ -3809,6 +3809,15 @@ sweep_ignores_warnings() {
     ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
 }
 expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
+# 2026-12-20: with nothing to sweep, the ERR trap of Q.1 gate 3 printed
+# "smoke-sweep.sh: failed at line 66: sort -u" in every OpenShift run: an
+# empty list read as a failure. Nothing to sweep is not a failure.
+sweep_nothing_quiet() {
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-none.log" scripts/smoke-sweep.sh 2>&1) || return 1
+  ! grep -q 'failed at line' <<<"$out" && grep -q '0 object(s) left by earlier runs removed' <<<"$out"
+}
+expect_pass "smoke-sweep: nothing to sweep prints no failure" sweep_nothing_quiet
 # 2026-12-10: a CRD and two namespaces held by a finalizer whose controller was
 # gone were printed as "swept" by every run for a day (retest run 48482747226,
 # janitor run 48706173524) and never went. The sweep waits for its deletes
@@ -6490,6 +6499,45 @@ expect_pass "regression test: the re-scan's auto/fix-* pull request is left to t
 expect_fail "regression test: a commit range it cannot read fails" "cannot read" \
   bash -c "cd '$d' && BRANCH=fix/x '$ROOT/scripts/check-regression-test.sh' no-such-base HEAD"
 
+# ------------------------------------------------------- advisory-review.sh
+# An independent reviewer comments on every pull request (story Q.1, gate 8).
+# It sees the diff and the repository's rules, never the author's reasoning,
+# and it never fails a run. A canned reply stands in for the model.
+AR="$TMP/advisory"
+ar_repo() { # <name>: a repository with a rules file and one change
+  local d="$AR/$1"
+  rm -rf "$d" && mkdir -p "$d/scripts" && git -C "$d" init -q -b main
+  printf '# Rules\nNever weaken a check.\n' >"$d/CLAUDE.md"
+  printf 'echo old\n' >"$d/scripts/a.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
+  printf 'echo new\n' >"$d/scripts/a.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm "SECRET-REASONING: why I did it"
+  echo "$d"
+}
+ar() { # <repo> [env...]: the review in dry-run, printing the prompt and the comment
+  local d=$1
+  shift
+  (cd "$d" && env AI_REVIEW_DRY_RUN=1 "$@" "$ROOT/scripts/advisory-review.sh" HEAD~1 HEAD)
+}
+printf '{"choices":[{"message":{"content":"- scripts/a.sh:1 prints new (nit)"}}]}\n' >"$AR.reply.json"
+d=$(ar_repo ok)
+expect_pass "advisory review: the comment carries the model's findings, marked advisory" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' | grep -q 'scripts/a.sh:1 prints new'"
+expect_pass "advisory review: the prompt holds the diff and the repository's rules" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 | grep -q 'Never weaken a check' && ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 | grep -q '+echo new'"
+expect_pass "advisory review: the prompt never holds the author's commit messages" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ! ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 | grep -q SECRET-REASONING"
+expect_pass "advisory review: with no API key it says it is not configured, and does not fail" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY= AI_REVIEW_MODEL=m | grep -q 'not configured'"
+expect_pass "advisory review: with no model chosen it says it is not configured, and does not fail" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL= | grep -q 'not configured'"
+printf '{"error":{"message":"rate limited"}}\n' >"$AR.error.json"
+expect_pass "advisory review: a provider error is reported, and does not fail the run" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.error.json' 2>&1 | grep -q 'rate limited'"
+expect_pass "advisory review: the key is never printed" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ! ar '$d' AI_REVIEW_API_KEY=sk-very-secret AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 2>&1 | grep -q sk-very-secret"
+expect_pass "advisory review: the workflow runs only for this repository's own pull requests, and may only comment" \
+  bash -c "grep -q 'github.event.pull_request.head.repo.full_name == github.repository' .github/workflows/advisory-review.yaml && grep -q 'pull-requests: write' .github/workflows/advisory-review.yaml && ! grep -qE 'pull_request_target|contents: write' .github/workflows/advisory-review.yaml"
 # ---------------------------------------------------------- check-sweep.sh
 # A changed check runs, old and new, over every image; a finding the old one
 # had and the new one lost fails, unless the pull request says it is intended
@@ -6536,9 +6584,60 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10509 (#565): a side that pulls a tool image prints the engine's
+# progress; that is not a finding, and the other side, cached, prints none.
+# shellcheck disable=SC2016 # a stub body
+PULLS='echo "Unable to find image '"'"'mikefarah/yq:4@sha256:abc'"'"' locally"; echo "014ed6f36aa5: Pulling fs layer"; echo "014ed6f36aa5: Pull complete"; echo "Digest: sha256:abc"; echo "Status: Downloaded newer image for mikefarah/yq@sha256:abc"; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo pull-noise "$PULLS" "$ALL")
+expect_pass "check sweep: a container engine's pull progress is not a finding (SA-10509)" sw "$d"
+# SA-10508 (#564): an image new in the pull request has nothing published:
+# the published-release checks skip it, and say so; they do not fail.
+d=$(sw_repo new-image "$ALL" "$ALL")
+mkdir -p "$d/images/c" && printf 'five\n' >"$d/images/c/findings" && git -C "$d" add -A &&
+  git -C "$d" -c user.name=t -c user.email=t@t commit -qm "add c"
+expect_pass "check sweep: an image new in the pull request is skipped by the published-release checks (SA-10508)" \
+  bash -c "cd '$d' && SWEEP_CHECKS='check-labels.sh' scripts/check-sweep.sh HEAD~2 images/c | grep -q 'images/c: skipped, new in this pull request'"
 d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
+
+# ------------------------------------------- private images (story DS.3)
+# The factory's packages become private. Every workflow that reads a published
+# image logs in to GHCR with packages: read, and a kind cluster pulls with the
+# engine's login when that login is in plain auths (kind's documented way).
+reads_private() { # <workflow>: logs in to GHCR, and may read packages
+  local f=".github/workflows/$1"
+  grep -q 'stakater/actions/docker-login@' "$f" && grep -qE 'packages: (read|write)' "$f"
+}
+# build-certify.yaml takes its permissions from its callers (images.yaml, publish.yaml).
+for w in retest.yaml rescan.yaml site.yaml check-sweep.yaml; do
+  expect_pass "private images: $w logs in to GHCR and may read packages" reads_private "$w"
+done
+expect_pass "private images: a pull request's image build may read packages (images.yaml)" \
+  bash -c "grep -B1 -A3 'packages: read' .github/workflows/images.yaml | grep -q 'build-certify.yaml'"
+expect_pass "private images: build-certify logs in on a pull request too, not only when publishing" \
+  bash -c "grep -A2 'name: Log in to GHCR\$' .github/workflows/build-certify.yaml | grep -q 'stakater/actions/docker-login@' && ! grep -A2 'name: Log in to GHCR\$' .github/workflows/build-certify.yaml | grep -q 'if:'"
+KS="$TMP/kind-auth"
+ks() { # <case> <auth file content, or empty for none>: the kind args smoke-kind.sh used
+  local d="$KS/$1"
+  rm -rf "$d" && mkdir -p "$d/scripts" "$d/bin" "$d/images/x"
+  cp scripts/smoke-kind.sh scripts/lib.sh "$d/scripts/" && cp tools.env "$d/"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/scripts/smoke-test.sh"
+  cp "$d/scripts/smoke-test.sh" "$d/scripts/chart-test.sh"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\nfor a in "$@"; do [ -n "${prev:-}" ] && cp "$a" "%s/kind.config"; [ "$a" = --config ] && prev=1 || prev=""; done\nexit 0\n' "$d" "$d" >"$d/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/kubectl"
+  chmod +x "$d"/bin/* "$d"/scripts/*.sh
+  [ -z "$2" ] || printf '%s\n' "$2" >"$d/auth.json"
+  (cd "$d" && env PATH="$d/bin:$PATH" SMOKE_REGISTRY_AUTH="$d/auth.json" scripts/smoke-kind.sh localhost/x:build images/x >/dev/null 2>&1) || return 1
+  echo "$d"
+}
+kind_mounts() { local d; d=$(ks plain '{"auths":{"ghcr.io":{"auth":"eDp5"}}}') && grep -q -- '--config' "$d/kind.log" && grep -q 'containerPath: /var/lib/kubelet/config.json' "$d/kind.config" && grep -q "hostPath: $d/auth.json" "$d/kind.config"; }
+kind_helper() { local d; d=$(ks helper '{"auths":{"ghcr.io":{}},"credsStore":"osxkeychain"}') && ! grep -q -- '--config' "$d/kind.log"; }
+kind_none() { local d; d=$(ks none '') && ! grep -q -- '--config' "$d/kind.log"; }
+expect_pass "smoke-kind: a GHCR login in plain auths is mounted for the kubelet" kind_mounts
+expect_pass "smoke-kind: a login kept by a credential helper is not mounted (anonymous, as before)" kind_helper
+expect_pass "smoke-kind: no login file, no mount" kind_none
 
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private

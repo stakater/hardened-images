@@ -25,6 +25,13 @@ flowchart LR
   I --> J[daily: re-test and<br/>re-scan the published digest]
 ```
 
+## The factory's own gates
+
+Besides testing images, the pipeline tests changes to itself: a changed check
+is swept over every image, a fix needs a regression test, every build checks
+the source's licences. `docs/method.md`, "Gates against agent mistakes", lists
+them.
+
 ## The layers
 
 | Layer | What it proves | Where | Copied from |
