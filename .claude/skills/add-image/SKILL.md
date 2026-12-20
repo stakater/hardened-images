@@ -29,9 +29,23 @@ Go and Rust upstreams have a template (`scripts/templates/go/`, `rust/`). For
 a Rust upstream pass `rust` as a fourth argument to `new-image.sh`, and read
 ADR-003 decision 13 and `images/vector`: the image builds with cargo-auditable
 and ships upstream's `Cargo.lock` (check-image rule 25), and a build tool the
-Rust image lacks is built from a pinned source. For another language, stop and
-say that a template and a Hermeto fetcher check are needed first; that is a
-story.
+Rust image lacks is built from a pinned source.
+
+**C and C++** have no template but are covered (ADR-003 decisions 14 to 17):
+every dependency is a pinned source (`build.extraSources`) or a UBI package from
+`rpms.in.yaml` and its `rpms.lock.yaml` (`scripts/rpm-lock.sh`, decision 15); a
+build tool UBI lacks comes from its signed release tarball (`build.buildTools`,
+`artifacts.lock.yaml`, `keys/`, decision 16); headers of a UBI library come
+from its source at the version UBI ships (decision 17). Copy the closest one:
+`images/postgresql-17` (autotools, build tools, UBI packages, `prefetch: '[]'`),
+`images/nfs-server-provisioner` (a C daemon next to a Go program, extra
+sources, headers), `images/valkey` (C/C++ modules on Red Hat's Valkey).
+**Java with Maven** is covered by decision 18: see `images/keycloak` and
+`scripts/maven-lockfile.sh` (story L.3).
+
+For any other language or build system (Erlang/Elixir, Python, Ruby, .NET,
+...), stop and say that a template and a Hermeto fetcher check are needed
+first; that is a story.
 A Go program with a web UI built with pnpm is covered (ADR-003 §8): see
 `images/prometheus` for the extra build stage and the `pnpm` prefetch entries.
 A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
