@@ -52,8 +52,8 @@ redhat:
 # <path in the upstream source> + version; image: { repository, tag } values
 # paths; helmTest. Or chartsWaiver: { reason, until } at most 30 days ahead.
 charts: []
-# Staged to ghcr.io/stakater/ubi/${NAME}, private by default. To make it public,
-# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# Staged to ghcr.io/stakater/ubi/${NAME}, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
 consumers: []
 EOF
 
