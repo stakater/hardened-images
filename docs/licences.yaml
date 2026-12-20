@@ -96,6 +96,11 @@ signoffs:
     by: Rasheed Amir (owner), SA-10467
     date: 2026-12-20
     version: mimir-3.2.7
+  loki:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner), SA-10464
+    date: 2026-12-19
+    version: v3.7.11
   tempo:
     license: AGPL-3.0-only
     by: Rasheed Amir (owner), SA-10465

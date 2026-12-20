@@ -68,6 +68,7 @@ The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image
 | NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
 | NetBird dashboard | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-04 |
 | Grafana Mimir (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-20 (SA-10467) |
+| Grafana Loki (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10464) |
 | Grafana Tempo (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10465) |
 | NetBird client | BSD-3-Clause | ✅ Fine |
 | Compiled into the Valkey modules: ICU 76.1 (valkey-search) | Unicode-3.0 (the ICU licence) | ✅ Fine: permissive, added to the group by the owner, 2026-12-09 |
