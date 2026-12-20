@@ -295,4 +295,7 @@ read_image() {
 read_image ours "$REF"
 read_image upstream "$UP"
 echo "--- parity with upstream's image $(jq -r '.upstream.image' "$work/image.json"), $digest"
+# PARITY_KEEP=<dir>: keep what was read, for --compare (scripts/check-sweep.sh
+# compares an old and a new version of this check on the same read).
+[ -z "${PARITY_KEEP:-}" ] || { mkdir -p "$PARITY_KEEP" && cp -R "$work/." "$PARITY_KEEP/"; }
 compare "$work"
