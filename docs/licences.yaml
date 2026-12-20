@@ -106,3 +106,8 @@ signoffs:
     by: Rasheed Amir (owner), SA-10465
     date: 2026-12-19
     version: v3.1.2
+  mariadb-13-1:
+    license: GPL-2.0-only
+    by: Rasheed Amir (owner), SA-10534
+    date: 2026-12-20
+    version: mariadb-13.1.2

@@ -1,0 +1,50 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Tools stage (nothing shipped): the C toolchain and m4, to build Bison.
+# Build stage (nothing shipped): the C and C++ toolchain, CMake, autoconf
+# (pwgen's configure) and the -devel packages of the libraries MariaDB is
+# built with: OpenSSL, zlib, PCRE2, ncurses (the client's bundled readline)
+# and libxcrypt.
+# Runtime (installed in the shipped image): those libraries, and what
+# upstream's docker-entrypoint.sh and healthcheck.sh run: find, awk, tar,
+# xz, gzip, zstd, hostname, and tzdata for mariadb-tzinfo-to-sql. Only what
+# the base lacks is locked.
+# Not in UBI 9, and so not used: libaio-devel (InnoDB uses its own I/O
+# threads instead), fmt-devel (fmt is a pinned source), pwgen (a pinned
+# source), bison (a build tool from its signed tarball).
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - gcc-c++
+  - make
+  - cmake
+  - m4
+  - tar
+  - xz
+  - gzip
+  - diffutils
+  - findutils
+  - binutils
+  - pkgconf-pkg-config
+  - autoconf
+  - openssl-devel
+  - zlib-devel
+  - pcre2-devel
+  - ncurses-devel
+  - libxcrypt-devel
+  - openssl-libs
+  - zlib
+  - pcre2
+  - ncurses-libs
+  - libstdc++
+  - libxcrypt
+  - gawk
+  - zstd
+  - hostname
+  - tzdata
+arches: [x86_64]

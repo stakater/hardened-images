@@ -70,6 +70,7 @@ The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image
 | Grafana Mimir (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-20 (SA-10467) |
 | Grafana Loki (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10464) |
 | Grafana Tempo (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10465) |
+| MariaDB server 13.1 (built here), with Connector/C (LGPL-2.1), wsrep-lib and pwgen compiled in, and upstream's container scripts (GPL-2.0) | GPL-2.0 | ⚠️ Approved by the owner, 2026-12-20, for building MariaDB server here (SA-10534) |
 | NetBird client | BSD-3-Clause | ✅ Fine |
 | Compiled into the Valkey modules: ICU 76.1 (valkey-search) | Unicode-3.0 (the ICU licence) | ✅ Fine: permissive, added to the group by the owner, 2026-12-09 |
 | Compiled into the Valkey modules: zlib (valkey-search, through gRPC) | Zlib | ✅ Fine: permissive, added by the owner, 2026-12-09 |
