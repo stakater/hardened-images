@@ -85,10 +85,12 @@ LABEL name="stakater/lego" \
 # Upstream ships one licence file and no NOTICE.
 COPY --from=build /src/LICENSE /licenses/LICENSE
 
-# Upstream's path and entrypoint (docker.io/goacme/lego).
-COPY --from=build --chown=1001:0 --chmod=0555 /out/lego /usr/bin/lego
+# Upstream's path and entrypoint: its published image (docker.io/goacme/lego,
+# built by goreleaser) has the binary at /lego, not the /usr/bin/lego of the
+# Dockerfile in its repository.
+COPY --from=build --chown=1001:0 --chmod=0555 /out/lego /lego
 
 # Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
 USER 1001
 
-ENTRYPOINT ["/usr/bin/lego"]
+ENTRYPOINT ["/lego"]

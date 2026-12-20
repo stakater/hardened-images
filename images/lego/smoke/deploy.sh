@@ -81,11 +81,12 @@ ready() { # <pod> <what it waits for>
 } | jq -s '{ apiVersion: "v1", kind: "List", items: . }' | kubectl -n "$NS" apply -f - >/dev/null
 ready pebble "Pebble did not become ready"
 
-# lego: registers an account at Pebble, then waits. --tls-skip-verify: the
+# lego (/lego, as in upstream's image; not on PATH): registers an account at
+# Pebble, then waits. --tls-skip-verify: the
 # certificate of Pebble's ACME endpoint is signed by Pebble's own test CA,
 # which this image does not carry; the certificates lego obtains are checked
 # against Pebble's issuer by the functional test.
-register='until lego accounts register --server https://pebble:14000/dir --tls-skip-verify \
+register='until /lego accounts register --server https://pebble:14000/dir --tls-skip-verify \
   --path /tmp/lego --email smoke@example.com --accept-tos; do sleep 2; done
 touch /tmp/registered
 trap "exit 0" TERM

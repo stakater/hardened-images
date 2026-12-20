@@ -32,10 +32,10 @@ setup_file() {
   export DOMAIN=lego-http.$NS.svc.cluster.local
 }
 
-# lego <args...>: lego in the pod of the image under test, with this run's
-# storage, stopped after TEST_TIMEOUT.
+# lego <args...>: lego (/lego, as in upstream's image) in the pod of the
+# image under test, stopped after TEST_TIMEOUT.
 lego() {
-  kubectl -n "$NS" exec lego-http -- timeout "$TIMEOUT" lego "$@"
+  kubectl -n "$NS" exec lego-http -- timeout "$TIMEOUT" /lego "$@"
 }
 # acme <args...>: lego with the CA and account flags. --tls-skip-verify:
 # Pebble's ACME endpoint has a certificate from Pebble's own test CA, which the

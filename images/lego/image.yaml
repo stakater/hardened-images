@@ -45,9 +45,11 @@ build:
 # Differences from upstream's image (docker.io/goacme/lego), on purpose:
 #   - UBI minimal in place of Alpine, with UBI's CA bundle, and USER 1001 in
 #     place of root.
-#   - The same binary path, /usr/bin/lego, and entrypoint, built as upstream's
-#     Makefile and .goreleaser.yml build it: the same build tags, and the tag
-#     as main.version.
+#   - The same binary path and entrypoint as upstream's published image,
+#     /lego (not the /usr/bin/lego of the Dockerfile in its repository; that
+#     is not what upstream publishes), built as upstream's Makefile and
+#     .goreleaser.yml build it: the same build tags, and the tag as
+#     main.version.
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--version"]
