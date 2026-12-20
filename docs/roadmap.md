@@ -676,6 +676,24 @@ without a Red Hat login.*
   functional test (a realm, a client, a login through the OIDC flow, with a
   control), on the approved list; SCO's in-use entry updated.
 
+**Story L.4 — Erlang and Elixir as an image's main language, starting with RabbitMQ** 👍 *(approved by the owner 2026-12-20: "add story so, we can start on it"; raised by an agent's stop on RabbitMQ, SA-10462: the factory had no way to build Erlang; Jira SA-10501; planning: [l4-erlang-rabbitmq](planning/l4-erlang-rabbitmq.md))*
+*As the owner of a catalogue that must include RabbitMQ, I want Erlang/OTP, Elixir and an Erlang project's dependencies built from pinned sources with the network off, so that RabbitMQ and later Erlang software can be admitted like any other image.*
+- **Why:** checked 2026-12-20: Hermeto 0.66.0 has no fetcher for Erlang or Elixir dependencies (its README lists gomod, maven, npm, pnpm, yarn, pip, uv, bundler, cargo, rpm, generic), and UBI 9's repositories carry no `erlang` package (`dnf list --available 'erlang*'` in `ubi9/ubi`: none).
+- **Shape (to settle in the planning doc, step 0):** Erlang/OTP (OTP-29.2, 2026-12-09) and Elixir (v1.20.5, 2026-10-29) built from pinned sources as build stages, as C is (ADR-003 decision 14); the runtime keeps only the Erlang runtime RabbitMQ needs. RabbitMQ's dependencies: ⚠️ upstream publishes a signed source tarball, `rabbitmq-server-<version>.tar.xz` with `.asc` (seen on v4.4.2), which may carry every third-party dependency; if it does, decision 16's signed-tarball rule extended to a main source may be enough (an ADR-003 revision); if not, a Hex fetcher in our patched Hermeto, offered upstream (ADR-003 decision 12). RabbitMQ is MPL-2.0: the owner's sign-off is needed (SA-10462).
+- **Done:** an ADR-003 revision for the language; RabbitMQ's image passes its pull request's pipeline offline, with a functional test (publish and consume a message, with a control) that fails against the stand-in; `/add-image` names the precedent.
+
+**Story DS.1 — one address for customers: registry.stakater.com, with credentials Stakater issues** 📝 *(raised by the owner 2026-12-20: "can we setup registry.stakater.com and it points to ghcr and so, later we can switch to harbor without end customers having to change?"; after DS.2–DS.4, by the owner's order of 2026-12-20 ("in start we serve them through stakater/registry but we need to bring in registry.stakater.com later"): customers then change address and credentials once more; Jira SA-10502; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
+*As a customer, I want to pull Stakater's images from one address with credentials Stakater gives me, so that nothing changes for me when Stakater changes where the images are stored.*
+
+**Story DS.2 — the factory's images in the distribution channel** 📝 *(raised by the owner 2026-12-20; the first step, by the owner's order of 2026-12-20; Jira SA-10503; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
+*As a customer, I want the factory's hardened images in the same channel as the rest of Stakater's software, so that one access grant gives me everything I am entitled to.*
+
+**Story DS.3 — the factory's images become private** 📝 *(decided by the owner 2026-12-19, "I decided to make them private"; after DS.2; Jira SA-10504; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
+*As the owner of a catalogue sold as a product, I want the images pullable only by customers and by Red Hat, so that access is what customers buy.*
+
+**Story DS.4 — Red Hat lists the images from our own registry** 📝 *(raised by the owner 2026-12-20: "change the way we publish on RH from redhat registry to self hosted registry"; after DS.3, from the distribution channel until DS.1; Jira SA-10505; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
+*As the owner, I want Red Hat to list the certified images from Stakater's registry instead of hosting copies, so that one copy, under our control, serves customers and Red Hat alike.*
+
 **Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
