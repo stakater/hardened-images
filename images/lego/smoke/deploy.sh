@@ -73,10 +73,10 @@ ready() { # <pod> <what it waits for>
 # HTTP-01 validation on port 5002) and test certificate. No sleep before
 # validating, as lego's own end-to-end tests run it.
 {
-  pod pebble "$PEBBLE" '{
+  pod pebble "$PEBBLE" "$(jq -n '{
     args: [ "-config", "/test/config/pebble-config.json", "-strict" ],
     env: [ { name: "PEBBLE_VA_NOSLEEP", value: "1" } ],
-    readinessProbe: { tcpSocket: { port: 14000 }, periodSeconds: 2, failureThreshold: 60 } }'
+    readinessProbe: { tcpSocket: { port: 14000 }, periodSeconds: 2, failureThreshold: 60 } }')"
   service pebble 14000 15000
 } | jq -s '{ apiVersion: "v1", kind: "List", items: . }' | kubectl -n "$NS" apply -f - >/dev/null
 ready pebble "Pebble did not become ready"
