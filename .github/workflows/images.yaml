@@ -116,6 +116,9 @@ jobs:
       fail-fast: false
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.dirs) }}
+    permissions:
+      contents: read
+      packages: read # the tags and the previous release of a private package (story DS.3)
     uses: ./.github/workflows/build-certify.yaml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ syntax (rhysd/actionlint#711); switch when it parses it
     with:
       image-dir: ${{ matrix.dir }}

@@ -6579,6 +6579,44 @@ d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
 
+# ------------------------------------------- private images (story DS.3)
+# The factory's packages become private. Every workflow that reads a published
+# image logs in to GHCR with packages: read, and a kind cluster pulls with the
+# engine's login when that login is in plain auths (kind's documented way).
+reads_private() { # <workflow>: logs in to GHCR, and may read packages
+  local f=".github/workflows/$1"
+  grep -q 'stakater/actions/docker-login@' "$f" && grep -qE 'packages: (read|write)' "$f"
+}
+# build-certify.yaml takes its permissions from its callers (images.yaml, publish.yaml).
+for w in retest.yaml rescan.yaml site.yaml check-sweep.yaml; do
+  expect_pass "private images: $w logs in to GHCR and may read packages" reads_private "$w"
+done
+expect_pass "private images: a pull request's image build may read packages (images.yaml)" \
+  bash -c "grep -B1 -A3 'packages: read' .github/workflows/images.yaml | grep -q 'build-certify.yaml'"
+expect_pass "private images: build-certify logs in on a pull request too, not only when publishing" \
+  bash -c "grep -A2 'name: Log in to GHCR\$' .github/workflows/build-certify.yaml | grep -q 'stakater/actions/docker-login@' && ! grep -A2 'name: Log in to GHCR\$' .github/workflows/build-certify.yaml | grep -q 'if:'"
+KS="$TMP/kind-auth"
+ks() { # <case> <auth file content, or empty for none>: the kind args smoke-kind.sh used
+  local d="$KS/$1"
+  rm -rf "$d" && mkdir -p "$d/scripts" "$d/bin" "$d/images/x"
+  cp scripts/smoke-kind.sh scripts/lib.sh "$d/scripts/" && cp tools.env "$d/"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/scripts/smoke-test.sh"
+  cp "$d/scripts/smoke-test.sh" "$d/scripts/chart-test.sh"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\nfor a in "$@"; do [ -n "${prev:-}" ] && cp "$a" "%s/kind.config"; [ "$a" = --config ] && prev=1 || prev=""; done\nexit 0\n' "$d" "$d" >"$d/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/kubectl"
+  chmod +x "$d"/bin/* "$d"/scripts/*.sh
+  [ -z "$2" ] || printf '%s\n' "$2" >"$d/auth.json"
+  (cd "$d" && env PATH="$d/bin:$PATH" SMOKE_REGISTRY_AUTH="$d/auth.json" scripts/smoke-kind.sh localhost/x:build images/x >/dev/null 2>&1) || return 1
+  echo "$d"
+}
+kind_mounts() { local d; d=$(ks plain '{"auths":{"ghcr.io":{"auth":"eDp5"}}}') && grep -q -- '--config' "$d/kind.log" && grep -q 'containerPath: /var/lib/kubelet/config.json' "$d/kind.config" && grep -q "hostPath: $d/auth.json" "$d/kind.config"; }
+kind_helper() { local d; d=$(ks helper '{"auths":{"ghcr.io":{}},"credsStore":"osxkeychain"}') && ! grep -q -- '--config' "$d/kind.log"; }
+kind_none() { local d; d=$(ks none '') && ! grep -q -- '--config' "$d/kind.log"; }
+expect_pass "smoke-kind: a GHCR login in plain auths is mounted for the kubelet" kind_mounts
+expect_pass "smoke-kind: a login kept by a credential helper is not mounted (anonymous, as before)" kind_helper
+expect_pass "smoke-kind: no login file, no mount" kind_none
+
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
 # repository by name (owner, 2026-12-06). The pattern is split so this file
