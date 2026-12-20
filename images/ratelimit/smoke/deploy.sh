@@ -21,6 +21,9 @@ IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 VALKEY=${VALKEY_IMAGE:?VALKEY_IMAGE must be set (tools.env)}
 HERE=$(cd "$(dirname "$0")" && pwd)
+# Valkey's password: a test value, it protects nothing. The functional test
+# uses it too.
+PASSWORD=functional-test-only
 
 for tool in kubectl jq; do
   command -v "$tool" >/dev/null || {
@@ -51,12 +54,15 @@ descriptors:
       requests_per_unit: 1
 '
 
-valkey_pod "$NS" valkey valkey "$VALKEY" || {
+# With no password Valkey's protected mode refuses every client from another
+# pod (in CI on 2026-12-20, without one, the service never connected), so it gets one,
+# and the service sends it (REDIS_AUTH). Only Valkey itself: no modules.
+valkey_pod "$NS" valkey valkey "$VALKEY" --requirepass "$PASSWORD" --save "" || {
   echo "deploy: Valkey did not start" >&2
   exit 1
 }
 
-jq -n --arg image "$IMAGE" --arg config "$config" --arg uid "${TEST_RUN_AS_USER:-}" --argjson init "$init_list" '
+jq -n --arg image "$IMAGE" --arg config "$config" --arg password "$PASSWORD" --arg uid "${TEST_RUN_AS_USER:-}" --argjson init "$init_list" '
   def service($name; $ports): { apiVersion: "v1", kind: "Service", metadata: { name: $name },
     spec: { selector: { "stakater.com/functional": $name },
       ports: [ $ports[] | { name: .[0], port: .[1], targetPort: .[1] } ] } };
@@ -78,6 +84,7 @@ jq -n --arg image "$IMAGE" --arg config "$config" --arg uid "${TEST_RUN_AS_USER:
           env: [
             { name: "REDIS_SOCKET_TYPE", value: "tcp" },
             { name: "REDIS_URL", value: "valkey:6379" },
+            { name: "REDIS_AUTH", value: $password },
             { name: "USE_STATSD", value: "false" },
             { name: "LOG_LEVEL", value: "info" },
             { name: "RUNTIME_ROOT", value: "/data" },
@@ -93,7 +100,8 @@ jq -n --arg image "$IMAGE" --arg config "$config" --arg uid "${TEST_RUN_AS_USER:
 if ! kubectl -n "$NS" wait --for=condition=Ready pod/ratelimit --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1; then
   echo "deploy: the rate limit service did not become ready" >&2
   kubectl -n "$NS" describe pod ratelimit | tail -15 >&2 || true
-  kubectl -n "$NS" logs ratelimit --all-containers --tail=30 >&2 || true
+  # Without the statistics it logs every few seconds.
+  kubectl -n "$NS" logs ratelimit --all-containers 2>&1 | grep -v '"logger":"gostats' | tail -30 >&2 || true
   exit 1
 fi
 restarts=$(kubectl -n "$NS" get pod ratelimit -o jsonpath='{.status.containerStatuses[0].restartCount}')

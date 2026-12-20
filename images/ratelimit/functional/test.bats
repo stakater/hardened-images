@@ -4,7 +4,7 @@
 # after smoke/deploy.sh, in the same namespace: the service, the image under
 # test, next to our Valkey, with the domain "functional" from the ConfigMap
 # ratelimit-config (tenant: 3 a day; unlimited; shadow: 1 a day, shadow mode),
-# and a client pod with curl.
+# and a client pod with curl. Valkey's password is smoke/deploy.sh's.
 #
 #   - it loaded the configuration it was given (its debug endpoint lists it);
 #   - over HTTP (/json): a tenant's first three requests are OK, counting down,
@@ -95,12 +95,12 @@ limit() {
 }
 
 @test "the counts are kept in Valkey: four for the limited tenant, one for the other" {
-  run valkey_cli "$NS" valkey --scan --pattern "functional_tenant_t-${RUN}_*"
+  run valkey_cli "$NS" valkey --no-auth-warning -a functional-test-only --scan --pattern "functional_tenant_t-${RUN}_*"
   assert_success
   assert_output --regexp "^functional_tenant_t-${RUN}_[0-9]+$"
-  run valkey_cli "$NS" valkey GET "$output"
+  run valkey_cli "$NS" valkey --no-auth-warning -a functional-test-only GET "$output"
   assert_output 4
-  run valkey_cli "$NS" valkey --scan --pattern "functional_tenant_u-${RUN}_*"
+  run valkey_cli "$NS" valkey --no-auth-warning -a functional-test-only --scan --pattern "functional_tenant_u-${RUN}_*"
   assert_output --regexp "^functional_tenant_u-${RUN}_[0-9]+$"
 }
 
@@ -109,8 +109,8 @@ limit() {
   assert_line --index 0 "200 OK 0"
   run limit functional shadow "s-$RUN"
   assert_line --index 0 "200 OK 0"
-  key=$(valkey_cli "$NS" valkey --scan --pattern "functional_shadow_s-${RUN}_*")
-  run valkey_cli "$NS" valkey GET "$key"
+  key=$(valkey_cli "$NS" valkey --no-auth-warning -a functional-test-only --scan --pattern "functional_shadow_s-${RUN}_*")
+  run valkey_cli "$NS" valkey --no-auth-warning -a functional-test-only GET "$key"
   assert_output 2
 }
 
