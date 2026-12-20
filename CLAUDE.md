@@ -274,6 +274,7 @@ scripts/maven-lockfile.sh      records a Maven image's lockfile: runs its build 
 scripts/maven-align.sh         writes a Maven image's kind: alignment patch from Red Hat's published POMs (alignedTo): versions, the Quarkus BOM, added managed dependencies (ADR-003 decision 18); fetch-source checks every pom.xml patch
 scripts/build-image.sh         fetch -> source licence check -> prefetch -> build with the network off
 scripts/advisory-review.sh     an independent model reviews a pull request's diff against CLAUDE.md and posts one comment; advisory, never a gate; OpenAI-compatible provider (OpenRouter default), secret AI_REVIEW_API_KEY and variable AI_REVIEW_MODEL, added by a person (Q.1 gate 8; workflow advisory-review.yaml; docs/setup.md step 11)
+scripts/check-sweep.sh         a changed check (check-image, check-labels, check-parity), old and new, over every image and its newest published release: a lost finding fails unless the pull request says 'intended: <text>' (Q.1 gate 1; workflow check-sweep.yaml)
 scripts/check-regression-test.sh  a fix (branch fix/, or a commit subject that says fix) changes a test, and with tests/ changed, the head's tests fail on the base (Q.1 gate 2; workflow regression-test.yaml; escape: the label no-regression-test, added by a person)
 scripts/check-source-licence.sh  the fetched source carries upstream.license and nothing docs/licences.yaml puts in 'never' (trivy's licence scan, offline; Q.1 gate 6); its report goes with the evidence
 scripts/test-image.sh          labels, /licenses, non-root, starts
