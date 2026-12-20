@@ -1,0 +1,124 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10463):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/ratelimit
+#       does not exist (404). Red Hat's catalog has
+#       openshift-service-mesh/ratelimit-rhel8, licensed only as part of
+#       OpenShift Service Mesh, so it does not count;
+#   (b) Apache-2.0: LICENSE at the pinned commit, one Go module (go.mod at the
+#       root), no other licence in the tree it builds;
+#   (c) not met: the last release is v1.4.0 of 2020-03-16, yet upstream
+#       commits weekly on main (last 2026-12-15) and ships by commit. Admitted
+#       by the owner's exception below (ADR-002 rev 16);
+#   (d) no Stakater product deploys it yet: admitted to the catalogue as a
+#       product of its own by the owner's decision below (ADR-002 rev 22).
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: ratelimit
+displayName: Stakater build of the Envoy rate limit service
+summary: "Envoy rate limit service rebuilt from source on Red Hat UBI"
+description: >-
+  The Envoy rate limit service answers Envoy's global rate limit requests: it counts each request against the descriptors of a configured domain, in Redis or Valkey, and says whether it is over its limit, over gRPC and over HTTP. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [ratelimit, rate-limiting, envoy, envoyproxy, gateway, redis, valkey, kubernetes, openshift]
+
+upstream:
+  repo: https://github.com/envoyproxy/ratelimit
+  # No release since 2020: a commit of the default branch (main), named by
+  # its Go pseudo-version (ADR-002 rev 16 and 20). Upstream's own build names
+  # a commit only by its short hash (Makefile: git rev-parse --short=8), not a
+  # version rev 18 can check, and upstream has no chart, so there is no
+  # appVersion either. fetch-source.sh checks the time and that main has the
+  # commit. Renovate leaves it alone; a newer commit is a change by hand
+  # (keeping it current: Jira SA-10472).
+  # renovate: datasource=git-refs depName=https://github.com/envoyproxy/ratelimit
+  version: v0.0.0-20261215000003-1a27121a9a93
+  commit: 1a27121a9a93837d71cb564dc55911c322afdccf
+  # Upstream's published image of this commit is docker.io/envoyproxy/ratelimit:1a27121a
+  # (pushed 2026-12-15, index sha256:2eaa3f1e1d01f22352fc058624a6e98637f708e8bd6d53d6ef74a857afe8d6c2).
+  noImage: >-
+    upstream tags its image by the first 8 characters of the commit
+    (envoyproxy/ratelimit:1a27121a), which upstream.image cannot name: its
+    tag must contain {version}, here a Go pseudo-version (Jira SA-10510).
+    Compared by hand on 2026-12-20 instead: see "Differences from upstream's
+    image" below.
+  license: Apache-2.0
+
+admission:
+  # ADR-002 rule 1(c) exception (revision 16, check-image rule 28). The
+  # owner's decision on Jira SA-10463, 2026-12-19.
+  exception:
+    reason: >-
+      Build the newest default-branch commit and manage it ourselves, not the
+      2020 release v1.4.0. Upstream commits weekly (last 2026-12-15) but does
+      not release.
+    owner: Rasheed Amir
+    decided: 2026-12-19
+    review: 2027-06-19
+  # ADR-002 rule 1(d) by decision (revision 22). The owner on Jira SA-10463,
+  # 2026-12-19: "catalog is a product itself! and it won't be just part of
+  # SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image (envoyproxy/ratelimit:1a27121a, its
+# config read from the registry on 2026-12-20: entrypoint /bin/ratelimit, user
+# 65532, working directory /home/nonroot, on distroless static):
+#   - No ENTRYPOINT; the default command is /bin/ratelimit, at upstream's
+#     path. The service takes no arguments, only environment variables, and
+#     never exits on its own (with no Redis it retries for ever), so with an
+#     entrypoint the start-up test below could not run (Jira SA-10511). A pod spec that sets
+#     command: /bin/ratelimit (upstream's docker-compose, Envoy Gateway) or
+#     none runs it the same; one that passes only args would run those args.
+#   - Also ships /bin/ratelimit_config_check and /bin/ratelimit_client, which
+#     upstream's own "make compile" builds from the same commit but its image
+#     leaves out: to check a configuration directory, and to ask the service
+#     over gRPC.
+#   - USER 1001, where upstream's is 65532; no working directory set.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments. The
+  # service itself has no flag that exits (see above); the configuration
+  # checker, from the same build, does.
+  command: ["/bin/ratelimit_config_check", "-help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream compiles no version into its binaries and they have no version
+      flag; its image is tagged by commit (looked at the pinned commit,
+      2026-12-20).
+  # A configuration directory that does not exist must be refused, with a
+  # message (ADR-010, rule 23). Seen on a host build of the pinned commit,
+  # 2026-12-20. The service itself starts without one (it logs "no runtime
+  # configuration" and limits nothing).
+  badConfig:
+    command: ["/bin/ratelimit_config_check", "-config_dir", "/no/such/config"]
+    message: "error opening directory /no/such/config"
+
+# Smoke test: it needs Redis, so it deploys itself (smoke/deploy.sh) next to
+# our own Valkey (VALKEY_IMAGE in tools.env, a test fixture), with a
+# configuration from a ConfigMap. functional/test.sh then has it count
+# requests and refuse the one over the limit.
+
+redhat:
+  # Partner Connect container component: a person creates it and fills this in.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/ratelimit, private by default. Making it
+# public is the owner's decision (ADR-002 rev 6).
+
+# Admitted to the catalogue by the owner's decision above (admission.catalogue).
+consumers: []
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Upstream has no chart; Envoy Gateway's chart names a ratelimit image
+# (global.images.ratelimit). Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
