@@ -31,7 +31,8 @@
       "Bash(gh pr create * -R *)",
       "Bash(gh pr create * --repo *)",
       "Bash(gh pr comment * -R *)",
-      "Bash(gh pr comment * --repo *)"
+      "Bash(gh pr comment * --repo *)",
+      "Bash(gh pr edit *no-regression-test*)"
     ]
   }
 }

@@ -273,6 +273,7 @@ scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile
 scripts/maven-lockfile.sh      records a Maven image's lockfile: runs its build once with the network and lists every file Maven downloaded (Red Hat GA, then Central by Google's mirror; never in a build), pushed as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml (story L.3)
 scripts/maven-align.sh         writes a Maven image's kind: alignment patch from Red Hat's published POMs (alignedTo): versions, the Quarkus BOM, added managed dependencies (ADR-003 decision 18); fetch-source checks every pom.xml patch
 scripts/build-image.sh         fetch -> source licence check -> prefetch -> build with the network off
+scripts/check-regression-test.sh  a fix (branch fix/, or a commit subject that says fix) changes a test, and with tests/ changed, the head's tests fail on the base (Q.1 gate 2; workflow regression-test.yaml; escape: the label no-regression-test, added by a person)
 scripts/check-source-licence.sh  the fetched source carries upstream.license and nothing docs/licences.yaml puts in 'never' (trivy's licence scan, offline; Q.1 gate 6); its report goes with the evidence
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
