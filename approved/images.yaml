@@ -676,6 +676,12 @@ images:
     repository: ghcr.io/stakater/ubi/loki
     dmap:
       "sha256:549d7e48b32b4ffbeb872a4b7bb17a0645167109b686352b15709c3d603c6e87": ["v3.7.11-1"]
+  - name: mimir
+    purpose: "Grafana Mimir long-term storage for Prometheus metrics, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mimir
+    dmap:
+      "sha256:76cf15e1c4ed555d85aa033c6ac80ae2d06021f326cea108f3c9a6033a3bcb79": ["3.2.7-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
