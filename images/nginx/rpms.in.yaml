@@ -1,0 +1,30 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build (nothing shipped): the C toolchain and the -devel packages of the
+# libraries nginx is configured with (PCRE2, zlib, OpenSSL).
+# Runtime (installed in the shipped image): those libraries, and what
+# upstream's entrypoint scripts run: find, awk, sed, grep and envsubst
+# (gettext). Only what the base lacks is locked.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - binutils
+  - findutils
+  - diffutils
+  - pcre2-devel
+  - zlib-devel
+  - openssl-devel
+  - pcre2
+  - zlib
+  - openssl-libs
+  - gawk
+  - sed
+  - grep
+  - gettext
+arches: [x86_64]

@@ -1,0 +1,128 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10468):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/nginx (its tags/list answered 200 on
+#       2026-12-20; newest version tag 1.30.0), and the owner builds ours all
+#       the same;
+#   (b) BSD-2-Clause (LICENSE at release-1.31.11, read 2026-12-20). Nothing
+#       else is compiled in: PCRE2, zlib and OpenSSL are UBI's own libraries.
+#       The two other sources ship text, not code that is compiled: pkg-oss
+#       (nginx's packaging, BSD-2-Clause) and docker-nginx-unprivileged
+#       (upstream image's entrypoint scripts, Apache-2.0); both allowed;
+#   (c) maintained: release-1.31.11 released 2026-12-09;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# nginx has no third-party dependencies to lock: its libraries are UBI
+# packages, locked in rpms.lock.yaml (ADR-003 decision 15).
+kind: container
+name: nginx
+displayName: Stakater build of NGINX (unprivileged)
+summary: "NGINX web server and reverse proxy, unprivileged on port 8080, built from source on UBI"
+description: >-
+  NGINX, the web server, reverse proxy and load balancer, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, laid out like upstream's unprivileged image: it listens on 8080, runs as a non-root user, keeps its pid and temporary files in /tmp, serves /usr/share/nginx/html and reads /etc/nginx/conf.d. On a read-only root filesystem, give it a writable volume at /tmp.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [nginx, web-server, reverse-proxy, load-balancer, http, unprivileged]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10468 (comment of 2026-12-19).
+  redHat:
+    image: registry.access.redhat.com/hi/nginx
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10468 (comment of 2026-12-19): "catalog is a product itself! and
+  # it won't be just part of SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+upstream:
+  repo: https://github.com/nginx/nginx
+  # renovate: datasource=github-tags depName=nginx/nginx
+  version: "1.31.11"
+  commit: e9b917e3736f8088f5e950cd118a9767760cb3b4   # tag must dereference to this (ADR-003)
+  # nginx tags a release release-<version> (fetch-source.sh checks this tag).
+  tag: release-1.31.11
+  # Upstream's published unprivileged image of this version
+  # (scripts/check-parity.sh). It moved from nginxinc/ to nginx/ on Docker Hub
+  # at 1.31.7 (docker-nginx-unprivileged README, read 2026-12-20).
+  image: docker.io/nginx/nginx-unprivileged:{version}
+  license: BSD-2-Clause
+
+build:
+  # Nothing for a typed package-manager fetcher: the UBI packages come from
+  # rpms.lock.yaml, the rest are the pinned sources below.
+  prefetch: '[]'
+  extraSources:
+    # nginx's own packaging, which upstream's image installs: nginx.conf and
+    # conf.d/default.conf come from here, as in nginx's Debian package. Text
+    # only; nothing of it is compiled.
+    - path: _sources/pkg-oss
+      repo: https://github.com/nginx/pkg-oss
+      version: 1.31.11-1
+      commit: 45e00ae6717881265c5a5bd4e5d3c314964f6efd
+      compiledIn: false
+    # Upstream's unprivileged image: /docker-entrypoint.sh and the scripts in
+    # /docker-entrypoint.d, shipped unchanged so a chart written for
+    # upstream's image works on ours; and the edits that make the
+    # configuration unprivileged, which the Containerfile repeats.
+    - path: _sources/docker-nginx-unprivileged
+      repo: https://github.com/nginx/docker-nginx-unprivileged
+      untagged: >-
+        Its last tag is 1.29.8; this is the commit that regenerated its
+        Dockerfiles for nginx 1.31.11 (2026-12-09), the
+        org.opencontainers.image.revision of upstream's published 1.31.11
+        image
+      commit: 2c14cd91735f547d4bbf2c353387efaae9b98535
+      compiledIn: false
+
+# Differences from upstream's image (Debian with nginx.org's packages), on
+# purpose:
+#   - UBI 9 minimal, nginx built from source with the configure arguments of
+#     nginx.org's package, except the paths below;
+#   - the pid file, lock file and temporary directories are /tmp in the
+#     binary's defaults too, not only in nginx.conf: nothing outside /tmp is
+#     written at run time;
+#   - no nginx-debug binary, and none of the dynamic modules upstream adds
+#     (geoip, image-filter, njs, xslt): they need libraries UBI does not
+#     carry, or another source;
+#   - the user is 101 in group 0 (upstream: group 101), so OpenShift's
+#     arbitrary UID in group 0 may write where it may.
+
+test:
+  # Start-up test: checks the shipped configuration, through the entrypoint.
+  command: ["nginx", "-t"]
+  version:
+    command: ["nginx", "-v"]
+  badConfig:
+    command: ["nginx", "-t", "-c", "/nonexistent/nginx.conf"]
+    message: '"/nonexistent/nginx.conf" failed'
+
+# Smoke test: the image as it comes serves its welcome page on 8080. nginx
+# writes its pid and temporary files to /tmp, so a read-only root filesystem
+# needs a volume there.
+smoke:
+  port: 8080
+  path: /
+  writable: ["/tmp"]
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO"
+
+# Admitted to the catalogue by the owner's decision (admission.catalogue):
+# no Stakater product deploys it yet.
+consumers: []
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
