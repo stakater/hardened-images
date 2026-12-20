@@ -6490,6 +6490,46 @@ expect_pass "regression test: the re-scan's auto/fix-* pull request is left to t
 expect_fail "regression test: a commit range it cannot read fails" "cannot read" \
   bash -c "cd '$d' && BRANCH=fix/x '$ROOT/scripts/check-regression-test.sh' no-such-base HEAD"
 
+# ------------------------------------------------------- advisory-review.sh
+# An independent reviewer comments on every pull request (story Q.1, gate 8).
+# It sees the diff and the repository's rules, never the author's reasoning,
+# and it never fails a run. A canned reply stands in for the model.
+AR="$TMP/advisory"
+ar_repo() { # <name>: a repository with a rules file and one change
+  local d="$AR/$1"
+  rm -rf "$d" && mkdir -p "$d/scripts" && git -C "$d" init -q -b main
+  printf '# Rules\nNever weaken a check.\n' >"$d/CLAUDE.md"
+  printf 'echo old\n' >"$d/scripts/a.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
+  printf 'echo new\n' >"$d/scripts/a.sh"
+  git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm "SECRET-REASONING: why I did it"
+  echo "$d"
+}
+ar() { # <repo> [env...]: the review in dry-run, printing the prompt and the comment
+  local d=$1
+  shift
+  (cd "$d" && env AI_REVIEW_DRY_RUN=1 "$@" "$ROOT/scripts/advisory-review.sh" HEAD~1 HEAD)
+}
+printf '{"choices":[{"message":{"content":"- scripts/a.sh:1 prints new (nit)"}}]}\n' >"$AR.reply.json"
+d=$(ar_repo ok)
+expect_pass "advisory review: the comment carries the model's findings, marked advisory" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' | grep -q 'scripts/a.sh:1 prints new'"
+expect_pass "advisory review: the prompt holds the diff and the repository's rules" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 | grep -q 'Never weaken a check' && ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 | grep -q '+echo new'"
+expect_pass "advisory review: the prompt never holds the author's commit messages" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ! ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 | grep -q SECRET-REASONING"
+expect_pass "advisory review: with no API key it says it is not configured, and does not fail" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY= AI_REVIEW_MODEL=m | grep -q 'not configured'"
+expect_pass "advisory review: with no model chosen it says it is not configured, and does not fail" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL= | grep -q 'not configured'"
+printf '{"error":{"message":"rate limited"}}\n' >"$AR.error.json"
+expect_pass "advisory review: a provider error is reported, and does not fail the run" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ar '$d' AI_REVIEW_API_KEY=k AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.error.json' 2>&1 | grep -q 'rate limited'"
+expect_pass "advisory review: the key is never printed" \
+  bash -c "$(declare -f ar); ROOT='$ROOT'; ! ar '$d' AI_REVIEW_API_KEY=sk-very-secret AI_REVIEW_MODEL=m AI_REVIEW_RESPONSE='$AR.reply.json' AI_REVIEW_SHOW_PROMPT=1 2>&1 | grep -q sk-very-secret"
+expect_pass "advisory review: the workflow runs only for this repository's own pull requests, and may only comment" \
+  bash -c "grep -q 'github.event.pull_request.head.repo.full_name == github.repository' .github/workflows/advisory-review.yaml && grep -q 'pull-requests: write' .github/workflows/advisory-review.yaml && ! grep -qE 'pull_request_target|contents: write' .github/workflows/advisory-review.yaml"
+
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
 # repository by name (owner, 2026-12-06). The pattern is split so this file

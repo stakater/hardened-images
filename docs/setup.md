@@ -32,6 +32,7 @@ an issue or a chat.
 | 8 | Check the publish run and Partner Connect | Factory team | GitHub, Partner Connect | publish |
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
 | 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
+| 11 | Turn on the advisory reviewer: the secret `AI_REVIEW_API_KEY` and the variable `AI_REVIEW_MODEL` | Factory owner, repo admin | the provider (OpenRouter by default), GitHub | repo |
 
 Steps 6 and 7 can be done in either order. If the component ID is set but
 `RH_PYXIS_TOKEN` is missing, the run stages
@@ -364,6 +365,24 @@ Slack installed, in the channel:
 ```
 
 ⚠️ Renovate has not opened a pull request on this repository yet (step 2).
+
+## 11. The advisory reviewer (story Q.1, gate 8)
+
+Workflow `advisory-review` runs `scripts/advisory-review.sh` on every pull
+request from this repository: a model reviews the diff against `CLAUDE.md` and
+posts one comment, updated on each push. It never fails a run. Until both of
+these exist it says "not configured" and does nothing else:
+
+1. An API key for an OpenAI-compatible chat completions API: OpenRouter by
+   default (`AI_REVIEW_API_URL` in the workflow changes the provider). Create it
+   at the provider, with a spending limit.
+2. `gh secret set AI_REVIEW_API_KEY` and paste it at the prompt (never into a
+   file, a commit or a chat).
+3. `gh variable set AI_REVIEW_MODEL --body '<the provider's model id>'`: the
+   owner's choice of model; changing it needs no code change.
+
+Forks get no secret and no review (the job runs only when the pull request's
+branch is in this repository).
 
 ## For the next image
 
