@@ -148,14 +148,17 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   may be given to customers, by digest, and is shown on the catalogue site
   (ADR-002 rev 12). Never call an image certified unless Red Hat lists it, and
   never put a GHCR reference in an operator bundle submitted to Red Hat.
-- **Never delete a tag or package from GHCR, and never make a public package
-  private.** A release tag is never changed or removed (ADR-002 rule 3), and
+- **Never delete a tag or package from GHCR. A public package goes private
+  only by a person, after story DS.3's preconditions** (ADR-002 rev 23: it is
+  in the distribution channel; every cluster that pulls it, and Red Hat for a
+  setup B component, holds a read credential; CI logs in). A release tag is
+  never changed or removed (ADR-002 rule 3), and
   for a component Red Hat lists without hosting, Red Hat's address depends on
   the image staying on GHCR (`docs/red-hat-distribution.md`).
-- **GHCR packages are private unless declared.** `staging.visibility: public`
-  in `image.yaml` is the owner's decision, per image, and only for rebuilds of
-  open-source software. Never add it without being asked, and never for an
-  image of Stakater's own code (ADR-002).
+- **GHCR packages are private** (ADR-002 rev 23, owner 2026-12-20). Never add
+  `staging.visibility: public`; customers get images from the distribution
+  channel. The images still declared public lose the line as each package
+  goes private (story DS.3).
 - **Secrets by reference only.** There is one Red Hat repository secret,
   `RH_PYXIS_TOKEN`. A component's registry login is read from Red Hat's API
   with it at each publish (ADR-002 rev 21). No repository secret is named per image, and none
@@ -195,6 +198,7 @@ Rules for working with it:
   every tool is a container image pinned by digest in `tools.env`, the only
   place a tool is pinned.
 - **A new rule starts as a failing case in `tests/run.sh`**, then the rule.
+- **The gates of story Q.1 run on every pull request** (`docs/method.md`, "Gates against agent mistakes"): a changed check is swept over every image (`intended: <text>` in the PR for a finding it loses on purpose); a fix needs a test that fails without it; every build checks the source's licences. Never add the label `no-regression-test` yourself.
 - A check that cannot run must fail. Never make one skip silently.
 - Scripts must run on bash 3.2 (macOS) and bash 5 (CI).
 - Every image has a functional test of its main jobs, with a control (ADR-010).
@@ -273,6 +277,7 @@ scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile
 scripts/maven-lockfile.sh      records a Maven image's lockfile: runs its build once with the network and lists every file Maven downloaded (Red Hat GA, then Central by Google's mirror; never in a build), pushed as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml (story L.3)
 scripts/maven-align.sh         writes a Maven image's kind: alignment patch from Red Hat's published POMs (alignedTo): versions, the Quarkus BOM, added managed dependencies (ADR-003 decision 18); fetch-source checks every pom.xml patch
 scripts/build-image.sh         fetch -> source licence check -> prefetch -> build with the network off
+scripts/advisory-review.sh     an independent model reviews a pull request's diff against CLAUDE.md and posts one comment; advisory, never a gate; OpenAI-compatible provider (OpenRouter default), secret AI_REVIEW_API_KEY and variable AI_REVIEW_MODEL, added by a person (Q.1 gate 8; workflow advisory-review.yaml; docs/setup.md step 11)
 scripts/check-sweep.sh         a changed check (check-image, check-labels, check-parity), old and new, over every image and its newest published release: a lost finding fails unless the pull request says 'intended: <text>' (Q.1 gate 1; workflow check-sweep.yaml)
 scripts/check-regression-test.sh  a fix (branch fix/, or a commit subject that says fix) changes a test, and with tests/ changed, the head's tests fail on the base (Q.1 gate 2; workflow regression-test.yaml; escape: the label no-regression-test, added by a person)
 scripts/check-source-licence.sh  the fetched source carries upstream.license and nothing docs/licences.yaml puts in 'never' (trivy's licence scan, offline; Q.1 gate 6); its report goes with the evidence

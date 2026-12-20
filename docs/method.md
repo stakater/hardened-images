@@ -48,6 +48,27 @@ There are two loops:
 | Outer audit | published images are re-checked from outside on a schedule (below) | **not yet enforced.** Story to be written after the first publish |
 | Context persistence | `CLAUDE.md` invariants + context-capsule planning docs | `docs/planning/TEMPLATE.md` |
 
+## Gates against agent mistakes (story Q.1)
+
+Agents write most changes here, so the kinds of mistake they have made are
+stopped by checks, not by a reviewer noticing. A human reviews intent and
+ownership; the gates catch the rest. Each gate was shown failing on the
+incident that motivated it.
+
+| Gate | What it stops | The incident | Enforced by |
+|---|---|---|---|
+| 1. Check sweep | a changed check that loses a real finding its unit tests do not cover | the parity check missed every path ko writes (#492) | `scripts/check-sweep.sh`, workflow `check-sweep`: old and new check over every image; a lost finding fails unless the PR says `intended:` |
+| 2. Regression test | a fix with no test that fails without it | incident fixes merged without one | `scripts/check-regression-test.sh`, workflow `regression-test`; escape: the label `no-regression-test`, added by a person |
+| 3. Scripts say where they fail | a script that stops silently | two new scripts ended with no message (2026-12-18) | `scripts/check-scripts.sh` (in `make verify`): `set -Eeuo pipefail` and an ERR trap |
+| 4. Fresh checkout | a publish decision made on a stale checkout | decisions taken behind `origin/main` | `scripts/freshness-lib.sh`, used by `changed-images.sh`, `pr-images.sh`, `publish-plan.sh` |
+| 5. Protected `main` | merging without the checks | — | not yet: the owner, later (SA-10385) |
+| 6. Licence policy as data | a licence claim from memory; an unsigned ask-first licence; a 'never' licence in the source | Redis 8's licence stated from memory (#502) | `docs/licences.yaml` and check-image rule 37; `scripts/check-source-licence.sh` in every build |
+| 7. Agents ask first | an agent merging, deleting, publishing or posting elsewhere on its own | — | `permissions.ask` in `.claude/settings.json` (tested in `tests/run.sh`) |
+| 8. Independent reviewer | the author's blind spots | — | `scripts/advisory-review.sh`, workflow `advisory-review`: one advisory comment, never a gate; needs the owner's key and model (`docs/setup.md` step 11) |
+
+Until gate 5 exists, a red check blocks only because people and the merge
+watchers respect it.
+
 ## Story lifecycle
 
 **📝 Draft** — written down so it is not lost; explicitly not agreed. It may be

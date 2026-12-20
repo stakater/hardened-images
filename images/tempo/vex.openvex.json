@@ -1,0 +1,26 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/tempo/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-20T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "GHSA-vf52-ppm4-c35w"
+      },
+      "products": [
+        {
+          "@id": "pkg:golang/go.opentelemetry.io/collector/config/configgrpc@v0.153.0"
+        },
+        {
+          "@id": "pkg:golang/go.opentelemetry.io/collector/config/confighttp@v0.153.0"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: the zstd decoder in go.opentelemetry.io/collector/config/configgrpc and confighttp v0.153.0 has an unbounded window, so a request of about 10 bytes makes Tempo's OTLP receiver (the distributor) allocate about 512 MiB, without a login over gRPC. Fixed in v1.71.0. Not fixable today: Tempo v3.1.2 is the newest release and its release-v3.1 branch still pins v0.153.0; bumping only the dependencies does not compile (three version sets tried), because Tempo's own receiver shim needs grafana/tempo#8219, which is on main and in no release; a patch to Tempo's source is not allowed (CLAUDE.md invariant 1). Accepted by the owner on 2026-12-20 (SA-10523). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 \u00a76). When Tempo releases with #8219 and collector v1.71.0 or later: bump to it and remove this statement. Until then, a deployment should not expose the OTLP receiver beyond trusted senders.",
+      "x-stakater-expires": "2027-01-19T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
