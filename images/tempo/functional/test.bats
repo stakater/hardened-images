@@ -14,9 +14,9 @@
 #     lists the attribute's values (/api/v2/search/tag/.../values);
 #   - what it stored survives a clean restart, and survives being killed (its
 #     write-ahead log is replayed).
-# Controls: a trace ID never sent answers 404, and a search for an attribute
-# value never sent finds no trace, so the traces found for the run are not
-# just "every query returns something".
+# Controls: a trace ID never sent answers 404 and has no spans, and a search
+# for an attribute value never sent finds no trace, so the traces found for
+# the run are not just "every query returns something".
 #
 # Requests go from a client pod (UBI minimal, with curl): the pushes need a
 # Content-Type header, which kubectl's API proxy does not send. Every trace
@@ -81,14 +81,16 @@ zipkin() {
     localEndpoint: { serviceName: "functional-zipkin" }, tags: { run: $run } } ]' |
     client -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "http://$HOST:9411/api/v2/spans"
 }
-# status <trace id>: the HTTP status of a read of the trace by its ID.
+# status <trace id>: the HTTP status of a read of the trace by its ID. The
+# v1 API answers 404 for a trace it does not have; v2 answers 200 with an
+# empty trace (seen on v3.1.2, 2026-12-20), which spans() checks.
 status() {
-  client -o /dev/null -w '%{http_code}' "http://$HOST:3200/api/v2/traces/$1"
+  client -o /dev/null -w '%{http_code}' "http://$HOST:3200/api/traces/$1"
 }
 # spans <trace id>: "<service>/<span name>/<run attribute>" for each span of
 # the trace, read by its ID.
 spans() {
-  client -f "http://$HOST:3200/api/v2/traces/$1" | jq -r '.trace.resourceSpans[] |
+  client -f "http://$HOST:3200/api/v2/traces/$1" | jq -r '.trace.resourceSpans[]? |
     (.resource.attributes[] | select(.key == "service.name") | .value.stringValue) as $svc |
     .scopeSpans[].spans[] | "\($svc)/\(.name)/\(.attributes[]? | select(.key == "run") | .value.stringValue)"'
 }
@@ -120,6 +122,9 @@ restart() {
   assert_success
   run status "$NEVER_TRACE"
   assert_output 404
+  run spans "$NEVER_TRACE"
+  assert_success
+  assert_output ""
   run found "{ span.run = \"never-$RUN\" }"
   assert_success
   assert_output ""
