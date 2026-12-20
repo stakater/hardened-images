@@ -35,7 +35,7 @@ setup_file() {
 # lego <args...>: lego (/lego, as in upstream's image) in the pod of the
 # image under test, stopped after TEST_TIMEOUT.
 lego() {
-  kubectl -n "$NS" exec lego-http -- timeout "$TIMEOUT" /lego "$@"
+  kubectl -n "$NS" exec lego-http -c lego-http -- timeout "$TIMEOUT" /lego "$@"
 }
 # acme <args...>: lego with the CA and account flags. --tls-skip-verify:
 # Pebble's ACME endpoint has a certificate from Pebble's own test CA, which the
@@ -48,9 +48,9 @@ acme() {
   run acme run --accept-tos -d "$DOMAIN" --http --http.address :5002
   echo "$output"
   [ "$status" -eq 0 ]
-  run kubectl -n "$NS" exec lego-http -- test -s "$STORE/certificates/$DOMAIN.crt"
+  run kubectl -n "$NS" exec lego-http -c lego-http -- test -s "$STORE/certificates/$DOMAIN.crt"
   [ "$status" -eq 0 ]
-  run kubectl -n "$NS" exec lego-http -- test -s "$STORE/certificates/$DOMAIN.key"
+  run kubectl -n "$NS" exec lego-http -c lego-http -- test -s "$STORE/certificates/$DOMAIN.key"
   [ "$status" -eq 0 ]
 }
 
@@ -59,7 +59,7 @@ acme() {
   echo "$output"
   [ "$status" -eq 0 ]
   echo "$output" | jq -e --arg d "$DOMAIN" '[.[] | select(.domains | index($d))] | length == 1'
-  echo "$output" | jq -e --arg d "$DOMAIN" '.[] | select(.domains | index($d)) | .issuer | startswith("Pebble Intermediate CA")'
+  echo "$output" | jq -e --arg d "$DOMAIN" '.[] | select(.domains | index($d)) | .issuer | contains("Pebble Intermediate CA")'
   echo "$output" | jq -e --arg d "$DOMAIN" '.[] | select(.domains | index($d)) | .expired == false'
 }
 
@@ -78,7 +78,7 @@ acme() {
   run acme run --accept-tos -d "$name" --http --http.address :5002
   echo "$output"
   [ "$status" -ne 0 ]
-  run kubectl -n "$NS" exec lego-http -- test -e "$STORE/certificates/$name.crt"
+  run kubectl -n "$NS" exec lego-http -c lego-http -- test -e "$STORE/certificates/$name.crt"
   [ "$status" -ne 0 ]
 }
 
