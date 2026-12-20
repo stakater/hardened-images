@@ -148,14 +148,17 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   may be given to customers, by digest, and is shown on the catalogue site
   (ADR-002 rev 12). Never call an image certified unless Red Hat lists it, and
   never put a GHCR reference in an operator bundle submitted to Red Hat.
-- **Never delete a tag or package from GHCR, and never make a public package
-  private.** A release tag is never changed or removed (ADR-002 rule 3), and
+- **Never delete a tag or package from GHCR. A public package goes private
+  only by a person, after story DS.3's preconditions** (ADR-002 rev 23: it is
+  in the distribution channel; every cluster that pulls it, and Red Hat for a
+  setup B component, holds a read credential; CI logs in). A release tag is
+  never changed or removed (ADR-002 rule 3), and
   for a component Red Hat lists without hosting, Red Hat's address depends on
   the image staying on GHCR (`docs/red-hat-distribution.md`).
-- **GHCR packages are private unless declared.** `staging.visibility: public`
-  in `image.yaml` is the owner's decision, per image, and only for rebuilds of
-  open-source software. Never add it without being asked, and never for an
-  image of Stakater's own code (ADR-002).
+- **GHCR packages are private** (ADR-002 rev 23, owner 2026-12-20). Never add
+  `staging.visibility: public`; customers get images from the distribution
+  channel. The images still declared public lose the line as each package
+  goes private (story DS.3).
 - **Secrets by reference only.** There is one Red Hat repository secret,
   `RH_PYXIS_TOKEN`. A component's registry login is read from Red Hat's API
   with it at each publish (ADR-002 rev 21). No repository secret is named per image, and none
