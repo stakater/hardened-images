@@ -1937,7 +1937,12 @@ cat >"$CHT/bin/kubectl" <<'STUB'
 case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
 also=""
 [ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
-printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$TEST_IMAGE" "$also"
+# The pod runs what the chart renders: registry/repository:tag, as a chart
+# like openbao-helm does, when helm was given them; else the image under test.
+image=$TEST_IMAGE
+a() { sed -n "s/^server\.image\.$1=//p" "${CT_HELM_ARGS:?}" 2>/dev/null; }
+[ -z "$(a registry)" ] || image="$(a registry)/$(a repository):$(a tag)"
+printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$image" "$also"
 STUB
 chmod +x "$CHT/bin/helm" "$CHT/bin/kubectl"
 ct_deploy() { # <image dir> <chart name>
@@ -1951,6 +1956,28 @@ dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.co
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
 expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
 expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+# Issue #542: on OpenShift the published image is tested by digest alone. The
+# chart renders <name>:<tag>@<digest>, so that exact string is the image under
+# test: chart-test.sh hands it to the smoke test, which looks for it in the pods
+# and swaps it for the stand-in.
+ct_deploy_ref() { # <ref> <image dir> <chart name>
+  local ref=$1
+  shift
+  PATH="$CHT/bin:$PATH" HELM="$CHT/bin/helm" CT_HELM_ARGS="$CHT/args" TEST_NAMESPACE=ns TEST_IMAGE="$ref" \
+    CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
+}
+expect_fail "chart-deploy: a digest-only reference is not what the chart's pods run (name:latest@digest)" "no pod runs the image under test" ct_deploy_ref registry.example.com/team/app@sha256:abc "$dir" app
+expect_pass "chart-deploy: the tagged reference chart-test.sh hands it is what the pods run" ct_deploy_ref registry.example.com/team/app:latest@sha256:abc "$dir" app
+expect_pass "chart-deploy: ... and a digest-only reference gets the tag latest in the chart" grep -qx 'server.image.tag=latest@sha256:abc' "$CHT/args"
+ct_ref_says() { # <ref> <image dir> <pattern>
+  local out
+  out=$(ct "$1" "$2") && printf '%s\n' "$out" | grep -q -- "$3"
+}
+expect_pass "chart-test: a chart that takes a tag gets the digest-only reference with the tag latest (issue #542)" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:latest@sha256:abc deploy=chart-deploy.sh'
+expect_pass "chart-test: ... a tagged reference is left as it is" ct_ref_says ghcr.io/stakater/ubi/app:1.2.3@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:1.2.3@sha256:abc deploy='
+expect_pass "chart-test: ... a registry port is not a tag" ct_ref_says localhost:5000/app@sha256:abc "$dir" '^smoke localhost:5000/app:latest@sha256:abc deploy='
+refdir=$(ct_image ref-only 'charts:\n  - name: two\n    source: deploy/helm/two\n    version: 2.0.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: ... a chart that takes the whole reference gets it as it is" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$refdir" '^smoke ghcr.io/stakater/ubi/app@sha256:abc deploy='
 expect_fail "chart-deploy: a chart whose pods never become Ready fails (helm --wait skips OnDelete StatefulSets)" "not Ready" ct_deploy_not_ready "$dir" app
 expect_fail "chart-deploy: a pod of the chart on upstream's own image fails" "runs upstream's image \\(example.com/example:1.2.3\\)" ct_deploy_upstream "$dir" app
 dir=$(ct_image oci-moved "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: sha256:$(printf '0%.0s' $(seq 64))\n    image:\n      repository: image.repository\n")

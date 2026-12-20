@@ -76,6 +76,20 @@ run_with_limit() {
 pinned_kubectl() { pinned_binary "$KUBECTL_IMAGE" /bin/kubectl "$1"; }
 # pinned_helm <dir>: the same for helm, from HELM_IMAGE (tools.env).
 pinned_helm() { pinned_binary "$HELM_IMAGE" /usr/bin/helm "$1"; }
+# chart_tagged_ref <ref>: the reference with a tag. A digest-only one
+# (name@sha256:...) gets "latest" before its digest; the digest still decides
+# what is pulled. A chart that takes the image as repository and tag renders
+# <name>:<tag>@<digest>, never name@digest, so the chart test sets, looks for
+# and replaces this exact string (story T.3; issue #542: on OpenShift the
+# published image is tested by digest alone, and no pod matched it).
+chart_tagged_ref() {
+  local ref=$1 name digest=""
+  name=${ref%%@*}
+  [ "$name" = "$ref" ] || digest="@${ref#*@}"
+  case "${name##*/}" in *:*) ;; *) name="$name:latest" ;; esac
+  printf '%s%s\n' "$name" "$digest"
+}
+
 pinned_binary() { # <image> <path in it> <dir>
   local cid
   cid=$("$ENGINE" create "$1") || return 1
