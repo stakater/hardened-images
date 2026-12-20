@@ -1,0 +1,30 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1292 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (cnpg.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-cloudnative-pg-1797747949 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: /runner/_work/hardened-images/hardened-images/images/cloudnative-pg/smoke/deploy.sh failed: the image could not be deployed and brought up"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: cluster-scoped objects this run created are still there after its cleanup: apiservice.apiregistration.k8s.io/v1.postgresql.cnpg.io customresourcedefinition.apiextensions.k8s.io/scheduledbackups.postgresql.cnpg.io. The cluster outlives the run: the image's smoke/cleanup.sh or its test's teardown must delete them, or scripts/leftovers-allowed.txt must say why they may stay"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]
