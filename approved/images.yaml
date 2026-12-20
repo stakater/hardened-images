@@ -694,6 +694,12 @@ images:
     repository: ghcr.io/stakater/ubi/lego
     dmap:
       "sha256:8cd9523b5dc0c1108afb620726c46af73ab59402c8b16566fddfaa159982ea3b": ["v5.10.3-1"]
+  - name: memcached-exporter
+    purpose: "Prometheus memcached exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/memcached-exporter
+    dmap:
+      "sha256:6b7b318bd2192d4583188c16977e7f795b5aaf8374613e77d0a420768c0e68d1": ["v0.18.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
