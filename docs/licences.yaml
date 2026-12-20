@@ -91,3 +91,8 @@ signoffs:
     by: Rasheed Amir (owner), SA-10362
     date: 2026-12-15
     version: REL_18_7
+  mimir:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner), SA-10467
+    date: 2026-12-20
+    version: mimir-3.2.7

@@ -338,6 +338,7 @@ again before relying on it):
 | NetBird client | BSD-3-Clause | Requested 2026-11-28. Passes; NetBird already publishes a certified client |
 | NetBird management, signal, relay | AGPL-3.0 | Approved by the owner on 2026-11-28. To be optional where a product installs it at a customer's |
 | NetBird dashboard | AGPL-3.0 (⚠️ the repository does not say "only" or "or later"; recorded as `AGPL-3.0-only`, the narrower reading). Bundles npm packages under their own, mostly permissive, licences; the image carries their texts | Approved by the owner on 2026-12-04, when he asked for the build. To be optional where a product installs it at a customer's |
+| Grafana Mimir (`mimir`), mimir-3.2.7 | AGPL-3.0-only, the project's licence (`LICENSING.md` at mimir-3.2.7, read 2026-12-20); only `vendor/` and `operations/` are under licences of their own. The image is built from `cmd/mimir`, which is AGPL. It carries the AGPL text, `LICENSING.md`, and where the source of its exact build is (`/licenses/SOURCE`) | Approved by the owner on 2026-12-20 (SA-10467). Admitted to the catalogue; no Stakater product deploys it yet |
 
 Sources: the licence texts themselves (spdx.org/licenses), the Mozilla MPL 2.0
 FAQ, and the GNU licence FAQ. ⚠️ No lawyer has reviewed this page.
