@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797789857,
+  "image": "tempo",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/tempo@sha256:02d3e658b869835b70577c2f8ba3722e2754028e628b08fab665fa5cb0d30a75",
+  "tag": "v3.1.2-1",
+  "commit": "1587ee1babf95f942eb44da305c276378200a687",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50656109750"
+}
