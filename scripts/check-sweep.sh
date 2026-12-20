@@ -116,6 +116,11 @@ job() {
       run_side "$d/head" "$ROOT/scripts/check-image.sh" "$ROOT/$img"
       ;;
     check-labels.sh | check-parity.sh)
+      # An image new in this pull request has no package yet: nothing to
+      # check (SA-10508). GHCR answers "denied" for a package that does not
+      # exist as for one it may not read, so "new" is read from the merge
+      # base, not from the registry.
+      [ -d "$W/base/$img" ] || { echo "new in this pull request, nothing published yet" >"$d/skipped"; return 0; }
       ref=$(published_ref "$img") || { echo "could not read the published releases of $img" >"$d/error"; return 0; }
       [ -n "$ref" ] || { echo "no published release" >"$d/skipped"; return 0; }
       if [ "$check" = check-labels.sh ]; then
@@ -156,6 +161,12 @@ for c in $checks; do
   printf '%s\n' "${images[@]}" | xargs -P "$JOBS" -I{} bash -c 'job "$1" "$2"' _ "$c" {}
 done
 
+# findings <file>: what a check printed, without the container engine's pull
+# progress, which one side prints and the other, with the image cached, does
+# not (SA-10509).
+PULL_NOISE='^(Unable to find image .* locally|[0-9a-f]{12}: (Pulling fs layer|Waiting|Verifying Checksum|Download complete|Pull complete|Already exists|Downloading|Extracting).*|[^ ]+: Pulling from .*|Digest: sha256:[0-9a-f]+|Status: (Downloaded newer image|Image is up to date) for .*|Trying to pull .*|Getting image source signatures|Copying (blob|config) .*|Writing manifest to image destination|Storing signatures)$'
+findings() { sed 's/[[:space:]]*$//' "$1" | grep -vE "$PULL_NOISE" | sort -u || true; }
+
 # Compare, and report.
 intended=$(sed -n 's/^[[:space:]]*intended:[[:space:]]*//p' <<<"${INTENDED:-}" | sed 's/[[:space:]]*$//')
 lost=0 cnr=0 report=""
@@ -185,10 +196,10 @@ for c in $checks; do
         lost=$((lost + 1))
         report="$report"$'\n'"- **$c $img: lost**: $l"
       fi
-    done < <(comm -23 <(sed 's/[[:space:]]*$//' "$d/base.out" | sort -u) <(sed 's/[[:space:]]*$//' "$d/head.out" | sort -u))
+    done < <(comm -23 <(findings "$d/base.out") <(findings "$d/head.out"))
     while IFS= read -r l; do
       [ -n "$l" ] && report="$report"$'\n'"- $c $img: new: $l"
-    done < <(comm -13 <(sed 's/[[:space:]]*$//' "$d/base.out" | sort -u) <(sed 's/[[:space:]]*$//' "$d/head.out" | sort -u))
+    done < <(comm -13 <(findings "$d/base.out") <(findings "$d/head.out"))
   done
 done
 

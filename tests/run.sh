@@ -3809,6 +3809,15 @@ sweep_ignores_warnings() {
     ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
 }
 expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
+# 2026-12-20: with nothing to sweep, the ERR trap of Q.1 gate 3 printed
+# "smoke-sweep.sh: failed at line 66: sort -u" in every OpenShift run: an
+# empty list read as a failure. Nothing to sweep is not a failure.
+sweep_nothing_quiet() {
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-none.log" scripts/smoke-sweep.sh 2>&1) || return 1
+  ! grep -q 'failed at line' <<<"$out" && grep -q '0 object(s) left by earlier runs removed' <<<"$out"
+}
+expect_pass "smoke-sweep: nothing to sweep prints no failure" sweep_nothing_quiet
 # 2026-12-10: a CRD and two namespaces held by a finalizer whose controller was
 # gone were printed as "swept" by every run for a day (retest run 48482747226,
 # janitor run 48706173524) and never went. The sweep waits for its deletes
@@ -6575,6 +6584,19 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10509 (#565): a side that pulls a tool image prints the engine's
+# progress; that is not a finding, and the other side, cached, prints none.
+# shellcheck disable=SC2016 # a stub body
+PULLS='echo "Unable to find image '"'"'mikefarah/yq:4@sha256:abc'"'"' locally"; echo "014ed6f36aa5: Pulling fs layer"; echo "014ed6f36aa5: Pull complete"; echo "Digest: sha256:abc"; echo "Status: Downloaded newer image for mikefarah/yq@sha256:abc"; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo pull-noise "$PULLS" "$ALL")
+expect_pass "check sweep: a container engine's pull progress is not a finding (SA-10509)" sw "$d"
+# SA-10508 (#564): an image new in the pull request has nothing published:
+# the published-release checks skip it, and say so; they do not fail.
+d=$(sw_repo new-image "$ALL" "$ALL")
+mkdir -p "$d/images/c" && printf 'five\n' >"$d/images/c/findings" && git -C "$d" add -A &&
+  git -C "$d" -c user.name=t -c user.email=t@t commit -qm "add c"
+expect_pass "check sweep: an image new in the pull request is skipped by the published-release checks (SA-10508)" \
+  bash -c "cd '$d' && SWEEP_CHECKS='check-labels.sh' scripts/check-sweep.sh HEAD~2 images/c | grep -q 'images/c: skipped, new in this pull request'"
 d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
