@@ -682,6 +682,12 @@ images:
     repository: ghcr.io/stakater/ubi/mimir
     dmap:
       "sha256:76cf15e1c4ed555d85aa033c6ac80ae2d06021f326cea108f3c9a6033a3bcb79": ["3.2.7-1"]
+  - name: operaton
+    purpose: "Operaton BPMN process engine (Operaton Run), rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/operaton
+    dmap:
+      "sha256:285e7193badd87bc44e9d28d5792ebae79b1f0389cd5fb57ec585ee5a0c96ca2": ["v2.2.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
