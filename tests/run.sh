@@ -4065,6 +4065,13 @@ crd_smoke() { # <log> [VAR=value...]
 CM_CRD=customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io
 expect_fail "rule 2: a CRD of a declared group (here a subgroup) already on the cluster fails the run, by name" \
   "already has.*challenges.acme.cert-manager.io.*waived" crd_smoke "$FN/r2-have.log" STUB_BEFORE="$CM_CRD" STUB_AFTER="$CM_CRD"
+# 2026-12-14 onwards (issue #429): the guard named subjectpermissions.managed.openshift.io
+# and nothing else, so nobody could tell who had made it without cluster
+# access. It says what the cluster's own listing says of each one: when it
+# was made, its labels, its annotations' keys.
+expect_fail "rule 2: the refusal says who made each CRD: its creation time, labels and annotation keys" \
+  "already has challenges.acme.cert-manager.io \(created unknown; labels: app.kubernetes.io/managed-by=Helm, team=other; annotations: none\)" \
+  crd_smoke "$FN/r2-who.log" STUB_BEFORE="$CM_CRD app.kubernetes.io/managed-by=Helm team=other" STUB_AFTER="$CM_CRD app.kubernetes.io/managed-by=Helm team=other"
 r2_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-have.log"; }
 expect_pass "rule 2: ... and nothing is deployed" r2_nothing_deployed
 expect_pass "rule 2: a CRD of a declared group from an earlier run of ours (its label) is not refused" \
