@@ -30,6 +30,9 @@ jobs:
   check-sweep:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read # the newest release of each image, once private (story DS.3)
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -38,6 +41,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # the merge base, for the old version of each check
+      # The factory's packages become private (story DS.3): reading them needs a login.
+      - name: Log in to GHCR (read)
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Every image, old check and new
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

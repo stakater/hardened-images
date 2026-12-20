@@ -11,6 +11,15 @@
 #
 # This approximates OpenShift's restricted security context with Kubernetes'
 # restricted pod security. It is NOT a test on OpenShift.
+#
+# Private images (story DS.3): when the engine's login file holds GHCR
+# credentials in plain auths (CI's docker login does), it is mounted into the
+# node at /var/lib/kubelet/config.json, so the kubelet can pull a private
+# release, the upgrade test's previous one included. kind's documented way
+# (kind.sigs.k8s.io/docs/user/private-registries, "Mount a Config File to Each
+# Node", read 2026-12-20). A login kept by a credential helper (credsStore,
+# credHelpers: Docker Desktop, macOS) is not in the file and is not mounted:
+# pulls stay anonymous, as before. SMOKE_REGISTRY_AUTH names another file.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -33,12 +42,20 @@ KUBECONFIG=$(mktemp)
 export KUBECONFIG
 cleanup() {
   kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
-  rm -f "$KUBECONFIG"
+  rm -f "$KUBECONFIG" "${KIND_CONFIG:-}"
 }
 trap cleanup EXIT
 kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
 
-kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s >&2
+AUTH=${SMOKE_REGISTRY_AUTH:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+config=()
+if [ -f "$AUTH" ] && jq -e '(.credsStore // .credHelpers) == null and ((.auths["ghcr.io"].auth // "") != "")' "$AUTH" >/dev/null 2>&1; then
+  KIND_CONFIG=$(mktemp)
+  printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n  extraMounts:\n  - containerPath: /var/lib/kubelet/config.json\n    hostPath: %s\n' "$AUTH" >"$KIND_CONFIG"
+  config=(--config "$KIND_CONFIG")
+  echo "smoke-kind: the node pulls from GHCR with the engine's login ($AUTH)" >&2
+fi
+kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" ${config[@]+"${config[@]}"} --wait 120s >&2
 if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
   "$ROOT/scripts/platform-info.sh" --kind "$KIND_NODE_IMAGE" >"$SMOKE_PLATFORM_OUT"
 fi
