@@ -86,8 +86,12 @@ build:
   # (distro/run/distro, operaton-bpm-<version>.tar.gz) and every module it
   # needs, as upstream's release workflow builds it (-Pdistro-run, default).
   # skip.frontend.build: the web UIs are built in their own stage. Tests are
-  # compiled, not run: modules need others' test jars (maven.test.skip=false
-  # undoes Hermeto's setting, as images/keycloak).
+  # neither compiled nor run (maven.test.skip=true, as Hermeto's offline
+  # settings.xml also sets): every test-jar dependency upstream declares is in
+  # a profile, no-test-skip, active only when maven.test.skip is not set, so
+  # setting it to false (as images/keycloak) dropped bpmn-model's test-jar
+  # dependency while still compiling its tests, which then failed
+  # (maven-lockfile run 50646921110, 2026-12-20).
   # Not aligned to Red Hat's builds (ADR-003 decision 18 a, b): Red Hat
   # builds no Operaton, so there is no Red Hat POM to align to; the
   # dependencies are upstream's, from Maven Central.
@@ -97,7 +101,7 @@ build:
     # -f image=operaton) and pins the digest it reports here, as
     #   lockfiles: ghcr.io/stakater/lockfiles/operaton@sha256:<digest>
     # Until then the offline build cannot resolve any Maven artifact.
-    args: ["-pl", "distro/run/distro", "-am", "-DskipTests", "-Dmaven.test.skip=false", "-Dskip.frontend.build=true", "-Dmaven.build.cache.enabled=false"]
+    args: ["-pl", "distro/run/distro", "-am", "-DskipTests", "-Dmaven.test.skip=true", "-Dskip.frontend.build=true", "-Dmaven.build.cache.enabled=false"]
 
 # Deviations from upstream (ADR-002 rule 2): no dependency changes; one
 # lockfile completed, at the same versions.
