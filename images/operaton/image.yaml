@@ -96,11 +96,12 @@ build:
   # builds no Operaton, so there is no Red Hat POM to align to; the
   # dependencies are upstream's, from Maven Central.
   maven:
-    # ⚠️ Not recorded yet: a person runs the workflow maven-lockfile on this
-    # branch (gh workflow run maven-lockfile.yaml --ref feat/operaton
-    # -f image=operaton) and pins the digest it reports here, as
-    #   lockfiles: ghcr.io/stakater/lockfiles/operaton@sha256:<digest>
-    # Until then the offline build cannot resolve any Maven artifact.
+    # Every file one build of this image downloaded, with its sha256, as one
+    # OCI image (ADR-003 decision 18 c): recorded by the workflow
+    # maven-lockfile, run 50650798839, 2026-12-20 (1,852 files: 1,675 from
+    # Maven Central by Google's mirror, 177 from Red Hat's GA repository). A
+    # new version, patch, toolchain or argument below needs a new recording.
+    lockfiles: ghcr.io/stakater/lockfiles/operaton@sha256:67f76e92abde4f020a0a6b41bb77522b2aa89b5164fe9390eb7beb727e0d942b
     args: ["-pl", "distro/run/distro", "-am", "-DskipTests", "-Dmaven.test.skip=true", "-Dskip.frontend.build=true", "-Dmaven.build.cache.enabled=false"]
 
 # Deviations from upstream (ADR-002 rule 2): no dependency changes; one
