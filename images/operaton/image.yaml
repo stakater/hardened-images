@@ -99,6 +99,28 @@ build:
     # Until then the offline build cannot resolve any Maven artifact.
     args: ["-pl", "distro/run/distro", "-am", "-DskipTests", "-Dmaven.test.skip=false", "-Dskip.frontend.build=true", "-Dmaven.build.cache.enabled=false"]
 
+# Deviations from upstream (ADR-002 rule 2): no dependency changes; one
+# lockfile completed, at the same versions.
+deviations:
+  - patch: patches/0001-complete-webapps-lockfile.patch
+    kind: lockfile
+    reason: >-
+      Upstream's webapps/frontend/package-lock.json (v2.2.3) names 565 of its
+      1,059 packages by exact version only, with no resolved URL and no
+      integrity; npm wrote it that way, and upstream's online npm ci looks
+      each one up in the registry. Hermeto prefetches only packages with a
+      resolved URL, so the offline npm ci failed on the first one
+      (zeebe-dmn-moddle, ENOTCACHED; CI run of 2026-12-20). This patch adds,
+      to those 565 entries only, the registry tarball URL and sha512
+      integrity that registry.npmjs.org publishes for that exact name and
+      version (read 2026-12-20), as nixpkgs' npm-lockfile-fix does (pm2,
+      snyk, garm). No version, dependency or package is added, removed or
+      changed. It also writes the two GitHub dependencies
+      (angular-data-depend, requirejs-angular-define) as git+https in place
+      of git+ssh, at the same commits, as package.json names them: Hermeto
+      cannot clone over ssh. Regenerate on every upstream bump.
+    upstreamPR: none; upstream's online build does not need it. Offering upstream a lockfile written with resolved and integrity is a follow-up
+
 # Differences from upstream's image, on purpose (none that check-parity.sh
 # compares: entrypoint, command, user 1000, /sbin/tini and
 # /usr/local/bin/wait-for-it.sh are as upstream's):
