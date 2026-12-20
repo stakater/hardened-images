@@ -1,0 +1,133 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10465):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/tempo (its tags/list answered 200, 100
+#       tags, on 2026-12-20), and the owner builds ours all the same;
+#   (b) AGPL-3.0-only (LICENSE and LICENSING.md at v3.1.2), signed off by the
+#       owner (docs/licences.yaml, signoffs.tempo);
+#   (c) maintained: v3.1.2 released 2026-12-10, the newest release (not a
+#       release candidate);
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: tempo
+displayName: Stakater build of Grafana Tempo
+summary: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
+description: >-
+  Grafana Tempo stores distributed traces and answers queries over them: applications send spans over OTLP, Zipkin or Jaeger, Tempo keeps them in object storage or on local disk, and finds a trace by its ID or searches traces with TraceQL. One binary runs every component, chosen with -target; -target=all runs Tempo as a single process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. Tempo keeps its write-ahead log and local blocks under /var/tempo: on a read-only root filesystem, give it a writable volume there.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [tempo, grafana, tracing, traces, observability, opentelemetry, traceql]
+
+upstream:
+  repo: https://github.com/grafana/tempo
+  # renovate: datasource=github-tags depName=grafana/tempo
+  version: v3.1.2
+  commit: 91520114b4bf77bb168c53c2e9f02ec4f3462035   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). Its
+  # tags have no "v" (3.1.2, seen on Docker Hub 2026-12-20).
+  image: docker.io/grafana/tempo:{version}
+  # The repository has two licences (LICENSING.md at v3.1.2, read
+  # 2026-12-20): AGPL-3.0-only by default, Apache-2.0 for operations/ and
+  # pkg/tempopb. This image is built from cmd/tempo, which is AGPL-3.0-only,
+  # and links pkg/tempopb in. AGPL-3.0 needs the owner's sign-off (ADR-002
+  # rule 1(b)): given on 2026-12-19 (Jira SA-10465), recorded in
+  # docs/licences.yaml. What it asks of us is in docs/licences.md: the source
+  # of this exact build stays available, upstream at the pinned commit plus
+  # the patch in this directory, and /licenses/SOURCE in the image says so.
+  license: AGPL-3.0-only
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10465 (comment of 2026-12-19).
+  redHat:
+    image: registry.access.redhat.com/hi/tempo
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10465 (comment of 2026-12-19): "catalog is a product itself! and
+  # it won't be just part of SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream commits a
+  # vendor/ directory and builds with -mod vendor, but the deviation below
+  # changes go.mod, which a vendored build would refuse (vendor/modules.txt
+  # no longer matches), and a patch may change manifests only, not vendored
+  # code. So vendor/ is dropped (ADR-003 §7) and Hermeto fetches the modules
+  # go.sum names.
+  prefetch: '{"type": "gomod", "path": "."}'
+  dropVendor: true
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.62.0 in v3.1.2 has two vulnerabilities fixed in
+      v0.64.0, the same two the factory fixed in Prometheus and Loki (OSV,
+      checked 2026-12-20). Fixed on upstream's main (grafana/tempo#8620,
+      2026-12-15), not in v3.1.2, upstream's latest release, nor on its
+      release-v3.1 branch. go get also raised golang.org/x/crypto, which
+      x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image (docker.io/grafana/tempo), on purpose:
+#   - UBI minimal in place of distroless, and USER 1001 in place of 10001.
+#   - Built as upstream's Makefile builds cmd/tempo (CGO off, the version,
+#     tag included, and revision in main), without the branch, so the same
+#     source gives the same binary; with modules from go.sum in place of
+#     upstream's vendor/ (above).
+#   - Go 1.27.5 in place of upstream's 1.27.4: a patch bump of the
+#     toolchain, for the same two vulnerabilities in the standard library.
+#   - The same path, entrypoint and no command: /tempo, and the data
+#     directory /var/tempo, writable by group 0 so an arbitrary UID can use
+#     it (OpenShift); upstream's is 0700 for its user 10001. Like upstream's,
+#     the image carries no configuration file: a deployment passes
+#     -config.file (and -target).
+#   - ⚠️ For an air-gapped install: by default Tempo sends anonymous usage
+#     statistics to stats.grafana.org, and logs an error when it cannot.
+#     Set usage_report.reporting_enabled: false in its configuration.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["-version"]
+  # "tempo, version v3.1.2 (branch: , revision: ...)" (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on a build of v3.1.2, 2026-12-20.
+  badConfig:
+    command: ["-config.file=/no/such/tempo.yaml"]
+    message: "failed to read configFile /no/such/tempo.yaml"
+
+# Smoke test: Tempo needs a configuration file and a writable data directory,
+# which the generic smoke pod does not have. smoke/deploy.sh runs it as one
+# pod under restricted pod security, -target=all (the single binary) with
+# local storage, its configuration from a ConfigMap and a volume at
+# /var/tempo, and waits for /ready. functional/test.sh then sends traces over
+# OTLP/HTTP and Zipkin, reads them back by ID, searches them with TraceQL, and
+# checks they survive a clean restart and being killed.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no chart is declared yet. Upstream's repository no
+# longer carries one: tempo and tempo-distributed moved to
+# grafana-community/helm-charts (operations/helm/readme.md at v3.1.2).
+chartsWaiver:
+  reason: "Upstream's charts moved to grafana-community/helm-charts; the single-binary chart needs values for local storage under restricted pod security before the chart test can run it; to be declared in its own pull request (SA-10516)."
+  until: 2027-01-19
+
+# Staged to ghcr.io/stakater/ubi/tempo, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
