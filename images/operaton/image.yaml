@@ -110,8 +110,8 @@ build:
     lockfiles: ghcr.io/stakater/lockfiles/operaton@sha256:9a28597bfdbdede3717d42af0c980ef50b84e8f1825de2d653169b40489ae956
     args: ["-pl", "distro/run/distro", "-am", "-DskipTests", "-Dmaven.test.skip=true", "-Dwith-sources=true", "-Dskip.frontend.build=true", "-Dmaven.build.cache.enabled=false"]
 
-# Deviations from upstream (ADR-002 rule 2): no dependency changes; one
-# lockfile completed, at the same versions.
+# Deviations from upstream (ADR-002 rule 2): one lockfile completed, at
+# the same versions, and one vulnerable npm package bumped.
 deviations:
   - patch: patches/0001-complete-webapps-lockfile.patch
     kind: lockfile
@@ -131,6 +131,21 @@ deviations:
       of git+ssh, at the same commits, as package.json names them: Hermeto
       cannot clone over ssh. Regenerate on every upstream bump.
     upstreamPR: none; upstream's online build does not need it. Offering upstream a lockfile written with resolved and integrity is a follow-up
+  - patch: patches/0002-bump-vulnerable-npm-packages.patch
+    reason: >-
+      A fixable HIGH vulnerability in DOMPurify, bundled into the new web
+      apps (webapps-neo) and found by trivy in the image (CI run of
+      2026-12-20). v2.2.3's webapps-neo/frontend/package-lock.json locks
+      3.4.17; 3.5.0 fixes it. Bumped in the lockfile only to 3.5.1, which
+      package.json's ^3.4.17 allows, with the registry's URL and integrity,
+      and the version the other web apps (webapps/frontend) and upstream's
+      main branch already lock (checked 2026-12-20). Drop when an upstream
+      release carries it.
+    fixes:
+      - CVE-2026-144292
+    bumps:
+      - dompurify 3.4.17 -> 3.5.1
+    upstreamPR: none; upstream's main branch already locks 3.5.1
 
 # Differences from upstream's image, on purpose (none that check-parity.sh
 # compares: entrypoint, command, user 1000, /sbin/tini and
