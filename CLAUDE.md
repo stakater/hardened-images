@@ -195,6 +195,7 @@ Rules for working with it:
   every tool is a container image pinned by digest in `tools.env`, the only
   place a tool is pinned.
 - **A new rule starts as a failing case in `tests/run.sh`**, then the rule.
+- **The gates of story Q.1 run on every pull request** (`docs/method.md`, "Gates against agent mistakes"): a changed check is swept over every image (`intended: <text>` in the PR for a finding it loses on purpose); a fix needs a test that fails without it; every build checks the source's licences. Never add the label `no-regression-test` yourself.
 - A check that cannot run must fail. Never make one skip silently.
 - Scripts must run on bash 3.2 (macOS) and bash 5 (CI).
 - Every image has a functional test of its main jobs, with a control (ADR-010).
