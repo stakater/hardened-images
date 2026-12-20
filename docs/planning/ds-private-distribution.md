@@ -46,15 +46,23 @@ that does not change when the storage behind it moves from GHCR to Harbor.
 | Products | `approved/images.yaml` lists 62 `ghcr.io/stakater/ubi/…` references that products use |
 | Our own CI | the daily re-test and re-scan, the OpenShift tests and the parity check read published images without logging in |
 
-## The order: front door first
+## The order (decided by the owner, 2026-12-20)
 
-The owner proposed: channel, then private, then Red Hat from our registry, and
-registry.stakater.com. **Recommended order: DS.1 first.** If customers are given
-the channel's GHCR address and GitHub tokens now, the move to
-registry.stakater.com later changes both their address and their credentials,
-which is what the owner wants to avoid. Existing SCO customers already use the
-channel with GitHub tokens: DS.1 is their last change, and the first one for
-everyone else.
+**DS.2 first, then DS.3, then DS.4; DS.1 later.** The owner: "lets continue
+with stakater/registry as first step for now; as deploying production ready
+harbor will take sometime and will need to be exposed ... in start we serve
+them through stakater/registry but we need to bring in registry.stakater.com
+later". So customers get the distribution channel's GHCR address and GitHub
+tokens first.
+
+What that costs, recorded so DS.1 plans for it: when registry.stakater.com
+arrives, every customer changes address and credentials once more (from the
+channel's GHCR address and a GitHub token to registry.stakater.com and a
+Stakater-issued credential), and so does Red Hat's read credential if DS.4 is
+done against GHCR. DS.1's planning doc owns that migration: announce it, run
+both addresses side by side, and keep the digests identical so manifests that
+pin by digest only change their registry host. (Recommended before, and not
+chosen: DS.1 first, so customers change once.)
 
 ## Design, by step
 
@@ -157,7 +165,7 @@ pull secrets on clusters; Partner Connect per component; telling customers.
 
 ## Decisions for the owner
 
-1. The order: DS.1 first (recommended), or the channel first.
+1. ~~The order~~: decided 2026-12-20, DS.2, DS.3, DS.4, then DS.1.
 2. DS.1: Harbor, and where it runs and who runs it.
 3. DS.2: which releases go to the channel (every approved release, or what
    products pin).
