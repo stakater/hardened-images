@@ -1,0 +1,87 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10533. Admission (ADR-002 rule 1), checked 2026-12-20:
+#   (a) no Red Hat image of this project: registry.access.redhat.com/hi/mariadb-operator
+#       answers 404. The Red Hat Ecosystem Catalog (API, repository ~
+#       mariadb-operator) lists registry.connect.redhat.com/mariadb/mariadb-operator,
+#       MariaDB plc's "MariaDB Enterprise Operator" (a partner's commercial
+#       product, not this project), and rhoso-operators/mariadb-rhel9-operator
+#       with its bundles: the OpenStack on OpenShift operator of the same name,
+#       another project, licensed only as part of that Red Hat product;
+#   (b) MIT: LICENSE at 26.10.2, and GitHub's licence for the repository;
+#       go.sum is committed;
+#   (c) maintained: 26.10.2 released 2026-10-24 (the newest release), not
+#       archived;
+#   (d) by the owner's decision: admission.catalogue below.
+kind: container
+name: mariadb-operator
+displayName: Stakater build of mariadb-operator
+summary: "mariadb-operator, which runs and operates MariaDB servers from Kubernetes resources, rebuilt from source on Red Hat UBI"
+description: >-
+  mariadb-operator runs MariaDB on Kubernetes declaratively: standalone servers, replication and Galera clusters, with their databases, users, grants, backups, restores and connections kept in Kubernetes resources. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [mariadb, mariadb-operator, mysql, database, operator]
+
+admission:
+  # ADR-002 rule 1 (d) by decision (revision 22): the owner's words and date,
+  # from SA-10533.
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-20); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-20
+
+upstream:
+  repo: https://github.com/mariadb-operator/mariadb-operator
+  # The app's release tags are the bare version; the same repository tags its
+  # charts (mariadb-operator-26.10.2, mariadb-operator-crds-26.10.2, ...).
+  # Renovate reads only the bare tags (renovate.json, extractVersion).
+  # renovate: datasource=github-tags depName=mariadb-operator/mariadb-operator
+  version: 26.10.2
+  commit: 4a63ce4b7436c881f50b45373b0db719c94cdb02   # lightweight tag; tag must point at this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one its chart deploys by default. Its tags are the bare version.
+  image: ghcr.io/mariadb-operator/mariadb-operator:{version}
+  license: MIT
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/mariadb-operator/mariadb-operator/v26).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image (built from its Dockerfile on distroless
+# static), on purpose: UBI minimal, USER 1001 in place of 65532:65532. The
+# binary is at upstream's path, /bin/mariadb-operator, and is the entrypoint
+# as upstream's.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  version:
+    none: >-
+      The binary has no version flag or command (its cobra root command sets
+      no Version; cmd/controller/main.go at the pinned commit), and upstream's
+      Dockerfile and .goreleaser.yml compile no version in.
+
+# Smoke test: smoke/deploy.sh renders upstream's own charts from the pinned
+# source (deploy/charts/mariadb-operator-crds and deploy/charts/mariadb-operator)
+# with this image, in the chart's namespaced mode (currentNamespaceOnly: a Role,
+# no webhook, no cert-controller), and RELATED_IMAGE_MARIADB set to a MariaDB
+# server pinned by digest (MARIADB_IMAGE, tools.env). functional/test.bats then
+# has it run a MariaDB, create a database and a user in it, and refuse a user
+# for a MariaDB that does not exist.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36. Upstream's mariadb-operator chart needs its CRDs from a
+# second chart, mariadb-operator-crds (or its crds.enabled dependency, a
+# file:// chart in the same repository), and scripts/chart-test.sh installs
+# one chart per entry, with nothing installed first. Until it can, the smoke
+# test installs both charts from the pinned source (smoke/deploy.sh).
+chartsWaiver:
+  reason: "Upstream's mariadb-operator chart needs its CRDs chart (mariadb-operator-crds) installed first, and chart-test.sh installs one chart per entry with nothing before it; the smoke test installs both from the pinned source meanwhile (SA-10533)."
+  until: 2027-01-19
+
+# Staged to ghcr.io/stakater/ubi/mariadb-operator, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
