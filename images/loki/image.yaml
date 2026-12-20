@@ -1,0 +1,129 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10464):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/loki (its tags/list answered 200 on
+#       2026-12-20), and the owner builds ours all the same;
+#   (b) AGPL-3.0-only (LICENSE and LICENSING.md at v3.7.11), signed off by the
+#       owner (docs/licences.yaml, signoffs.loki);
+#   (c) maintained: v3.7.11 released 2026-11-27, the newest release that is
+#       not a release candidate (v4.0.0-rc.7, 2026-12-14, is one);
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: loki
+displayName: Stakater build of Grafana Loki
+summary: "Grafana Loki log aggregation system rebuilt from source on Red Hat UBI"
+description: >-
+  Grafana Loki stores logs and answers queries over them: clients push log lines with a set of labels, Loki indexes only the labels, and LogQL selects streams by label and filters or counts their lines. One binary runs every component, chosen with -target; the default, all, runs Loki as a single process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. Loki keeps its data under /loki: on a read-only root filesystem, give it a writable volume there.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [loki, grafana, logging, logs, observability, logql]
+
+upstream:
+  repo: https://github.com/grafana/loki
+  # renovate: datasource=github-tags depName=grafana/loki
+  version: v3.7.11
+  commit: 56f8c86a518e652c21f4d13db10e193b729115d8   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). Its
+  # tags have no "v" (3.7.11, seen on Docker Hub 2026-12-20).
+  image: docker.io/grafana/loki:{version}
+  # The repository has two licences (LICENSING.md at v3.7.11, read
+  # 2026-12-20): AGPL-3.0-only by default, Apache-2.0 for clients/, tools/,
+  # production/ and some libraries under pkg/ (pkg/push, pkg/logproto,
+  # pkg/util and others). This image is built from cmd/loki, which is
+  # AGPL-3.0-only, and links the Apache-2.0 libraries in. AGPL-3.0 needs the
+  # owner's sign-off (ADR-002 rule 1(b)): given on 2026-12-19 (Jira
+  # SA-10464), recorded in docs/licences.yaml. What it asks of us is in
+  # docs/licences.md: the source of this exact build stays available,
+  # upstream at the pinned commit plus the patch in this directory, and
+  # /licenses/SOURCE in the image says so.
+  license: AGPL-3.0-only
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10464 (comment of 2026-12-19).
+  redHat:
+    image: registry.access.redhat.com/hi/loki
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10464 (comment of 2026-12-19): "catalog is a product itself! and
+  # it won't be just part of SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream commits a
+  # vendor/ directory, but the deviation below changes go.mod, which a
+  # vendored build would refuse (vendor/modules.txt no longer matches), and a
+  # patch may change manifests only, not vendored code. So vendor/ is dropped
+  # (ADR-003 §7) and Hermeto fetches the modules go.sum names.
+  prefetch: '{"type": "gomod", "path": "."}'
+  dropVendor: true
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.62.0 in v3.7.11 has two vulnerabilities fixed in
+      v0.64.0, the same two the factory fixed in Prometheus (OSV, checked
+      2026-12-20). Not fixed in v3.7.11, upstream's latest release. go get
+      also raised golang.org/x/crypto, which x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image (docker.io/grafana/loki), on purpose:
+#   - UBI minimal in place of distroless, and USER 1001 in place of 10001.
+#   - Built as upstream's Makefile builds it (CGO off, the netgo tag, the
+#     version as Version), without the build date, user and branch, so the
+#     same source gives the same binary.
+#   - Go 1.26.12 in place of upstream's 1.26.10: a patch bump of the
+#     toolchain, for the same two vulnerabilities in the standard library.
+#   - The same paths, entrypoint and command: /usr/bin/loki,
+#     -config.file=/etc/loki/local-config.yaml (upstream's
+#     cmd/loki/loki-docker-config.yaml), and the data directory /loki,
+#     writable by group 0 so an arbitrary UID can use it (OpenShift).
+#   - ⚠️ For an air-gapped install: by default Loki sends anonymous usage
+#     statistics to stats.grafana.org, and logs an error when it cannot.
+#     Set analytics.reporting_enabled: false in its configuration.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments
+  # (-help exits 2).
+  command: ["-version"]
+  # "loki, version 3.7.11 (branch: , revision: ...)" (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on a build of v3.7.11, 2026-12-20.
+  badConfig:
+    command: ["-config.file=/no/such/loki.yaml"]
+    message: "/no/such/loki.yaml does not exist"
+
+# Smoke test: Loki needs a writable data directory, which the generic smoke
+# pod does not have. smoke/deploy.sh runs it as one pod under restricted pod
+# security, with the configuration in the image (-target=all, the single
+# binary) and a volume at /loki, and waits for /ready. functional/test.sh
+# then pushes log lines, queries them back by label, with a line filter and
+# as a count, and checks they survive a clean restart and being killed.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream's chart (production/helm/loki in the pinned
+# source) is not declared yet.
+chartsWaiver:
+  reason: "Upstream's chart (production/helm/loki) needs values for a single-binary, filesystem-storage install under restricted pod security before the chart test can run it; to be declared in its own pull request (SA-10512)."
+  until: 2027-01-19
+
+# Staged to ghcr.io/stakater/ubi/loki, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []

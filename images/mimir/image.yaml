@@ -1,0 +1,126 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10467):
+#   (a) no Red Hat image: registry.access.redhat.com/hi/mimir answers 404, and
+#       the Red Hat Ecosystem Catalog has no repository matching "mimir"
+#       (catalog API, 2026-12-20);
+#   (b) AGPL-3.0-only (LICENSE and LICENSING.md at mimir-3.2.7), signed off by
+#       the owner (docs/licences.yaml, signoffs.mimir);
+#   (c) maintained: mimir-3.2.7 released 2026-11-30, the newest release that
+#       is not a release candidate;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: mimir
+displayName: Stakater build of Grafana Mimir
+summary: "Grafana Mimir long-term storage for Prometheus metrics, rebuilt from source on Red Hat UBI"
+description: >-
+  Grafana Mimir stores Prometheus metrics for the long term and answers PromQL over them: Prometheus and OpenTelemetry clients write samples to it, and it serves the Prometheus query API. One binary runs every component, chosen with -target; the default, all, runs Mimir as a single process. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. Give it a configuration file with -config.file, and writable volumes for the directories it names.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [mimir, grafana, prometheus, metrics, observability, promql, monitoring]
+
+upstream:
+  repo: https://github.com/grafana/mimir
+  # Renovate reads upstream's tags mimir-<version> as <version> (renovate.json,
+  # extractVersion), and skips release candidates.
+  # renovate: datasource=github-tags depName=grafana/mimir
+  version: 3.2.7
+  commit: 8ee7c07863ad0692dea3cc149d2a0d2279e5a330   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). Its
+  # tags are the bare version (3.2.7, seen on Docker Hub 2026-12-20).
+  image: docker.io/grafana/mimir:{version}
+  # Mimir tags a release mimir-<version> (fetch-source.sh checks this tag).
+  # A version bump must move it too: Renovate does not (SA-10515).
+  tag: mimir-3.2.7
+  # LICENSING.md at mimir-3.2.7 (read 2026-12-20): AGPL-3.0-only is the
+  # project's licence; only vendor/ and operations/ are under the licences of
+  # their own. This image is built from cmd/mimir, AGPL-3.0-only. AGPL-3.0
+  # needs the owner's sign-off (ADR-002 rule 1(b)): given on 2026-12-20 (Jira
+  # SA-10467), recorded in docs/licences.yaml. What it asks of us is in
+  # docs/licences.md: the source of this exact build stays available,
+  # upstream at the pinned commit plus the patch in this directory, and
+  # /licenses/SOURCE in the image says so.
+  license: AGPL-3.0-only
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10467 (comment of 2026-12-19): "catalog is a product itself! and
+  # it won't be just part of SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream commits a
+  # vendor/ directory, but the deviation below changes go.mod, which a
+  # vendored build would refuse (vendor/modules.txt no longer matches), and a
+  # patch may change manifests only, not vendored code. So vendor/ is dropped
+  # (ADR-003 §7) and Hermeto fetches the modules go.sum names.
+  prefetch: '{"type": "gomod", "path": "."}'
+  dropVendor: true
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.62.0 in mimir-3.2.7 has two vulnerabilities
+      (GO-2026-7051, GO-2026-7052) fixed in v0.64.0, the same two the factory
+      fixed in Prometheus and Loki (OSV, checked 2026-12-20). Not fixed in
+      mimir-3.2.7, upstream's latest release. go get also raised
+      golang.org/x/crypto, which x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image (docker.io/grafana/mimir), on purpose:
+#   - UBI minimal in place of distroless static, and USER 1001 in place of
+#     root.
+#   - Built as upstream's Makefile builds it (CGO off, the tags netgo and
+#     stringlabels, the version and revision), without the branch, so the
+#     same source gives the same binary.
+#   - Go 1.26.12 in place of upstream's 1.26.11: a patch bump of the
+#     toolchain, for vulnerabilities in the standard library.
+#   - The same path, entrypoint and port: /bin/mimir, no default command and
+#     no configuration file, 8080. Mimir's default paths are relative to the
+#     working directory (/): on a read-only root filesystem, set them in its
+#     configuration to writable volumes, as smoke/deploy.sh does.
+#   - ⚠️ For an air-gapped install: by default Mimir sends anonymous usage
+#     statistics to stats.grafana.org. Set usage_stats.enabled: false in its
+#     configuration (smoke/deploy.sh does).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["-version"]
+  # "Mimir, version 3.2.7 (branch: unknown, revision: ...)" (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on a build of mimir-3.2.7, 2026-12-20.
+  badConfig:
+    command: ["-config.file=/no/such/mimir.yaml"]
+    message: "error loading config from /no/such/mimir.yaml"
+
+# Smoke test: Mimir needs a configuration file and writable directories,
+# which the generic smoke pod does not have. smoke/deploy.sh runs it as one
+# pod under restricted pod security, with a configuration of its own
+# (-target=all, the single process; filesystem storage) and a volume at
+# /data, and waits for /ready. functional/test.bats then writes samples
+# (OTLP, and Prometheus remote write from our Prometheus), queries them back
+# with PromQL, and checks they survive a clean restart and being killed.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream's chart (mimir-distributed) is not declared yet.
+chartsWaiver:
+  reason: "Upstream's chart (mimir-distributed, operations/helm/charts in the pinned source) runs Mimir as many deployments with object storage; it needs values for a small install under restricted pod security before the chart test can run it; to be declared in its own pull request (SA-10514)."
+  until: 2027-01-19
+
+# Staged to ghcr.io/stakater/ubi/mimir, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []

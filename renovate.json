@@ -136,6 +136,12 @@
       "versioning": "regex:^kms-aws-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
+      "description": "grafana/mimir tags a release mimir-3.2.7 (and release candidates mimir-3.2.0-rc.1). images/mimir keeps the bare version in upstream.version and the tag in upstream.tag; only release tags are read, as their version. A bump must move upstream.tag by hand: fetch-source.sh fails until it does (SA-10515)",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["grafana/mimir"],
+      "extractVersion": "^mimir-(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
       "description": "external-secrets/external-secrets tags both the app (v2.15.0) and its chart (helm-chart-2.15.0). images/external-secrets follows only the app tags; smoke/deploy.sh pins the chart of the same version, by checksum, and must move with it",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["external-secrets/external-secrets"],
