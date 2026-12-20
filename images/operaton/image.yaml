@@ -160,6 +160,9 @@ deviations:
 #     driver the distribution ships is there. A follow-up adds them.
 #   - The web UIs are built with the npm of the pinned Node image, not the
 #     npm version upstream's parent POM installs (version.npm).
+#   - No sbom.cdx.json in /operaton: upstream's distribution ships an SBOM
+#     of upstream's own build, which does not describe this image. Its SBOMs
+#     are the pipeline's, attached to the image.
 test:
   command: ["./operaton.sh", "--help"]
   version:

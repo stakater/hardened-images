@@ -109,6 +109,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # an empty project base directory (MAVEN_BASEDIR) and loads no .mvn
 # configuration; no upstream file is changed.
 # The toolchain image has no gzip, so Python unpacks the distribution.
+# The distribution's sbom.cdx.json is a file upstream commits
+# (distro/run/assembly/resources), generated from upstream's own build: it
+# names upstream's dependency versions, not this image's (for one, DOMPurify
+# 3.4.17, which patch 0002 replaces), and the CVE gate reads it. It is
+# removed; this image's SBOMs are the pipeline's, attached to it (ADR-008).
 RUN rm -rf /tmp/hermeto-output/deps/maven/org/operaton && \
     . /tmp/hermeto.env && \
     mkdir -p /tmp/maven-base && \
@@ -118,6 +123,7 @@ RUN rm -rf /tmp/hermeto-output/deps/maven/org/operaton && \
     python3 -c 'import gzip, shutil, sys; shutil.copyfileobj(gzip.open(sys.argv[1]), sys.stdout.buffer)' \
       "distro/run/distro/target/operaton-bpm-${UPSTREAM_VERSION#v}.tar.gz" | tar -x -C /tmp/operaton && \
     test -f /tmp/operaton/internal/operaton-bpm.jar && \
+    rm /tmp/operaton/sbom.cdx.json && \
     set -- /tmp/operaton/internal/webapps/*-"${UPSTREAM_VERSION#v}".jar && test -f "$1" && \
     cp _sources/operaton-docker/operaton-operaton.sh /tmp/operaton/operaton.sh && \
     cp _sources/operaton-docker/operaton-lib.sh /tmp/operaton/operaton-lib.sh && \
