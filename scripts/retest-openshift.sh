@@ -50,7 +50,7 @@ exit_status=1
 ref=$(value ref)
 RECORD_TRIGGER=retest RECORD_REF="${ref%:*}@$(value digest)" RECORD_TAG="$(value tag)" \
   RECORD_URL="${RUN_URL:-}" RECORD_COMMIT="${GITHUB_SHA:-}" RECORD_STARTED="$started" \
-  RECORD_EXIT="$exit_status" RECORD_RUN="${RUN_ID:-local}" \
+  RECORD_EXIT="$exit_status" RECORD_RUN="${RUN_ID:-local}" RECORD_INFRA_CAUSE="$(value cause)" \
   "$ROOT/scripts/test-record.sh" "$DIR" "$OUT/$name" "$RECORDS"
 echo "$name: $result on OpenShift"
 if [ "$result" = infrastructure ]; then
