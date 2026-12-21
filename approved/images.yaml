@@ -664,6 +664,7 @@ images:
     repository: ghcr.io/stakater/ubi/ratelimit
     dmap:
       "sha256:bd18c9347b1a354ebc553d45e73a6f31afe98d7e7c0bb8047205ade12c869e5e": ["v0.0.0-20261215000003-1a27121a9a93-1"]
+      "sha256:dc5b2737a1c1b9d5006a132231dfd21b5e5dcaa58fb308dd8aa2206238d2b52d": ["v1.4.0_git20261215.1a27121-1"]
   - name: tempo
     purpose: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
     source: factory
