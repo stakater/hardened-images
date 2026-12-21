@@ -2107,7 +2107,12 @@ cat >"$CHT/bin/kubectl" <<'STUB'
 case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
 also=""
 [ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
-printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$TEST_IMAGE" "$also"
+# The pod runs what the chart renders: registry/repository:tag, as a chart
+# like openbao-helm does, when helm was given them; else the image under test.
+image=$TEST_IMAGE
+a() { sed -n "s/^server\.image\.$1=//p" "${CT_HELM_ARGS:?}" 2>/dev/null; }
+[ -z "$(a registry)" ] || image="$(a registry)/$(a repository):$(a tag)"
+printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$image" "$also"
 STUB
 chmod +x "$CHT/bin/helm" "$CHT/bin/kubectl"
 ct_deploy() { # <image dir> <chart name>
@@ -2121,6 +2126,28 @@ dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.co
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
 expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
 expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+# Issue #542: on OpenShift the published image is tested by digest alone. The
+# chart renders <name>:<tag>@<digest>, so that exact string is the image under
+# test: chart-test.sh hands it to the smoke test, which looks for it in the pods
+# and swaps it for the stand-in.
+ct_deploy_ref() { # <ref> <image dir> <chart name>
+  local ref=$1
+  shift
+  PATH="$CHT/bin:$PATH" HELM="$CHT/bin/helm" CT_HELM_ARGS="$CHT/args" TEST_NAMESPACE=ns TEST_IMAGE="$ref" \
+    CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
+}
+expect_fail "chart-deploy: a digest-only reference is not what the chart's pods run (name:latest@digest)" "no pod runs the image under test" ct_deploy_ref registry.example.com/team/app@sha256:abc "$dir" app
+expect_pass "chart-deploy: the tagged reference chart-test.sh hands it is what the pods run" ct_deploy_ref registry.example.com/team/app:latest@sha256:abc "$dir" app
+expect_pass "chart-deploy: ... and a digest-only reference gets the tag latest in the chart" grep -qx 'server.image.tag=latest@sha256:abc' "$CHT/args"
+ct_ref_says() { # <ref> <image dir> <pattern>
+  local out
+  out=$(ct "$1" "$2") && printf '%s\n' "$out" | grep -q -- "$3"
+}
+expect_pass "chart-test: a chart that takes a tag gets the digest-only reference with the tag latest (issue #542)" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:latest@sha256:abc deploy=chart-deploy.sh'
+expect_pass "chart-test: ... a tagged reference is left as it is" ct_ref_says ghcr.io/stakater/ubi/app:1.2.3@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:1.2.3@sha256:abc deploy='
+expect_pass "chart-test: ... a registry port is not a tag" ct_ref_says localhost:5000/app@sha256:abc "$dir" '^smoke localhost:5000/app:latest@sha256:abc deploy='
+refdir=$(ct_image ref-only 'charts:\n  - name: two\n    source: deploy/helm/two\n    version: 2.0.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: ... a chart that takes the whole reference gets it as it is" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$refdir" '^smoke ghcr.io/stakater/ubi/app@sha256:abc deploy='
 expect_fail "chart-deploy: a chart whose pods never become Ready fails (helm --wait skips OnDelete StatefulSets)" "not Ready" ct_deploy_not_ready "$dir" app
 expect_fail "chart-deploy: a pod of the chart on upstream's own image fails" "runs upstream's image \\(example.com/example:1.2.3\\)" ct_deploy_upstream "$dir" app
 dir=$(ct_image oci-moved "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: sha256:$(printf '0%.0s' $(seq 64))\n    image:\n      repository: image.repository\n")
@@ -5680,7 +5707,8 @@ expect_pass "scan-image: an image's VEX file is given to the compiled-in sources
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red
 # Hat lookups. Three images: one public with a deviation, one not declared
-# public, one public with a real component ID.
+# public (private: listed, with no address that pulls without credentials;
+# ADR-002 rev 24), one public with a real component ID.
 SD="$TMP/site-data"
 mkdir -p "$SD/images/pub/patches" "$SD/images/priv" "$SD/images/listed" "$SD/stacks/pair" "$SD/out"
 sd_image() { # <name> <extra yaml appended>
@@ -5700,7 +5728,7 @@ printf '[{"name":"external-db","address":"registry.example/db","status":"Not ass
 site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$1"; }
 sdq() { jq -e "$1" "$SD/out/catalog.json" >/dev/null; } # sdq <jq filter that must be true>
 expect_pass "site-data: writes catalog.json" site_data "$SD/out"
-expect_pass "site-data: lists every image declared public" sdq '[.images[].name] | sort == ["listed","pub"]'
+expect_pass "site-data: lists every image, public or private (ADR-002 rev 24)" sdq '[.images[].name] | sort == ["listed","priv","pub"]'
 # Several images at once (SA-10397): the result is the same, in the same order,
 # as one at a time, but for the times it was generated.
 site_workers() { # <workers> <out>
@@ -5709,7 +5737,17 @@ site_workers() { # <workers> <out>
 site_same() { site_workers 1 "$SD/out-w1" && site_workers 5 "$SD/out-w5" && [ -s "$SD/out-w1.all" ] && cmp "$SD/out-w1.all" "$SD/out-w5.all"; }
 expect_pass "site-data: several images at a time give what one at a time gives" site_same
 expect_fail "site-data: a number of workers that is not one fails" "SITE_WORKERS" env SITE_WORKERS=0 SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-w0"
-expect_pass "site-data: an image not declared public is absent" sdq '[.images[].name] | index("priv") == null'
+expect_pass "site-data: a private image is listed, with visibility private and no anonymous pull address" \
+  sdq '.images[] | select(.name=="priv") | .visibility == "private" and .repository == null'
+expect_pass "site-data: a public image carries visibility public" \
+  sdq '[.images[] | select(.name!="priv") | .visibility] == ["public","public"]'
+# No ghcr.io/stakater/ubi reference for a private image anywhere the page reads.
+sd_no_private_ref() {
+  [ -f "$SD/out/details/priv.json" ] &&
+    ! jq -c '.images[] | select(.name=="priv")' "$SD/out/catalog.json" | grep -q 'ghcr\.io/stakater/ubi' &&
+    ! grep -q 'ghcr\.io/stakater/ubi' "$SD/out/details/priv.json"
+}
+expect_pass "site-data: the page data carries no ghcr.io/stakater/ubi pull reference for a private image" sd_no_private_ref
 expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
 expect_pass "site-data: deviations are carried over; the products that use an image are not (owner, 2026-12-18)" \
@@ -5726,14 +5764,14 @@ expect_pass "site-data: a placeholder component ID means not submitted to Red Ha
 expect_pass "site-data: a real component ID with no answer from Red Hat is unknown, never certified" \
   sdq '.images[] | select(.name=="listed") | .redhat.status == "unknown"'
 expect_pass "site-data: offline, no release is listed and none is marked verified" \
-  sdq '[.images[] | .releases | length] == [0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
+  sdq '[.images[] | .releases | length] == [0,0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
 expect_pass "site-data: the stacks an image is in are named" sdq '.images[] | select(.name=="pub") | .stacks == ["pair"]'
 expect_pass "site-data: images used from elsewhere are carried over" sdq '.external[0].name == "external-db"'
 expect_pass "site-data: it says when and from what it was generated" sdq '(.generated | test("^20[0-9]{2}-")) and (.offline == true)'
 # Details per image (container configuration, SBOM, scan, signature). Offline
 # none of it can be read, and the site must say so, not show an empty result.
 expect_pass "site-data: every listed image has a details file" \
-  bash -c "[ -f '$SD/out/details/pub.json' ] && [ -f '$SD/out/details/listed.json' ] && [ ! -e '$SD/out/details/priv.json' ]"
+  bash -c "[ -f '$SD/out/details/pub.json' ] && [ -f '$SD/out/details/listed.json' ] && [ -f '$SD/out/details/priv.json' ]"
 sdd() { jq -e "$1" "$SD/out/details/pub.json" >/dev/null; }
 expect_pass "site-data: offline, the scan is unknown and carries no counts, not zero findings" \
   sdd '.scan.status == "unknown" and (.scan | has("total") | not) and (.scan.findings == null)'
@@ -5742,13 +5780,16 @@ expect_pass "site-data: offline, the SBOM is unknown, not an empty package list"
 expect_pass "site-data: offline, the signature is unknown, never verified" sdd '.signature == "unknown"'
 expect_pass "site-data: offline, the container configuration is absent" sdd '.container == null'
 expect_pass "site-data: the catalogue carries the scan summary of each image, unknown offline" \
-  sdq '[.images[].scan.status] == ["unknown","unknown"] and ([.images[].scan | has("total")] | any | not)'
+  sdq '[.images[].scan.status] == ["unknown","unknown","unknown"] and ([.images[].scan | has("total")] | any | not)'
 # Images used from elsewhere (Red Hat's) are scanned too, when online. Offline
 # their scan is unknown, never clean.
 expect_pass "site-data: offline, an image used from elsewhere has an unknown scan with no counts" \
   sdq '.external[0].scan.status == "unknown" and (.external[0].scan | has("total") | not)'
 expect_pass "site-data: an image used from elsewhere keeps its hand-written fields" \
   sdq '.external[0].address == "registry.example/db" and .external[0].note == "n"'
+mkdir -p "$SD/empty/images" "$SD/empty/out"
+expect_fail "site-data: no image at all fails; an empty site is never published" "no image" \
+  env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/empty/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/empty/out"
 mkdir -p "$SD/broken/images/bad" "$SD/broken/out" && printf 'kind: container\nname: [unclosed\n' >"$SD/broken/images/bad/image.yaml"
 expect_fail "site-data: a manifest that cannot be read fails, the image is not skipped" "bad" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/broken/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/broken/out"
@@ -5779,8 +5820,18 @@ printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: pod is Ready
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"x@sha256:aa"}' $((now - 200 * 86400)) >"$HIST/old/started.json"
 printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 200 * 86400)) >"$HIST/old/finished.json"
 mkdir -p "$SD/out-h"
+# A run of the private image names it by its address; the site keeps only the digest.
+mkdir -p "$SD/history/runs/priv/a"
+printf '{"timestamp":%s,"image":"priv","trigger":"retest","ref":"ghcr.io/stakater/ubi/priv@sha256:aa","tag":"v1.2.3-1"}' $((now - 600)) >"$SD/history/runs/priv/a/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind","kubernetes-version":"v1.36.4"}}' $((now - 500)) >"$SD/history/runs/priv/a/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"}]' >"$SD/history/runs/priv/a/cases.json"
 expect_pass "site-data: with a history, it writes catalog.json" \
   env SITE_HISTORY_DIR="$SD/history" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-h"
+sd_private_history() {
+  jq -e '.history[0].ref == "sha256:aa"' "$SD/out-h/details/priv.json" >/dev/null &&
+    ! grep -q 'ghcr\.io/stakater/ubi/priv' "$SD/out-h/details/priv.json" "$SD/out-h/catalog.json"
+}
+expect_pass "site-data: a private image's test history keeps the digest, not its address" sd_private_history
 sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
@@ -5819,7 +5870,7 @@ expect_pass "site-data: an image never passed on OpenShift has no OpenShift clai
 expect_pass "site-data: an image with no recorded run says none, not passed" \
   sdh '.images[] | select(.name=="listed") | .tests.status == "none" and (.tests | has("last") | not)'
 expect_pass "site-data: without a history (offline), the tests are unknown" \
-  sdq '[.images[].tests.status] == ["unknown","unknown"]'
+  sdq '[.images[].tests.status] == ["unknown","unknown","unknown"]'
 # Large values (a full scan, the whole test history, an external image's scan)
 # must reach jq through files: on the command line they hit ARG_MAX ("Argument
 # list too long"), which broke the site on 2026-12-05 once Vector's scan grew.
@@ -6031,6 +6082,27 @@ expect_pass "site: 'Scan it yourself' gives both of the gate's commands" \
   bash -c "grep -q 'trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 2 ' site/app.js && grep -q ' --only-fixed --fail-on high' site/app.js && grep -q '\"grype registry:\"' site/app.js"
 expect_pass "site: the pages say how the two scanners' results are put together" \
   bash -c "grep -q 'if either scanner says a fix exists' site/app.js && grep -q 'the higher of the two severities' site/app.js"
+# A private image (ADR-002 rev 24) is listed with its evidence but no address
+# that pulls without credentials: a reference built from the registry address
+# may only be on a line that asks isPrivate(), and anything not declared public
+# counts as private. Search covers the name, the summary and the tags.
+site_private_no_pull() {
+  local f=${1:-site/app.js}
+  grep -q 'const isPrivate = (image) => image.visibility !== "public"' "$f" || {
+    echo "no isPrivate() in $f"
+    return 1
+  }
+  grep -q 'Available to customers through Stakater' "$f" || {
+    echo "no private notice in $f"
+    return 1
+  }
+  ! grep -nE 'image\.repository \+ "@"' "$f" | grep -v 'isPrivate('
+}
+expect_pass "site: a private image shows the customer notice, never a pull reference" site_private_no_pull
+printf 'const isPrivate = (image) => image.visibility !== "public";\n"Available to customers through Stakater"\nconst ref = image.repository + "@" + rel.digest;\n' >"$SX/private-pull.js"
+expect_fail "site: a pull reference that does not ask isPrivate() is caught" "repository" site_private_no_pull "$SX/private-pull.js"
+expect_pass "site: search covers the name, the summary and the tags" \
+  bash -c "grep -qE 'i\.name\.toLowerCase\(\)\.includes\(q\).*i\.summary.*i\.tags' site/app.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
@@ -7053,12 +7125,12 @@ expect_pass "daily-report: no webhook: says so, sends nothing, exits 0" dr_no_ho
 # site-data.sh daily.json: the daily page's data (story N.2), from fixture
 # records in a history checkout. Self-contained: its own images and history.
 DS="$TMP/site-daily"
-mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/hidden" "$DS/stacks" "$DS/out"
-for i in one two hidden; do
+mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/zed" "$DS/stacks" "$DS/out"
+for i in one two zed; do
   awk -v n="$i" '/^name:/ { print "name: " n; next } { print } /^test:$/ && n == "one" { print "  openshiftWaiver:"; print "    reason: needs cluster-admin" }' \
     "$FIX/image-good/image.yaml" >"$DS/images/$i/image.yaml"
   cp "$FIX/image-good/Containerfile" "$DS/images/$i/Containerfile"
-  [ "$i" = hidden ] || printf 'staging:\n  visibility: public\n' >>"$DS/images/$i/image.yaml"
+  [ "$i" = zed ] || printf 'staging:\n  visibility: public\n' >>"$DS/images/$i/image.yaml"
 done
 echo '[]' >"$DS/external.json"
 ds_now=$(date +%s)
@@ -7082,13 +7154,12 @@ ds_rec two a-1-openshift "$ds_today" retest true "$COUNTED"
 ds_rec two b-1 "$ds_yesterday" retest true "$COUNTED"
 ds_rec two c-1 0 publish true '[]'
 ds_rec two old-1 $((40 * 86400)) retest false '[]'
-ds_rec hidden a-1 "$ds_today" retest false '[]'
 ds_data() { SITE_HISTORY_DIR="$DS/history" SITE_OFFLINE=1 SITE_IMAGES_DIR="$DS/images" SITE_STACKS_DIR="$DS/stacks" SITE_EXTERNAL="$DS/external.json" scripts/site-data.sh "$DS/out"; }
 dsq() { jq -e "$1" "$DS/out/daily.json" >/dev/null; }
 expect_pass "site-data daily: writes daily.json" ds_data
 expect_pass "site-data daily: 30 days, newest first, from today (UTC)" \
   dsq '(.days | length) == 30 and .days[0].date == (now | todate[:10]) and .days[0].date > .days[1].date'
-expect_pass "site-data daily: only public images" dsq '.images == ["one","two"]'
+expect_pass "site-data daily: every image, private ones too (ADR-002 rev 24)" dsq '.images == ["one","two","zed"]'
 expect_pass "site-data daily: a failed re-test is failed, with its stage and issue" \
   dsq '.days[0].cells[1].kind | .result == "failed" and .stage == "functional" and (.issue | test("Published%20two%20fails%20its%20tests"))'
 expect_pass "site-data daily: a passed re-test is passed, with its run" \
@@ -7099,12 +7170,12 @@ expect_pass "site-data daily: no record on a day is not run, never passed" dsq '
 expect_pass "site-data daily: yesterday's run is on yesterday" dsq '.days[1].cells[1].kind.result == "passed"'
 expect_pass "site-data daily: a publish run is not a daily re-test" dsq '.days[0].cells[1].kind.result == "failed"'
 expect_pass "site-data daily: counts per day and platform" \
-  dsq '.days[0].counts == {kind: {passed: 1, failed: 1, notRun: 0}, openshift: {passed: 1, failed: 0, notRun: 1}}'
+  dsq '.days[0].counts == {kind: {passed: 1, failed: 1, notRun: 1}, openshift: {passed: 1, failed: 0, notRun: 2}}'
 expect_pass "site-data daily: the failures of the day" \
   dsq '.days[0].failures == [{image: "two", platform: "kind", stage: "functional", url: .days[0].cells[1].kind.url, issue: .days[0].cells[1].kind.issue}]'
 expect_pass "site-data daily: the versions of the day" dsq '.days[0].versions == ["OpenShift 4.21.32 (Kubernetes v1.34.9)","kind v0.31.0 (Kubernetes v1.36.4)"]'
-ds_private() { ! grep -Eq 'cluster-scoped objects|1240|RHCOS|node-os|hidden' "$DS/out/daily.json"; }
-expect_pass "site-data daily: no check text, cluster object counts, node details or private images" ds_private
+ds_private() { ! grep -Eq 'cluster-scoped objects|1240|RHCOS|node-os' "$DS/out/daily.json"; }
+expect_pass "site-data daily: no check text, cluster object counts or node details" ds_private
 ds_none() {
   SITE_OFFLINE=1 SITE_IMAGES_DIR="$DS/images" SITE_STACKS_DIR="$DS/stacks" SITE_EXTERNAL="$DS/external.json" scripts/site-data.sh "$DS/out-none" 2>/dev/null &&
     jq -e '.status == "unknown" and .days == []' "$DS/out-none/daily.json" >/dev/null

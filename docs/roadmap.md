@@ -421,8 +421,10 @@ built, so that a person only has to review it.*
 Stakater's products use, with a detailed page for each, so that I can find the
 release to use, see what it was put through, and check it myself.*
 - **Done:** a static site on GitHub Pages, generated from this repository, the
-  registry, GitHub's attestations and Red Hat's catalogue; it lists exactly the
-  images declared public, by GHCR digest; it says "certified" only where Red
+  registry, GitHub's attestations and Red Hat's catalogue; it lists every
+  image, public or private (ADR-002 rev 24, owner 2026-12-21, Jira SA-10504:
+  a private one with its evidence and no pull address; until then exactly the
+  images declared public), a public one by GHCR digest; it says "certified" only where Red
   Hat lists the image; it is rebuilt after every publish and every day.
 - **Extension (approved by the owner 2026-12-13, Jira SA-10290):** each
   release tag links to what changed in it against the previous release:

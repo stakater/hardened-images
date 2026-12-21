@@ -98,7 +98,11 @@ proven by the existing tests. For each declared chart:
    route to the internet, with `values` and the image overrides set to the
    image under test. Every pod the chart makes gets the no-internet label and
    init container (`helm template` → patch → apply, as the cert-manager
-   deploy does).
+   deploy does). A chart that takes the image as repository and tag renders
+   `<name>:<tag>@<digest>`, so a digest-only reference (the published image
+   on OpenShift) is tested as `<name>:latest@<digest>`: the digest decides what
+   is pulled, and the smoke test looks for, and swaps, the string the pods run
+   (`chart_tagged_ref`, `scripts/lib.sh`; issue #542, 2026-12-20).
 3. Wait until Ready, and require that every pod of the chart that should run
    the image under test does (no fallback to upstream's image).
 4. Run `helm test` if `helmTest: true`.
