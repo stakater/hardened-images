@@ -1926,6 +1926,12 @@ ct_has() { # <uid> <yq expression that must print true>
 expect_pass "chart-postrender: a pod template gets the no-internet label" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.metadata.labels."stakater.com/no-internet"] | .[0] == "true"'
 expect_pass "chart-postrender: and the no-internet init container, first" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.initContainers[0].name] | .[0] == "wait-for-no-internet"'
 expect_pass "chart-postrender: and the arbitrary UID in group 0 on kind" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext | ((.runAsUser == 1000680000) and (.runAsGroup == 0))] | .[0]'
+# fsGroup as well, and for the same reason OpenShift assigns one: a secret
+# volume is owned by root and charts mount it 0400, so without fsGroup the
+# kubelet never adds group read and a non-root pod cannot read its own
+# credentials. It starts, fails, and the install times out saying nothing.
+expect_pass "chart-postrender: and the fsGroup on kind, so a 0400 secret volume is readable" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup == 1000680000] | .[0]'
+expect_pass "chart-postrender: on OpenShift (no UID given) no fsGroup is set either" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup == null] | .[0]'
 expect_pass "chart-postrender: on OpenShift (no UID given) the cluster's UID is left to it" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.runAsUser == null] | .[0]'
 expect_pass "chart-postrender: a Service is left alone" ct_has 1000680000 '[select(.kind == "Service") | .metadata.labels == null] | .[0]'
 

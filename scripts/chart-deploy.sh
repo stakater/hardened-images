@@ -173,6 +173,34 @@ image_args() {
   [ -z "$tagpath" ] || printf -- '--set-string\n%s=%s\n' "$tagpath" "$tag"
 }
 
+# diagnose: why the release's pods are not up. helm --wait says only "context
+# deadline exceeded", which names the symptom and never the cause; four runs of
+# about 75 minutes each were spent on causes this would have printed at once
+# (charts/valkey, 2026-12-21). Everything here is best-effort: a diagnostic that
+# fails must not replace the failure it is explaining.
+diagnose() {
+  echo "--- why the chart's pods are not up ---" >&2
+  kubectl -n "$NS" get pods -o wide 2>&1 | head -20 >&2 || true
+  # Per container: what it is waiting for, or why it stopped.
+  kubectl -n "$NS" get pods -o json 2>/dev/null |
+    jq -r '.items[] | .metadata.name as $p
+      | ((.status.initContainerStatuses // []) + (.status.containerStatuses // []))[]
+      | "\($p)/\(.name): ready=\(.ready) restarts=\(.restartCount) state=\(.state | keys[0]) \(.state[] | (.reason // "") + " " + (.message // ""))"' >&2 || true
+  # Events explain a pod that has no containers at all: refused by admission,
+  # unschedulable, a missing secret or volume.
+  kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>/dev/null | tail -20 >&2 || true
+  # And what the containers that are not ready actually said.
+  local p c
+  while read -r p c; do
+    [ -n "$p" ] || continue
+    echo "--- logs: $p/$c ---" >&2
+    kubectl -n "$NS" logs "$p" -c "$c" --tail=30 2>&1 | head -30 >&2 || true
+  done < <(kubectl -n "$NS" get pods -o json 2>/dev/null |
+    jq -r '.items[] | .metadata.name as $p
+      | ((.status.initContainerStatuses // []) + (.status.containerStatuses // []))[]
+      | select(.ready != true) | "\($p) \(.name)"' 2>/dev/null | head -6)
+}
+
 values=()
 v=$(field values)
 [ -z "$v" ] || values=(--values "$DIR/$v")
@@ -210,14 +238,17 @@ args=()
 while IFS= read -r a; do args+=("$a"); done < <(image_args "$IMAGE")
 verb=install
 [ -z "$upgrade_from" ] || verb=upgrade
-"$HELM" "$verb" "$RELEASE" "$new" --namespace "$NS" ${values[@]+"${values[@]}"} "${args[@]}" "${render[@]}" "${wait_[@]}" >"$work/install.log" 2>&1 ||
+if ! "$HELM" "$verb" "$RELEASE" "$new" --namespace "$NS" ${values[@]+"${values[@]}"} "${args[@]}" "${render[@]}" "${wait_[@]}" >"$work/install.log" 2>&1; then
+  diagnose
   die "$CHART_NAME: helm $verb of chart $(field version) failed: $(tail -n 5 "$work/install.log")"
+fi
 echo "ok   - chart $CHART_NAME $(field version) ${verb}ed with the image under test, under restricted pod security with no route to the internet"
 
 # Every pod of the release Ready. helm --wait does not wait for a StatefulSet
 # whose update strategy is OnDelete (openbao-helm's): a server that never
 # starts would only show in the helm test.
 if ! kubectl -n "$NS" wait pod -l "app.kubernetes.io/instance=$RELEASE" --for=condition=Ready --timeout="$((TIMEOUT * 3))s" >"$work/wait.log" 2>&1; then
+  diagnose
   die "$CHART_NAME: the chart's pods are not Ready: $(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" --no-headers 2>&1 | head -n 5)"
 fi
 echo "ok   - every pod of the chart is Ready"
