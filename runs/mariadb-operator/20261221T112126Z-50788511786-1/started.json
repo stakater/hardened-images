@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797852086,
+  "image": "mariadb-operator",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/mariadb-operator@sha256:e7540f8e08d6499b53287216d1c01625458dbc518b66596260bd1eedc3321aa3",
+  "tag": "26.10.2-1",
+  "commit": "d2870adadcad047fabf7b373976acda26e2b0377",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50788511786"
+}
