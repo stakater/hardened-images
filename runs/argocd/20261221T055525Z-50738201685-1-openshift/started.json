@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797832525,
+  "image": "argocd",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/argocd@sha256:650b03adfd3c33f8d86dbc48cf67a7f2bd0740962f8983e4d00dc4f3573019c5",
+  "tag": "v3.6.7-2",
+  "commit": "d801eb00fc309ca0fb0385cb8d8f27b3bda66474",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50738201685"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797845491,
+  "image": "valkey",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/valkey@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc",
+  "tag": "9.2.2-2",
+  "commit": "d801eb00fc309ca0fb0385cb8d8f27b3bda66474",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50738201685"
+}

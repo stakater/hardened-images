@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797832675,
+  "image": "external-secrets",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/external-secrets@sha256:860879503ee2dec7e65479b9e52dd46a86799958941c0d32020f97dd3c52d683",
+  "tag": "v2.15.0-6",
+  "commit": "d801eb00fc309ca0fb0385cb8d8f27b3bda66474",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50738201685"
+}

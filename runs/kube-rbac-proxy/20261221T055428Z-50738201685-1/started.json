@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797832468,
+  "image": "kube-rbac-proxy",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kube-rbac-proxy@sha256:63d7a334c595ea68b8f78cadc74f4195581fb580b31e46ad30c4d5a2d41c5853",
+  "tag": "v0.23.1-8",
+  "commit": "d801eb00fc309ca0fb0385cb8d8f27b3bda66474",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50738201685"
+}
