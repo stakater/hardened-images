@@ -4119,6 +4119,44 @@ cleanups_only_own() {
   return $bad
 }
 expect_pass "rule 1: no image's cleanup deletes a cluster-scoped object this run did not create" cleanups_only_own
+# external-secrets' cleanup does not stop at one delete: a CRD of the run's
+# that is still there (2026-12-21 on OpenShift, issue #591: one of the
+# chart's 25 CRDs stayed, and failed the run) is deleted again until it is
+# gone, and one still there at the time limit is named. The stub lists the
+# run's CRD STAY more times after its first delete, then no more.
+ES_STUB="$TMP/es-cleanup"
+mkdir -p "$ES_STUB/bin"
+cat >"$ES_STUB/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$KLOG"
+case "$*" in
+  *' -l stakater.com/smoke-run='*' -o name'*)
+    n=$(grep -c '^delete customresourcedefinition' "$KLOG" || true)
+    [ "$n" -gt "${STAY:-0}" ] || echo customresourcedefinition.apiextensions.k8s.io/stssessiontokens.generators.external-secrets.io
+    ;;
+esac
+exit 0
+STUB
+chmod +x "$ES_STUB/bin/kubectl"
+# es_cleanup <log> [VAR=value...]
+es_cleanup() {
+  local log=$1
+  shift
+  : >"$log"
+  env PATH="$ES_STUB/bin:$PATH" KLOG="$log" TEST_NAMESPACE=smoke-es-1 TEST_RUN_ID=smoke-es-1 "$@" \
+    images/external-secrets/smoke/cleanup.sh
+}
+es_redeleted() {
+  es_cleanup "$ES_STUB/redelete.log" STAY=2 CLEANUP_TIMEOUT=30 CLEANUP_INTERVAL=0 || return 1
+  [ "$(grep -c '^delete customresourcedefinition.apiextensions.k8s.io/stssessiontokens.generators.external-secrets.io' "$ES_STUB/redelete.log")" -ge 3 ]
+}
+expect_pass "external-secrets cleanup: a CRD of the run still there after its delete is deleted again until it is gone" es_redeleted
+es_named() {
+  local err
+  err=$(es_cleanup "$ES_STUB/stuck.log" STAY=99 CLEANUP_TIMEOUT=0 2>&1 >/dev/null) || return 1
+  grep -q 'still there after 0s: customresourcedefinition.apiextensions.k8s.io/stssessiontokens.generators.external-secrets.io' <<<"$err"
+}
+expect_pass "external-secrets cleanup: ... and one still there at the time limit is named" es_named
 # Rule 2: never install a CRD the cluster already has. An image whose test
 # installs CRDs says which API groups in smoke/crd-groups.txt; a CRD of one of
 # them (or a subgroup) already on the cluster, and not from an earlier run of
