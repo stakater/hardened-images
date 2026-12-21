@@ -224,8 +224,8 @@ PY
   # The provider polls a DisposableRequest every 30 seconds. Past one poll,
   # the server must still hold that one notification.
   sleep 35
-  run server_view notifications
-  assert_success
+  notifications=$(server_view notifications) || fail "could not read the server's notifications"
+  run jq -c . <<<"$notifications"
   assert_output '[{"message":"sent once by provider-http"}]'
 }
 
