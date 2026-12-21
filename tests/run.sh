@@ -6417,6 +6417,26 @@ expect_pass "functional-lib: unserved names every resource when the group/versio
 expect_fail "functional-lib: unserved fails when discovery cannot be read, rather than calling everything unserved" "" \
   unserved_is down "" gateways
 
+# bounded stops a command that hangs, so one silent kubectl exec cannot eat a
+# test's whole wait (plugin-barman-cloud on OpenShift, run 50587894848: one
+# exec sat ten minutes and returned nothing). Inside $(...) as the tests use
+# it: nothing left behind may hold the output open.
+bounded_stops_a_hang() {
+  local start out rc=0
+  start=$(date +%s)
+  out=$(bash -c '. scripts/functional-lib.sh && bounded 1 sleep 30' 2>&1) || rc=$?
+  [ "$rc" -eq 143 ] || { echo "status $rc, want 143"; return 1; }
+  [ $(($(date +%s) - start)) -lt 10 ] || { echo "took $(($(date +%s) - start))s for a 1s bound"; return 1; }
+  grep -q 'bounded: stopped after 1s: sleep 30' <<<"$out" || { echo "no message: $out"; return 1; }
+}
+expect_pass "functional-lib: bounded stops a command still running after its time, says so, and exits 143" bounded_stops_a_hang
+bounded_passes_through() {
+  local out rc=0
+  out=$(bash -c '. scripts/functional-lib.sh && bounded 30 sh -c "echo out; exit 3"') || rc=$?
+  [ "$out/$rc" = "out/3" ] || { echo "got '$out', status $rc; want 'out', status 3"; return 1; }
+}
+expect_pass "functional-lib: bounded passes a quick command's output and status through" bounded_passes_through
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into
