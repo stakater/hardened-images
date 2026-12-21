@@ -50,7 +50,7 @@ changed.*
   nothing; the chart test's scripts list the images that declare `charts:`;
   `charts/<name>/` lists the images that name it.
 
-**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: to write, from docs/planning/TEMPLATE.md)*
+**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: [dx4-pr-retests-published](planning/dx4-pr-retests-published.md))*
 *As the factory team, I want a pull request that changes only how images are
 tested to run that test against the images we already published, so that a
 change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
