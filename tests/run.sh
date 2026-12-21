@@ -4735,6 +4735,41 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# Stopped from outside (run_with_limit: SIGTERM to the whole process group),
+# the smoke test cleans the cluster up with the pinned kubectl this wrapper
+# put in its temporary directory. The wrapper used to remove that directory
+# at once, so the cleanup found no kubectl, did nothing and said so into a
+# file it then deleted: cloudnative-pg's CRDs stayed on the shared cluster
+# (run 50738201685) and refused the next run (rule 2). No race against a
+# clock: the stub marks when it runs, and only then is the group stopped.
+cat >"$SO/smoke-test-hang" <<'STUB'
+#!/usr/bin/env bash
+trap 'sleep 1; echo "cleanup: $(kubectl 2>&1)" >>"$SO_LOG"' EXIT
+trap 'exit 143' TERM
+: >"$SO_LOG.started"
+sleep 60 &
+wait $!
+STUB
+chmod +x "$SO/smoke-test-hang"
+smoke_openshift_stopped() {
+  local log="$SO/stopped.log" pid i=0
+  : >"$log" && rm -f "$log.started"
+  set -m
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test-hang" CHART_TEST="$SO/chart-test" \
+    PLATFORM_INFO="$SO/platform-info" scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$log.started" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$log.started" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "the smoke test never started"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -qx 'cleanup: stub kubectl' "$log" || { echo "the cleanup had no kubectl: $(cat "$log")"; return 1; }
+  ! grep -q '^chart-test' "$log" || { echo "a stopped run went on to the chart test"; return 1; }
+}
+expect_pass "smoke-openshift: stopped from outside, the smoke test still cleans up with the pinned kubectl, and nothing runs after it" smoke_openshift_stopped
 expect_fail "smoke-openshift: a cluster that is not OpenShift is not level 2" "not OpenShift" \
   so_run "$SO/not-openshift.log" SMOKE_PLATFORM_OUT="$SO/p2.json" STUB_PLATFORM=kubernetes
 smoke_openshift_failed_still_records() {
@@ -5490,6 +5525,39 @@ smoke_stopped() {
   grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
 }
 expect_pass "smoke: stopped by a time limit, it prints the namespace's pods, events and logs" smoke_stopped "$d"
+# Stopped during the functional test's second run, or the do-nothing control,
+# whose output goes to a file: the stop says how far that run got, then the
+# dump. Before, the dump went into that run's file, which the cleanup then
+# deleted, and a stopped run said nothing at all (cloudnative-pg on
+# OpenShift, run 50738201685, issue #590). The fixture's test passes its first
+# run, then (STOP_AT: its second run, or the stand-in's) says which case it
+# reached, marks it and hangs.
+# shellcheck disable=SC2016 # for the generated test script
+STOP_TEST='n=$(cat "'"$FT"'/stop-runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"'"$FT"'/stop-runs"
+[ "$n" -lt "$STOP_AT" ] || { echo "ok   - reached case one of run $n"; : >"'"$FT"'/stop-reached"; sleep 300; }
+[ "$TEST_IMAGE" = registry.example/img@sha256:abc ]'
+smoke_stopped_in_run() { # <image dir> <run to stop in: 2 the second run, 3 the stand-in's>
+  local mark="$FT/stop-reached" log="$FT/stopped-run.log" pid i=0
+  rm -f "$mark" "$FT/stop-runs"
+  set -m
+  STOP_AT=$2 PATH="$FT/bin:$PATH" scripts/smoke-test.sh registry.example/img@sha256:abc "$1" >"$log" 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$mark" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$mark" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "never reached run $2: $(cat "$log")"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -q "reached case one of run $2" "$log" || { echo "not how far the stopped run got: $(cat "$log")"; return 1; }
+  grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
+}
+d=$(ft_image stop-in-run "$STOP_TEST")
+expect_pass "smoke: stopped during the functional test's second run, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 2
+expect_pass "smoke: stopped during the do-nothing control, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 3
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
 expect_fail "functional: a failing functional test fails the smoke test" "functional test failed" smoke "$d"
 expect_pass "functional: and the test's own explanation is shown" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the workload was not rolled'"

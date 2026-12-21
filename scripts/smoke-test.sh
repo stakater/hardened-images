@@ -525,8 +525,24 @@ cleanup() {
 }
 trap cleanup EXIT
 # Stopped from outside (a time limit, scripts/lib.sh run_with_limit; story
-# P.2f): say where it stood, then the EXIT trap cleans up as usual.
-trap 'dump; exit 143' TERM
+# P.2f): say where it stood, then the EXIT trap cleans up as usual. A run whose
+# output goes to a file (the functional test's second run, the do-nothing
+# controls) runs in a subshell, so that the file is that process's and not
+# this shell's: a trap runs in the function it interrupts, with that
+# function's redirections, and a stop during the second run once sent its
+# dump into the second run's file, which the cleanup then deleted. It said
+# nothing at all (cloudnative-pg on OpenShift, run 50738201685, issue #590).
+# The stop shows how far that run got, then the dump.
+run_log="" run_what=""
+stopped() {
+  if [ -n "$run_log" ] && [ -s "$run_log" ]; then
+    echo "--- stopped during $run_what; its output so far:" >&2
+    sed 's/^/       /' "$run_log" >&2
+  fi
+  dump
+  exit 143
+}
+trap stopped TERM
 
 # What the namespace holds: pods, events, logs. For a failure, and a stop.
 dump() {
@@ -762,10 +778,12 @@ if [ -d "$DIR/functional" ]; then
   # leftover ("already exists"). Kubernetes e2e tests must be re-runnable for
   # the same reason. Its output is kept out of the evidence: the cases were
   # counted once.
-  if ! TEST_POD="$test_pod" test_env "$ftest" >"$EXTRAS/rerun.log" 2>&1; then
-    sed 's/^/       /' "$EXTRAS/rerun.log" >&2
+  run_log="$STATE/rerun.log" run_what="the functional test's second run"
+  if ! (TEST_POD="$test_pod" test_env "$ftest") >"$run_log" 2>&1; then
+    sed 's/^/       /' "$run_log" >&2
     fail "functional test does not pass a second time on the same image: it depends on a clean namespace, so the mutation check below could not tell a do-nothing image from its own leftovers"
   fi
+  run_log=""
   echo "ok   - the functional test passes a second time on the same image (it does not depend on a clean namespace)"
 fi
 
@@ -866,9 +884,11 @@ if [ -d "$DIR/functional" ]; then
       while IFS= read -r p; do kubectl -n "$NS" delete pod "$p" --wait=false >/dev/null 2>&1 || true; done
     wait_until_replaced
   fi
-  if TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest" >/dev/null 2>&1; then
+  run_log="$STATE/mutation.log" run_what="the functional test with the image replaced by one that does nothing"
+  if (TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest") >"$run_log" 2>&1; then
     fail "mutation: the functional test passes even when the image does nothing (replaced by $MUTANT): it does not test the image"
   fi
+  run_log=""
   echo "ok   - control: with the image replaced by one that does nothing, the functional test fails"
   MUTANT=""
 fi
@@ -892,9 +912,11 @@ if [ -f "$DIR/functional/upgrade.bats" ]; then
       fail "upgrade test failed: this build does not take over from the previous release ($SMOKE_PREVIOUS_IMAGE) with its data"
     fi
     MUTANT=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
-    if TEST_PREVIOUS_IMAGE="$SMOKE_PREVIOUS_IMAGE" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$BATS_RUN" "$DIR/functional/upgrade.bats" >/dev/null 2>&1; then
+    run_log="$STATE/upgrade-mutation.log" run_what="the upgrade test to an image that does nothing"
+    if (TEST_PREVIOUS_IMAGE="$SMOKE_PREVIOUS_IMAGE" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$BATS_RUN" "$DIR/functional/upgrade.bats") >"$run_log" 2>&1; then
       fail "upgrade mutation: the upgrade test passes even when the new image does nothing (upgrading to $MUTANT): it does not test the upgrade"
     fi
+    run_log=""
     echo "ok   - control: upgrading to an image that does nothing fails the upgrade test"
     MUTANT=""
   fi
