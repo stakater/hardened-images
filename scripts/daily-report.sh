@@ -82,8 +82,9 @@ if [ -z "$unreadable" ]; then
           --slurpfile s "${rec}started.json" --slurpfile f "${rec}finished.json" --slurpfile c "$cases" "$STAGE_JQ"'
           ($f[0] | if type == "object" then . else error("no finished.json") end) as $fin
           | { image: $image, platform: $platform,
-              status: (if $fin.passed == true then "passed" else "failed" end),
-              stage: (if $fin.passed == true then null else ($c[0] | stage) end),
+              status: (if $fin.passed == true then "passed" elif $fin.result == "ERROR" then "not tested" else "failed" end),
+              stage: (if $fin.passed == true or $fin.result == "ERROR" then null else ($c[0] | stage) end),
+              why: (if $fin.result == "ERROR" then (($fin.metadata // {})["infra-cause"] // "an outside outage") else null end),
               version: (($fin.metadata // {}) | platform_text),
               log: ([$jobs[0][] | select(.name == $job) | .html_url // empty][0] // $s[0].url // null) }' \
           >>"$work/rows.jsonl" 2>/dev/null || {
@@ -117,9 +118,10 @@ payload=$(jq -cn --slurpfile r "$work/rows.jsonl" --arg date "$DATE" --argjson n
   $r as $rows
   | ($rows | count("failed")) as $failed
   | ($rows | count("no result")) as $none
-  | ($unreadable != "" or $failed > 0 or $none > 0) as $red
+  | ($rows | count("not tested")) as $untested
+  | ($unreadable != "" or $failed > 0 or $none > 0 or $untested > 0) as $red
   | (if $unreadable != "" then ":warning: *Daily test report \($date): results could not be read* (\($unreadable)), \($n) images"
-     elif $red then ":red_circle: *Daily test report \($date): \($failed) failed\(if $none > 0 then ", \($none) without a result" else "" end), \($n) images*"
+     elif $red then ":red_circle: *Daily test report \($date): \($failed) failed\(if $untested > 0 then ", \($untested) not tested (outside outage)" else "" end)\(if $none > 0 then ", \($none) without a result" else "" end), \($n) images*"
      else ":large_green_circle: *Daily test report \($date): no failures, \($n) images*" end) as $head
   | ([ $rows[] | .version // empty ] | unique) as $versions
   | [ ((if $red and $mention != "" then $mention + " " else "" end) + $head),
@@ -128,12 +130,15 @@ payload=$(jq -cn --slurpfile r "$work/rows.jsonl" --arg date "$DATE" --argjson n
           | select(($x | length) > 0)
           | ($p | pname) + ": " + ([ "\($x | count("passed")) passed",
               (if ($x | count("failed")) > 0 then "\($x | count("failed")) failed" else empty end),
+              (if ($x | count("not tested")) > 0 then "\($x | count("not tested")) not tested" else empty end),
               (($x | count("waived")) + ($x | count("not published"))) as $nr | (if $nr > 0 then "\($nr) not run" else empty end),
               (if ($x | count("no result")) > 0 then "\($x | count("no result")) without a result" else empty end) ] | join(", ")))
         | if length > 0 then join(" · ") else empty end),
       ($rows[] | select(.status == "failed")
         | "• *\(.image)* on \(.platform | pname) failed at *\(.stage)* · <\(issue_url($server; $repo; .image; .platform))|issue>"
           + (if .log then " · <\(.log)|log>" else "" end)),
+      ($rows[] | select(.status == "not tested")
+        | "• *\(.image)* on \(.platform | pname): not tested, an outside outage: \(.why | esc)" + (if .log then " · <\(.log)|log>" else "" end)),
       ($rows[] | select(.status == "no result")
         | "• *\(.image)* on \(.platform | pname): no result (\(.why | esc))" + (if .log then " · <\(.log)|log>" else "" end)),
       ($rows | map(select(.status == "waived")) | group_by([.platform, .why])[]

@@ -118,9 +118,10 @@ list; it never merges.
 1. **ADR-002 revision:** visibility is private for every factory image; the
    `staging.visibility: public` rule, the public catalogue site's source and
    `CLAUDE.md`'s "never make a public package private" change with it.
-2. **The catalogue site** shows only public images today. The owner decides:
-   list every image there as a product catalogue (metadata only, no pull
-   address that works without credentials), or retire it.
+2. **The catalogue site**: decided by the owner on 2026-12-21, a product
+   catalogue. It lists every image, public or private, browsable and
+   searchable, with its evidence, and gives no address that pulls a private
+   image without credentials (ADR-002 rev 24, `docs/planning/s1-catalog-site.md`).
 3. **Our CI logs in** before it reads a published image: the re-test, re-scan,
    parity check, check sweep and OpenShift jobs (the workflow token can read
    the organisation's packages; ⚠️ to confirm per workflow), and the OpenShift
@@ -169,7 +170,8 @@ pull secrets on clusters; Partner Connect per component; telling customers.
 2. DS.1: Harbor, and where it runs and who runs it.
 3. DS.2: which releases go to the channel (every approved release, or what
    products pin).
-4. DS.3: the catalogue site, as a product catalogue or retired.
+4. ~~DS.3: the catalogue site, as a product catalogue or retired~~: decided
+   2026-12-21, a product catalogue of every image (ADR-002 rev 24).
 5. DS.4: every component, or only new ones.
 
 ## Out of scope

@@ -84,10 +84,10 @@ image_args() {
     printf -- '--set-string\n%s=%s\n' "$reference" "$ref"
     return
   fi
+  ref=$(chart_tagged_ref "$ref")
   name=${ref%%@*}
   [ "$name" = "$ref" ] || digest=${ref#*@}
-  case "${name##*/}" in *:*) tag=${name##*:} name=${name%:*} ;; esac
-  [ -n "$tag" ] || tag=latest
+  tag=${name##*:} name=${name%:*}
   [ -z "$digest" ] || tag="$tag@$digest"
   registry=$(jq -r '.image.registry // ""' <<<"$c")
   repository=$(jq -r '.image.repository // ""' <<<"$c")

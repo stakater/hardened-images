@@ -388,8 +388,13 @@ crd_guard() {
   local have
   crd_groups >"$STATE/groups"
   [ -s "$STATE/groups" ] || return 0
+  # Each with what the listing says of who made it (issue #429): a person
+  # decides from this, without access to the cluster.
   have=$(crds_in "$STATE/groups" <"$STATE/before" | cut -f2 |
-    jq -r 'select(.metadata.labels["stakater.com/smoke-run"] == null) | .metadata.name' | paste -sd' ' -)
+    jq -r 'select(.metadata.labels["stakater.com/smoke-run"] == null)
+      | def kv: to_entries | map("\(.key)=\(.value)") | join(", ");
+      "\(.metadata.name) (created \(.metadata.creationTimestamp // "unknown"); labels: \(.metadata.labels // {} | kv | if . == "" then "none" else . end); annotations: \(.metadata.annotations // {} | keys | join(", ") | if . == "" then "none" else . end))"' |
+    paste -sd' ' -)
   [ -z "$have" ] || fail "this cluster already has $have, which $NAME's test installs (smoke/crd-groups.txt), and no earlier run of ours made it: a test never installs a CRD the cluster already has, and deleting it would delete every object of its kind (ADR-007 rev 6, rule 2). $NAME cannot be tested on this cluster and stays waived here (test.openshiftWaiver)"
   # One of ours that the sweep could not remove: installing over a CRD that
   # is being deleted tests nothing, and the software under test writes it
