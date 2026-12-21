@@ -66,7 +66,7 @@ vcli() {
   if [ "${CHART_MODE:-0}" = 1 ]; then
     valkey_cli_auth "$NS" "$POD" "$@"
   else
-    vcli "$@"
+    valkey_cli "$NS" "$POD" "$@"
   fi
 }
 

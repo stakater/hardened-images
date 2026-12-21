@@ -21,9 +21,13 @@ RELEASE=${CHART_RELEASE:?CHART_RELEASE must be set}
 # chart's defaults define only the default user.
 secret="$RELEASE-valkey-users"
 
-# 24 bytes of urandom, base64, stripped of characters that would need quoting in
-# a valkey ACL rule. Never echoed.
-password=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
+# Never echoed. Read a FIXED number of bytes and transform them: piping
+# /dev/urandom into `head -c` makes head close the pipe, which under
+# `set -o pipefail` fails the script with "tr: write error: Broken pipe" (seen in
+# CI, 2026-12-21). base64 of 24 bytes is 32 characters; tr drops the three that
+# would need quoting in a valkey ACL rule, leaving about 30.
+password=$(head -c 24 /dev/urandom | base64 | LC_ALL=C tr -dc 'A-Za-z0-9')
+[ ${#password} -ge 20 ] || { echo "pre-install: could not generate a password" >&2; exit 1; }
 
 kubectl -n "$NS" create secret generic "$secret" \
   --from-literal=default="$password" \

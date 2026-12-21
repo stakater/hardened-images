@@ -1955,6 +1955,8 @@ dir=$(ct_image two 'charts:\n  - name: one\n    source: deploy/helm/one\n    ver
 expect_pass "chart-test: each chart runs the smoke test with the chart deploy step" ct_says "$dir" 'smoke example/ref:1 deploy=chart-deploy.sh cleanup=chart-cleanup.sh chart=one pod=ct-one-0'
 expect_pass "chart-test: ... the second chart too" ct_says "$dir" 'chart=two pod=$'
 expect_fail "chart-test: an unknown chart name is refused" "no chart named three" ct example/ref:1 "$dir" three
+dir=$(ct_image local-says 'charts:\n  - name: one\n    local: charts/one/chart\n    version: 0.1.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: a local chart says it comes from this repository, not from the upstream source" ct_says "$dir" 'chart 0.1.0 from this repository, charts/one/chart'
 
 # chart-deploy.sh: the chart is the pinned one, or nothing is installed.
 cat >"$CHT/bin/helm" <<'STUB'
