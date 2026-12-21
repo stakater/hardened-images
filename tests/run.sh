@@ -505,6 +505,44 @@ rt_os_fail() {
     GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
 }
 expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+# SA-10522: on 2026-12-20 Red Hat's signature server answered 500, the
+# OpenShift test cluster could not pull the test's own UBI init image, and
+# the daily re-test reported ~30 published images as failing. An outside
+# outage (a registry's 5xx, a signature fetch, rate limiting, a timeout) is
+# "infrastructure": tried once more, then reported as that, never as the
+# image failing.
+RTI="$TMP/retest-infra"
+mkdir -p "$RTI"
+SIG500='Warning   Failed   pod/smoke   Failed to pull image "registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:969c": unable to pull image or OCI artifact: pull image err: copying system image from manifest list: reading signatures: reading signature from https://access.redhat.com/webassets/docker/content/sigstore/ubi9/ubi-minimal@sha256=24c2/signature-17: received unexpected HTTP status: 500 Internal Server Error'
+printf 'ok   - pod admitted\nFAIL - the pod did not become Ready within 120s\n%s\n' "$SIG500" >"$RTI/sig500.log"
+printf 'FAIL - x\nFailed to pull image "docker.io/library/busybox:1": toomanyrequests: You have reached your pull rate limit\n' >"$RTI/ratelimit.log"
+printf 'FAIL - x\nFailed to pull image "ghcr.io/stakater/ubi/x@sha256:aa": rpc error: manifest unknown\n' >"$RTI/unknown.log"
+printf 'FAIL - functional: stores a row\n' >"$RTI/real.log"
+expect_pass "test-infra-cause: a signature server's 500 on a pull is infrastructure, and says which image" \
+  bash -c "scripts/test-infra-cause.sh '$RTI/sig500.log' | grep -q 'ubi9/ubi-minimal.*HTTP status: 500'"
+expect_pass "test-infra-cause: a registry's rate limit is infrastructure" \
+  bash -c "scripts/test-infra-cause.sh '$RTI/ratelimit.log' | grep -q toomanyrequests"
+expect_pass "test-infra-cause: an image that does not exist is not infrastructure" \
+  bash -c "[ -z \"\$(scripts/test-infra-cause.sh '$RTI/unknown.log')\" ]"
+expect_pass "test-infra-cause: a functional failure is not infrastructure" \
+  bash -c "[ -z \"\$(scripts/test-infra-cause.sh '$RTI/real.log')\" ]"
+# A stand-in smoke test that hits the outage on its first run, then passes.
+# shellcheck disable=SC2016 # the stand-in's own variables
+printf '#!/usr/bin/env bash\nn=$(cat "%s/count" 2>/dev/null || echo 0); echo $((n + 1)) >"%s/count"\n[ "$n" -ge 1 ] && { echo "ok   - passed"; exit 0; }\ncat "%s/sig500.log"; exit 1\n' "$RTI" "$RTI" "$RTI" >"$RTI/flaky.sh"
+# shellcheck disable=SC2016 # the stand-in's own variables
+printf '#!/usr/bin/env bash\ncat "%s/sig500.log"; exit 1\n' "$RTI" >"$RTI/outage.sh"
+chmod +x "$RTI/flaky.sh" "$RTI/outage.sh"
+rt_infra() { # <stand-in>: retest-image.sh's key=value lines
+  rm -f "$RTI/count"
+  rwl 60 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RTI/$1" RETEST_INFRA_WAIT=0 \
+    scripts/retest-image.sh "$FIX/image-good" "$RTI/out-$1" 2>/dev/null
+}
+expect_pass "retest-image: an outside outage is tried once more, and a pass then is a pass" \
+  bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; rt_infra flaky.sh | grep -qx 'result=passed'"
+expect_pass "retest-image: an outage on both tries is infrastructure, with its cause, not a failure" \
+  bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; out=\$(rt_infra outage.sh); grep -qx 'result=infrastructure' <<<\"\$out\" && grep -q '^cause=.*HTTP status: 500' <<<\"\$out\""
+expect_pass "retest-image: a real failure is not tried again, and stays failed" \
+  bash -c "$(declare -f rwl); out=\$(rwl 30 env RETEST_REF='$RT_REF' RETEST_SMOKE='$RT/fail.sh' RETEST_INFRA_WAIT=0 scripts/retest-image.sh '$FIX/image-good' '$RTI/out-real' 2>/dev/null); grep -qx 'result=failed' <<<\"\$out\""
 # The publish run's OpenShift job has no build of its own, like the daily
 # re-test: it must fetch the pinned source (deploy scripts install upstream's
 # chart or CRDs from it) and pull the image (the Crossplane package test saves
@@ -3836,6 +3874,15 @@ sweep_ignores_warnings() {
     ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
 }
 expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
+# 2026-12-20: with nothing to sweep, the ERR trap of Q.1 gate 3 printed
+# "smoke-sweep.sh: failed at line 66: sort -u" in every OpenShift run: an
+# empty list read as a failure. Nothing to sweep is not a failure.
+sweep_nothing_quiet() {
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-none.log" scripts/smoke-sweep.sh 2>&1) || return 1
+  ! grep -q 'failed at line' <<<"$out" && grep -q '0 object(s) left by earlier runs removed' <<<"$out"
+}
+expect_pass "smoke-sweep: nothing to sweep prints no failure" sweep_nothing_quiet
 # 2026-12-10: a CRD and two namespaces held by a finalizer whose controller was
 # gone were printed as "swept" by every run for a day (retest run 48482747226,
 # janitor run 48706173524) and never went. The sweep waits for its deletes
@@ -4822,6 +4869,14 @@ expect_pass "report-test: a pass and an open issue: closes it" gh_did "^issue cl
 retest_report "" passed
 expect_pass "report-test: a pass and no issue: does nothing" \
   bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+retest_report 7 infrastructure
+expect_pass "report-test: infrastructure (SA-10522): an open issue is left alone, neither updated nor closed" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+retest_report "" infrastructure
+expect_pass "report-test: infrastructure (SA-10522): no issue is opened" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+expect_pass "retest.yaml: an image the outage kept from being tested is reported apart from one that fails (SA-10522)" \
+  bash -c "grep -q 'infrastructure' .github/workflows/retest.yaml"
 expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
   env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
 
@@ -5991,6 +6046,15 @@ expect_pass "test-record: a FAIL line is a failed case and the run is FAILURE" \
 expect_pass "test-record: the failed case is named" trec fail 'map(select(.result == "failed")) | .[0].name == "smoke: functional: stores a row"' cases.json
 expect_pass "test-record: without a platform file the platform is unknown" trec fail '.metadata.platform == "unknown"' finished.json
 expect_pass "test-record: writes a record when the logs are missing" rec "$TR/none" 0
+# SA-10526: a run an outside outage kept from testing is Prow's ERROR, with
+# its cause, not FAILURE (the daily report counts it apart).
+mkdir -p "$TR/outage" && printf 'FAIL - the pod did not become Ready within 120s\n' >"$TR/outage/test.log"
+expect_pass "test-record: writes an outage's record" \
+  env RECORD_INFRA_CAUSE="registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500" \
+  RECORD_TRIGGER=retest RECORD_REF=ghcr.io/stakater/ubi/x@sha256:aa RECORD_EXIT=1 RECORD_RUN=outage RECORD_STARTED=1764770000 \
+  scripts/test-record.sh images/x "$TR/outage" "$TR/out"
+expect_pass "test-record: an outside outage is ERROR, not FAILURE, and names its cause (SA-10526)" \
+  trec outage '.passed == false and .result == "ERROR" and (.metadata."infra-cause" | test("HTTP status: 500"))' finished.json
 expect_pass "test-record: no log means FAILURE with no cases, even with exit 0" \
   bash -c "jq -e '.passed == false' '$TR/out/x/'*'-none/finished.json' >/dev/null && jq -e 'length == 0' '$TR/out/x/'*'-none/cases.json' >/dev/null"
 expect_pass "test-record: a non-zero exit is FAILURE even when every line passed" \
@@ -6380,6 +6444,26 @@ expect_pass "functional-lib: unserved names every resource when the group/versio
 expect_fail "functional-lib: unserved fails when discovery cannot be read, rather than calling everything unserved" "" \
   unserved_is down "" gateways
 
+# bounded stops a command that hangs, so one silent kubectl exec cannot eat a
+# test's whole wait (plugin-barman-cloud on OpenShift, run 50587894848: one
+# exec sat ten minutes and returned nothing). Inside $(...) as the tests use
+# it: nothing left behind may hold the output open.
+bounded_stops_a_hang() {
+  local start out rc=0
+  start=$(date +%s)
+  out=$(bash -c '. scripts/functional-lib.sh && bounded 1 sleep 30' 2>&1) || rc=$?
+  [ "$rc" -eq 143 ] || { echo "status $rc, want 143"; return 1; }
+  [ $(($(date +%s) - start)) -lt 10 ] || { echo "took $(($(date +%s) - start))s for a 1s bound"; return 1; }
+  grep -q 'bounded: stopped after 1s: sleep 30' <<<"$out" || { echo "no message: $out"; return 1; }
+}
+expect_pass "functional-lib: bounded stops a command still running after its time, says so, and exits 143" bounded_stops_a_hang
+bounded_passes_through() {
+  local out rc=0
+  out=$(bash -c '. scripts/functional-lib.sh && bounded 30 sh -c "echo out; exit 3"') || rc=$?
+  [ "$out/$rc" = "out/3" ] || { echo "got '$out', status $rc; want 'out', status 3"; return 1; }
+}
+expect_pass "functional-lib: bounded passes a quick command's output and status through" bounded_passes_through
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into
@@ -6602,6 +6686,19 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10509 (#565): a side that pulls a tool image prints the engine's
+# progress; that is not a finding, and the other side, cached, prints none.
+# shellcheck disable=SC2016 # a stub body
+PULLS='echo "Unable to find image '"'"'mikefarah/yq:4@sha256:abc'"'"' locally"; echo "014ed6f36aa5: Pulling fs layer"; echo "014ed6f36aa5: Pull complete"; echo "Digest: sha256:abc"; echo "Status: Downloaded newer image for mikefarah/yq@sha256:abc"; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo pull-noise "$PULLS" "$ALL")
+expect_pass "check sweep: a container engine's pull progress is not a finding (SA-10509)" sw "$d"
+# SA-10508 (#564): an image new in the pull request has nothing published:
+# the published-release checks skip it, and say so; they do not fail.
+d=$(sw_repo new-image "$ALL" "$ALL")
+mkdir -p "$d/images/c" && printf 'five\n' >"$d/images/c/findings" && git -C "$d" add -A &&
+  git -C "$d" -c user.name=t -c user.email=t@t commit -qm "add c"
+expect_pass "check sweep: an image new in the pull request is skipped by the published-release checks (SA-10508)" \
+  bash -c "cd '$d' && SWEEP_CHECKS='check-labels.sh' scripts/check-sweep.sh HEAD~2 images/c | grep -q 'images/c: skipped, new in this pull request'"
 d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
@@ -6725,6 +6822,18 @@ dr_hasnt() {
   t=$(dr "$set" "$@") && ! grep -qF -- "$want" <<<"$t"
 }
 expect_pass "daily-report: all green says so, with the date and how many images" dr_has green "Daily test report 2026-12-07: no failures, 3 images"
+# SA-10526: a run an outside outage kept from testing (finished.json result
+# ERROR) is "not tested", with its cause, never "failed".
+for i in alpha beta gamma; do dr_rec outage "$i" kind true "$OKC"; done
+dr_rec outage gamma openshift true "$OKC"
+dr_rec outage alpha openshift false '[{"name":"smoke: the pod did not become Ready within 120s","result":"failed"}]'
+o="$DR/outage/alpha/20261207T060000Z-99-1-openshift/finished.json"
+jq -c '. + {result: "ERROR", metadata: (.metadata + {"infra-cause": "registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500"})}' "$o" >"$o.new" && mv "$o.new" "$o"
+expect_pass "daily-report: an outside outage is 'not tested' in the head, not failed (SA-10526)" \
+  dr_has outage "0 failed, 1 not tested (outside outage), 3 images"
+expect_pass "daily-report: and its line names the image and the cause" \
+  dr_has outage "*alpha* on OpenShift: not tested, an outside outage: registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500"
+expect_pass "daily-report: the platform line counts it apart" dr_has outage "1 not tested"
 expect_pass "daily-report: it names the kind version from the records" dr_has green "kind v0.31.0 (Kubernetes v1.36.4)"
 expect_pass "daily-report: it names the OpenShift version from the records" dr_has green "OpenShift 4.21.32 (Kubernetes v1.34.9)"
 expect_pass "daily-report: it counts per platform" dr_has green "kind: 3 passed"
