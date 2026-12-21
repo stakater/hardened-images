@@ -13,6 +13,10 @@
 #      its version, whose archive must match the declared digest; or a chart in
 #      the pinned upstream source (TEST_SOURCE), whose Chart.yaml must be the
 #      declared version.
+#   1b. preInstall, if the entry names one: a script in the image's directory,
+#      run in the test namespace before the install, for what the chart's own
+#      defaults need to exist first (a users or TLS secret). It is there so a
+#      test can install the chart's real defaults instead of weakening them.
 #   2. Installed as release ct-<chart name>, with the image's values file and
 #      the image under test set at the values paths image.yaml names, through
 #      scripts/chart-postrender.sh (no-internet label and init container, the
@@ -50,11 +54,74 @@ field() { jq -r --arg f "$1" '.[$f] // "" | tostring' <<<"$c"; }
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
+# vendor_dependencies <chart source dir> <chart work dir>: fetch every
+# dependency the local chart declares and verify it against the pin in the
+# ledger beside it (<chart source dir>/../chart.yaml, ADR-012 rule 5). Fails
+# closed: a dependency the ledger does not pin is not vendored, because a
+# hardened chart may not carry an unverified dependency, and a check that
+# cannot run must fail (CLAUDE.md).
+vendor_dependencies() {
+  local src=$1 work_chart=$2 ledger deps n i name repo ver pin_name pin_sha tgz got
+  ledger="$src/../chart.yaml"
+  deps=$("$ROOT/scripts/yaml-to-json.sh" "$src/Chart.yaml" | jq -c '.dependencies // []') ||
+    die "$CHART_NAME: could not read $localpath/Chart.yaml"
+  n=$(jq 'length' <<<"$deps")
+  [ "$n" -gt 0 ] || return 0
+  [ -f "$ledger" ] ||
+    die "$CHART_NAME: $localpath declares $n dependenc(ies) but there is no ledger at $localpath/../chart.yaml to pin them (ADR-012 rule 21)"
+  local L
+  L=$("$ROOT/scripts/yaml-to-json.sh" "$ledger") || die "$CHART_NAME: could not read $localpath/../chart.yaml"
+  pin_name=$(jq -r '.upstream.chart // ""' <<<"$L")
+  pin_sha=$(jq -r '.upstream.sha256 // ""' <<<"$L")
+  mkdir -p "$work_chart/charts"
+  for ((i = 0; i < n; i++)); do
+    name=$(jq -r ".[$i].name" <<<"$deps")
+    repo=$(jq -r ".[$i].repository // \"\"" <<<"$deps")
+    ver=$(jq -r ".[$i].version // \"\"" <<<"$deps")
+    [ "$name" = "$pin_name" ] ||
+      die "$CHART_NAME: $localpath depends on $name, which the ledger does not pin (it pins ${pin_name:-nothing})"
+    [ -n "$pin_sha" ] ||
+      die "$CHART_NAME: the ledger declares no upstream.sha256 for $name: a dependency is pinned by its archive's checksum (ADR-012 rule 5)"
+    case "$repo" in
+      oci://*) "$HELM" pull "$repo/$name" --version "$ver" --destination "$work_chart/charts" >/dev/null 2>"$work/dep.err" ;;
+      https://*) "$HELM" pull "$name" --repo "$repo" --version "$ver" --destination "$work_chart/charts" >/dev/null 2>"$work/dep.err" ;;
+      *) die "$CHART_NAME: $name has repository '$repo'; a local chart's dependency must come from oci:// or https://" ;;
+    esac || die "$CHART_NAME: could not fetch dependency $name $ver from $repo: $(tail -n 3 "$work/dep.err")"
+    tgz=$(find "$work_chart/charts" -maxdepth 1 -name "$name-$ver.tgz" | head -n1)
+    [ -n "$tgz" ] || die "$CHART_NAME: helm pull wrote no archive for dependency $name $ver"
+    got=$(sha256 "$tgz")
+    [ "$got" = "$pin_sha" ] ||
+      die "$CHART_NAME: dependency $name $ver is sha256:$got, the ledger pins sha256:$pin_sha: the chart changed under its version, or the pin is wrong"
+    echo "ok   - dependency $name $ver matches the ledger's pin (sha256:$pin_sha)"
+  done
+}
+
 # fetch <version> <digest> <dest dir>: the chart at that version, checked; prints its path
 fetch() {
-  local version=$1 digest=$2 dest=$3 chart source tgz
-  chart=$(field chart) source=$(field source)
+  local version=$1 digest=$2 dest=$3 chart source localpath tgz
+  chart=$(field chart) source=$(field source) localpath=$(field local)
   mkdir -p "$dest"
+  if [ -n "$localpath" ]; then
+    # A chart this repository builds (SA-10572, ADR-012 revision 4 rule 23).
+    # There is no published archive to pin, because the chart under test is the
+    # one in this commit; what must still be pinned is every dependency it
+    # vendors, and the pin lives in the ledger beside the chart (rule 21), not
+    # in image.yaml, so there is one source of truth for it.
+    case "$localpath" in /* | *..*) die "$CHART_NAME: local must be a relative path inside this repository, got $localpath" ;; esac
+    # Against the repository root, as source: is against TEST_SOURCE; the tests
+    # point it elsewhere the same way.
+    local src="${CHART_LOCAL_ROOT:-$ROOT}/$localpath"
+    [ -f "$src/Chart.yaml" ] || die "$CHART_NAME: no chart at $localpath in this repository"
+    local got
+    got=$(sed -n 's/^version:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}.*/\1/p' "$src/Chart.yaml" | head -n1)
+    [ "$got" = "$version" ] || die "$CHART_NAME: the chart at $localpath is version $got, image.yaml declares $version"
+    mkdir -p "$dest/chart"
+    cp -R "$src/." "$dest/chart/"
+    rm -rf "$dest/chart/charts" "$dest/chart/Chart.lock"
+    vendor_dependencies "$src" "$dest/chart"
+    echo "$dest/chart"
+    return
+  fi
   if [ -n "$source" ]; then
     local path="${TEST_SOURCE:?TEST_SOURCE must point at the pinned upstream source}/$source"
     [ -f "$path/Chart.yaml" ] || die "$CHART_NAME: no chart at $source in the pinned upstream source"
@@ -104,6 +171,20 @@ image_args() {
 values=()
 v=$(field values)
 [ -z "$v" ] || values=(--values "$DIR/$v")
+
+# preInstall: what the chart's own defaults need to exist before it installs -
+# the users secret for a chart whose defaults enable authentication and read the
+# password from a secret (CLAUDE.md: secrets by reference only), a TLS secret,
+# and so on. It runs in the test's namespace with the release name, so the test
+# installs the chart's REAL defaults instead of weakening them to make an
+# install succeed.
+pre=$(field preInstall)
+if [ -n "$pre" ]; then
+  [ -x "$DIR/$pre" ] || die "$CHART_NAME: preInstall script $DIR/$pre is not executable"
+  TEST_NAMESPACE="$NS" CHART_RELEASE="$RELEASE" CHART_NAME="$CHART_NAME" "$DIR/$pre" >"$work/pre.log" 2>&1 ||
+    die "$CHART_NAME: preInstall script $pre failed: $(tail -n 5 "$work/pre.log")"
+  echo "ok   - preInstall ($pre) prepared what the chart's defaults need"
+fi
 render=(--post-renderer "$ROOT/scripts/chart-postrender.sh")
 wait_=(--wait --timeout "$((TIMEOUT * 3))s")
 

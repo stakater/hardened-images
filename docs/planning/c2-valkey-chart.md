@@ -149,9 +149,17 @@ charts. The other 60 images. `scripts/chart-deploy.sh` — see "Out of scope".
 6. **The negative case for 5:** the same test against the chart *without* the
    `extraConfig` override must fail. Without it, check 5 proves nothing.
 7. **Install under restricted pod security with no route to the internet**, on
-   kind and on OpenShift under `restricted-v2`, with the users secret created
-   first, then the upgrade (rule 11, through T.3's harness once the chart is
-   published).
+   kind and on OpenShift under `restricted-v2`, then the upgrade (rule 11),
+   through T.3's harness - which now reaches this chart, because `charts:` takes
+   a `local:` form (SA-10572). The users secret its defaults need is created by
+   `images/valkey/charts/valkey.pre-install.sh`, so the test installs the chart's
+   **real** defaults instead of a copy with authentication turned off.
+8. **The functional test must talk to the chart's pod, not one of its own.**
+   `images/valkey/functional/test.bats` started a pod with the image's default
+   command, which loads the modules, so it would have passed even with the chart
+   dropping them - the exact failure of SA-10546. It now uses `TEST_POD` when the
+   chart test provides one, and authenticates through the environment the chart
+   gives the container, so no password is ever an argument or in a log.
 
 ## Human steps and outward-facing actions
 
@@ -169,21 +177,14 @@ charts. The other 60 images. `scripts/chart-deploy.sh` — see "Out of scope".
 - **`scripts/check-chart.sh` and the Kyverno gate** — SA-10550. This story
   creates the chart and the ledger; the two checks ADR-012 records as "planned,
   not written" are that ticket, and are what make this chart's gate real.
-- **A local chart source for the T.3 harness.** ⚠️ **Found while planning:**
-  `charts:` in `image.yaml` takes an `oci://` or `https://` chart pinned by
-  digest, or a `source:` path inside the *upstream* source. There is no way to
-  name a chart **this repository itself builds**, so `scripts/chart-test.sh`
-  cannot install `charts/valkey/chart` before it is published — and the first
-  publish would therefore be the untested one. Either `chart-deploy.sh` gains a
-  local kind, or the chart is published first and pinned afterwards. A gap in
-  revision 4, raised as its own ticket, not fixed here.
-- **An HA default.** The defaults install one Valkey with no replication and no
-  persistence — upstream's own default architecture, unchanged. That fits the
-  rate-limiter use this chart exists for and does not fit a system of record.
-  Replication requires persistence and sentinel, and routing clients to a
-  promoted primary requires HAProxy, whose image is not built, so an HA default
-  is **blocked on SA-10549** rather than simply unset. Recorded in the ledger
-  under `notes`.
+- ~~A local chart source for the T.3 harness.~~ **Fixed here (SA-10572).**
+  `charts:` took an `oci://` or `https://` chart pinned by digest, or a `source:`
+  path inside the *upstream* source, and had no way to name a chart **this
+  repository builds** - so the harness could not install `charts/valkey/chart`
+  until it was published, which would have made the first publish of every chart
+  the one nobody tested. `charts:` now takes a third form, `local:`, and
+  `images/valkey` declares this chart with it, so the chart is installed and
+  tested in every pipeline before it is ever published.
 - **Redis 8** — a service with no upstream chart, ADR-012's undecided third case.
 - **Valkey's operator** (`valkey-operator`, `valkey-resources`) — ADR-012 open
   question 11.

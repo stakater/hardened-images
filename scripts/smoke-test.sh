@@ -746,6 +746,22 @@ if [ -d "$DIR/functional" ]; then
   echo "--- functional test: $ftest"
   test_pod=smoke
   [ "$custom" = false ] || test_pod="${SMOKE_TEST_POD:-}"
+  # A chart whose workload is a Deployment has no predictable pod name, so
+  # testPod may be a label selector instead of a name: anything containing '='.
+  # It can only be resolved here, after the deploy step has run (chart-test.sh
+  # substitutes {release} before the install, so it cannot resolve one itself).
+  # Fails closed: a selector that matches no pod is a failure, not an empty
+  # TEST_POD that would make the functional test start a pod of its own and
+  # quietly test the image instead of the chart.
+  case "$test_pod" in
+    *=*)
+      selector=$test_pod
+      test_pod=$(kubectl -n "$NS" get pod -l "$selector" \
+        -o jsonpath='{range .items[?(@.metadata.deletionTimestamp=="")]}{.metadata.name}{"\n"}{end}' 2>/dev/null | head -n1)
+      [ -n "$test_pod" ] || fail "testPod selector '$selector' matches no pod in $NS"
+      echo "ok   - testPod selector '$selector' resolved to $test_pod"
+      ;;
+  esac
   if TEST_POD="$test_pod" test_env "$ftest"; then
     echo "ok   - functional test passed"
   else

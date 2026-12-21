@@ -164,6 +164,21 @@ valkey_cli() {
   kubectl -n "$ns" exec "$pod" -c valkey -- valkey-cli "$@"
 }
 
+# valkey_cli_auth <namespace> <pod> <args...>
+# As valkey_cli, for a Valkey whose ACL authentication is on: the hardened
+# chart's defaults (charts/valkey, story C.2). The password is taken from the
+# environment the chart already gives the container (VALKEY_PROBE_PASSWORD, from
+# the users secret by secretKeyRef) and exported inside the pod as VALKEYCLI_AUTH,
+# which is what valkey-cli reads. It is therefore never an argument, never in
+# this process, and never in a log - the same reason the chart's own probes do it
+# this way (CLAUDE.md: never read, echo or inline a secret's value).
+valkey_cli_auth() {
+  local ns=$1 pod=$2
+  shift 2
+  kubectl -n "$ns" exec "$pod" -c valkey -- sh -c \
+    'VALKEYCLI_AUTH="${VALKEY_PROBE_PASSWORD:-}"; export VALKEYCLI_AUTH; exec valkey-cli "$@"' valkey-cli "$@"
+}
+
 # postgres_pod <namespace> <pod> <label> <image>
 # Start PostgreSQL (images/postgresql-<major>) as one pod under restricted pod
 # security, no route to the internet, read-only root filesystem: initdb into
