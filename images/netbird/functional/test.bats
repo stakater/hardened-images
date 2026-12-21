@@ -89,16 +89,15 @@ stopped() {
 }
 
 @test "the client is connected to the management and signal servers" {
-  run status deployment/netbird
-  assert_success
-  jq -e '.management.connected == true and .signal.connected == true' <<<"$output" >/dev/null ||
-    fail "not connected to both servers: $(jq -c '{management, signal}' <<<"$output" 2>/dev/null || echo "$output")"
+  # Not with 'run': it mixes stderr into the JSON.
+  s=$(status deployment/netbird) || fail "could not read the client's status"
+  jq -e '.management.connected == true and .signal.connected == true' <<<"$s" >/dev/null ||
+    fail "not connected to both servers: $(jq -c '{management, signal}' <<<"$s" 2>/dev/null || echo "$s")"
 }
 
 @test "the management server gave it an address in the network" {
-  run address deployment/netbird
-  assert_success
-  [[ "$output" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no address in NetBird's 100.64.0.0/10 range: '$output'"
+  a=$(address deployment/netbird) || fail "could not read the client's address"
+  [[ "$a" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no address in NetBird's 100.64.0.0/10 range: '$a'"
 }
 
 @test "a second peer joins, and the two connect to each other" {

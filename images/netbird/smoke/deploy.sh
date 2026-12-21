@@ -155,7 +155,11 @@ jq -n --arg image "$IMAGE" --arg uid "$uid" --argjson init "$init_list" '{
           name: "netbird", image: $image, imagePullPolicy: "IfNotPresent",
           env: [ { name: "NB_MANAGEMENT_URL", value: "http://management:8080" },
                  { name: "NB_SETUP_KEY", valueFrom: { secretKeyRef: { name: "netbird-network", key: "setup-key" } } },
-                 { name: "NB_HOSTNAME", value: "smoke-peer" } ],
+                 { name: "NB_HOSTNAME", value: "smoke-peer" },
+                 # Connect to every peer at once. The management server turns
+                 # lazy connections on, and then a peer stays Idle until
+                 # traffic flows; the functional test needs the connection.
+                 { name: "NB_LAZY_CONN", value: "off" } ],
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
           readinessProbe: { exec: { command: [ "/usr/local/bin/netbird", "status", "--check", "startup" ] },
                             periodSeconds: 3, timeoutSeconds: 10, failureThreshold: 60 },
