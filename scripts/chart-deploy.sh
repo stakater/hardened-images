@@ -92,11 +92,16 @@ vendor_dependencies() {
     got=$(sha256 "$tgz")
     [ "$got" = "$pin_sha" ] ||
       die "$CHART_NAME: dependency $name $ver is sha256:$got, the ledger pins sha256:$pin_sha: the chart changed under its version, or the pin is wrong"
-    echo "ok   - dependency $name $ver matches the ledger's pin (sha256:$pin_sha)"
+    # stderr, NOT stdout: fetch() returns the chart's path on stdout, so a
+    # progress line there is captured with it and handed to helm as part of the
+    # chart argument ("invalid chart URL format", seen in CI 2026-12-21).
+    echo "ok   - dependency $name $ver matches the ledger's pin (sha256:$pin_sha)" >&2
   done
 }
 
-# fetch <version> <digest> <dest dir>: the chart at that version, checked; prints its path
+# fetch <version> <digest> <dest dir>: the chart at that version, checked; prints
+# its path. Its stdout IS the return value: anything else printed there becomes
+# part of the path its caller hands to helm, so progress goes to stderr.
 fetch() {
   local version=$1 digest=$2 dest=$3 chart source localpath tgz
   chart=$(field chart) source=$(field source) localpath=$(field local)

@@ -2015,6 +2015,15 @@ ledger_ok="kind: chart\nname: app\nupstream:\n  chart: example\n  version: \"1.2
 dir=$(ct_image local "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    image:\n      repository: image.repository\n")
 root=$(ct_local ok "$dep_chart" "$ledger_ok")
 expect_pass "chart-deploy: a local chart installs, with its dependency verified against the ledger" ct_deploy_local "$dir" app "$root"
+# fetch() returns the chart's path on stdout, so anything else printed there is
+# captured with it and handed to helm as part of the chart argument. CI caught
+# this and this case did not, because the stub helm accepts any argument: assert
+# on what actually reached it ("invalid chart URL format", 2026-12-21).
+ct_chart_arg_clean() {
+  ! grep -q "dependency valkey\|ok   - dependency" "$CHT/args" &&
+    grep -qE '^/.*/new/chart$' "$CHT/args"
+}
+expect_pass "chart-deploy: helm gets the local chart's path alone, with no progress line mixed into it" ct_chart_arg_clean
 root=$(ct_local badsha "$dep_chart" "kind: chart\nname: app\nupstream:\n  chart: example\n  version: \"1.2.3\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n")
 expect_fail "chart-deploy: a local chart whose dependency does not match the ledger's pin is refused" "the ledger pins" ct_deploy_local "$dir" app "$root"
 root=$(ct_local unpinned "$dep_chart" "kind: chart\nname: app\nupstream:\n  chart: other\n  sha256: \"${good_digest#sha256:}\"\n")
