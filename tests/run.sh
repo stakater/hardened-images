@@ -4905,12 +4905,14 @@ SNAPS="v1.4.1-1 v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.
 SNAPS_SORTED="v0.0.0_git20200101.abcdef1-1 v0.1.0-1 v1.4.0-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261216.0abc123-1 v1.4.1-1"
 # shellcheck disable=SC2086 # SNAPS is a list of tags
 expect_pass "latest-release --any: a release after its snapshots wins" latest --any v1.4.1-1 $SNAPS
+SNAPS_NO_141="v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_ONE_DAY="v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v1.4.0_git20261215.ea27121-1"
 # shellcheck disable=SC2086
 expect_pass "latest-release --any: a snapshot of the next UTC day beats a same-day count, which beats the day's first pin" \
-  latest --any v1.4.0_git20261216.0abc123-1 $(printf '%s\n' $SNAPS | grep -v 'v1.4.1')
+  latest --any v1.4.0_git20261216.0abc123-1 $SNAPS_NO_141
 # shellcheck disable=SC2086
 expect_pass "latest-release --any: within one UTC day, the higher count wins (_10 after _2), whatever the hashes" \
-  latest --any v1.4.0_git20261215_10.0abc123-1 $(printf '%s\n' $SNAPS | grep -v 'v1.4.1\|20261216')
+  latest --any v1.4.0_git20261215_10.0abc123-1 $SNAPS_ONE_DAY
 expect_pass "latest-release --any: a snapshot is newer than its base release" \
   latest --any v1.4.0_git20261215.ea27121-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1
 expect_pass "latest-release --any: a snapshot with no base is older than any release" \
