@@ -700,6 +700,12 @@ images:
     repository: ghcr.io/stakater/ubi/memcached-exporter
     dmap:
       "sha256:6b7b318bd2192d4583188c16977e7f795b5aaf8374613e77d0a420768c0e68d1": ["v0.18.0-1"]
+  - name: mariadb-operator
+    purpose: "mariadb-operator, which runs and operates MariaDB servers from Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-operator
+    dmap:
+      "sha256:e7540f8e08d6499b53287216d1c01625458dbc518b66596260bd1eedc3321aa3": ["26.10.2-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
