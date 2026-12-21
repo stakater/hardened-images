@@ -313,8 +313,8 @@ PY
   drc=$(kubectl get deploymentruntimeconfig.pkg.crossplane.io "$DRC" -o json) ||
     fail "no DeploymentRuntimeConfig $DRC: this test runs after scripts/xpkg-smoke.sh"
   if ! provider_ready "$fp"; then
-    jq --arg host "$STUB_HOST:8443" --arg fp "$fp" '
-      def setenv($n; $v): (.env // []) |= (map(select(.name != $n)) + [{ name: $n, value: $v }]);
+    pointed=$(jq --arg host "$STUB_HOST:8443" --arg fp "$fp" '
+      def setenv($n; $v): .env = ((.env // []) | map(select(.name != $n)) + [{ name: $n, value: $v }]);
       .spec.deploymentTemplate.spec.template.spec |= (
         .containers |= map(if .name == "package-runtime" then
             setenv("ARM_METADATA_HOSTNAME"; $host) | setenv("SSL_CERT_FILE"; "/etc/azuread-stub/ca.crt")
@@ -323,12 +323,15 @@ PY
                 + [{ name: "azuread-stub-ca", mountPath: "/etc/azuread-stub", readOnly: true }])
           else . end)
         | .volumes = ((.volumes // []) | map(select(.name != "azuread-stub-ca"))
-            + [{ name: "azuread-stub-ca", configMap: { name: "azuread-stub-ca" } }]))' <<<"$drc" |
-      kubectl replace -f - >/dev/null || fail "could not point the provider at the stub in $DRC"
+            + [{ name: "azuread-stub-ca", configMap: { name: "azuread-stub-ca" } }]))' <<<"$drc") ||
+      fail "could not write the provider's settings into $DRC"
+    kubectl replace -f - <<<"$pointed" >/dev/null || fail "could not point the provider at the stub in $DRC"
     # Crossplane renders the package's deployment from its runtime config again
     # when it reconciles the package; deleting the deployment makes it do so now.
-    for d in $(kubectl -n "$NS" get deployments -o json | jq -r \
-      '.items[] | select(.spec.template.metadata.labels["pkg.crossplane.io/provider"] == "provider-azuread") | .metadata.name'); do
+    deployments=$(kubectl -n "$NS" get deployments -o json | jq -r \
+      '.items[] | select(.spec.template.metadata.labels["pkg.crossplane.io/provider"] == "provider-azuread") | .metadata.name')
+    [ -n "$deployments" ] || fail "no deployment of provider-azuread in namespace $NS to render again"
+    for d in $deployments; do
       kubectl -n "$NS" delete deployment "$d" --wait=false >/dev/null || fail "could not delete the provider's deployment $d"
     done
   fi
