@@ -165,6 +165,17 @@ expect_fail "zizmor rejects an insecure workflow" "dangerous-triggers|template-i
   make -s lint-workflows-security WORKFLOWS="$FIX/bad/workflows/insecure.yaml"
 expect_fail "renovate validator rejects a bad config" "" \
   make -s check-renovate RENOVATE_CONFIG="$FIX/bad/renovate.json"
+# Renovate cannot derive the name of an untagged commit, so the rule that
+# turns it off must match every form (ADR-002 rev 16, 18, 20, 25), and not a
+# release.
+untagged_rule() { # <version>: the disabled rule matches it
+  jq -r '.packageRules[] | select(.enabled == false and .matchCurrentValue != null) | .matchCurrentValue' renovate.json |
+    sed -E 's#^/(.*)/$#\1#' | while IFS= read -r re; do printf '%s\n' "$1" | grep -Eq -- "$re" && echo hit; done | grep -q hit
+}
+for v in v0.0.0-20261215000003-1a27121a9a93 v0.1.42-g0123456 v6.5-gb8617ca v1.4.0_git20261215.1a27121 v0.0.0_git20261215_2.1a27121; do
+  expect_pass "renovate: leaves the untagged name $v alone" untagged_rule "$v"
+done
+expect_fail "renovate: does not leave a release alone" "" untagged_rule v1.4.0
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
 # formatted and passes a string to %d.
 expect_fail "gofmt rejects a badly formatted Go file" "bad.go" \
@@ -297,6 +308,70 @@ expect_fail "source licence: no source to scan fails" "no source" \
   scripts/check-source-licence.sh "$FIX/image-good" "$SL/no-source"
 expect_pass "source licence: the evidence lists each licence and its file" \
   grep -qx "$(printf 'MIT\tui/LICENSE')" "$SL/ev-ok/source-licences.txt"
+
+# Story Q.2 (SA-10506): upstream offers a choice of licences and we take one.
+# upstream.licenseChoice lists what upstream offers (offers) and the file that
+# says so (statedIn). check-image rule 38 checks its shape; rule 37 still
+# applies to the licence taken. The source gate sets aside a 'never' finding
+# only if it is one of the offers and found in statedIn; every other 'never'
+# finding still fails. Redis 8 is the case: LICENSE.txt offers RSALv2, SSPLv1
+# or AGPLv3, and trivy 0.76.2 reports AGPL-3.0 and SSPL-1.0 in it.
+CHOICE_POLICY="$TMP/choice.licences.yaml"
+printf '%s\n' 'licences:' '  Apache-2.0: allowed' '  BSD-3-Clause: allowed' '  AGPL-3.0-only: ask-first' \
+  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' 'signoffs:' '  image-good:' "$SIGNOFF" >"$CHOICE_POLICY"
+choice_dir() { # <case> <license> <licenseChoice lines, two-space indented under upstream>: an image directory
+  local dir
+  dir=$(mutate "$1" image.yaml "s/license: Apache-2.0/license: $2/")
+  ADD="$3" awk '{ print } /^  license: / && ENVIRON["ADD"] != "" { print ENVIRON["ADD"] }' "$dir/image.yaml" >"$dir/image.yaml.new"
+  mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+REDIS_CHOICE='  licenseChoice:
+    offers: [LicenseRef-RSALv2, SSPL-1.0, AGPL-3.0-only]
+    statedIn: LICENSE.txt'
+choice=$(choice_dir choice-ok AGPL-3.0-only "$REDIS_CHOICE")
+expect_pass "check-image: a licence choice that takes one of the offers passes rules 37 and 38" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$choice"
+dir=$(choice_dir choice-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "check-image: upstream.license not among the offers fails rule 38" "rule 38:.*AGPL-3.0-only.*offers" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-unknown-offer AGPL-3.0-only "${REDIS_CHOICE/SSPL-1.0/WTFPL}")
+expect_fail "check-image: an offer docs/licences.yaml does not list fails rule 38" "rule 38:.*WTFPL" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-one-offer AGPL-3.0-only '  licenseChoice:
+    offers: [AGPL-3.0-only]
+    statedIn: LICENSE.txt')
+expect_fail "check-image: a choice of one licence fails rule 38" "rule 38:.*at least two" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-no-file AGPL-3.0-only "$(grep -v statedIn <<<"$REDIS_CHOICE")")
+expect_fail "check-image: a choice that does not name the file stating it fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-file-outside AGPL-3.0-only "${REDIS_CHOICE/statedIn: LICENSE.txt/statedIn: ../LICENSE.txt}")
+expect_fail "check-image: statedIn outside the source fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+expect_fail "check-image: the licence taken from a choice still needs its sign-off (rule 37)" "rule 37:.*sign-off" \
+  env LICENCE_POLICY="$(lic_policy choice-unsigned "")" scripts/check-image.sh "$choice"
+dir=$(mutate licence-boost image.yaml 's/license: Apache-2.0/license: BSL-1.0/')
+expect_pass "check-image: BSL-1.0 (Boost) is allowed in docs/licences.yaml (SA-10507)" scripts/check-image.sh "$dir"
+expect_pass "licences.yaml: RSALv2, an offer of Redis 8, is classified 'never'" \
+  bash -c "grep -qxF '  LicenseRef-RSALv2: never' docs/licences.yaml"
+
+slc() { LICENCE_POLICY="$CHOICE_POLICY" sl "$@"; }
+expect_pass "source licence: a 'never' licence among the offers, in the file stating the choice, is set aside" \
+  slc "$(sl_report choice-redis AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BSL-1.0:deps/fpconv/LICENSE.txt BSD-3-Clause:deps/x/COPYING)" "$choice"
+expect_pass "source licence: what a choice set aside is named in the output" \
+  bash -c "LICENCE_POLICY='$CHOICE_POLICY' SOURCE_LICENCE_SCAN='$SL/choice-redis.json' scripts/check-source-licence.sh '$choice' '$SL/no-source' 2>&1 | grep -q 'set aside.*SSPL-1.0.*LICENSE.txt'"
+expect_fail "source licence: an offered 'never' licence in another file still fails" "never.*SSPL-1.0: vendor/LICENSE" \
+  slc "$(sl_report choice-elsewhere AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt SSPL-1.0:vendor/LICENSE)" "$choice"
+expect_fail "source licence: a 'never' licence not among the offers still fails, even in the file stating the choice" "never.*BUSL-1.1: LICENSE.txt" \
+  slc "$(sl_report choice-busl AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BUSL-1.1:LICENSE.txt)" "$choice"
+expect_fail "source licence: the file stating the choice must carry the licence taken" "LICENSE.txt.*does not find AGPL-3.0-only" \
+  slc "$(sl_report choice-not-stated SSPL-1.0:LICENSE.txt AGPL-3.0:other/LICENSE)" "$choice"
+dir=$(choice_dir choice-gate-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "source licence: upstream.license not among the offers fails" "not among.*offers" \
+  slc "$SL/choice-redis.json" "$dir"
+expect_fail "source licence: without a declared choice, SSPL-1.0 in LICENSE.txt still fails" "never.*SSPL-1.0: LICENSE.txt" \
+  sl "$(sl_report no-choice AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt)" "$(mutate no-choice-agpl image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')"
 expect_pass "build-image.sh checks the source's licences after the fetch, before the build" \
   bash -c "grep -n 'fetch-source.sh\|check-source-licence.sh\|prefetch.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'fetch-source.sh.*check-source-licence.sh.*prefetch.sh'"
 
@@ -617,6 +692,24 @@ dir=$(admitted exc-buildv-none "$BUILDV" '')
 expect_fail "check-image: an upstream build version with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-buildv-other v0.1.42-gfffffff "${EXC}    review: 2027-05-30\n")
 expect_fail "check-image: an upstream build version that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# A snapshot name (ADR-002 rev 25, story R.2): v<base>_git<YYYYMMDD>[_<n>].<first
+# 7 of the commit>. Untagged like a pseudo-version, so it needs the exception;
+# fetch-source.sh checks the base, the date and the count against the source.
+SNAP=v1.4.0_git20261130.0123456
+dir=$(admitted exc-snap-ok "$SNAP" "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged upstream named by its snapshot name, with an exception, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-seq v0.0.0_git20261130_2.0123456 "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: a snapshot with no base and a same-day count passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-none "$SNAP" '')
+expect_fail "check-image: a snapshot name with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-other v1.4.0_git20261130.fffffff "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-bad-date v1.4.0_git20261340.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name whose date is not a date fails rule 28" "rule 28:.*date" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-zero-seq v1.4.0_git20261130_0.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name with a same-day count of 0 fails rule 28" "rule 28:.*_0" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-bare-zero v0_git20261130.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot with no base written 0, not 0.0.0, fails rule 28" "rule 28:.*0\\.0\\.0" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 # The version of what upstream packages, read from a file of its source at the
 # pinned commit (upstream.versionFrom, ADR-002 rev 20): v<appVersion>-g<short commit>.
 from_chart() { # <case-name> <version> <versionFrom> <exception lines>
@@ -1311,6 +1404,109 @@ expect_fail "fetch-source: a versionFrom file the source does not have fails" "c
 d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
 expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"
+
+# A snapshot of an upstream that does not release (ADR-002 rev 25, story R.2):
+# v<base>_git<YYYYMMDD>.<first 7 of the commit>, or, for a later pin from the
+# same UTC day, v<base>_git<YYYYMMDD>_<n>.<hash>. <base> is the newest release
+# tag that is an ancestor of the commit (0.0.0 when none is), the date is the
+# commit's committer date in UTC, and n is the number of that day's commits
+# among the commit's ancestors (itself included). Each part is checked.
+# $UP: v1.0.0 (SHA1), v1.1.0 (SHA2), v1.2.0 (SHA3), then the chart commit on
+# main ($CHART), and a tag v9.0.0 on the side branch, not an ancestor of $CHART.
+git -C "$UP" tag v9.0.0 "$SIDE"
+cday=$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d --format=%cd "$CHART")
+d=$(fs_image snap-ok "v1.2.0_git$cday.$short" "$CHART")
+expect_pass "fetch-source: an untagged upstream is fetched from its snapshot name, v<newest ancestor release>_git<UTC date>.<hash>" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/snap-ok/src' && [ \"\$(git -C '$TMP/fs/snap-ok/src' rev-parse HEAD)\" = '$CHART' ]"
+expect_pass "fetch-source: the tags fetched to find the base are not left in the source (the prefetch sees what it saw before)" \
+  bash -c "[ -z \"\$(git -C '$TMP/fs/snap-ok/src' tag)\" ]"
+d=$(fs_image snap-date "v1.2.0_git20000101.$short" "$CHART")
+expect_fail "fetch-source: a snapshot whose date is not the commit's UTC date fails" "date 20000101 .*$cday" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-date/src"
+d=$(fs_image snap-other "v1.2.0_git$cday.$(printf '%s' "$SHA2" | cut -c1-7)" "$CHART")
+expect_fail "fetch-source: a snapshot that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-other/src"
+d=$(fs_image snap-old-base "v1.1.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot based on an older release, when a newer one is an ancestor, fails" "base 1\.1\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-old-base/src"
+d=$(fs_image snap-not-ancestor "v9.0.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot based on a release that is not an ancestor fails" "base 9\.0\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-not-ancestor/src"
+d=$(fs_image snap-no-base "v0.0.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot with no base when a release is an ancestor fails" "base 0\.0\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-no-base/src"
+sday=$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d --format=%cd "$SIDE")
+d=$(fs_image snap-side "v1.2.0_git$sday.$(printf '%s' "$SIDE" | cut -c1-7)" "$SIDE")
+expect_fail "fetch-source: a snapshot of a commit that is not on the default branch fails" "default branch" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-side/src"
+# An upstream that never released, with three commits whose dates are set:
+# two on 2026-12-15 (UTC), and one at 00:30 on 2026-12-16 in UTC+2, which is
+# still 2026-12-15 in UTC.
+UP4="$TMP/upstream-snap"
+mkdir -p "$UP4"
+(
+  cd "$UP4" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  printf 'package main\n\nfunc main() {}\n' >main.go
+  git add . && GIT_COMMITTER_DATE='2026-12-15T10:00:00Z' git commit -q -m one
+  printf '// two\n' >>main.go
+  GIT_COMMITTER_DATE='2026-12-15T12:00:00Z' git commit -q -am two
+  printf '// three\n' >>main.go
+  GIT_COMMITTER_DATE='2026-12-16T00:30:00+02:00' git commit -q -am three
+) >/dev/null 2>&1
+S1=$(git -C "$UP4" rev-parse HEAD~2)
+S2=$(git -C "$UP4" rev-parse HEAD~1)
+S3=$(git -C "$UP4" rev-parse HEAD)
+snap_image() { # <case> <version> <commit>
+  local d
+  d=$(fs_image "$1" "$2" "$3")
+  sed -i.bak "s#file://$UP\$#file://$UP4#" "$d/image.yaml" && rm -f "$d/image.yaml.bak"
+  echo "$d"
+}
+d=$(snap_image snap0-ok "v0.0.0_git20261215.$(printf '%s' "$S1" | cut -c1-7)" "$S1")
+expect_pass "fetch-source: an upstream with no release at all is v0.0.0_git<date>.<hash>" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-ok/src"
+d=$(snap_image snap0-seq "v0.0.0_git20261215_2.$(printf '%s' "$S2" | cut -c1-7)" "$S2")
+expect_pass "fetch-source: a later pin from the same UTC day carries the day's commit count (_2)" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-seq/src"
+d=$(snap_image snap0-utc "v0.0.0_git20261215_3.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_pass "fetch-source: the date is the UTC date (00:30 on the 16th at UTC+2 is the 15th)" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-utc/src"
+d=$(snap_image snap0-local "v0.0.0_git20261216.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_fail "fetch-source: a snapshot dated by the committer's local date fails" "date 20261216 .*20261215" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-local/src"
+d=$(snap_image snap0-badseq "v0.0.0_git20261215_2.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_fail "fetch-source: a same-day number that is not the day's commit count fails" "_2 .*_3" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-badseq/src"
+d=$(snap_image snap0-base "v0_git20261215.$(printf '%s' "$S1" | cut -c1-7)" "$S1")
+expect_fail "fetch-source: no base is written 0.0.0, not 0 (v0_git sorts after v0.1.0)" "base 0 .*0\.0\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-base/src"
+# snapshot-version.sh computes the name new-image.sh and /add-image write.
+git clone -q "$UP4" "$TMP/snap-clone" >/dev/null 2>&1
+expect_pass "snapshot-version: prints v<base>_git<UTC date>.<hash> for a commit" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh '$TMP/snap-clone' '$S3')\" = 'v0.0.0_git20261215.$(printf '%s' "$S3" | cut -c1-7)' ]"
+expect_pass "snapshot-version: --seq adds the day's commit count" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh --seq '$TMP/snap-clone' '$S3')\" = 'v0.0.0_git20261215_3.$(printf '%s' "$S3" | cut -c1-7)' ]"
+git clone -q "$UP" "$TMP/snap-clone-up" >/dev/null 2>&1
+expect_pass "snapshot-version: the base is the newest release tag that is an ancestor" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh '$TMP/snap-clone-up' '$CHART')\" = 'v1.2.0_git$cday.$short' ]"
+git clone -q --depth 1 "file://$UP4" "$TMP/snap-shallow" >/dev/null 2>&1
+expect_fail "snapshot-version: a shallow clone cannot show the ancestors, so it fails" "shallow" \
+  scripts/snapshot-version.sh "$TMP/snap-shallow" "$S3"
+# new-image.sh given a commit instead of a tag scaffolds the commit's snapshot
+# name (the /add-image skill's untagged path), with real git on a local upstream.
+cp scripts/snapshot-version.sh "$SANDBOX/scripts/"
+s3short=$(printf '%s' "$S3" | cut -c1-7)
+expect_pass "new-image: a commit is scaffolded under its snapshot name" \
+  bash -c "cd '$SANDBOX' && UPSTREAM_GIT_URL='file://$UP4' scripts/new-image.sh snappy example/snappy '$S3'"
+expect_pass "new-image: the snapshot name and the commit are in image.yaml" \
+  bash -c "grep -q 'version: v0.0.0_git20261215.$s3short\$' '$SANDBOX/images/snappy/image.yaml' && grep -q 'commit: $S3' '$SANDBOX/images/snappy/image.yaml'"
+expect_pass "new-image: the Containerfile carries the snapshot name" \
+  has images/snappy/Containerfile "^ARG UPSTREAM_VERSION=v0.0.0_git20261215.$s3short\$"
+expect_pass "new-image: a snapshot's renovate comment is git-refs (Renovate leaves it alone)" \
+  has images/snappy/image.yaml "# renovate: datasource=git-refs depName=https://github.com/example/snappy"
+expect_fail "new-image: a commit upstream does not have fails" "" \
+  bash -c "cd '$SANDBOX' && UPSTREAM_GIT_URL='file://$UP4' scripts/new-image.sh ghost2 example/ghost2 ffffffffffffffffffffffffffffffffffffffff"
 
 # build.extraSources (ADR-003 decision 10, story K.1): a second pinned source,
 # fetched into the first one's tree. A throwaway second repository plays it.
@@ -2124,6 +2320,10 @@ expect_pass "next-release: a longer version with the same prefix is ignored" nex
 expect_pass "next-release: signature and non-numeric tags are ignored" \
   next_release v1.2.3 2 v1.2.3-1 v1.2.3 latest v1.2.3-rc1 sha256-abc.sig v1.2.3-1.att
 expect_fail "next-release: a version is required" "" bash -c 'echo | scripts/next-release.sh'
+expect_pass "next-release: a snapshot name counts its own releases, not its base release's" \
+  next_release v1.4.0_git20261215.ea27121 3 v1.4.0-7 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.0abc123-5
+expect_pass "next-release: a base release does not count a snapshot's releases" \
+  next_release v1.4.0 2 v1.4.0-1 v1.4.0_git20261215.ea27121-9
 
 # ------------------------------------------------------- Red Hat credentials
 # Stubs: curl answers with STUB_BODY and STUB_CODE and records its arguments;
@@ -4535,6 +4735,41 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# Stopped from outside (run_with_limit: SIGTERM to the whole process group),
+# the smoke test cleans the cluster up with the pinned kubectl this wrapper
+# put in its temporary directory. The wrapper used to remove that directory
+# at once, so the cleanup found no kubectl, did nothing and said so into a
+# file it then deleted: cloudnative-pg's CRDs stayed on the shared cluster
+# (run 50738201685) and refused the next run (rule 2). No race against a
+# clock: the stub marks when it runs, and only then is the group stopped.
+cat >"$SO/smoke-test-hang" <<'STUB'
+#!/usr/bin/env bash
+trap 'sleep 1; echo "cleanup: $(kubectl 2>&1)" >>"$SO_LOG"' EXIT
+trap 'exit 143' TERM
+: >"$SO_LOG.started"
+sleep 60 &
+wait $!
+STUB
+chmod +x "$SO/smoke-test-hang"
+smoke_openshift_stopped() {
+  local log="$SO/stopped.log" pid i=0
+  : >"$log" && rm -f "$log.started"
+  set -m
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test-hang" CHART_TEST="$SO/chart-test" \
+    PLATFORM_INFO="$SO/platform-info" scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$log.started" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$log.started" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "the smoke test never started"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -qx 'cleanup: stub kubectl' "$log" || { echo "the cleanup had no kubectl: $(cat "$log")"; return 1; }
+  ! grep -q '^chart-test' "$log" || { echo "a stopped run went on to the chart test"; return 1; }
+}
+expect_pass "smoke-openshift: stopped from outside, the smoke test still cleans up with the pinned kubectl, and nothing runs after it" smoke_openshift_stopped
 expect_fail "smoke-openshift: a cluster that is not OpenShift is not level 2" "not OpenShift" \
   so_run "$SO/not-openshift.log" SMOKE_PLATFORM_OUT="$SO/p2.json" STUB_PLATFORM=kubernetes
 smoke_openshift_failed_still_records() {
@@ -4833,6 +5068,45 @@ expect_pass "latest-release --any: the newest version wins, by version order, no
 expect_pass "latest-release --any: within a version, the highest release" latest --any v2.0.0-11 v2.0.0-9 v2.0.0-11 v2.0.0-2
 expect_pass "latest-release --any: a pre-release version is a version too" latest --any v2.0.0-beta.3-2 v2.0.0-beta.3-2 sha256-x.sig
 expect_pass "latest-release --any: nothing published prints nothing" latest --any "" sha256-abc latest
+# Snapshot names (ADR-002 rev 25, story R.2) sort after their base release,
+# by UTC date, then by the same-day count, and before the next release; a
+# snapshot with no base (0.0.0) before any release. Checked with GNU sort 8.32
+# and 9.4 and Apple's sort on 2026-12-21; CI runs GNU.
+SNAPS="v1.4.1-1 v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_SORTED="v0.0.0_git20200101.abcdef1-1 v0.1.0-1 v1.4.0-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261216.0abc123-1 v1.4.1-1"
+# shellcheck disable=SC2086 # SNAPS is a list of tags
+expect_pass "latest-release --any: a release after its snapshots wins" latest --any v1.4.1-1 $SNAPS
+SNAPS_NO_141="v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_ONE_DAY="v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v1.4.0_git20261215.ea27121-1"
+# shellcheck disable=SC2086
+expect_pass "latest-release --any: a snapshot of the next UTC day beats a same-day count, which beats the day's first pin" \
+  latest --any v1.4.0_git20261216.0abc123-1 $SNAPS_NO_141
+# shellcheck disable=SC2086
+expect_pass "latest-release --any: within one UTC day, the higher count wins (_10 after _2), whatever the hashes" \
+  latest --any v1.4.0_git20261215_10.0abc123-1 $SNAPS_ONE_DAY
+expect_pass "latest-release --any: a snapshot is newer than its base release" \
+  latest --any v1.4.0_git20261215.ea27121-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1
+expect_pass "latest-release --any: a snapshot with no base is older than any release" \
+  latest --any v0.1.0-1 v0.0.0_git20200101.abcdef1-1 v0.1.0-1
+expect_pass "latest-release: a snapshot's releases are its own, not its base release's" \
+  latest v1.4.0 v1.4.0-2 v1.4.0-2 v1.4.0_git20261215.ea27121-7
+expect_pass "latest-release: the highest release of a snapshot" \
+  latest v1.4.0_git20261215.ea27121 v1.4.0_git20261215.ea27121-2 v1.4.0-9 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215.ea27121-1
+# --newest-first: every release tag, newest first (the catalogue site's order)
+newest_first() { # <expected, space-separated> <tags...>
+  local expected=$1 got
+  shift
+  got=$(printf '%s\n' "$@" | scripts/latest-release.sh --newest-first | tr '\n' ' ' | sed 's/ $//') || return 1
+  [ "$got" = "$expected" ] || {
+    echo "expected '$expected', got '$got'"
+    return 1
+  }
+}
+# shellcheck disable=SC2086
+expect_pass "latest-release --newest-first: releases and snapshots in version order, newest first; other tags left out" \
+  newest_first "$(printf '%s\n' $SNAPS_SORTED | awk '{ l[NR] = $0 } END { for (i = NR; i >= 1; i--) printf "%s%s", l[i], (i > 1 ? " " : "") }')" $SNAPS sha256-abc.sig latest
+expect_pass "latest-release --newest-first: a version that does not start with a digit is kept (kms-aws-v0.1.1-2)" \
+  newest_first "kms-aws-v0.1.1-2 kms-aws-v0.1.1-1" kms-aws-v0.1.1-1 kms-aws-v0.1.1-2
 
 # scan-findings.sh: trivy's report as one line per finding
 findings() { scripts/scan-findings.sh "$1"; }
@@ -5251,6 +5525,39 @@ smoke_stopped() {
   grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
 }
 expect_pass "smoke: stopped by a time limit, it prints the namespace's pods, events and logs" smoke_stopped "$d"
+# Stopped during the functional test's second run, or the do-nothing control,
+# whose output goes to a file: the stop says how far that run got, then the
+# dump. Before, the dump went into that run's file, which the cleanup then
+# deleted, and a stopped run said nothing at all (cloudnative-pg on
+# OpenShift, run 50738201685, issue #590). The fixture's test passes its first
+# run, then (STOP_AT: its second run, or the stand-in's) says which case it
+# reached, marks it and hangs.
+# shellcheck disable=SC2016 # for the generated test script
+STOP_TEST='n=$(cat "'"$FT"'/stop-runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"'"$FT"'/stop-runs"
+[ "$n" -lt "$STOP_AT" ] || { echo "ok   - reached case one of run $n"; : >"'"$FT"'/stop-reached"; sleep 300; }
+[ "$TEST_IMAGE" = registry.example/img@sha256:abc ]'
+smoke_stopped_in_run() { # <image dir> <run to stop in: 2 the second run, 3 the stand-in's>
+  local mark="$FT/stop-reached" log="$FT/stopped-run.log" pid i=0
+  rm -f "$mark" "$FT/stop-runs"
+  set -m
+  STOP_AT=$2 PATH="$FT/bin:$PATH" scripts/smoke-test.sh registry.example/img@sha256:abc "$1" >"$log" 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$mark" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$mark" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "never reached run $2: $(cat "$log")"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -q "reached case one of run $2" "$log" || { echo "not how far the stopped run got: $(cat "$log")"; return 1; }
+  grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
+}
+d=$(ft_image stop-in-run "$STOP_TEST")
+expect_pass "smoke: stopped during the functional test's second run, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 2
+expect_pass "smoke: stopped during the do-nothing control, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 3
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
 expect_fail "functional: a failing functional test fails the smoke test" "functional test failed" smoke "$d"
 expect_pass "functional: and the test's own explanation is shown" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the workload was not rolled'"
@@ -5352,6 +5659,48 @@ expect_fail "smoke deploy: a deploy.sh that is not executable fails, it is not s
 expect_fail "smoke deploy: cloudnative-pg's deploy.sh without its source says so" "no release manifest" \
   env PATH="$FT/bin:$PATH" TEST_NAMESPACE=ns TEST_IMAGE=registry.example/img@sha256:abc TEST_SOURCE="$FT/no-source" \
   images/cloudnative-pg/smoke/deploy.sh
+# grafana-operator's deploy.sh renders upstream's chart, which takes a tag.
+# The published image is tested on OpenShift by digest alone (name@sha256:...),
+# and the deployment must run exactly that reference: deploy.sh checks it,
+# and the mutation check swaps that exact string for the stand-in. Rendered
+# as name:latest@sha256:..., it failed its own check (issue #500, re-test run
+# 50738201685). A stub helm renders a Deployment from the image values it is
+# given; a stub kubectl keeps what is applied.
+GO="$TMP/grafana-deploy"
+mkdir -p "$GO/bin" "$GO/src/deploy/helm/grafana-operator"
+: >"$GO/src/deploy/helm/grafana-operator/Chart.yaml"
+cat >"$GO/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+reg="" repo="" tag=""
+while [ $# -gt 0 ]; do
+  case "$1" in --set-string)
+    case "$2" in image.registry=*) reg=${2#*=} ;; image.repository=*) repo=${2#*=} ;; image.tag=*) tag=${2#*=} ;; esac
+    shift ;;
+  esac
+  shift
+done
+printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"grafana-operator"},"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"grafana-operator","image":"%s/%s:%s"}]}}}}\n' "$reg" "$repo" "$tag"
+STUB
+cat >"$GO/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *'create --dry-run=client'*) cat ;;
+  *'apply --server-side'*) cat >"$STUB_APPLIED" ;;
+  *'get deployments -o name'*) echo deployment.apps/grafana-operator ;;
+  *'get deployment.apps/grafana-operator -o jsonpath'*) jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image' "$STUB_APPLIED" ;;
+esac
+exit 0
+STUB
+chmod +x "$GO/bin/helm" "$GO/bin/kubectl"
+go_deploy() { # <TEST_IMAGE>: deploy.sh passes and the deployment runs exactly it
+  env PATH="$GO/bin:$PATH" STUB_APPLIED="$GO/applied.json" TEST_NAMESPACE=ns TEST_IMAGE="$1" \
+    TEST_SOURCE="$GO/src" GRAFANA_IMAGE=registry.example/grafana@sha256:def images/grafana-operator/smoke/deploy.sh &&
+    jq -e --arg i "$1" '[.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image] == [$i]' "$GO/applied.json"
+}
+expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
+  go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
+expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
+  go_deploy ghcr.io/stakater/ubi/grafana-operator:v1@sha256:abc
 d=$(ft_deploy deploy-useless 'exit 0' 'exit 0')
 expect_fail "mutation: an image that deploys itself, with a test that passes whatever runs, fails" \
   "passes even when the image does nothing" smoke "$d"
@@ -6309,6 +6658,17 @@ APN=$(list_plus newest-numeric '  - name: numeric
       "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.2.0-10"]')
 expect_pass "approved: newest compares release numbers as numbers (-10 after -9)" \
   bash -c "[ \"\$(APPROVED_LIST='$APN' scripts/approved.sh newest numeric)\" = 'ghcr.io/stakater/ubi/numeric@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' ]"
+APS=$(list_plus newest-snapshot '  - name: snap
+    purpose: snapshot names (ADR-002 rev 25)
+    source: factory
+    repository: ghcr.io/stakater/ubi/snap
+    dmap:
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["v1.4.0-3"]
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.4.0_git20261215.ea27121-1"]
+      "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": ["v1.4.0_git20261215_2.0abc123-1"]
+      "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": ["v1.4.0_git20261214.fffffff-4"]')
+expect_pass "approved: newest orders snapshot names by base, UTC date and same-day count" \
+  bash -c "[ \"\$(APPROVED_LIST='$APS' scripts/approved.sh newest snap)\" = 'ghcr.io/stakater/ubi/snap@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' ]"
 expect_fail "approved: newest of a name not on the list fails" "not on the approved list" \
   env APPROVED_LIST="$APL" scripts/approved.sh newest no-such-image
 report_counts() {

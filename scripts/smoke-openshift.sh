@@ -40,7 +40,16 @@ CHART_TEST=${CHART_TEST:-$ROOT/scripts/chart-test.sh}
 PLATFORM_INFO=${PLATFORM_INFO:-$ROOT/scripts/platform-info.sh}
 
 BIN=$(mktemp -d)
-trap 'rm -rf "$BIN"' EXIT
+# Stopped from outside (scripts/lib.sh run_with_limit sends SIGTERM to the
+# whole process group), the smoke test still cleans the cluster up, with the
+# kubectl in $BIN, after this script has had the signal. So a stop keeps $BIN
+# (a temporary directory on a throwaway runner) and runs nothing more. Before,
+# $BIN went at once, the cleanup found no kubectl and did nothing, and
+# cloudnative-pg's CRDs stayed on the shared cluster (run 50738201685), where
+# they refused the next run (ADR-007 rev 6, rule 2).
+stopped=""
+trap '[ -n "$stopped" ] || rm -rf "$BIN"' EXIT
+trap 'stopped=1; exit 143' TERM
 
 # The binary from the pinned image, not whatever the machine has.
 pinned_kubectl "$BIN" || {

@@ -14,9 +14,9 @@ ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a294238
 
 ########## build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
-# A default-branch commit by its Go pseudo-version (image.yaml, ADR-002 rev 16).
+# A default-branch commit by its snapshot name (image.yaml, ADR-002 rev 25).
 # renovate: datasource=git-refs depName=https://github.com/envoyproxy/ratelimit
-ARG UPSTREAM_VERSION=v0.0.0-20261215000003-1a27121a9a93
+ARG UPSTREAM_VERSION=v1.4.0_git20261215.1a27121
 ARG UPSTREAM_COMMIT=1a27121a9a93837d71cb564dc55911c322afdccf
 COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
@@ -34,9 +34,9 @@ RUN . /tmp/hermeto.env && \
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
-# A default-branch commit by its Go pseudo-version (image.yaml, ADR-002 rev 16).
+# A default-branch commit by its snapshot name (image.yaml, ADR-002 rev 25).
 # renovate: datasource=git-refs depName=https://github.com/envoyproxy/ratelimit
-ARG UPSTREAM_VERSION=v0.0.0-20261215000003-1a27121a9a93
+ARG UPSTREAM_VERSION=v1.4.0_git20261215.1a27121
 ARG UPSTREAM_COMMIT=1a27121a9a93837d71cb564dc55911c322afdccf
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009): the commit of this repository that

@@ -664,6 +664,7 @@ images:
     repository: ghcr.io/stakater/ubi/ratelimit
     dmap:
       "sha256:bd18c9347b1a354ebc553d45e73a6f31afe98d7e7c0bb8047205ade12c869e5e": ["v0.0.0-20261215000003-1a27121a9a93-1"]
+      "sha256:dc5b2737a1c1b9d5006a132231dfd21b5e5dcaa58fb308dd8aa2206238d2b52d": ["v1.4.0_git20261215.1a27121-1"]
   - name: tempo
     purpose: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
     source: factory
@@ -737,17 +738,19 @@ images:
     dmap:
       "sha256:3b8bbefea9f9b249ec6a9b0f49919e9ced470f8e11f73f235e2b43ba8d1004e6": ["v0.1.7"]
   - name: finops-invoicing
-    purpose: Stakater's invoicing jobs for SCO, beside the FinOps operator. They close each settled billing period into one invoice per organization from the operator's charges, and report drift afterwards.
+    purpose: Stakater's invoicing jobs for SCO, beside the FinOps operator. They close each settled billing period into one invoice per organization from the operator's charges, report drift afterwards, and send the invoices to the payment provider through the API Translation Service.
     source: stakater
     repository: ghcr.io/stakater/finops-invoicing
     dmap:
       "sha256:d21d945aa69231de56a730f887edf992c874a948541ad6f554e5eaa14cd9beab": ["v0.1.1"]
+      "sha256:4d610ed07f04a4295d5174972141d64ae190591c69372150b5ce3d6cd4a199a8": ["v0.2.0"]
   - name: api-translation
     purpose: Stakater's API Translation Service, which turns SCO's provider-neutral billing and support calls into Stripe and Jira calls, and the invoicing jobs' calls into Stripe writes.
     source: stakater
     repository: ghcr.io/stakater/api-translation
     dmap:
       "sha256:d1de4c24139c54011fcc1426823febccf5bd9667a80ff87a0e134e5290e8a8da": ["v0.9.1"]
+      "sha256:dfea7c0ba8bfc78429f96082f4425063db41211af029df8600e5a74ab8f7c643": ["v0.9.2"]
   - name: template-operator-v2
     purpose: Stakater's Template Operator, which stamps out resources across namespaces. MTO and SCO deploy it.
     source: stakater

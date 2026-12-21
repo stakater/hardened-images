@@ -62,7 +62,7 @@ incident that motivated it.
 | 3. Scripts say where they fail | a script that stops silently | two new scripts ended with no message (2026-12-18) | `scripts/check-scripts.sh` (in `make verify`): `set -Eeuo pipefail` and an ERR trap |
 | 4. Fresh checkout | a publish decision made on a stale checkout | decisions taken behind `origin/main` | `scripts/freshness-lib.sh`, used by `changed-images.sh`, `pr-images.sh`, `publish-plan.sh` |
 | 5. Protected `main` | merging without the checks | — | not yet: the owner, later (SA-10385) |
-| 6. Licence policy as data | a licence claim from memory; an unsigned ask-first licence; a 'never' licence in the source | Redis 8's licence stated from memory (#502) | `docs/licences.yaml` and check-image rule 37; `scripts/check-source-licence.sh` in every build |
+| 6. Licence policy as data | a licence claim from memory; an unsigned ask-first licence; a 'never' licence in the source | Redis 8's licence stated from memory (#502) | `docs/licences.yaml` and check-image rules 37 and 38 (a licence choice upstream offers, story Q.2); `scripts/check-source-licence.sh` in every build |
 | 7. Agents ask first | an agent merging, deleting, publishing or posting elsewhere on its own | — | `permissions.ask` in `.claude/settings.json` (tested in `tests/run.sh`) |
 | 8. Independent reviewer | the author's blind spots | — | `scripts/advisory-review.sh`, workflow `advisory-review`: one advisory comment, never a gate; needs the owner's key and model (`docs/setup.md` step 11) |
 

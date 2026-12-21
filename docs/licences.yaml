@@ -7,7 +7,10 @@
 #   ask-first  allowed only with the owner's sign-off for that image (below)
 #   never      not admitted (source-available, or no licence)
 # An identifier not listed here fails rule 37: add it, in its group, in the
-# same pull request, with the reason in docs/licences.md.
+# same pull request, with the reason in docs/licences.md. Every licence an
+# upstream offers as a choice (upstream.licenseChoice.offers, story Q.2) must
+# be listed too (rule 38). BSL-1.0 is Boost's permissive licence; BUSL-1.1 is
+# the Business Source License: different licences, similar names.
 licences:
   Apache-2.0: allowed
   MIT: allowed
@@ -18,6 +21,7 @@ licences:
   Unicode-3.0: allowed
   CC0-1.0: allowed
   OFL-1.1: allowed
+  BSL-1.0: allowed
   MPL-2.0: ask-first
   PostgreSQL: ask-first
   LGPL-2.1-only: ask-first
@@ -33,6 +37,7 @@ licences:
   BUSL-1.1: never
   SSPL-1.0: never
   Elastic-2.0: never
+  LicenseRef-RSALv2: never
   NOASSERTION: never
 
 # signoffs: the owner's yes for an ask-first licence, one per image (by its
