@@ -4497,6 +4497,41 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# Stopped from outside (run_with_limit: SIGTERM to the whole process group),
+# the smoke test cleans the cluster up with the pinned kubectl this wrapper
+# put in its temporary directory. The wrapper used to remove that directory
+# at once, so the cleanup found no kubectl, did nothing and said so into a
+# file it then deleted: cloudnative-pg's CRDs stayed on the shared cluster
+# (run 50738201685) and refused the next run (rule 2). No race against a
+# clock: the stub marks when it runs, and only then is the group stopped.
+cat >"$SO/smoke-test-hang" <<'STUB'
+#!/usr/bin/env bash
+trap 'sleep 1; echo "cleanup: $(kubectl 2>&1)" >>"$SO_LOG"' EXIT
+trap 'exit 143' TERM
+: >"$SO_LOG.started"
+sleep 60 &
+wait $!
+STUB
+chmod +x "$SO/smoke-test-hang"
+smoke_openshift_stopped() {
+  local log="$SO/stopped.log" pid i=0
+  : >"$log" && rm -f "$log.started"
+  set -m
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test-hang" CHART_TEST="$SO/chart-test" \
+    PLATFORM_INFO="$SO/platform-info" scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$log.started" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$log.started" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "the smoke test never started"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -qx 'cleanup: stub kubectl' "$log" || { echo "the cleanup had no kubectl: $(cat "$log")"; return 1; }
+  ! grep -q '^chart-test' "$log" || { echo "a stopped run went on to the chart test"; return 1; }
+}
+expect_pass "smoke-openshift: stopped from outside, the smoke test still cleans up with the pinned kubectl, and nothing runs after it" smoke_openshift_stopped
 expect_fail "smoke-openshift: a cluster that is not OpenShift is not level 2" "not OpenShift" \
   so_run "$SO/not-openshift.log" SMOKE_PLATFORM_OUT="$SO/p2.json" STUB_PLATFORM=kubernetes
 smoke_openshift_failed_still_records() {
