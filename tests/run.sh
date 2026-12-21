@@ -7036,6 +7036,12 @@ d=$(rg_repo fix-label fix/x "Fix the add script" "scripts/add.sh:echo fixed")
 expect_pass "regression test: a fix with the label no-regression-test passes, and says so" rg "$d" LABELS="bug,no-regression-test"
 d=$(rg_repo fix-functional fix/x "Fix the image" "images/a/Containerfile:FROM x" "images/a/functional/test.sh:echo test")
 expect_pass "regression test: a fix with a functional test passes" rg "$d"
+# 2026-12-21, PR #594: a stack's test may be test.bats (stacks/cnpg-*), and
+# gate 2 read only test.sh, so a fix that changed it was called untested.
+d=$(rg_repo fix-stack-bats fix/x "Fix the stack's restore wait" "stacks/s/test.bats:@test x { true; }")
+expect_pass "regression test: a fix with a stack's test.bats passes" rg "$d"
+d=$(rg_repo fix-stack-sh fix/x "Fix the stack" "stacks/s/test.sh:echo test")
+expect_pass "regression test: a fix with a stack's test.sh passes" rg "$d"
 d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
   'tests/run.sh:#!/usr/bin/env bash
 grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
