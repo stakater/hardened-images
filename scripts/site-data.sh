@@ -138,8 +138,9 @@ releases() {
   fi
   tags=$("$ROOT/scripts/list-tags.sh" "$repo" 2>/dev/null) || die "could not list the tags of $repo"
   : >"$work/releases.jsonl"
-  # A release tag is <upstream version>-<release number>. Newest first.
-  for tag in $(printf '%s\n' "$tags" | grep -E -- '-[0-9]+$' | grep -v '^sha256-' | sort -Vr | sed -n "1,${MAX_RELEASES}p"); do
+  # A release tag is <upstream version>-<release number>. Newest first, in the
+  # order latest-release.sh keeps (and tests/run.sh checks, snapshots included).
+  for tag in $(printf '%s\n' "$tags" | "$ROOT/scripts/latest-release.sh" --newest-first | sed -n "1,${MAX_RELEASES}p"); do
     digest=$(crane digest "$repo:$tag" 2>/dev/null | tail -n 1) || digest=""
     [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || die "could not read the digest of $repo:$tag"
     prov=unknown

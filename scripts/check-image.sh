@@ -736,7 +736,10 @@ fi
 # since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
 # the count, and that the commit is on the default branch. Or (rev 20) by the
 # version of what upstream packages, v<appVersion>-g<short commit>, read from
-# the Chart.yaml that upstream.versionFrom names; fetch-source.sh reads it. Only that is visible offline: a stale tag is caught at
+# the Chart.yaml that upstream.versionFrom names; fetch-source.sh reads it.
+# Or (rev 25, story R.2, the form untagged pins move to) by a snapshot name,
+# v<base>_git<YYYYMMDD>[_<n>].<first 7 of the commit>; fetch-source.sh checks
+# the base, the date and n against the source. Only that is visible offline: a stale tag is caught at
 # admission and on every bump (add-image skill), not here.
 exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
 version_from=$(get .upstream.versionFrom)
@@ -752,6 +755,27 @@ if [ -n "$version_from" ]; then
   fi
   [ -n "$exception" ] ||
     err 28 "upstream.version $version names an untagged commit, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+elif [[ "$version" == *_git* ]]; then
+  # A snapshot name (ADR-002 rev 25): untagged, so it needs the exception.
+  if [[ "$version" =~ ^v([0-9]+(\.[0-9]+)*)_git([0-9]{8})(_([0-9]+))?\.([0-9a-f]{7})$ ]]; then
+    s_base=${BASH_REMATCH[1]}
+    s_date=${BASH_REMATCH[3]}
+    s_seq=${BASH_REMATCH[5]}
+    s_hash=${BASH_REMATCH[6]}
+    [ "$s_hash" = "${commit:0:7}" ] ||
+      err 28 "upstream.version $version names commit $s_hash, but upstream.commit is ${commit:0:7}…"
+    [[ "$s_date" =~ ^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$ ]] ||
+      err 28 "upstream.version $version: the date $s_date is not a date (yyyymmdd, UTC)"
+    [ -z "$s_seq" ] || [[ "$s_seq" =~ ^[1-9][0-9]*$ ]] ||
+      err 28 "upstream.version $version: the same-day count _$s_seq must be 1 or more"
+    if [[ "$s_base" =~ ^0(\.0)*$ ]] && [ "$s_base" != 0.0.0 ]; then
+      err 28 "upstream.version $version: no base release is written 0.0.0 (v${s_base}_git sorts after a later v0.1.0)"
+    fi
+  else
+    err 28 "upstream.version $version is not a snapshot name, v<base>_git<YYYYMMDD>[_<n>].<first 7 of the commit>"
+  fi
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version is a snapshot of an untagged commit: upstream has no release to build from, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 elif [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   p_time=${BASH_REMATCH[1]}
   p_hash=${BASH_REMATCH[2]}

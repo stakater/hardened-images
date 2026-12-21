@@ -101,8 +101,9 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 
 1. **Build from source at a pinned commit.** Never re-tag or re-layer upstream
    binaries. `image.yaml` carries both the tag and the commit it must point to
-   (ADR-002 rule 2, ADR-003); an upstream with no release, its commit's Go
-   pseudo-version instead of a tag (ADR-002 rev 16). The only allowed deviations from upstream are a
+   (ADR-002 rule 2, ADR-003); an upstream with no release, its commit's
+   snapshot name, `v<base>_git<UTC date>.<hash>`, instead of a tag (ADR-002 rev
+   25; images not yet moved keep a Go pseudo-version, rev 16). The only allowed deviations from upstream are a
    toolchain patch bump or a dependency bump that fixes a vulnerability in the
    patch SLA, recorded in `image.yaml` and offered upstream.
 2. **No network inside the build.** Dependencies are prefetched with Hermeto
@@ -306,6 +307,7 @@ scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftove
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
+scripts/snapshot-version.sh    the snapshot name of an untagged commit, v<base>_git<UTC date>[_<n>].<hash> (ADR-002 rev 25); fetch-source.sh checks it, new-image.sh writes it
 scripts/push-image.sh          pushes by digest, with no tag, and prints the digest reference; assert-tag-free.sh refuses an existing tag
 scripts/sign-image.sh          signs a digest and attests both SBOMs and the test results; a release is tagged only after it (ADR-002 rule 3, rev 17)
 scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged; by digest, with no tag, unless one is given
