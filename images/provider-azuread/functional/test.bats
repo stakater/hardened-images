@@ -192,9 +192,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path.rstrip("/")
         raw = self.body()
         if path.startswith("/_"):
-            views = {"/_healthz": {"ok": True}, "/_groups": groups, "/_log": log, "/_fingerprint": fingerprint}
+            views = {"/_healthz": {"ok": True}, "/_groups": groups, "/_log": log}
             if self.command == "GET" and path == "/_ca":
                 return self.reply(200, cert, "text/plain")
+            if self.command == "GET" and path == "/_fingerprint":
+                return self.reply(200, fingerprint, "text/plain")
             if self.command == "GET" and path in views:
                 with lock:
                     return self.reply(200, views[path])
@@ -301,7 +303,8 @@ PY
 
 @test "the provider is pointed at the stub: its pod trusts the stub's certificate and is Ready" {
   kubectl -n "$NS" get pods -l "$PROVIDER_LABEL" -o name | grep -q . || fail "no provider-azuread pod in namespace $NS"
-  fp=$(stub_view fingerprint | jq -r .) || fail "could not read the stub's certificate fingerprint"
+  fp=$(stub_view fingerprint) || fail "could not read the stub's certificate fingerprint"
+  [[ "$fp" =~ ^[0-9a-f]{64}$ ]] || fail "the stub's certificate fingerprint is not a SHA-256 in hex: '$fp'"
   ca=$(stub_view ca) || fail "could not read the stub's certificate"
   jq -n --arg ns "$NS" --arg ca "$ca" '{ apiVersion: "v1", kind: "ConfigMap",
     metadata: { name: "azuread-stub-ca", namespace: $ns }, data: { "ca.crt": $ca } }' |
