@@ -1,0 +1,107 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005):
+# Crossplane reads /package.yaml from the image and runs the image as the pod.
+#
+# What upstream's image is, read at v2.21.0 and at v2.15.0 (the release SCO
+# runs today) on 2026-12-21: cluster/images/provider-grafana/Dockerfile adds
+# one binary, provider, compiled from ./cmd/provider, to distroless static.
+# No Terraform program and no prebuilt binary is in it. The Terraform
+# provider is compiled in as a Go module (upjet's "no-fork" mode:
+# internal/clients/grafana.go configures it in-process). Terraform itself is
+# used only by upstream's `make generate`, whose output (apis/, internal/,
+# package/crds) is committed; the build does not run it.
+#
+# Licence, read on 2026-12-21. The provider itself is Apache-2.0 (LICENSE at
+# v2.21.0). It is generated from Grafana's Terraform provider
+# (grafana/terraform-provider-grafana v5.2.0, MPL-2.0, LICENSE at v5.2.0),
+# which is compiled in as a Go module, with HashiCorp's Terraform plugin
+# libraries (MPL-2.0). MPL-2.0 is file-level copyleft (docs/licences-tldr.md):
+# we change none of those files, and their source is public at the versions
+# go.sum pins. ⚠️ The same case as provider-vault; dependency licences are
+# not checked by the factory in general (docs/licences.md).
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-12-21:
+#   (a) no Red Hat image of it: the Red Hat Ecosystem Catalog API lists no
+#       repository matching provider-grafana, and
+#       registry.access.redhat.com/hi/provider-grafana answers 404. Red Hat's
+#       hi/grafana is Grafana itself, another program;
+#   (b) Apache-2.0 (above);
+#   (c) maintained: v2.21.0 released 2026-12-09; the repository is not
+#       archived;
+#   (d) SCO deploys it in production (owner, SA-10336, 2026-12-21, from the
+#       production inventory SA-10329).
+#   Lockfile: go.sum, committed upstream.
+kind: xpkg
+name: provider-grafana
+displayName: Stakater build of Crossplane provider-grafana
+summary: "Crossplane provider-grafana rebuilt from source on Red Hat UBI"
+description: >-
+  provider-grafana is a Crossplane provider that manages Grafana and Grafana Cloud (folders, dashboards, data sources, alerting, users, teams and more) as Kubernetes resources. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, grafana, observability, dashboards, provider-grafana]
+
+upstream:
+  repo: https://github.com/grafana/crossplane-provider-grafana
+  # renovate: datasource=github-tags depName=grafana/crossplane-provider-grafana
+  version: v2.21.0
+  commit: 473e789b00962b188b51ad59c1274dd5c3bf7d13   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.upbound.io/grafana/provider-grafana:v{version}
+  license: Apache-2.0
+
+# What kind of Crossplane package this is (scripts/check-package.sh,
+# scripts/xpkg-smoke.sh).
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of upstream's.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both.
+# The same: the binary's path, the entrypoint, the CRDs and their API groups,
+# and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream compiles no version in: its Makefile sets -X github.com/grafana/crossplane-provider-grafana/v2/internal/version.Version, but no such package exists at v2.21.0 (internal/ holds clients, controller and features), and cmd/provider/main.go declares no version flag (read 2026-12-21; not run).
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security.
+# functional/test.sh then runs a Grafana (GRAFANA_IMAGE in tools.env) in the
+# namespace and has the provider create a folder in it and delete it again;
+# a folder under a ProviderConfig with a wrong password must never be made.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/provider-grafana, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, SA-10336, 2026-12-21)
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: A fixable HIGH vulnerability in golang.org/x/net, not yet fixed in the pinned upstream release (OSV, queried 2026-12-21, before the first build). Made with "go get" only on 2026-12-21; drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - golang.org/x/net v0.63.0 -> v0.64.0
+    upstreamPR: none yet
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a Helm chart of its own; its charts, if any, are declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
