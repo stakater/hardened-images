@@ -97,6 +97,7 @@ if [ -n "$stated" ]; then
 fi
 # Every licence in 'never', with up to five files that carry it; a finding of
 # an offered licence in the file that offers the choice is set aside.
+# shellcheck disable=SC2016 # a jq program: $n, $o and $f are jq's variables
 never_findings='([$never | split("\n")[] | select(. != "") | ids]) as $n
   | ([$offers | split("\n")[] | select(. != "") | ids]) as $o
   | [.Results[]?.Licenses[]? | . as $f | (.Name | ids) as $i | select(any($n[]; . == $i))
