@@ -44,7 +44,7 @@ status, image names or version numbers here; they go stale.
 | What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
 | How the pieces fit together (diagrams) | `README.md`, "How it works" |
 | How an image reaches a customer through Red Hat | `docs/red-hat-distribution.md` |
-| What the public catalogue site shows, and from what | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
+| What the public catalogue site shows, and from what (every image, public or private; a private one with no pull address, ADR-002 rev 24) | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |

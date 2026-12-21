@@ -39,6 +39,11 @@ function svg(path, size) {
 const tick = (size = 16) => svg("M4 10.5 8.2 14.5 16 5.5", size);
 
 const latest = (image) => image.releases[0] || null;
+// A private image (ADR-002 rev 24) is listed with its evidence, but the site
+// gives no address that pulls it without credentials. Anything not declared
+// public counts as private.
+const isPrivate = (image) => image.visibility !== "public";
+const PRIVATE_NOTE = "Available to customers through Stakater. Credentials are required; ask Stakater for access.";
 const modules = (image) => image.deviations.reduce((n, d) => n + d.bumps.length, 0);
 const fixes = (image) => image.deviations.flatMap((d) => d.fixes);
 const upstreamName = (image) => image.upstream.repo.replace(/^https:\/\/github\.com\//, "");
@@ -172,7 +177,7 @@ function renderCatalog(data, root, foot) {
     const q = state.query.trim().toLowerCase();
     const rows = data.images.filter((i) =>
       VIEWS[state.view](i) &&
-      (q === "" || i.name.includes(q) || upstreamName(i).toLowerCase().includes(q) || i.tags.some((t) => t.includes(q))));
+      (q === "" || i.name.toLowerCase().includes(q) || upstreamName(i).toLowerCase().includes(q) || (i.summary || "").toLowerCase().includes(q) || i.tags.some((t) => t.toLowerCase().includes(q))));
     empty.hidden = rows.length > 0;
     tbody.replaceChildren(...rows.map((i) => {
       const rel = latest(i);
@@ -182,7 +187,8 @@ function renderCatalog(data, root, foot) {
       return el("tr", {},
         el("th", { scope: "row" },
           el("a", { class: "name", href }, i.name),
-          el("div", { class: "sub" }, upstreamName(i))),
+          el("div", { class: "sub" }, upstreamName(i)),
+          isPrivate(i) ? el("div", {}, el("span", { class: "pill", title: PRIVATE_NOTE }, "Customers only")) : null),
         el("td", {}, el("span", { class: "mono nowrap" }, rel ? rel.tag : "not published"),
           i.container ? el("div", { class: "sub" }, megabytes(i.container.size) + " · " + i.container.architecture) : null),
         el("td", {}, licenceCell(i)),
@@ -202,7 +208,7 @@ function renderCatalog(data, root, foot) {
     }));
   }
 
-  const search = el("input", { id: "q", type: "search", placeholder: "Image or upstream project", oninput: (e) => { state.query = e.target.value; draw(); } });
+  const search = el("input", { id: "q", type: "search", placeholder: "Image, upstream project, summary or tag", oninput: (e) => { state.query = e.target.value; draw(); } });
   const list = el("section", { id: "images", class: "stack" },
     el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
     el("div", { class: "table-box" }, el("table", { class: "wide" },
@@ -308,7 +314,7 @@ function containerTab(image, details, data) {
         fact("Base image", el("span", {}, image.base.image, el("div", { class: "mono wrap-any small" }, image.base.digest))),
         fact("Toolchain", image.toolchain),
         fact("Licence", image.upstream.license),
-        fact("Registry", image.repository, true),
+        isPrivate(image) ? fact("Registry", PRIVATE_NOTE) : fact("Registry", image.repository, true),
         image.redhat.address ? fact("Red Hat's address", image.redhat.address, true) : null)),
     el("section", { class: "card" },
       el("h2", {}, "Source"),
@@ -330,7 +336,7 @@ function tagsTab(image) {
     note.hidden = rows.length > 0;
     tbody.replaceChildren(...rows.map((r) => el("tr", {},
       el("td", { class: "mono nowrap" }, el("a", { href: "#release-" + r.tag, "aria-label": "What changed in " + r.tag }, r.tag)),
-      el("td", {}, el("span", { class: "mono wrap-any" }, r.digest), " ", copyButton(image.repository + "@" + r.digest, "Copy the reference of " + r.tag, true)),
+      el("td", {}, el("span", { class: "mono wrap-any" }, r.digest), " ", copyButton(isPrivate(image) ? r.digest : image.repository + "@" + r.digest, "Copy the " + (isPrivate(image) ? "digest" : "reference") + " of " + r.tag, true)),
       el("td", {}, r.provenance === "verified" ? ok("Verified") : r.provenance === "none" ? el("span", { class: "bad" }, "Not signed") : el("span", { class: "quiet" }, "Could not be read")))));
   }
   draw("");
@@ -444,6 +450,7 @@ function verifyTab(image, details, rel, ref) {
       el("h3", {}, "Check it yourself"),
       para("You do not have to take this page's word. cosign 3 or newer is needed; cosign 2 reports no signature for these images."),
       el("pre", {}, [
+        ...(ref.startsWith("$IMAGE@") ? ["# IMAGE: the address Stakater gave you for this image. Log in to its registry first."] : []),
         "REF=" + ref,
         "# The repository was called certified-images until 2026-12-01; older releases carry that name.",
         "ID='^https://github.com/stakater/(hardened|certified)-images/\\.github/workflows/build-certify\\.yaml@refs/heads/main$'",
@@ -532,7 +539,7 @@ function cveTab(image, details, data, ref) {
       el("h2", {}, "Scan it yourself, or report a problem"),
       // The build gate's two commands (scripts/scan-image.sh), on the registry's copy instead of a saved archive.
       ref ? [el("pre", {}, "trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 2 " + ref + "\n" + "grype registry:" + ref + " --only-fixed --fail-on high"),
-        para("These are the build gate's two commands. trivy lists the fixable critical and high findings; grype lists every fixable finding and fails from high upwards. The gate fails if either fails. Leave out --ignore-unfixed, --severity and --only-fixed to see every finding, as this page counts them."
+        para((ref.startsWith("$IMAGE@") ? "IMAGE is the address Stakater gave you for this image; log in to its registry first. " : "") + "These are the build gate's two commands. trivy lists the fixable critical and high findings; grype lists every fixable finding and fails from high upwards. The gate fails if either fails. Leave out --ignore-unfixed, --severity and --only-fixed to see every finding, as this page counts them."
           + (exceptions.length ? " The gate also gives both scanners this image's VEX file (--vex) and sets its temporary exceptions aside." : "")
           + (scanned ? (scan.scanners || []).filter((s) => s.state === "no-os").map((s) => " " + s.name + " does not read the operating system packages of this image's base, so it reports none of their vulnerabilities.").join("") : "")
           + (scan.grypeSources !== undefined ? " For the sources compiled into this image the gate also gives grype the list the image carries: grype sbom:/usr/share/" + image.name + "/sources.spdx.json, on a copy of that file." : ""))] : null,
@@ -588,7 +595,7 @@ function testsTab(image, details) {
   const rows = runs.map((r, i) => el("tr", {},
     el("td", { class: "mono" }, num(i)),
     el("td", {}, when(iso(r.timestamp))),
-    el("td", { class: "mono" }, r.tag || r.ref.split("@")[1].slice(0, 19)),
+    el("td", { class: "mono" }, r.tag || r.ref.split("@").pop().slice(0, 19)),
     el("td", {}, why(r)),
     el("td", {}, platformText(r.platform)),
     el("td", {}, r.passed ? ok("Passed") : el("span", { class: "bad" }, "Failed")),
@@ -634,13 +641,16 @@ function testsTab(image, details) {
 function renderImage(data, details, name, root, foot, crumb) {
   const image = data.images.find((i) => i.name === name);
   if (!image) {
-    root.replaceChildren(el("div", { class: "error" }, "There is no public image called \"" + name + "\". ", el("a", { href: "index.html" }, "See all images.")));
+    root.replaceChildren(el("div", { class: "error" }, "There is no image called \"" + name + "\". ", el("a", { href: "index.html" }, "See all images.")));
     return;
   }
   document.title = image.name + " · Stakater images";
   crumb.textContent = image.name;
   const rel = latest(image);
-  const ref = rel ? image.repository + "@" + rel.digest : null;
+  // The address to pull, for a public image only. The commands to verify or
+  // scan a private one use $IMAGE: the address a customer was given.
+  const ref = rel && !isPrivate(image) ? image.repository + "@" + rel.digest : null;
+  const cmdRef = rel ? (isPrivate(image) ? "$IMAGE@" + rel.digest : ref) : null;
   const scan = image.scan && image.scan.status === "scanned" ? image.scan : null;
 
   const tabs = [
@@ -649,8 +659,8 @@ function renderImage(data, details, name, root, foot, crumb) {
     ["tags", "Tags", () => tagsTab(image)],
     ["sbom", "SBOM", () => sbomTab(image, details)],
     ["tests", "Tests", () => testsTab(image, details)],
-    ["verify", "Verify build", () => verifyTab(image, details, rel, ref)],
-    ["cves", "CVEs", () => cveTab(image, details, data, ref)],
+    ["verify", "Verify build", () => verifyTab(image, details, rel, cmdRef)],
+    ["cves", "CVEs", () => cveTab(image, details, data, cmdRef)],
   ];
   const panel = el("div", { class: "stack", role: "tabpanel", id: "panel", tabindex: "0" });
   const tablist = el("div", { class: "tabs", role: "tablist", "aria-label": "Sections of this image" });
@@ -702,13 +712,17 @@ function renderImage(data, details, name, root, foot, crumb) {
         el("div", {}, el("dt", {}, "Last tested"), el("dd", {}, el("a", { href: "#tests" }, lastTested(image)))),
         el("div", {}, el("dt", {}, "Licence"), el("dd", {}, licenceCell(image)))),
       cveCard),
-    ref
+    rel && isPrivate(image)
       ? el("div", { class: "pull" },
-        el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
-        el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"))
-      : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."),
+        el("div", { class: "hint" }, PRIVATE_NOTE + " The digest of the newest release, the same wherever you pull it from:"),
+        el("code", {}, rel.digest), copyButton(rel.digest, "Copy the digest to clipboard"))
+      : ref
+        ? el("div", { class: "pull" },
+          el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
+          el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"))
+        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."),
     // Red Hat serves the same digest the pipeline published (copied or listed unchanged, ADR-002).
-    ref && image.redhat.address
+    rel && image.redhat.address
       ? el("div", { class: "pull" },
         el("div", { class: "hint" }, "Or from Red Hat, where it is certified: the same digest. Log in first with a Red Hat account (podman login registry.connect.redhat.com)."),
         el("code", {}, image.redhat.address + "@" + rel.digest), copyButton(image.redhat.address + "@" + rel.digest, "Copy Red Hat image reference to clipboard"))
@@ -721,7 +735,7 @@ function renderImage(data, details, name, root, foot, crumb) {
 }
 
 // ---------------------------------------------------------------- daily
-// Story N.2: the daily re-test of every public image, from daily.json
+// Story N.2: the daily re-test of every image, from daily.json
 // (scripts/site-data.sh). The newest day first, then a grid like TestGrid's:
 // images down, the last 30 days across, one cell per platform. A failure shows
 // its stage, never the check's text.
