@@ -4,6 +4,16 @@
 
 **The policy itself is data: [licences.yaml](licences.yaml).** Each licence's group (allowed, ask-first, never) and each image's sign-off live there, and `scripts/check-image.sh` rule 37 fails an image whose licence is not listed, is never, or is ask-first without the owner's sign-off for that image (story Q.1, gate 6). This page explains the groups; when they differ, change both in one pull request. Every build also scans the fetched source (`scripts/check-source-licence.sh`, trivy offline): it must find `upstream.license`, and nothing in 'never', anywhere in what is fetched, extra sources included. Its report, each licence and the files it was found in, is in the build's evidence (`source-licences.txt`).
 
+**When upstream offers a choice of licences** (story Q.2, SA-10506), we take one, and `image.yaml` says so: `upstream.license` is the licence we take, and `upstream.licenseChoice` lists every licence upstream offers (`offers`) and the file of the source that offers them (`statedIn`). Rule 38 checks that the licence taken is one of the offers, that every offer is in [licences.yaml](licences.yaml) (a 'never' one included), and that `statedIn` is a file in the source. Rule 37 applies to the licence taken as to any other: an ask-first one needs the owner's sign-off. The source scan then requires the licence taken to be found in `statedIn`, and sets aside, and names in its output, a 'never' licence found in `statedIn` **only** if it is one of the offers. The same licence found in any other file, or a 'never' licence that is not offered, still fails. Redis 8 is the example: its `LICENSE.txt` at 8.12.2 offers "your choice of: (a) the Redis Source Available License v2 (RSALv2);or (b) the Server Side Public License v1 (SSPLv1); or (c) the GNU Affero General Public License v3 (AGPLv3)" (read 2026-12-21). We take AGPLv3 (owner's sign-off, SA-10461). The pinned trivy (0.76.2, the gate's own offline scan, 2026-12-21) reports `AGPL-3.0` and `SSPL-1.0` in `LICENSE.txt` and does not name RSALv2; SPDX has no identifier for RSALv2, so this policy calls it `LicenseRef-RSALv2` (never). Redis's `image.yaml` declares:
+
+```yaml
+upstream:
+  license: AGPL-3.0-only
+  licenseChoice:
+    offers: [LicenseRef-RSALv2, SSPL-1.0, AGPL-3.0-only]
+    statedIn: LICENSE.txt
+```
+
 Every image in this factory is someone else's software, rebuilt and given to
 customers. The upstream licence decides whether we may do that, and what we owe
 in return. This page says, for each licence we are likely to meet, what is
@@ -18,9 +28,9 @@ is recorded in the image's `image.yaml`.
 
 | | Licences | For the factory |
 |---|---|---|
-| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC | Admitted without sign-off. Keep the notices |
+| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost) | Admitted without sign-off. Keep the notices |
 | **Ask first** | MPL-2.0, PostgreSQL License, LGPL, GPL, AGPL | Needs sign-off. Usable, with duties that grow from left to right |
-| **Do not use** | BUSL / BSL, SSPL, Elastic License, "Commons Clause", anything "source-available", no licence at all | Not admitted. These forbid what the factory does |
+| **Do not use** | BUSL (Business Source License; not Boost's BSL-1.0), SSPL, RSAL, Elastic License, "Commons Clause", anything "source-available", no licence at all | Not admitted. These forbid what the factory does |
 
 What the factory does with every image, and what each licence has to permit:
 
@@ -58,6 +68,19 @@ What the factory does with every image, and what each licence has to permit:
 - **Apache-2.0 also grants patent rights**, and withdraws them from anyone who
   sues over patents in the software. MIT and BSD say nothing about patents.
 - Every image we build today is Apache-2.0.
+- **BSL-1.0, the Boost Software License** (allowed; owner's approval of story
+  Q.2, 2026-12-21, SA-10507). Not to be confused with BUSL, the Business Source
+  License, which is never. Its text at boost.org/LICENSE_1_0.txt (read
+  2026-12-21) grants "to any person or organization obtaining a copy of the
+  software ... to use, reproduce, display, distribute, execute, and transmit
+  the Software, and to prepare derivative works of the Software, and to permit
+  third-parties to whom the Software is furnished to do so". The one condition:
+  the copyright notices and the licence text "must be included in all copies
+  of the Software, in whole or in part, and all derivative works of the
+  Software, unless such copies or derivative works are solely in the form of
+  machine-executable object code". It is OSI-approved and permissive. Redis
+  8.12.2 compiles it in (`deps/fpconv`); keep its licence file in `/licenses`
+  anyway.
 
 ## Ask first: licences with conditions
 
@@ -149,8 +172,9 @@ amount of care makes them safe.
 
 | Licence | Seen on | What it forbids |
 |---|---|---|
-| **BUSL / BSL** (Business Source License) | HashiCorp Vault, Terraform, Consul since 2023 | Production use that competes with the vendor, as the vendor defines it. It becomes open source only after a set number of years, per version |
+| **BUSL** (Business Source License, SPDX `BUSL-1.1`; not Boost's `BSL-1.0`, which is allowed) | HashiCorp Vault, Terraform, Consul since 2023 | Production use that competes with the vendor, as the vendor defines it. It becomes open source only after a set number of years, per version |
 | **SSPL** (Server Side Public License) | MongoDB; Elasticsearch for a time | Offering it as a service unless you publish the source of your **entire** service stack |
+| **RSAL** (Redis Source Available License v2; `LicenseRef-RSALv2` here, as SPDX has no identifier for it) | Redis 7.4 and later, as one of its choices | Offering it as a managed service, among others. Source-available |
 | **Elastic License**, **Confluent Community License**, **Commons Clause** | Various | Offering it as a managed service, or selling it |
 | **No licence file** | Abandoned or careless projects | Everything. Without a licence, nobody has permission to copy it at all |
 
@@ -161,7 +185,9 @@ amount of care makes them safe.
   7.4 to 7.8 is RSALv2/SSPLv1 only (never), but Redis 8 and later is offered
   under RSALv2, SSPLv1 **or AGPLv3**, the user's choice, and AGPLv3 is OSI
   open source (redis.io/legal/licenses, checked 2026-12-19). Taken under
-  AGPLv3, Redis 8 is "ask first", like any AGPL software. Valkey (BSD) stays
+  AGPLv3, Redis 8 is "ask first", like any AGPL software, and its `image.yaml`
+  declares the choice (`upstream.licenseChoice`, above) so the SSPL text in its
+  `LICENSE.txt` is not mistaken for the licence we take. Valkey (BSD) stays
   the default where it does the job: it has no conditions and is already
   built here.
 - **A licence can change between versions.** Vault 1.14 is MPL-2.0; later

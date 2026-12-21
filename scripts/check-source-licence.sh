@@ -9,6 +9,14 @@
 # exactly that on 2026-12-19). A scan that fails fails the check.
 # build-image.sh runs it after the fetch, before the network-free build.
 #
+# When upstream offers a choice of licences and we take one (story Q.2,
+# SA-10506: Redis 8 offers RSALv2, SSPLv1 or AGPLv3 in LICENSE.txt),
+# image.yaml says so in upstream.licenseChoice: offers (every licence offered)
+# and statedIn (the file that offers them). Then upstream.license must be one
+# of the offers and be found in statedIn, and a 'never' licence found in
+# statedIn is set aside, and named, if it is one of the offers. A 'never'
+# licence anywhere else, or not offered, still fails.
+#
 # Identifiers are compared without -only, -or-later and +, so trivy's
 # AGPL-3.0 matches upstream.license AGPL-3.0-only. An expression
 # ("Apache-2.0 OR MIT") counts as each of its identifiers.
@@ -38,6 +46,16 @@ fail() {
 license=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.upstream.license // ""' <"$DIR/image.yaml") ||
   fail "could not read $DIR/image.yaml"
 [ -n "$license" ] || fail "upstream.license is not set"
+choice=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.upstream.licenseChoice // {}' <"$DIR/image.yaml") ||
+  fail "could not read upstream.licenseChoice from $DIR/image.yaml"
+offers=$(printf '%s' "$choice" | jq -r '(.offers // [])[]')
+stated=$(printf '%s' "$choice" | jq -r '.statedIn // ""')
+if [ "$choice" != "{}" ]; then
+  [ -n "$offers" ] && [ -n "$stated" ] ||
+    fail "upstream.licenseChoice must have offers and statedIn (check-image rule 38)"
+  grep -qxF "$license" <<<"$offers" ||
+    fail "upstream.license '$license' is not among upstream.licenseChoice.offers ($(tr '\n' ' ' <<<"$offers"))"
+fi
 never=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.licences | to_entries | .[] | select(.value == "never") | .key' <"$POLICY_FILE") ||
   fail "could not read the licence policy $POLICY_FILE"
 
@@ -70,11 +88,24 @@ grep -qxF "$want" <<<"$found_ids" || {
   echo "check-source-licence: $NAME: upstream.license is '$license', but the source's licence scan does not find it (found: $(tr '\n' ' ' <<<"$found_ids"))" >&2
   errors=$((errors + 1))
 }
-# Every licence in 'never', with up to five files that carry it.
-bad=$(printf '%s' "$report" | jq -r --arg never "$never" "$IDS"'
-  ([$never | split("\n")[] | select(. != "") | ids]) as $n
-  | [.Results[]?.Licenses[]? | . as $f | (.Name | ids) as $i | select(any($n[]; . == $i)) | {id: $i, file: ($f.FilePath // "")}]
-  | group_by(.id)[] | "\(.[0].id): \([.[].file][:5] | join(" "))"')
+if [ -n "$stated" ]; then
+  in_stated=$(printf '%s' "$report" | jq -r --arg f "$stated" "$IDS"' [.Results[]?.Licenses[]? | select(.FilePath == $f) | .Name | ids] | unique | .[]')
+  grep -qxF "$want" <<<"$in_stated" || {
+    echo "check-source-licence: $NAME: upstream.licenseChoice.statedIn is $stated, but the licence scan does not find $license in it (found there: $(tr '\n' ' ' <<<"$in_stated"))" >&2
+    errors=$((errors + 1))
+  }
+fi
+# Every licence in 'never', with up to five files that carry it; a finding of
+# an offered licence in the file that offers the choice is set aside.
+# shellcheck disable=SC2016 # a jq program: $n, $o and $f are jq's variables
+never_findings='([$never | split("\n")[] | select(. != "") | ids]) as $n
+  | ([$offers | split("\n")[] | select(. != "") | ids]) as $o
+  | [.Results[]?.Licenses[]? | . as $f | (.Name | ids) as $i | select(any($n[]; . == $i))
+     | {id: $i, file: ($f.FilePath // ""), chosen: ($stated != "" and ($f.FilePath // "") == $stated and any($o[]; . == $i))}]'
+bad=$(printf '%s' "$report" | jq -r --arg never "$never" --arg offers "$offers" --arg stated "$stated" "$IDS$never_findings"'
+  | map(select(.chosen | not)) | group_by(.id)[] | "\(.[0].id): \([.[].file][:5] | join(" "))"')
+aside=$(printf '%s' "$report" | jq -r --arg never "$never" --arg offers "$offers" --arg stated "$stated" "$IDS$never_findings"'
+  | map(select(.chosen)) | map(.id) | unique | join(", ")')
 while IFS= read -r b; do
   [ -n "$b" ] || continue
   echo "check-source-licence: $NAME: the source carries a licence docs/licences.yaml puts in 'never': $b" >&2
@@ -82,4 +113,9 @@ while IFS= read -r b; do
 done <<<"$bad"
 
 [ "$errors" -eq 0 ] || exit 1
-echo "check-source-licence: $NAME: the source carries $license, and nothing in 'never'"
+if [ -n "$aside" ]; then
+  echo "check-source-licence: $NAME: set aside, upstream offers a choice and we take $license: $aside in $stated (upstream.licenseChoice)"
+  echo "check-source-licence: $NAME: the source carries $license, and nothing else in 'never'"
+else
+  echo "check-source-licence: $NAME: the source carries $license, and nothing in 'never'"
+fi
