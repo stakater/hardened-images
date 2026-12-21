@@ -165,6 +165,17 @@ expect_fail "zizmor rejects an insecure workflow" "dangerous-triggers|template-i
   make -s lint-workflows-security WORKFLOWS="$FIX/bad/workflows/insecure.yaml"
 expect_fail "renovate validator rejects a bad config" "" \
   make -s check-renovate RENOVATE_CONFIG="$FIX/bad/renovate.json"
+# Renovate cannot derive the name of an untagged commit, so the rule that
+# turns it off must match every form (ADR-002 rev 16, 18, 20, 25), and not a
+# release.
+untagged_rule() { # <version>: the disabled rule matches it
+  jq -r '.packageRules[] | select(.enabled == false and .matchCurrentValue != null) | .matchCurrentValue' renovate.json |
+    sed -E 's#^/(.*)/$#\1#' | while IFS= read -r re; do printf '%s\n' "$1" | grep -Eq -- "$re" && echo hit; done | grep -q hit
+}
+for v in v0.0.0-20261215000003-1a27121a9a93 v0.1.42-g0123456 v6.5-gb8617ca v1.4.0_git20261215.1a27121 v0.0.0_git20261215_2.1a27121; do
+  expect_pass "renovate: leaves the untagged name $v alone" untagged_rule "$v"
+done
+expect_fail "renovate: does not leave a release alone" "" untagged_rule v1.4.0
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
 # formatted and passes a string to %d.
 expect_fail "gofmt rejects a badly formatted Go file" "bad.go" \
@@ -617,6 +628,24 @@ dir=$(admitted exc-buildv-none "$BUILDV" '')
 expect_fail "check-image: an upstream build version with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-buildv-other v0.1.42-gfffffff "${EXC}    review: 2027-05-30\n")
 expect_fail "check-image: an upstream build version that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# A snapshot name (ADR-002 rev 25, story R.2): v<base>_git<YYYYMMDD>[_<n>].<first
+# 7 of the commit>. Untagged like a pseudo-version, so it needs the exception;
+# fetch-source.sh checks the base, the date and the count against the source.
+SNAP=v1.4.0_git20261130.0123456
+dir=$(admitted exc-snap-ok "$SNAP" "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged upstream named by its snapshot name, with an exception, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-seq v0.0.0_git20261130_2.0123456 "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: a snapshot with no base and a same-day count passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-none "$SNAP" '')
+expect_fail "check-image: a snapshot name with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-other v1.4.0_git20261130.fffffff "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-bad-date v1.4.0_git20261340.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name whose date is not a date fails rule 28" "rule 28:.*date" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-zero-seq v1.4.0_git20261130_0.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name with a same-day count of 0 fails rule 28" "rule 28:.*_0" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-bare-zero v0_git20261130.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot with no base written 0, not 0.0.0, fails rule 28" "rule 28:.*0\\.0\\.0" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 # The version of what upstream packages, read from a file of its source at the
 # pinned commit (upstream.versionFrom, ADR-002 rev 20): v<appVersion>-g<short commit>.
 from_chart() { # <case-name> <version> <versionFrom> <exception lines>
@@ -1311,6 +1340,109 @@ expect_fail "fetch-source: a versionFrom file the source does not have fails" "c
 d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
 expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"
+
+# A snapshot of an upstream that does not release (ADR-002 rev 25, story R.2):
+# v<base>_git<YYYYMMDD>.<first 7 of the commit>, or, for a later pin from the
+# same UTC day, v<base>_git<YYYYMMDD>_<n>.<hash>. <base> is the newest release
+# tag that is an ancestor of the commit (0.0.0 when none is), the date is the
+# commit's committer date in UTC, and n is the number of that day's commits
+# among the commit's ancestors (itself included). Each part is checked.
+# $UP: v1.0.0 (SHA1), v1.1.0 (SHA2), v1.2.0 (SHA3), then the chart commit on
+# main ($CHART), and a tag v9.0.0 on the side branch, not an ancestor of $CHART.
+git -C "$UP" tag v9.0.0 "$SIDE"
+cday=$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d --format=%cd "$CHART")
+d=$(fs_image snap-ok "v1.2.0_git$cday.$short" "$CHART")
+expect_pass "fetch-source: an untagged upstream is fetched from its snapshot name, v<newest ancestor release>_git<UTC date>.<hash>" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/snap-ok/src' && [ \"\$(git -C '$TMP/fs/snap-ok/src' rev-parse HEAD)\" = '$CHART' ]"
+expect_pass "fetch-source: the tags fetched to find the base are not left in the source (the prefetch sees what it saw before)" \
+  bash -c "[ -z \"\$(git -C '$TMP/fs/snap-ok/src' tag)\" ]"
+d=$(fs_image snap-date "v1.2.0_git20000101.$short" "$CHART")
+expect_fail "fetch-source: a snapshot whose date is not the commit's UTC date fails" "date 20000101 .*$cday" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-date/src"
+d=$(fs_image snap-other "v1.2.0_git$cday.$(printf '%s' "$SHA2" | cut -c1-7)" "$CHART")
+expect_fail "fetch-source: a snapshot that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-other/src"
+d=$(fs_image snap-old-base "v1.1.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot based on an older release, when a newer one is an ancestor, fails" "base 1\.1\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-old-base/src"
+d=$(fs_image snap-not-ancestor "v9.0.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot based on a release that is not an ancestor fails" "base 9\.0\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-not-ancestor/src"
+d=$(fs_image snap-no-base "v0.0.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot with no base when a release is an ancestor fails" "base 0\.0\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-no-base/src"
+sday=$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d --format=%cd "$SIDE")
+d=$(fs_image snap-side "v1.2.0_git$sday.$(printf '%s' "$SIDE" | cut -c1-7)" "$SIDE")
+expect_fail "fetch-source: a snapshot of a commit that is not on the default branch fails" "default branch" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-side/src"
+# An upstream that never released, with three commits whose dates are set:
+# two on 2026-12-15 (UTC), and one at 00:30 on 2026-12-16 in UTC+2, which is
+# still 2026-12-15 in UTC.
+UP4="$TMP/upstream-snap"
+mkdir -p "$UP4"
+(
+  cd "$UP4" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  printf 'package main\n\nfunc main() {}\n' >main.go
+  git add . && GIT_COMMITTER_DATE='2026-12-15T10:00:00Z' git commit -q -m one
+  printf '// two\n' >>main.go
+  GIT_COMMITTER_DATE='2026-12-15T12:00:00Z' git commit -q -am two
+  printf '// three\n' >>main.go
+  GIT_COMMITTER_DATE='2026-12-16T00:30:00+02:00' git commit -q -am three
+) >/dev/null 2>&1
+S1=$(git -C "$UP4" rev-parse HEAD~2)
+S2=$(git -C "$UP4" rev-parse HEAD~1)
+S3=$(git -C "$UP4" rev-parse HEAD)
+snap_image() { # <case> <version> <commit>
+  local d
+  d=$(fs_image "$1" "$2" "$3")
+  sed -i.bak "s#file://$UP\$#file://$UP4#" "$d/image.yaml" && rm -f "$d/image.yaml.bak"
+  echo "$d"
+}
+d=$(snap_image snap0-ok "v0.0.0_git20261215.$(printf '%s' "$S1" | cut -c1-7)" "$S1")
+expect_pass "fetch-source: an upstream with no release at all is v0.0.0_git<date>.<hash>" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-ok/src"
+d=$(snap_image snap0-seq "v0.0.0_git20261215_2.$(printf '%s' "$S2" | cut -c1-7)" "$S2")
+expect_pass "fetch-source: a later pin from the same UTC day carries the day's commit count (_2)" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-seq/src"
+d=$(snap_image snap0-utc "v0.0.0_git20261215_3.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_pass "fetch-source: the date is the UTC date (00:30 on the 16th at UTC+2 is the 15th)" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-utc/src"
+d=$(snap_image snap0-local "v0.0.0_git20261216.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_fail "fetch-source: a snapshot dated by the committer's local date fails" "date 20261216 .*20261215" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-local/src"
+d=$(snap_image snap0-badseq "v0.0.0_git20261215_2.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_fail "fetch-source: a same-day number that is not the day's commit count fails" "_2 .*_3" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-badseq/src"
+d=$(snap_image snap0-base "v0_git20261215.$(printf '%s' "$S1" | cut -c1-7)" "$S1")
+expect_fail "fetch-source: no base is written 0.0.0, not 0 (v0_git sorts after v0.1.0)" "base 0 .*0\.0\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-base/src"
+# snapshot-version.sh computes the name new-image.sh and /add-image write.
+git clone -q "$UP4" "$TMP/snap-clone" >/dev/null 2>&1
+expect_pass "snapshot-version: prints v<base>_git<UTC date>.<hash> for a commit" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh '$TMP/snap-clone' '$S3')\" = 'v0.0.0_git20261215.$(printf '%s' "$S3" | cut -c1-7)' ]"
+expect_pass "snapshot-version: --seq adds the day's commit count" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh --seq '$TMP/snap-clone' '$S3')\" = 'v0.0.0_git20261215_3.$(printf '%s' "$S3" | cut -c1-7)' ]"
+git clone -q "$UP" "$TMP/snap-clone-up" >/dev/null 2>&1
+expect_pass "snapshot-version: the base is the newest release tag that is an ancestor" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh '$TMP/snap-clone-up' '$CHART')\" = 'v1.2.0_git$cday.$short' ]"
+git clone -q --depth 1 "file://$UP4" "$TMP/snap-shallow" >/dev/null 2>&1
+expect_fail "snapshot-version: a shallow clone cannot show the ancestors, so it fails" "shallow" \
+  scripts/snapshot-version.sh "$TMP/snap-shallow" "$S3"
+# new-image.sh given a commit instead of a tag scaffolds the commit's snapshot
+# name (the /add-image skill's untagged path), with real git on a local upstream.
+cp scripts/snapshot-version.sh "$SANDBOX/scripts/"
+s3short=$(printf '%s' "$S3" | cut -c1-7)
+expect_pass "new-image: a commit is scaffolded under its snapshot name" \
+  bash -c "cd '$SANDBOX' && UPSTREAM_GIT_URL='file://$UP4' scripts/new-image.sh snappy example/snappy '$S3'"
+expect_pass "new-image: the snapshot name and the commit are in image.yaml" \
+  bash -c "grep -q 'version: v0.0.0_git20261215.$s3short\$' '$SANDBOX/images/snappy/image.yaml' && grep -q 'commit: $S3' '$SANDBOX/images/snappy/image.yaml'"
+expect_pass "new-image: the Containerfile carries the snapshot name" \
+  has images/snappy/Containerfile "^ARG UPSTREAM_VERSION=v0.0.0_git20261215.$s3short\$"
+expect_pass "new-image: a snapshot's renovate comment is git-refs (Renovate leaves it alone)" \
+  has images/snappy/image.yaml "# renovate: datasource=git-refs depName=https://github.com/example/snappy"
+expect_fail "new-image: a commit upstream does not have fails" "" \
+  bash -c "cd '$SANDBOX' && UPSTREAM_GIT_URL='file://$UP4' scripts/new-image.sh ghost2 example/ghost2 ffffffffffffffffffffffffffffffffffffffff"
 
 # build.extraSources (ADR-003 decision 10, story K.1): a second pinned source,
 # fetched into the first one's tree. A throwaway second repository plays it.
@@ -2124,6 +2256,10 @@ expect_pass "next-release: a longer version with the same prefix is ignored" nex
 expect_pass "next-release: signature and non-numeric tags are ignored" \
   next_release v1.2.3 2 v1.2.3-1 v1.2.3 latest v1.2.3-rc1 sha256-abc.sig v1.2.3-1.att
 expect_fail "next-release: a version is required" "" bash -c 'echo | scripts/next-release.sh'
+expect_pass "next-release: a snapshot name counts its own releases, not its base release's" \
+  next_release v1.4.0_git20261215.ea27121 3 v1.4.0-7 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.0abc123-5
+expect_pass "next-release: a base release does not count a snapshot's releases" \
+  next_release v1.4.0 2 v1.4.0-1 v1.4.0_git20261215.ea27121-9
 
 # ------------------------------------------------------- Red Hat credentials
 # Stubs: curl answers with STUB_BODY and STUB_CODE and records its arguments;
@@ -4833,6 +4969,45 @@ expect_pass "latest-release --any: the newest version wins, by version order, no
 expect_pass "latest-release --any: within a version, the highest release" latest --any v2.0.0-11 v2.0.0-9 v2.0.0-11 v2.0.0-2
 expect_pass "latest-release --any: a pre-release version is a version too" latest --any v2.0.0-beta.3-2 v2.0.0-beta.3-2 sha256-x.sig
 expect_pass "latest-release --any: nothing published prints nothing" latest --any "" sha256-abc latest
+# Snapshot names (ADR-002 rev 25, story R.2) sort after their base release,
+# by UTC date, then by the same-day count, and before the next release; a
+# snapshot with no base (0.0.0) before any release. Checked with GNU sort 8.32
+# and 9.4 and Apple's sort on 2026-12-21; CI runs GNU.
+SNAPS="v1.4.1-1 v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_SORTED="v0.0.0_git20200101.abcdef1-1 v0.1.0-1 v1.4.0-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261216.0abc123-1 v1.4.1-1"
+# shellcheck disable=SC2086 # SNAPS is a list of tags
+expect_pass "latest-release --any: a release after its snapshots wins" latest --any v1.4.1-1 $SNAPS
+SNAPS_NO_141="v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_ONE_DAY="v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v1.4.0_git20261215.ea27121-1"
+# shellcheck disable=SC2086
+expect_pass "latest-release --any: a snapshot of the next UTC day beats a same-day count, which beats the day's first pin" \
+  latest --any v1.4.0_git20261216.0abc123-1 $SNAPS_NO_141
+# shellcheck disable=SC2086
+expect_pass "latest-release --any: within one UTC day, the higher count wins (_10 after _2), whatever the hashes" \
+  latest --any v1.4.0_git20261215_10.0abc123-1 $SNAPS_ONE_DAY
+expect_pass "latest-release --any: a snapshot is newer than its base release" \
+  latest --any v1.4.0_git20261215.ea27121-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1
+expect_pass "latest-release --any: a snapshot with no base is older than any release" \
+  latest --any v0.1.0-1 v0.0.0_git20200101.abcdef1-1 v0.1.0-1
+expect_pass "latest-release: a snapshot's releases are its own, not its base release's" \
+  latest v1.4.0 v1.4.0-2 v1.4.0-2 v1.4.0_git20261215.ea27121-7
+expect_pass "latest-release: the highest release of a snapshot" \
+  latest v1.4.0_git20261215.ea27121 v1.4.0_git20261215.ea27121-2 v1.4.0-9 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215.ea27121-1
+# --newest-first: every release tag, newest first (the catalogue site's order)
+newest_first() { # <expected, space-separated> <tags...>
+  local expected=$1 got
+  shift
+  got=$(printf '%s\n' "$@" | scripts/latest-release.sh --newest-first | tr '\n' ' ' | sed 's/ $//') || return 1
+  [ "$got" = "$expected" ] || {
+    echo "expected '$expected', got '$got'"
+    return 1
+  }
+}
+# shellcheck disable=SC2086
+expect_pass "latest-release --newest-first: releases and snapshots in version order, newest first; other tags left out" \
+  newest_first "$(printf '%s\n' $SNAPS_SORTED | awk '{ l[NR] = $0 } END { for (i = NR; i >= 1; i--) printf "%s%s", l[i], (i > 1 ? " " : "") }')" $SNAPS sha256-abc.sig latest
+expect_pass "latest-release --newest-first: a version that does not start with a digit is kept (kms-aws-v0.1.1-2)" \
+  newest_first "kms-aws-v0.1.1-2 kms-aws-v0.1.1-1" kms-aws-v0.1.1-1 kms-aws-v0.1.1-2
 
 # scan-findings.sh: trivy's report as one line per finding
 findings() { scripts/scan-findings.sh "$1"; }
@@ -6351,6 +6526,17 @@ APN=$(list_plus newest-numeric '  - name: numeric
       "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.2.0-10"]')
 expect_pass "approved: newest compares release numbers as numbers (-10 after -9)" \
   bash -c "[ \"\$(APPROVED_LIST='$APN' scripts/approved.sh newest numeric)\" = 'ghcr.io/stakater/ubi/numeric@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' ]"
+APS=$(list_plus newest-snapshot '  - name: snap
+    purpose: snapshot names (ADR-002 rev 25)
+    source: factory
+    repository: ghcr.io/stakater/ubi/snap
+    dmap:
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["v1.4.0-3"]
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.4.0_git20261215.ea27121-1"]
+      "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": ["v1.4.0_git20261215_2.0abc123-1"]
+      "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": ["v1.4.0_git20261214.fffffff-4"]')
+expect_pass "approved: newest orders snapshot names by base, UTC date and same-day count" \
+  bash -c "[ \"\$(APPROVED_LIST='$APS' scripts/approved.sh newest snap)\" = 'ghcr.io/stakater/ubi/snap@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' ]"
 expect_fail "approved: newest of a name not on the list fails" "not on the approved list" \
   env APPROVED_LIST="$APL" scripts/approved.sh newest no-such-image
 report_counts() {

@@ -62,24 +62,30 @@ It resolves the tag to its commit and writes `images/<name>/image.yaml` and
 `images/<name>/Containerfile` from `scripts/templates/go/`.
 
 An upstream with no release (ADR-002 rev 16), or none recent enough to build
-from (rev 19, with the reason in `admission.exception`): scaffold with any existing tag
-or a placeholder, then set `upstream.version` and both `ARG UPSTREAM_VERSION`
-to the commit's Go pseudo-version and `upstream.commit` to the commit:
+from (rev 19, with the reason in `admission.exception`): pin a commit of the
+default branch and give `new-image.sh` the full commit instead of a tag:
 
 ```
-git -C <clone> fetch origin <default branch> && c=$(git -C <clone> rev-parse FETCH_HEAD)
-echo "v0.0.0-$(TZ=UTC git -C <clone> log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$c")-${c:0:12}"
+c=$(git ls-remote https://github.com/<owner/repo> HEAD | cut -f1)
+scripts/new-image.sh <name> <owner/repo> "$c" [go|rust]
 ```
 
-A pseudo-version makes a tag nobody can read, so use it last (rev 20). First
-choice: the version upstream's own build computes (rev 18,
-`rbac-permissions-operator`). Second: the appVersion of upstream's chart at the
-commit, `upstream.version: v<appVersion>-g<first 7 of the commit>` with
-`upstream.versionFrom: <path>/Chart.yaml` (`nfs-server-provisioner`).
+It names the commit by its **snapshot name** (rev 25),
+`v<base>_git<YYYYMMDD>.<first 7 of the commit>`, e.g.
+`v1.4.0_git20261215.1a27121`: the newest release tag that is an ancestor of the
+commit (`0.0.0` if none is), the commit's committer date in UTC, and the
+commit (`scripts/snapshot-version.sh <full clone> <commit>`). Do not write it
+by hand, and do not use the older forms (pseudo-version, build version,
+appVersion) for a new pin: they stay only on images not yet moved. If the
+image already has a release from the same UTC day, the new pin takes the
+day's count, `v<base>_git<YYYYMMDD>_<n>.<hash>`
+(`scripts/snapshot-version.sh --seq`), so that it sorts after it.
+`fetch-source.sh` checks every part, and that the commit is on the default
+branch; rule 28 still needs `admission.exception`.
 
-Use `datasource=git-refs depName=<repo URL>` in the renovate comment; Renovate
-leaves all three forms alone (`renovate.json`), so a newer commit is a change
-made by hand.
+The renovate comment is `datasource=git-refs depName=<repo URL>` (new-image.sh
+writes it); Renovate leaves every untagged form alone (`renovate.json`), so a
+newer commit is a change made by hand.
 
 ## 3. Fill in every TODO
 
