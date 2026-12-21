@@ -27,6 +27,15 @@ valkey:
     runAsUser: null
     runAsGroup: null
     fsGroup: null
+    # Upstream sets runAsNonRoot only on each CONTAINER, so once the three
+    # fields above are gone the pod-level context carries nothing, and any
+    # container added to the pod later inherits nothing. Restricted pod security
+    # then rejects the pod, no pod is ever created, and an install waits until it
+    # times out (seen in CI 2026-12-21: the chart test's own no-internet init
+    # container was the one rejected). At pod level it is also the right thing:
+    # it says "no container here may run as root" without naming a UID, which is
+    # exactly what OpenShift's restricted-v2 wants.
+    runAsNonRoot: true
   securityContext:
     runAsUser: null
 
