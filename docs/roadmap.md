@@ -46,6 +46,10 @@ changed.*
   any other file tests everything, as before. `images.yaml` uses it on pull
   requests and tests everything otherwise. Each rule has a case in
   `tests/run.sh`.
+- **Narrower, 2026-12-21 (SA-10599):** the pull-request gates' own scripts list
+  nothing; the chart test's scripts list the images that declare `charts:`;
+  `charts/<name>/` lists the images that name it.
+
 
 ## Phase 1 — walking skeleton: OpenCost
 

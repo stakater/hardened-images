@@ -3597,6 +3597,18 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
+  # The pull-request gates' own scripts: only their workflows run them.
+  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "the gates' scripts" && git tag gates
+  # h deploys a chart the factory builds (charts/hc); i waives the chart test.
+  mkdir -p images/h images/i charts/hc/chart
+  printf 'charts:\n  - name: hc\n    local: charts/hc/chart\n' >images/h/image.yaml
+  printf 'chartsWaiver:\n  reason: none yet\n' >images/i/image.yaml
+  echo x >charts/hc/chart/values.yaml && echo x >scripts/chart-test.sh && echo x >scripts/chart-deploy.sh
+  git add . && git commit -qm "an image with a chart" && git tag charts-img
+  for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
+  git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
+  echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3635,6 +3647,12 @@ expect_pass "pr-images: a pin the test library names lists those images too" pr_
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
 expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
   pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the pull-request gates' own scripts list nothing" \
+  pr_images tool-src gates '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the chart test's scripts list only the images that declare charts" \
+  pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
+  pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
