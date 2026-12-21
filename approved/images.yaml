@@ -749,6 +749,7 @@ images:
     repository: ghcr.io/stakater/api-translation
     dmap:
       "sha256:d1de4c24139c54011fcc1426823febccf5bd9667a80ff87a0e134e5290e8a8da": ["v0.9.1"]
+      "sha256:dfea7c0ba8bfc78429f96082f4425063db41211af029df8600e5a74ab8f7c643": ["v0.9.2"]
   - name: template-operator-v2
     purpose: Stakater's Template Operator, which stamps out resources across namespaces. MTO and SCO deploy it.
     source: stakater

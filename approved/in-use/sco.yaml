@@ -125,12 +125,12 @@ images:
     target: finops-invoicing
     decision: keep; on the list at this digest
     tracking: SA-9185
-  - reference: ghcr.io/stakater/api-translation:v0.9.1
+  - reference: ghcr.io/stakater/api-translation:v0.9.2
     usedBy: stripe-invoicing-translation chart (the Stripe write instance the invoicing jobs call); the billing and support charts run older tags of the same image
     group: stakater
     target: api-translation
     decision: keep; on the list at this digest
-    tracking: SA-9183
+    tracking: SA-9185
 
   # ------------------------------------- third-party components (23)
   - reference: xpkg.crossplane.io/crossplane/crossplane:v2.4.3
