@@ -308,6 +308,70 @@ expect_fail "source licence: no source to scan fails" "no source" \
   scripts/check-source-licence.sh "$FIX/image-good" "$SL/no-source"
 expect_pass "source licence: the evidence lists each licence and its file" \
   grep -qx "$(printf 'MIT\tui/LICENSE')" "$SL/ev-ok/source-licences.txt"
+
+# Story Q.2 (SA-10506): upstream offers a choice of licences and we take one.
+# upstream.licenseChoice lists what upstream offers (offers) and the file that
+# says so (statedIn). check-image rule 38 checks its shape; rule 37 still
+# applies to the licence taken. The source gate sets aside a 'never' finding
+# only if it is one of the offers and found in statedIn; every other 'never'
+# finding still fails. Redis 8 is the case: LICENSE.txt offers RSALv2, SSPLv1
+# or AGPLv3, and trivy 0.76.2 reports AGPL-3.0 and SSPL-1.0 in it.
+CHOICE_POLICY="$TMP/choice.licences.yaml"
+printf '%s\n' 'licences:' '  Apache-2.0: allowed' '  BSD-3-Clause: allowed' '  AGPL-3.0-only: ask-first' \
+  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' 'signoffs:' '  image-good:' "$SIGNOFF" >"$CHOICE_POLICY"
+choice_dir() { # <case> <license> <licenseChoice lines, two-space indented under upstream>: an image directory
+  local dir
+  dir=$(mutate "$1" image.yaml "s/license: Apache-2.0/license: $2/")
+  ADD="$3" awk '{ print } /^  license: / && ENVIRON["ADD"] != "" { print ENVIRON["ADD"] }' "$dir/image.yaml" >"$dir/image.yaml.new"
+  mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+REDIS_CHOICE='  licenseChoice:
+    offers: [LicenseRef-RSALv2, SSPL-1.0, AGPL-3.0-only]
+    statedIn: LICENSE.txt'
+choice=$(choice_dir choice-ok AGPL-3.0-only "$REDIS_CHOICE")
+expect_pass "check-image: a licence choice that takes one of the offers passes rules 37 and 38" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$choice"
+dir=$(choice_dir choice-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "check-image: upstream.license not among the offers fails rule 38" "rule 38:.*AGPL-3.0-only.*offers" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-unknown-offer AGPL-3.0-only "${REDIS_CHOICE/SSPL-1.0/WTFPL}")
+expect_fail "check-image: an offer docs/licences.yaml does not list fails rule 38" "rule 38:.*WTFPL" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-one-offer AGPL-3.0-only '  licenseChoice:
+    offers: [AGPL-3.0-only]
+    statedIn: LICENSE.txt')
+expect_fail "check-image: a choice of one licence fails rule 38" "rule 38:.*at least two" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-no-file AGPL-3.0-only "$(grep -v statedIn <<<"$REDIS_CHOICE")")
+expect_fail "check-image: a choice that does not name the file stating it fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-file-outside AGPL-3.0-only "${REDIS_CHOICE/statedIn: LICENSE.txt/statedIn: ../LICENSE.txt}")
+expect_fail "check-image: statedIn outside the source fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+expect_fail "check-image: the licence taken from a choice still needs its sign-off (rule 37)" "rule 37:.*sign-off" \
+  env LICENCE_POLICY="$(lic_policy choice-unsigned "")" scripts/check-image.sh "$choice"
+dir=$(mutate licence-boost image.yaml 's/license: Apache-2.0/license: BSL-1.0/')
+expect_pass "check-image: BSL-1.0 (Boost) is allowed in docs/licences.yaml (SA-10507)" scripts/check-image.sh "$dir"
+expect_pass "licences.yaml: RSALv2, an offer of Redis 8, is classified 'never'" \
+  bash -c "grep -qxF '  LicenseRef-RSALv2: never' docs/licences.yaml"
+
+slc() { LICENCE_POLICY="$CHOICE_POLICY" sl "$@"; }
+expect_pass "source licence: a 'never' licence among the offers, in the file stating the choice, is set aside" \
+  slc "$(sl_report choice-redis AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BSL-1.0:deps/fpconv/LICENSE.txt BSD-3-Clause:deps/x/COPYING)" "$choice"
+expect_pass "source licence: what a choice set aside is named in the output" \
+  bash -c "LICENCE_POLICY='$CHOICE_POLICY' SOURCE_LICENCE_SCAN='$SL/choice-redis.json' scripts/check-source-licence.sh '$choice' '$SL/no-source' 2>&1 | grep -q 'set aside.*SSPL-1.0.*LICENSE.txt'"
+expect_fail "source licence: an offered 'never' licence in another file still fails" "never.*SSPL-1.0: vendor/LICENSE" \
+  slc "$(sl_report choice-elsewhere AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt SSPL-1.0:vendor/LICENSE)" "$choice"
+expect_fail "source licence: a 'never' licence not among the offers still fails, even in the file stating the choice" "never.*BUSL-1.1: LICENSE.txt" \
+  slc "$(sl_report choice-busl AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BUSL-1.1:LICENSE.txt)" "$choice"
+expect_fail "source licence: the file stating the choice must carry the licence taken" "LICENSE.txt.*does not find AGPL-3.0-only" \
+  slc "$(sl_report choice-not-stated SSPL-1.0:LICENSE.txt AGPL-3.0:other/LICENSE)" "$choice"
+dir=$(choice_dir choice-gate-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "source licence: upstream.license not among the offers fails" "not among.*offers" \
+  slc "$SL/choice-redis.json" "$dir"
+expect_fail "source licence: without a declared choice, SSPL-1.0 in LICENSE.txt still fails" "never.*SSPL-1.0: LICENSE.txt" \
+  sl "$(sl_report no-choice AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt)" "$(mutate no-choice-agpl image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')"
 expect_pass "build-image.sh checks the source's licences after the fetch, before the build" \
   bash -c "grep -n 'fetch-source.sh\|check-source-licence.sh\|prefetch.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'fetch-source.sh.*check-source-licence.sh.*prefetch.sh'"
 

@@ -958,5 +958,29 @@ case "$group" in
   *) err 37 "upstream.license '$license' is not in docs/licences.yaml: add it to its group (allowed, ask-first or never), with the reason in docs/licences.md" ;;
 esac
 
+# rule 38: a licence choice upstream offers (story Q.2, SA-10506). Some
+# upstreams offer several licences, the user's choice (Redis 8: RSALv2, SSPLv1
+# or AGPLv3). upstream.licenseChoice.offers lists every licence offered, each
+# in docs/licences.yaml; upstream.license is the one we take, and rule 37
+# applies to it as to any other. statedIn is the file of the source that offers
+# the choice: check-source-licence.sh sets aside an offered 'never' licence
+# found there, and only there.
+if [ "$(get '.upstream | has("licenseChoice")')" = "true" ]; then
+  if [ "$(get '.upstream.licenseChoice.offers | type')" != "array" ] || [ "$(get '.upstream.licenseChoice.offers | length')" -lt 2 ]; then
+    err 38 "upstream.licenseChoice.offers must list at least two licences upstream offers, the user's choice"
+  else
+    [ "$(printf '%s' "$JSON" | jq --arg l "$license" 'any(.upstream.licenseChoice.offers[]; . == $l)')" = "true" ] ||
+      err 38 "upstream.license '$license' must be one of upstream.licenseChoice.offers ($(get '.upstream.licenseChoice.offers | join(", ")')): the licence taken is one upstream offers"
+    while IFS= read -r offer; do
+      [ -n "$(pget ".licences[\"$offer\"]")" ] ||
+        err 38 "upstream.licenseChoice offers '$offer', which is not in docs/licences.yaml: add it to its group, with the reason in docs/licences.md"
+    done < <(get '.upstream.licenseChoice.offers[]')
+  fi
+  stated=$(get .upstream.licenseChoice.statedIn)
+  case "$stated" in
+    "" | /* | ../* | */../* | *..) err 38 "upstream.licenseChoice.statedIn must name the file of the source that offers the choice, relative to the source (e.g. LICENSE.txt), got '$stated'" ;;
+  esac
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"
