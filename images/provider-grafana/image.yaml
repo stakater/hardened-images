@@ -65,6 +65,11 @@ build:
 #   - package.yaml is a file in the image, not a separately annotated layer:
 #     the package is built by the Containerfile, not by the Crossplane CLI.
 #     Crossplane's package specification allows both.
+#   - ENABLE_SAFE_START=true: upstream's --safe-start (off by default) is on.
+#     The package declares Crossplane's safe-start capability, so Crossplane
+#     creates its CRDs after the pod starts; without the gate the provider
+#     exits on the ones not there yet (grafana/crossplane-provider-grafana#449)
+#     and restarted three times in our first smoke run (2026-12-21).
 # The same: the binary's path, the entrypoint, the CRDs and their API groups,
 # and crossplane.yaml, byte for byte.
 test:

@@ -103,6 +103,16 @@ COPY --from=build --chmod=0444 /out/package.yaml /package.yaml
 # Metrics on 8080.
 EXPOSE 8080
 
+# Start each controller only once its CRD exists (upstream's --safe-start,
+# read from this variable). The package declares Crossplane's safe-start
+# capability, so Crossplane 2 starts this pod at the first active resource
+# kind and creates the other CRDs after it. Without the gate the provider
+# exits on the kinds not created yet ("no matches for kind",
+# grafana/crossplane-provider-grafana#449) and restarts until all exist: our
+# first smoke run saw three restarts. Upstream's default is off; a
+# DeploymentRuntimeConfig can still set it.
+ENV ENABLE_SAFE_START=true
+
 # Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
 # Crossplane sets the pod's UID itself (2000 by default); a
 # DeploymentRuntimeConfig changes it (ADR-005 rule 5).
