@@ -175,6 +175,8 @@ valkey_cli() {
 valkey_cli_auth() {
   local ns=$1 pod=$2
   shift 2
+  # shellcheck disable=SC2016 # expanded by the pod's shell, not this one: the
+  # password must never become an argument here
   kubectl -n "$ns" exec "$pod" -c valkey -- sh -c \
     'VALKEYCLI_AUTH="${VALKEY_PROBE_PASSWORD:-}"; export VALKEYCLI_AUTH; exec valkey-cli "$@"' valkey-cli "$@"
 }

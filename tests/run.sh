@@ -2026,6 +2026,7 @@ expect_pass "chart-deploy: a local chart with no dependencies needs no ledger" c
 
 # preInstall: what a chart's own defaults need before it installs.
 dir=$(ct_image preinstall "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    preInstall: charts/pre.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the preInstall script, not here
 mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "made $CHART_RELEASE in $TEST_NAMESPACE" >"${CHT_PRE_RAN:?}"\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
 root=$(ct_local nodeps2 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
 ct_pre_ran() { # <image dir> <local root>: preInstall ran, and knew the release and namespace

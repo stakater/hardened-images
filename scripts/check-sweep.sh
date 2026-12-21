@@ -151,6 +151,19 @@ export W ROOT
 export -f crane 2>/dev/null || true
 export ENGINE CRANE_IMAGE YQ_IMAGE 2>/dev/null || true
 
+# Warm the pinned tool images once, before any check runs. run_side captures
+# stdout and stderr together, and a container engine writes its pull progress
+# there, so whichever side runs first would carry dozens of "Pulling fs layer"
+# lines in its output - and every one of them counts as a finding the other side
+# "lost". Seen on 2026-12-21: 71 such lines for the first image checked, against
+# one real lost finding. Warming the images is not a weaker check: it removes
+# output that was never a finding.
+for t in "${YQ_IMAGE:-}" "${CRANE_IMAGE:-}"; do
+  [ -n "$t" ] || continue
+  "${ENGINE:-docker}" image inspect "$t" >/dev/null 2>&1 ||
+    "${ENGINE:-docker}" pull -q "$t" >/dev/null 2>&1 || true
+done
+
 for c in $checks; do
   # shellcheck disable=SC2016 # expanded by the bash that xargs starts
   printf '%s\n' "${images[@]}" | xargs -P "$JOBS" -I{} bash -c 'job "$1" "$2"' _ "$c" {}
