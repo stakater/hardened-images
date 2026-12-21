@@ -28,5 +28,24 @@ for kind in externalsecrets.external-secrets.io secretstores.external-secrets.io
     done
   done
 done
-delete_run_objects clusterroles,clusterrolebindings,customresourcedefinitions \
-  '/external-secrets-|\.external-secrets\.io$'
+# One delete each is not enough: on 2026-12-21 (issue #591), on OpenShift,
+# one CRD of the chart's 25, stssessiontokens.generators.external-secrets.io,
+# was still there after the cleanup, with the APIService the cluster keeps
+# for its group, and failed the run; the others went. So wait for what this
+# run created to go, and delete again what is still there: a second delete
+# of an object that is already going changes nothing. Up to
+# CLEANUP_TIMEOUT seconds (default 120); what is still there then is named,
+# and scripts/smoke-test.sh fails the run on it.
+WHAT='/external-secrets-|\.external-secrets\.io$'
+KINDS=clusterroles,clusterrolebindings,customresourcedefinitions
+deadline=$(($(date +%s) + ${CLEANUP_TIMEOUT:-120}))
+while :; do
+  delete_run_objects "$KINDS" "$WHAT"
+  left=$(kubectl get "$KINDS" -l "stakater.com/smoke-run=$TEST_RUN_ID" -o name 2>/dev/null | { grep -E -- "$WHAT" || true; })
+  [ -n "$left" ] || break
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "cleanup: still there after ${CLEANUP_TIMEOUT:-120}s: $(paste -sd' ' - <<<"$left")" >&2
+    break
+  fi
+  sleep "${CLEANUP_INTERVAL:-3}"
+done
