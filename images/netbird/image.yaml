@@ -44,6 +44,19 @@ upstream:
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only.
   prefetch: '{"type": "gomod", "path": "."}'
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable CRITICAL and HIGH vulnerabilities in Go modules the client compiles in, reported by the CVE gate of this image's first build (run 50850895575, 2026-12-21). Not fixed in the pinned release, nor in v0.85.2 (go.mod there still has compress v1.18.7, dtls v3.0.9, x/net v0.60.0). The same patch as images/netbird-relay's: one go.mod for the whole repository, at the same commit. Drop when an upstream release carries the fixes.
+    fixes: [CVE-2026-116591, CVE-2026-135388, CVE-2026-135389, CVE-2026-135390, CVE-2026-135392, CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, CVE-2026-97044, GHSA-hrxh-6v49-42gf]
+    bumps:
+      - github.com/klauspost/compress v1.18.7 -> v1.20.2
+      - github.com/pion/dtls/v3 v3.0.9 -> v3.1.14
+      - golang.org/x/net v0.58.0 -> v0.64.0
+      - google.golang.org/grpc v1.80.0 -> v1.83.2
+    upstreamPR: none yet # ADR-002 rule 2 says offer it upstream; a person does that
 test:
   # Start-up test: the image must exit 0 when run with this command. The
   # image's command is upstream's entrypoint script, which needs a management
