@@ -84,7 +84,7 @@ test:
 # published image) under restricted pod security.
 # functional/test.sh then runs a Grafana (GRAFANA_IMAGE in tools.env) in the
 # namespace and has the provider create a folder in it and delete it again;
-# a folder under a ProviderConfig with a wrong password must never be made.
+# a folder under a ProviderConfig with a wrong login must never be made.
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"

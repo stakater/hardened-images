@@ -12,7 +12,7 @@
 #     folder, with the title asked for, and the Folder is Synced and Ready;
 #   - when the Folder is deleted, the provider deletes it in Grafana.
 # Controls: Grafana does not know the folder before the Folder exists; and a
-# Folder under a ProviderConfig with a wrong password is never made: it
+# Folder under a ProviderConfig with a wrong login (a user Grafana does not have) is never made: it
 # reports Synced=False, never Ready, and Grafana never has it.
 #
 # The administrator's name and passwords are made up for this test.
@@ -55,7 +55,11 @@ setup_file() {
                  { name: "GF_ANALYTICS_CHECK_FOR_UPDATES", value: "false" },
                  { name: "GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES", value: "false" },
                  { name: "GF_PLUGINS_PREINSTALL_DISABLED", value: "true" },
-                 { name: "GF_NEWS_NEWS_FEED_ENABLED", value: "false" } ],
+                 { name: "GF_NEWS_NEWS_FEED_ENABLED", value: "false" },
+                 # The wrong-login control makes the provider fail to log in
+                 # again and again; Grafana would then lock that user name
+                 # for minutes, and the test runs twice in a row.
+                 { name: "GF_SECURITY_DISABLE_BRUTE_FORCE_LOGIN_PROTECTION", value: "true" } ],
           ports: [ { containerPort: 3000 } ],
           volumeMounts: [ { name: "data", mountPath: "/var/lib/grafana" },
                           { name: "logs", mountPath: "/var/log/grafana" } ],
@@ -115,11 +119,11 @@ wait_crds() {
   done
 }
 
-# config <name> <password> <folder resource name> <folder uid>: a Secret with
+# config <name> <user:password> <folder resource name> <folder uid>: a Secret with
 # Grafana's address and a login, a ProviderConfig that reads it, and a Folder
 # under that ProviderConfig.
 config() {
-  jq -n --arg ns "$NS" --arg name "$1" --arg auth "$ADMIN:$2" --arg folder "$3" --arg uid "$4" '{ apiVersion: "v1", kind: "List", items: [
+  jq -n --arg ns "$NS" --arg name "$1" --arg auth "$2" --arg folder "$3" --arg uid "$4" '{ apiVersion: "v1", kind: "List", items: [
     { apiVersion: "v1", kind: "Secret", metadata: { name: ("functional-grafana-" + $name), namespace: $ns },
       stringData: { credentials: ({ url: ("http://grafana." + $ns + ".svc:3000"), auth: $auth } | tojson) } },
     { apiVersion: "grafana.m.crossplane.io/v1beta1", kind: "ProviderConfig",
@@ -151,7 +155,7 @@ conditions() {
 
 @test "the provider created the folder: Grafana returns 'made-by-provider' with its title; the Folder is Synced and Ready" {
   wait_crds || fail "the provider's Folder and ProviderConfig kinds were not available within $((TIMEOUT * 3))s"
-  config functional "$PASSWORD" functional "$FOLDER_UID"
+  config functional "$ADMIN:$PASSWORD" functional "$FOLDER_UID"
 
   for condition in Synced Ready; do
     kubectl -n "$NS" wait "$RESOURCE" --for="condition=$condition" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
@@ -171,15 +175,17 @@ conditions() {
     fail "Grafana still has the folder (or no longer answers) ${TIMEOUT}s after its Folder was deleted"
 }
 
-@test "control: a Folder under a ProviderConfig with a wrong password is never made, and never Ready" {
+@test "control: a Folder under a ProviderConfig with a wrong login is never made, and never Ready" {
   wait_crds || fail "the provider's Folder and ProviderConfig kinds were not available within $((TIMEOUT * 3))s"
-  config wrong-password not-the-password functional-denied "$DENIED_UID"
+  # A user Grafana does not have, so that the administrator's own login is
+  # never the one refused.
+  config wrong-password not-a-user:not-the-password functional-denied "$DENIED_UID"
 
   # The provider tried and was refused: Synced=False. A provider that did
   # nothing would never say so.
   kubectl -n "$NS" wait "$DENIED" --for=condition=Synced=False --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
     conditions "$DENIED"
-    fail "the Folder with a wrong password did not report Synced=False within $((TIMEOUT * 2))s"
+    fail "the Folder with a wrong login did not report Synced=False within $((TIMEOUT * 2))s"
   }
   run kubectl -n "$NS" get "$DENIED" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
   refute_output True
@@ -187,7 +193,7 @@ conditions() {
   assert_success
 
   # Clean up without ever making it: delete the Folder first, then give its
-  # ProviderConfig the right password, so the provider can see the folder
+  # ProviderConfig the administrator's login, so the provider can see the folder
   # does not exist and let the Folder go.
   kubectl -n "$NS" delete "$DENIED" --wait=false >/dev/null
   jq -n --arg ns "$NS" --arg auth "$ADMIN:$PASSWORD" '{ apiVersion: "v1", kind: "Secret",
@@ -196,7 +202,7 @@ conditions() {
     kubectl apply -f - >/dev/null
   kubectl -n "$NS" wait "$DENIED" --for=delete --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
     conditions "$DENIED"
-    fail "the Folder with a wrong password was not deleted within $((TIMEOUT * 2))s"
+    fail "the Folder with a wrong login was not deleted within $((TIMEOUT * 2))s"
   }
   run folder_gone "$DENIED_UID"
   assert_success
