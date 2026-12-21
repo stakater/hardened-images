@@ -39,7 +39,11 @@ done
 [ -f "$CHART/Chart.yaml" ] || die "no chart at $CHART (was the image built here, so that its source is in .ctx/?)"
 
 # The chart renders <registry>/<repository>:<tag>. A digest goes in the tag,
-# after a tag (Kubernetes ignores the tag then): "x:1@sha256:...".
+# after a tag (Kubernetes ignores the tag then): "x:1@sha256:...". A
+# digest-only reference (how the published image is tested on OpenShift) has
+# no tag, so the chart is given "latest" and the rendered reference is then
+# set back to the image under test, exactly: this script checks that string,
+# and the smoke test's mutation check swaps it for the stand-in (issue #500).
 ref=$IMAGE digest=""
 case "$ref" in *@*) digest=${ref#*@} ref=${ref%%@*} ;; esac
 tag=""
@@ -59,10 +63,11 @@ manifests=$(helm template grafana-operator "$CHART" --namespace "$NS" \
   --set-string image.tag="$tag" --set image.pullPolicy=IfNotPresent \
   --set-json "env=[{\"name\":\"RELATED_IMAGE_GRAFANA\",\"value\":\"$GRAFANA\"}]" |
   kubectl create --dry-run=client -o json -f -) || die "could not render upstream's chart"
-manifests=$(jq -s --arg uid "$uid" --arg init "$init" '
+manifests=$(jq -s --arg uid "$uid" --arg init "$init" --arg rendered "$registry/$repository:$tag" --arg image "$IMAGE" '
   { apiVersion: "v1", kind: "List", items: . }
   | .items |= map(if .kind == "Deployment" then
     .spec.template.metadata.labels["stakater.com/no-internet"] = "true"
+    | .spec.template.spec.containers |= map(if .image == $rendered then .image = $image else . end)
     | .spec.template.spec.securityContext += ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end))
     | .spec.template.spec.initContainers = (if $init == "" then [] else [ $init | fromjson ] end)

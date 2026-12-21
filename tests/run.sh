@@ -5352,6 +5352,48 @@ expect_fail "smoke deploy: a deploy.sh that is not executable fails, it is not s
 expect_fail "smoke deploy: cloudnative-pg's deploy.sh without its source says so" "no release manifest" \
   env PATH="$FT/bin:$PATH" TEST_NAMESPACE=ns TEST_IMAGE=registry.example/img@sha256:abc TEST_SOURCE="$FT/no-source" \
   images/cloudnative-pg/smoke/deploy.sh
+# grafana-operator's deploy.sh renders upstream's chart, which takes a tag.
+# The published image is tested on OpenShift by digest alone (name@sha256:...),
+# and the deployment must run exactly that reference: deploy.sh checks it,
+# and the mutation check swaps that exact string for the stand-in. Rendered
+# as name:latest@sha256:..., it failed its own check (issue #500, re-test run
+# 50738201685). A stub helm renders a Deployment from the image values it is
+# given; a stub kubectl keeps what is applied.
+GO="$TMP/grafana-deploy"
+mkdir -p "$GO/bin" "$GO/src/deploy/helm/grafana-operator"
+: >"$GO/src/deploy/helm/grafana-operator/Chart.yaml"
+cat >"$GO/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+reg="" repo="" tag=""
+while [ $# -gt 0 ]; do
+  case "$1" in --set-string)
+    case "$2" in image.registry=*) reg=${2#*=} ;; image.repository=*) repo=${2#*=} ;; image.tag=*) tag=${2#*=} ;; esac
+    shift ;;
+  esac
+  shift
+done
+printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"grafana-operator"},"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"grafana-operator","image":"%s/%s:%s"}]}}}}\n' "$reg" "$repo" "$tag"
+STUB
+cat >"$GO/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *'create --dry-run=client'*) cat ;;
+  *'apply --server-side'*) cat >"$STUB_APPLIED" ;;
+  *'get deployments -o name'*) echo deployment.apps/grafana-operator ;;
+  *'get deployment.apps/grafana-operator -o jsonpath'*) jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image' "$STUB_APPLIED" ;;
+esac
+exit 0
+STUB
+chmod +x "$GO/bin/helm" "$GO/bin/kubectl"
+go_deploy() { # <TEST_IMAGE>: deploy.sh passes and the deployment runs exactly it
+  env PATH="$GO/bin:$PATH" STUB_APPLIED="$GO/applied.json" TEST_NAMESPACE=ns TEST_IMAGE="$1" \
+    TEST_SOURCE="$GO/src" GRAFANA_IMAGE=registry.example/grafana@sha256:def images/grafana-operator/smoke/deploy.sh &&
+    jq -e --arg i "$1" '[.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image] == [$i]' "$GO/applied.json"
+}
+expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
+  go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
+expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
+  go_deploy ghcr.io/stakater/ubi/grafana-operator:v1@sha256:abc
 d=$(ft_deploy deploy-useless 'exit 0' 'exit 0')
 expect_fail "mutation: an image that deploys itself, with a test that passes whatever runs, fails" \
   "passes even when the image does nothing" smoke "$d"
