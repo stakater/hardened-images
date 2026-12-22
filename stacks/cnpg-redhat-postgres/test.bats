@@ -111,6 +111,26 @@ is_primary() { [ "$(primary)" = "$1" ]; }
 not_primary() { [ -n "$(primary)" ] && [ "$(primary)" != "$1" ]; }
 rows_through_ro() { [ "$(app "$C-ro" 'select pg_is_in_recovery()::text || count(*) from stack')" = "true$1" ]; }
 streaming() { [ "$(sql "$(primary)" "select count(*) from pg_stat_replication where state = 'streaming'")" = "$1" ]; }
+# "Healthy" is not "streaming": CloudNativePG's default readiness probe
+# (pg_isready, docs/src/instance_manager.md at our pinned commit) marks a
+# replica ready once it accepts connections, which a hot standby does while it
+# still replays WAL fetched from the archive through the plugin's
+# restore_command, before it connects to the primary. On a loaded runner that
+# replay can outlast TIMEOUT (CI job 156663686073, SA-10576: healthy with
+# four, then not three streaming within 90 s). So the wait for streaming has
+# its own budget; a replica that never streams still fails it, and says why.
+STREAM_WAIT_FACTOR=4
+# What each side of replication reported, for a failed wait on streaming.
+replication_state() {
+  echo "--- the primary ($(primary)) sees, in pg_stat_replication:"
+  sql "$(primary)" "select application_name || ' ' || state from pg_stat_replication"
+  local p
+  for p in $(replicas); do
+    echo "--- $p: ready $(kubectl -n "$NS" get pod "$p" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)," \
+      "wal receiver: $(sql "$p" "select coalesce((select status from pg_stat_wal_receiver), 'none')")," \
+      "in recovery: $(sql "$p" 'select pg_is_in_recovery()')"
+  done
+}
 db_applied() { [ "$(kubectl -n "$NS" get databases.postgresql.cnpg.io "reports-$MAJOR" -o jsonpath='{.status.applied}' 2>/dev/null)" = true ]; }
 role_reconciled() { [ "$(sql "$(primary)" "select rolcanlogin from pg_roles where rolname = 'reporter'")" = t ]; }
 init_failed() { [ "$(kubectl -n "$NS" get jobs -l "cnpg.io/cluster=$BROKEN" -o jsonpath='{.items[*].status.failed}' 2>/dev/null)" -ge 1 ] 2>/dev/null; }
@@ -155,6 +175,14 @@ upgrade_state() {
     kubectl -n "$NS" logs "$p" --all-containers --tail=15 2>&1 | cut -c1-400
   done
 }
+# One query on the restored cluster's current primary, with a deadline on
+# each step and its errors kept (kubectl exec has no deadline of its own;
+# bounded, scripts/functional-lib.sh).
+pitr_sql() {
+  bounded 60 kubectl -n "$NS" exec "$(field "$PITR" '{.status.currentPrimary}')" -c postgres -- \
+    psql -X -U postgres -tAc "$1" "dbname=app connect_timeout=10 options='-c statement_timeout=30s'"
+}
+pitr_answers() { pitr_sql 'select count(*) from stack' >/dev/null 2>&1; }
 tag_version() { local t=${1%@*}; echo "${t##*:}"; }
 
 @test "control: a pod in the namespace reaches the cluster's API server but not the internet" {
@@ -236,7 +264,7 @@ EOF
 }
 
 @test "streaming replication: both replicas stream from the primary, and a row written on it reaches both" {
-  eventually "$TIMEOUT" streaming 2
+  eventually $((TIMEOUT * STREAM_WAIT_FACTOR)) streaming 2 || { replication_state; false; }
   sql "$(primary)" 'insert into stack values (2)'
   for r in $(replicas); do
     eventually "$TIMEOUT" count_on "$r" 2
@@ -322,7 +350,7 @@ replica_has_items() { [ "$(sql "$1" "select id from items order by embedding <->
 @test "scale up to four instances: the new one is a streaming replica with the data; and back down to three" {
   kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p '{"spec":{"instances":4}}'
   eventually $((TIMEOUT * 6)) healthy "$C" 4
-  eventually "$TIMEOUT" streaming 3
+  eventually $((TIMEOUT * STREAM_WAIT_FACTOR)) streaming 3 || { replication_state; false; }
   for r in $(replicas); do eventually "$TIMEOUT" count_on "$r" 4; done
   kubectl -n "$NS" patch clusters.postgresql.cnpg.io "$C" --type=merge -p '{"spec":{"instances":3}}'
   eventually $((TIMEOUT * 4)) healthy "$C" 3
@@ -354,8 +382,17 @@ replica_has_items() { [ "$(sql "$1" "select id from items order by embedding <->
       externalClusters: [ { name: "origin", plugin: { name: $p, parameters: { barmanObjectName: $store, serverName: $src } } } ] } }' |
     kubectl -n "$NS" apply -f -
   eventually $((TIMEOUT * 8)) healthy "$PITR" 1
-  pod=$(field "$PITR" '{.status.currentPrimary}')
-  run sql "$pod" 'select string_agg(x::text, $$,$$ order by x) from stack'
+  # Healthy once is not settled: the restored cluster's first primary is
+  # made while the Cluster has no current primary yet, so the plugin gives
+  # it its sidecar for the restore; once it has one, the sidecar is no
+  # longer wanted and the operator replaces the pod (upstream's
+  # lifecycle.go, shouldInjectBarmanSidecar; the same race failed
+  # plugin-barman-cloud's test, issue #546, SA-10559). Ask until the
+  # restored database answers, for a bounded time; the rows it answers with
+  # decide. Nothing writes to this cluster, so waiting cannot make a lost
+  # row appear or a row past the target vanish.
+  eventually $((TIMEOUT * 2)) pitr_answers || true
+  run pitr_sql 'select string_agg(x::text, $$,$$ order by x) from stack'
   assert_output "1,2,3,4,5"
   kubectl -n "$NS" delete clusters.postgresql.cnpg.io "$PITR" --wait=false
 }

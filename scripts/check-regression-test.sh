@@ -70,9 +70,9 @@ case ",$LABELS," in
     ;;
 esac
 
-tests_changed=$(grep -E '^tests/|^images/[^/]+/(functional|contracts)/|^stacks/[^/]+/test\.sh$' <<<"$files" || true)
+tests_changed=$(grep -E '^tests/|^images/[^/]+/(functional|contracts)/|^stacks/[^/]+/test\.(sh|bats)$' <<<"$files" || true)
 [ -n "$tests_changed" ] ||
-  fail "a fix with no regression test: change tests/, an image's functional/ or contracts/, or a stack's test.sh, with a case that fails without the fix. Or a person adds the label no-regression-test, with the reason in the pull request. Files changed: $(tr '\n' ' ' <<<"$files")"
+  fail "a fix with no regression test: change tests/, an image's functional/ or contracts/, or a stack's test.sh or test.bats, with a case that fails without the fix. Or a person adds the label no-regression-test, with the reason in the pull request. Files changed: $(tr '\n' ' ' <<<"$files")"
 say "a fix, with tests changed: $(tr '\n' ' ' <<<"$tests_changed")"
 
 grep -q '^tests/' <<<"$tests_changed" || {

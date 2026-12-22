@@ -117,5 +117,26 @@ meant everything. Of the last eight pull requests seven built every image, about
   what tests them. `tests/run.sh` fails if anything the image or stack jobs run
   reads a tool's source. #431 built 54 images before this; now none.
 
+## Narrower, 2026-12-21 (owner: "why so many checks on this chart hardening?")
+
+#598 changed only `scripts/check-regression-test.sh` and its tests, and #586's
+chart work changed the chart test's scripts: both built all 69 images and 7
+stacks. Now:
+
+- the pull-request gates' own scripts (`check-regression-test.sh`,
+  `check-sweep.sh`, `advisory-review.sh`) are in `STATIC_SCRIPTS`: only their
+  workflows run them. #598 now builds nothing;
+- the chart test's scripts (`CHART_SCRIPTS`: `chart-test.sh`,
+  `chart-deploy.sh`, `chart-postrender.sh`, `chart-cleanup.sh`) list the images
+  whose `image.yaml` declares `charts:`. `smoke-kind.sh` runs `chart-test.sh`
+  for every image, but for one without charts it stops before any cluster
+  work, and `tests/run.sh` covers that path on every pull request;
+- `charts/<name>/`, a chart the factory builds (ADR-012 revision 4), lists the
+  images and stacks that name its directory.
+
+Still everything: `scripts/smoke-test.sh` runs for every image, so a change to
+it re-tests every image, and today that means rebuilding each one. Re-testing
+the published digests instead is story DX.4 (SA-10600).
+
 Replayed on the same eight: 4 of the 7 need three images or fewer. Not changed:
 any other shared file still means everything.
