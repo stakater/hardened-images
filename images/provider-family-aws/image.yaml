@@ -15,7 +15,9 @@
 #
 # What it does: it runs crossplane-runtime's ProviderConfig reconciler for its
 # three ProviderConfig kinds. It puts a finalizer on each, counts the
-# ProviderConfigUsages that name it, deletes a usage no resource owns, releases
+# ProviderConfigUsages that name it, tries to delete a usage no resource owns
+# (Crossplane 2.5.0's RBAC refuses it the delete; the provider records that as
+# a Warning event, seen 2026-12-22), releases
 # a usage whose owner is gone, and refuses to let a ProviderConfig go while a
 # usage remains. It does not read the credentials: the members do, when a
 # resource uses the ProviderConfig. Read at v2.10.0 on 2026-12-21
@@ -98,7 +100,7 @@ test:
 # package, so it installs alone.
 # functional/test.sh then applies ProviderConfigs of all three kinds and
 # ProviderConfigUsages, with kubectl only, and checks what the provider does
-# with them: the finalizer, the count of users, an orphaned usage deleted, and
+# with them: the finalizer, the count of users, an orphaned usage acted on, and
 # a ProviderConfig in use kept until its user is gone (the control). Nothing
 # reaches AWS: the provider never uses the credentials.
 

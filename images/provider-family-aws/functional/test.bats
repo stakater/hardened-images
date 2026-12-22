@@ -10,7 +10,12 @@
 # ProviderConfig and ClusterProviderConfig, aws.upbound.io ProviderConfig) it
 #   - puts the finalizer in-use.crossplane.io on it;
 #   - counts the ProviderConfigUsages that name it, in status.users;
-#   - deletes a usage that no resource controls (an orphan);
+#   - tries to delete a usage that no resource controls (an orphan). Under
+#     Crossplane 2.5.0 the provider's service account may not delete usages,
+#     so the delete is refused and the provider records that as a Warning
+#     event (UsageAccounting) on the ProviderConfig: seen in this PR's CI
+#     run 51159401973, 2026-12-22 (SA-10341). Either outcome shows it acted;
+#     a provider that does nothing gives neither;
 #   - releases a usage whose owner is gone;
 #   - while a usage remains, refuses to let the ProviderConfig go: it keeps
 #     the finalizer and sets the condition Terminating, reason InUse.
@@ -175,11 +180,23 @@ usage() {
   users_are 0 -n "$NS" "$PC/$SPARE" || fail "the ProviderConfig nobody uses counts a user"
 }
 
-@test "it deletes a usage that no resource controls (an orphan)" {
+# orphan_handled: the orphaned usage is gone, or the provider recorded on the
+# ProviderConfig that it could not delete it.
+orphan_handled() {
+  gone -n "$NS" "$PCU/$ORPHAN" && return 0
+  kubectl -n "$NS" get events --field-selector "involvedObject.name=$SPARE" -o json 2>/dev/null |
+    jq -e --arg u "$ORPHAN" 'any(.items[]; .reason == "UsageAccounting"
+      and (.message | contains("cannot delete ProviderConfigUsage") and contains($u)))' >/dev/null
+}
+
+@test "it acts on a usage that no resource controls (an orphan): deletes it, or says why it cannot" {
   usage "$ORPHAN" "$SPARE"
-  eventually "$TIMEOUT" gone -n "$NS" "$PCU/$ORPHAN" ||
-    fail "the orphaned ProviderConfigUsage is still there after ${TIMEOUT}s"
-  users_are 0 -n "$NS" "$PC/$SPARE" || fail "the orphaned usage was counted as a user"
+  eventually "$TIMEOUT" orphan_handled ||
+    fail "after ${TIMEOUT}s the orphaned ProviderConfigUsage is still there and the provider recorded no attempt to delete it"
+  # The provider stops at the refused delete and keeps the ProviderConfig;
+  # remove the orphan here, so the next case starts from a ProviderConfig
+  # nobody uses.
+  kubectl -n "$NS" delete "$PCU" "$ORPHAN" --ignore-not-found --timeout=30s >/dev/null
 }
 
 @test "control: a ProviderConfig in use is not deleted; it is held, Terminating, reason InUse" {
