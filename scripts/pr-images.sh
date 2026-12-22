@@ -47,8 +47,9 @@ assert_fresh pr-images.sh
 SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # tests/run.sh checks that nothing the image and stack jobs run calls one, but
 # for check-image.sh (the build runs it first; make verify runs it for every
-# image) and this script (it only chooses; tests/run.sh tests the choice).
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-targets|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+# image), this script and ci-base.sh (they only choose; tests/run.sh tests the
+# choice).
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
 

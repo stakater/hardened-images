@@ -3597,6 +3597,77 @@ expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" ma
 printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
 expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
 
+# ------------------------------------------------------------- re-scan fixes
+# The re-scan pushes a fix branch only when its fix changed, and puts every
+# base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
+RF="$TMP/rescan-fix"
+mkdir -p "$RF"
+(
+  cd "$RF" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && echo x >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  git add . && git commit -qm base && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+) >/dev/null 2>&1
+rf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$@"); }
+fk() { # <case>: edit the tree, then print fix-kind's word for images/a
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd &&
+    case "$1" in
+      none) : ;;
+      base) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak ;;
+      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo y >images/a/rpms.lock.yaml ;;
+      other) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo "deviations: []" >>images/a/image.yaml ;;
+      patch) mkdir -p images/a/patches && echo p >images/a/patches/0001.patch ;;
+    esac && "$ROOT/scripts/fix-kind.sh" images/a)
+}
+fk_is() { [ "$(fk "$1")" = "$2" ]; }
+for c in none:none base:base base-rpms:base other:other patch:other; do
+  expect_pass "fix-kind: ${c%%:*} is ${c##*:}" fk_is "${c%%:*}" "${c##*:}"
+done
+# fix-unchanged: the fix branch holds a's base bump; main then moves on.
+(
+  cd "$RF/work" && git checkout -q -f main && git checkout -q -b auto/fix-a &&
+    sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam fix &&
+    git push -q origin auto/fix-a && git checkout -q main &&
+    git -C ../up commit -q --allow-empty -m "main moves on" && git pull -q
+) >/dev/null 2>&1
+fu() { # <change>: commit it on main's tip, then ask fix-unchanged
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd && git checkout -q -B try &&
+    sed -i.bak "s/00/$1/" images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam try &&
+    "$ROOT/scripts/fix-unchanged.sh" "$2" images/a)
+}
+expect_pass "fix-unchanged: the same fix on a newer main is unchanged: no push, no checks" fu 11 auto/fix-a
+expect_fail "fix-unchanged: a different fix is a change" "" fu 22 auto/fix-a
+expect_fail "fix-unchanged: a branch that does not exist yet is a change" "" fu 11 auto/fix-none
+# base-fix-pr: every image's base bump, one commit on auto/fix-base.
+RFP="$TMP/rescan-fix-patches"
+mkdir -p "$RFP"
+(
+  cd "$RF/work" && git checkout -q -f main &&
+    for i in a b; do
+      sed -i.bak 's/00/33/' images/$i/Containerfile && rm -f images/$i/Containerfile.bak
+      git diff -- images/$i >"$RFP/$i.patch" && echo "os: base bumped for $i" >"$RFP/$i.txt"
+      git checkout -q -- images/$i
+    done
+) >/dev/null 2>&1
+bf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$ROOT/scripts/base-fix-pr.sh" "$@"); }
+bf_says() { # <patch dir> <line>...: base-fix-pr prints every line
+  local out l
+  out=$(bf "$1" 2>&1) || { echo "$out"; return 1; }
+  shift
+  for l in "$@"; do grep -qx -- "$l" <<<"$out" || { echo "no '$l' in: $out"; return 1; }; done
+}
+bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile ' ]; }
+expect_pass "base-fix-pr: every image's base bump in one commit, and it says changed" \
+  bf_says "$RFP" changed=true 'images=a b'
+expect_pass "base-fix-pr: ... both images' Containerfiles, in that one commit" bf_one_commit
+(cd "$RF/work" && git push -q -f origin auto/fix-base && git -C ../up commit -q --allow-empty -m "main again" && git checkout -q main && git pull -q) >/dev/null 2>&1
+expect_pass "base-fix-pr: the same bumps the next day are unchanged: no push" bf_says "$RFP" changed=false
+mkdir -p "$TMP/rescan-fix-empty"
+expect_pass "base-fix-pr: no base bump today is nothing to push" bf_says "$TMP/rescan-fix-empty" changed=false
+printf 'not a patch\n' >"$TMP/rescan-fix-bad.patch" && mkdir -p "$TMP/rescan-fix-bad" && mv "$TMP/rescan-fix-bad.patch" "$TMP/rescan-fix-bad/c.patch"
+expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" "c.patch" bf "$TMP/rescan-fix-bad"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -3708,7 +3779,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"

@@ -87,6 +87,8 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+          # fix-unchanged.sh finds where a fix branch left main (DX.5).
+          fetch-depth: 0
 
       - name: Log in to GHCR
         uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
@@ -116,9 +118,29 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "::warning title=No automatic fix::$IMAGE_DIR has findings that could not be fixed automatically. See its issue."
           fi
+          # A base-only fix goes on the one rolling branch, auto/fix-base (job
+          # base-fix); anything else on the image's own branch (story DX.5).
+          echo "kind=$(scripts/fix-kind.sh "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the base bump for the rolling pull request
+        if: ${{ steps.fix.outputs.kind == 'base' }}
+        run: |
+          name=$(basename "$IMAGE_DIR")
+          mkdir -p "$RUNNER_TEMP/base-fix"
+          git diff -- "$IMAGE_DIR" >"$RUNNER_TEMP/base-fix/$name.patch"
+          cp "$RUNNER_TEMP/fix.txt" "$RUNNER_TEMP/base-fix/$name.txt"
+          echo "name=$name" >> "$GITHUB_ENV"
+
+      - name: Upload the base bump
+        if: ${{ steps.fix.outputs.kind == 'base' }}
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: base-fix-${{ env.name }}
+          path: ${{ runner.temp }}/base-fix/
+          retention-days: 1
 
       - name: Push the fix and open a pull request
-        if: ${{ steps.fix.outputs.changed == 'true' }}
+        if: ${{ steps.fix.outputs.changed == 'true' && steps.fix.outputs.kind == 'other' }}
         env:
           TAG: ${{ steps.scan.outputs.tag }}
         run: |
@@ -134,6 +156,11 @@ jobs:
 
           Prepared by scripts/auto-fix.sh. Not reviewed by a person yet."
           # The branch belongs to this workflow: it is rebuilt from main each run.
+          # Pushed, and its checks started, only when the fix changed (DX.5).
+          if scripts/fix-unchanged.sh "$branch" "$IMAGE_DIR"; then
+            echo "$branch already holds this fix: not pushed, no checks started"
+            exit 0
+          fi
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
 
           {
@@ -160,3 +187,70 @@ jobs:
           # workflows, so start the checks on the branch explicitly.
           gh workflow run verify --ref "$branch" || true
           gh workflow run images --ref "$branch" || true
+
+  # Every base-only fix of the day on one branch, one pull request and one run
+  # of the checks (capped at 6 jobs at a time), instead of one per image: on
+  # 2026-12-22, 68 per-image runs held all of the organisation's runners
+  # (story DX.5). Pushed only when the bumps changed.
+  base-fix:
+    needs: [list, scan]
+    if: ${{ always() && needs.list.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push auto/fix-base
+      pull-requests: write # open it, close the per-image ones it replaces
+      actions: write # start verify and images on it
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: auto/fix-base
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The day's base bumps
+        uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          pattern: base-fix-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/base-fix
+      - name: One commit with all of them
+        id: commit
+        run: |
+          mkdir -p "$RUNNER_TEMP/base-fix"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          scripts/base-fix-pr.sh "$RUNNER_TEMP/base-fix" | tee -a "$GITHUB_OUTPUT"
+      - name: Push, open or update the pull request, and start its checks once
+        if: ${{ steps.commit.outputs.changed == 'true' }}
+        env:
+          IMAGES: ${{ steps.commit.outputs.images }}
+        run: |
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          {
+            echo "The daily re-scan found that a new UBI base fixes CRITICAL or HIGH vulnerabilities in these images. This pull request bumps the base of all of them at once (story DX.5):"
+            echo
+            for n in $IMAGES; do echo "- \`$n\`"; done
+            echo
+            echo "Each change is one digest line in the image's Containerfile, and its \`rpms.lock.yaml\` if it locks UBI packages. \`images\` builds and tests every image listed, at most 6 at a time. **Review before merging: a merge publishes every image listed.**"
+          } > "$RUNNER_TEMP/pr.md"
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            gh pr create --head "$BRANCH" --base main --title "Base image bump for the images the re-scan found" --body-file "$RUNNER_TEMP/pr.md"
+            pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          else
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/pr.md"
+          fi
+          # The per-image pull requests this replaces.
+          for n in $IMAGES; do
+            old=$(gh pr list --head "auto/fix-$n" --state open --json number --jq '.[0].number // empty')
+            [ -z "$old" ] || gh pr close "$old" --comment "Replaced by #${pr}: the re-scan now puts every base bump on one pull request (auto/fix-base)."
+          done
+          # A push by this workflow's token does not start pull-request
+          # workflows, so start the checks on the branch, once.
+          gh workflow run verify --ref "$BRANCH"
+          gh workflow run images --ref "$BRANCH"
