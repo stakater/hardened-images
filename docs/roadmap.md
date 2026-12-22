@@ -46,6 +46,30 @@ changed.*
   any other file tests everything, as before. `images.yaml` uses it on pull
   requests and tests everything otherwise. Each rule has a case in
   `tests/run.sh`.
+- **Narrower, 2026-12-21 (SA-10599):** the pull-request gates' own scripts list
+  nothing; the chart test's scripts list the images that declare `charts:`;
+  `charts/<name>/` lists the images that name it.
+
+**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: [dx4-pr-retests-published](planning/dx4-pr-retests-published.md))*
+*As the factory team, I want a pull request that changes only how images are
+tested to run that test against the images we already published, so that a
+change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
+- **Why:** `smoke-test.sh` runs for every image, so `pr-images.sh` rightly
+  lists every image for a change to it. But every listed image is rebuilt from
+  source first, and a test script cannot change what a build produces. #586's
+  change to it (a `testPod` label selector that only Valkey's chart uses)
+  rebuilt all 69 images and 7 stacks.
+- **Proposal:** split the scripts into those that make an image and those that
+  only test one (`smoke-test.sh`, `smoke-kind.sh`, `test-image.sh`,
+  `check-labels.sh`, `check-hygiene.sh`, `check-parity.sh`, `check-package.sh`,
+  `xpkg-smoke.sh`, the chart test's). A pull request whose shared changes are
+  all of the second kind runs them against each image's newest published
+  digest, as `retest-image.sh` already does every day. Images whose own files
+  changed are still built. `tests/run.sh` keeps the split true, as it does for
+  `STATIC_SCRIPTS`.
+- **Open questions:** an image with no published release yet (built, as
+  today); a stack (its images are published too); whether the evidence of such
+  a run is enough for gate 1's sweep.
 
 ## Phase 1 — walking skeleton: OpenCost
 

@@ -20,6 +20,12 @@
 #     with its published image, pinned in tools.env; that bump is what tests
 #     them. The tools workflow builds and self-tests the source;
 #   - a script only tests use (BY_USER): the images and stacks that name it;
+#   - a script of the chart test (CHART_SCRIPTS): the images whose image.yaml
+#     declares charts. smoke-kind.sh runs chart-test.sh for every image, but
+#     for one without charts it stops before any cluster work, and that path
+#     is in tests/run.sh, which make verify runs on every pull request;
+#   - charts/<name>/, a chart the factory builds: the images and stacks that
+#     name its directory;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
 #     use a BY_USER script that does; everything if a pipeline script, the
 #     Makefile or the image workflows name it;
@@ -42,8 +48,9 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # tests/run.sh checks that nothing the image and stack jobs run calls one, but
 # for check-image.sh (the build runs it first; make verify runs it for every
 # image) and this script (it only chooses; tests/run.sh tests the choice).
-STATIC_SCRIPTS='approved-add|approved-pr|auto-fix|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-secret-reads|check-tool|daily-report|e2e|fix-go-deps|fix-targets|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-targets|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
+CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
 
 json() { jq -R 'select(. != "")' | jq -cs .; }
 # Directories under <top> at HEAD with a plain slug name that hold <file>.
@@ -58,6 +65,13 @@ stack_images() { # <stack-dir>: the images it lists, as images/<name>
 }
 
 all_images=$(dirs_with images image.yaml | sort)
+# The images whose image.yaml declares charts (rule 36); charts: [] declares none.
+chart_images() {
+  { git grep -lE '^charts:' "$HEAD" -- 'images/*/image.yaml' || true; } | sed 's/^[^:]*://' |
+    while IFS= read -r y; do
+      git show "$HEAD:$y" | grep -qE '^charts:[[:space:]]*\[\][[:space:]]*$' || dirname "$y"
+    done
+}
 all_stacks=$(dirs_with stacks images | sort)
 
 if [[ "$BASE" =~ ^0+$ ]]; then
@@ -110,6 +124,10 @@ if [ "$everything" = 0 ]; then
       :
     elif [[ "$f" =~ ^scripts/($BY_USER)\.sh$ ]]; then
       add "$(users "${BASH_REMATCH[1]}\.sh")"
+    elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
+      images+="$(chart_images)"$'\n'
+    elif [[ "$f" =~ ^charts/($SLUG)/ ]]; then
+      add "$(users "charts/${BASH_REMATCH[1]}")"
     elif [ "$f" = tools.env ] && pins=$(tool_pins); then
       for pin in $pins; do
         # Every script that names the pin, but for the static ones.
