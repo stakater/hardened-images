@@ -84,10 +84,12 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   re-scan on a branch compares against where it leaves `main` (everything only
   on `main`, or with the input `all`). Every matrix runs at most 6 jobs at once
   (`max-parallel`, stacks 3), and `tests/run.sh` fails on a matrix without a cap.
-- **Next (step 2):** the re-scan pushes a fix branch only when its fix changed
-  (`fix-unchanged.sh`), and puts every base-only fix on one rolling branch and
-  pull request, `auto/fix-base` (`fix-kind.sh`), instead of one per image. Then
-  `rescan` is enabled again.
+- **Done (step 2):** the re-scan pushes a fix branch, and starts its checks,
+  only when its fix changed (`fix-unchanged.sh`, by patch-id). Every base-only
+  fix (`fix-kind.sh`) goes on one rolling branch and pull request,
+  `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
+  per-image pull requests it replaces and starts `verify` and `images` once.
+  Then `rescan` is enabled again (by a person, after the merge).
 - **Later:** a hard cap for the whole repository: its own runner group with a
   maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
   a concurrency limit). A person sets it up.
