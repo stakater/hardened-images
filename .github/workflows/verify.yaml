@@ -37,6 +37,10 @@ jobs:
         with:
           persist-credentials: false
       - name: make verify
+        env:
+          # The customer and prospect names check-public.sh refuses. Kept out
+          # of this public repository; the check never prints a name it finds.
+          PUBLIC_DENYLIST_TEXT: ${{ secrets.PUBLIC_DENYLIST }}
         run: make verify
       # A run started by workflow_dispatch (the publish run's approve job, the
       # re-scan) is shown on no pull request: GitHub links only pull_request

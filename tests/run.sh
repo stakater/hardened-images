@@ -7347,6 +7347,26 @@ printf 'tracked in SA-1234, see the image catalogue\n' >"$pub/clean/a.md"
 printf 'SCO runs it from %scatalog netbird/helm\n' "$PRIV" >"$pub/leak/b.yaml"
 expect_pass "check-public: a Jira key and a generic description pass" scripts/check-public.sh "$pub/clean"
 expect_fail "check-public: a private repository by name fails, with the file" "leak/b.yaml" scripts/check-public.sh "$pub/leak"
+# Nor a customer or prospect (owner, 2026-12-22, after a customer's name
+# reached an ADR on a public branch). The names come from a deny-list kept outside the
+# repository (PUBLIC_DENYLIST, a file; or PUBLIC_DENYLIST_TEXT, the CI
+# secret), and the check never prints a name it found: the CI log is public.
+printf '# customers\n\nAcme Corp\nZXQ\n' >"$pub/denylist"
+mkdir -p "$pub/customer"
+printf 'line one\nRedis 8 if zxq asks\n' >"$pub/customer/adr.md"
+pubdeny() { env PUBLIC_DENYLIST="$pub/denylist" scripts/check-public.sh "$@"; }
+expect_pass "check-public: with the deny-list, a file that names no customer passes" pubdeny "$pub/clean"
+expect_fail "check-public: a customer's name fails, with the file and line, any case" "customer/adr.md:2" pubdeny "$pub/customer"
+pub_no_name() { local out; out=$(pubdeny "$pub/customer" 2>&1) && return 1; ! grep -qi 'zxq' <<<"$out" || { echo "the output names it: $out"; return 1; }; }
+expect_pass "check-public: ... and the output never prints the name (CI logs are public)" pub_no_name
+expect_fail "check-public: the deny-list as CI's secret text works the same" "customer/adr.md:2" \
+  env PUBLIC_DENYLIST_TEXT="$(printf 'Acme Corp\nZXQ\n')" scripts/check-public.sh "$pub/customer"
+expect_fail "check-public: no deny-list fails, it does not skip" "no deny-list" \
+  env PUBLIC_DENYLIST="$pub/missing" HOME="$pub" scripts/check-public.sh "$pub/clean"
+pub_none() { local out; out=$(env PUBLIC_DENYLIST=none scripts/check-public.sh "$pub/clean" 2>&1) || return 1; grep -q 'customer names NOT checked' <<<"$out"; }
+expect_pass "check-public: PUBLIC_DENYLIST=none passes, but says loudly that names were not checked" pub_none
+expect_fail "check-public: ... and a private repository still fails with none" "leak/b.yaml" \
+  env PUBLIC_DENYLIST=none scripts/check-public.sh "$pub/leak"
 expect_pass "check-public: this repository names no private repository" scripts/check-public.sh
 
 
