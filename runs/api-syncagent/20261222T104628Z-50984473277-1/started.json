@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797936388,
+  "image": "api-syncagent",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/api-syncagent@sha256:db95df5f8ddbe289e7d478aba9ddd692ae7695423236bab51474e02aa47059e3",
+  "tag": "v0.9.0-5",
+  "commit": "8a758a8279b9c4c241fe3d53639b522159c45453",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50984473277"
+}

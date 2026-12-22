@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797934975,
+  "image": "memcached-exporter",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/memcached-exporter@sha256:6b7b318bd2192d4583188c16977e7f795b5aaf8374613e77d0a420768c0e68d1",
+  "tag": "v0.18.0-1",
+  "commit": "8a758a8279b9c4c241fe3d53639b522159c45453",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/50984473277"
+}
