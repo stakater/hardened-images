@@ -15,7 +15,7 @@ ARG JDK_TAG=1.24-6@sha256:a82382ed4e50681fd21f55be3da408fbd0c4264c0495b59634384c
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/openjdk-21-runtime
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/openjdk-21-runtime
-ARG BASE_TAG=latest@sha256:1b6aaa0c6a87d0edf75abdb4f57f52d49b3cd2a82bc23578323bec3c51aac1fe
+ARG BASE_TAG=latest@sha256:1e6b8178aa6df57671192605f027ded65810492c2a19fc125d8f2db67d67d414
 
 ########## web UI stage (not shipped) ##########
 # The admin console, account console and theme vendor bundle (ADR-003
