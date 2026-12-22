@@ -44,9 +44,14 @@ jobs:
   list:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read # retest-resolve.sh reads which releases are published (private packages, DS.3)
     outputs:
       dirs: ${{ steps.list.outputs.dirs }}
       stacks: ${{ steps.list.outputs.stacks }}
+      retest: ${{ steps.list.outputs.retest }}
+      retest_stacks: ${{ steps.list.outputs.retest_stacks }}
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -57,6 +62,12 @@ jobs:
           # A branch started by hand compares against where it leaves main,
           # so it needs main's history (story DX.5).
           fetch-depth: 0
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: List the images and stacks this run must test
         id: list
         env:
@@ -69,13 +80,13 @@ jobs:
           # re-scan against main (DX.5). Everything only on main, or when
           # asked for (input all).
           base=$(scripts/ci-base.sh "$EVENT" "$BRANCH" "$ALL")
-          out=$(scripts/pr-images.sh "$base" HEAD)
-          dirs=$(jq -c .dirs <<<"$out")
-          stacks=$(jq -c .stacks <<<"$out")
-          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
-          echo "stacks=$stacks" >> "$GITHUB_OUTPUT"
-          echo "Images: $dirs"
-          echo "Stacks: $stacks"
+          # A change to tests only re-tests the published releases; an image
+          # with none is built (story DX.4, retest-resolve.sh).
+          out=$(scripts/pr-images.sh "$base" HEAD | scripts/retest-resolve.sh)
+          for k in dirs stacks retest; do echo "$k=$(jq -c ".$k" <<<"$out")" >> "$GITHUB_OUTPUT"; done
+          echo "retest_stacks=$(jq -c .retestStacks <<<"$out")" >> "$GITHUB_OUTPUT"
+          echo "Built and tested: $(jq -c .dirs <<<"$out") $(jq -c .stacks <<<"$out")"
+          echo "Re-tested on their published release: $(jq -c .retest <<<"$out") $(jq -c .retestStacks <<<"$out")"
 
   hermetic:
     name: builds cannot reach the network
@@ -159,3 +170,84 @@ jobs:
         env:
           STACK_DIR: ${{ matrix.dir }}
         run: make stack STACK_DIR="$STACK_DIR"
+
+  # A change to tests only (story DX.4): this change's tests and checks, run on
+  # the newest published release of each image, without rebuilding it.
+  retest:
+    name: re-test published (${{ matrix.dir }})
+    needs: list
+    if: ${{ needs.list.outputs.retest != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
+      matrix:
+        dir: ${{ fromJSON(needs.list.outputs.retest) }}
+    permissions:
+      contents: read
+      packages: read # pull a private image (DS.3)
+    env:
+      IMAGE_DIR: ${{ matrix.dir }}
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Re-test the newest published release with this change's tests
+        run: |
+          RETEST_IMAGE_CHECKS=1 RETEST_UPGRADE=1 scripts/retest-image.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" | tee "$RUNNER_TEMP/retest.env"
+          # retest-resolve.sh sent every image with no release to be built,
+          # so "not published" here is an error too.
+          grep -qx 'result=passed' "$RUNNER_TEMP/retest.env" || {
+            echo "::error title=Re-test failed::$IMAGE_DIR: $(grep -E '^(published|result|stage|cause)=' "$RUNNER_TEMP/retest.env" | tr '\n' ' ')"
+            exit 1
+          }
+      - name: Keep the log
+        if: ${{ always() }}
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: retest-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/retest/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  retest-stack:
+    name: re-test stack (${{ matrix.dir }})
+    needs: list
+    if: ${{ needs.list.outputs.retest_stacks != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3 # the organisation's runners are shared (DX.5)
+      matrix:
+        dir: ${{ fromJSON(needs.list.outputs.retest_stacks) }}
+    permissions:
+      contents: read
+      packages: read # pull private images (DS.3)
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run the stack on its images' published releases
+        env:
+          STACK_DIR: ${{ matrix.dir }}
+        run: STACK_FROM_PUBLISHED=1 make stack STACK_DIR="$STACK_DIR"

@@ -16,6 +16,11 @@
 # and TEST_ROOT (this repository), TEST_TIMEOUT.
 #
 # STACK_SKIP_BUILD=1 reuses images already built (localhost/stakater/<name>:build).
+# STACK_FROM_PUBLISHED=1 runs each image's newest published release instead of
+# a build (story DX.4: a pull request that changes only tests): looked up with
+# scripts/published-release.sh, pulled, and its pinned source fetched for
+# TEST_SOURCE_<NAME>. An image with no release fails the stack: the caller
+# (scripts/retest-resolve.sh) builds such a stack instead.
 # STACK_NO_CLUSTER=1 runs test.sh against the current kubeconfig, with no kind
 # cluster and no image loading; the unit tests use it.
 set -Eeuo pipefail
@@ -50,9 +55,20 @@ done <"$DIR/images"
 [ "${#images[@]}" -ge 2 ] || die "$DIR/images must list at least two images; one image is what the smoke test is for"
 
 refs=()
+LOOKUP=${STACK_PUBLISHED_LOOKUP:-$ROOT/scripts/published-release.sh}
 for image in "${images[@]}"; do
   ref="localhost/stakater/$image:build"
-  if [ -z "${STACK_SKIP_BUILD:-}" ]; then
+  if [ -n "${STACK_FROM_PUBLISHED:-}" ]; then
+    ref=$("$LOOKUP" "$ROOT/images/$image") || die "could not look up the published release of $image"
+    [ -n "$ref" ] || die "$image has no release of its current version: build the stack instead"
+    if [ -z "${STACK_NO_CLUSTER:-}" ]; then
+      echo "--- published: $image $ref" >&2
+      "$ENGINE" pull --platform linux/amd64 "$ref" >&2 || die "could not pull $ref"
+      rm -rf "$ROOT/.ctx/$image/src"
+      "$ROOT/scripts/fetch-source.sh" "$ROOT/images/$image" "$ROOT/.ctx/$image/src" >&2 ||
+        die "could not fetch the pinned source of $image"
+    fi
+  elif [ -z "${STACK_SKIP_BUILD:-}" ]; then
     echo "--- build: $image" >&2
     "$ROOT/scripts/build-image.sh" "$ROOT/images/$image" >/dev/null
   fi
