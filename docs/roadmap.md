@@ -71,6 +71,27 @@ change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
   today); a stack (its images are published too); whether the evidence of such
   a run is enough for gate 1's sweep.
 
+**Story DX.5 — the factory never takes more than its share of the organisation's runners** 👍 *(raised and approved by the owner 2026-12-22: "hardened-images can't take up all runners; we should limit and then we should be smartly using the runners"; Jira: see the pull request)*
+*As every Stakater team, I want this repository's CI to leave runners for
+everyone else, so that one day's re-scan does not stop the organisation's CI.*
+- **Why:** on 2026-12-22 the daily re-scan prepared a base bump for all 68
+  images and started `images` on each fix branch by hand. A manual start
+  compared against all zeros, so each built every image: 68 runs made 7,714
+  jobs and held all 20 of the organisation's runners for hours; other
+  repositories' CI waited. The owner cancelled them (108 runs) and the
+  `rescan` workflow is disabled until the rest of this story lands.
+- **Done (step 1):** `scripts/ci-base.sh`: a run started by hand or by the
+  re-scan on a branch compares against where it leaves `main` (everything only
+  on `main`, or with the input `all`). Every matrix runs at most 6 jobs at once
+  (`max-parallel`, stacks 3), and `tests/run.sh` fails on a matrix without a cap.
+- **Next (step 2):** the re-scan pushes a fix branch only when its fix changed
+  (`fix-unchanged.sh`), and puts every base-only fix on one rolling branch and
+  pull request, `auto/fix-base` (`fix-kind.sh`), instead of one per image. Then
+  `rescan` is enabled again.
+- **Later:** a hard cap for the whole repository: its own runner group with a
+  maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
+  a concurrency limit). A person sets it up.
+
 ## Phase 1 — walking skeleton: OpenCost
 
 **Story P.1 — a pull request builds OpenCost hermetically** 🔨 *(planning: [p1-opencost-pr-build](planning/p1-opencost-pr-build.md))*

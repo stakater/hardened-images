@@ -3551,6 +3551,52 @@ expect_pass "freshness: a current checkout decides, and names the commit" bash -
 expect_pass "freshness: in CI it only names the commit" bash -c "out=\$(cd '$FR/stale' && env -u ALLOW_STALE CI=true scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q '(CI)'"
 expect_pass "freshness: the decision itself still goes to standard output, as JSON" bash -c "cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>/dev/null | jq -e 'type == \"array\"' >/dev/null"
 
+# -------------------------------------------------------------- ci-base.sh
+# The base images.yaml compares against (story DX.5): a branch started by hand
+# or by the re-scan compares against where it leaves main, never all zeros.
+CB="$TMP/ci-base"
+mkdir -p "$CB"
+(
+  cd "$CB" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  echo a >a && git add . && git commit -qm one && echo b >b && git add . && git commit -qm two && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+  git checkout -q -b auto/fix-x && echo c >c && git add . && git commit -qm fix
+  git -C ../up commit -q --allow-empty -m "main moves on"
+  git fetch -q origin
+) >/dev/null 2>&1
+CB_FORK=$(git -C "$CB/work" rev-parse 'HEAD^1')
+expect_pass "ci-base: a branch started by hand compares against where it leaves main, not all zeros" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: a pull request compares against its merge commit's first parent" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' pull_request auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: on main a manual start is everything" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch main false)\" = 0000000000000000000000000000000000000000 ]"
+expect_pass "ci-base: all=true is everything, on any branch" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x true)\" = 0000000000000000000000000000000000000000 ]"
+expect_fail "ci-base: without origin/main it fails, it does not guess" "origin/main" \
+  bash -c "cd '$CB/up' && '$ROOT/scripts/ci-base.sh' workflow_dispatch some-branch false"
+
+# Every matrix in a workflow runs at most 6 jobs at once: the organisation's
+# runners are shared, and on 2026-12-22 this repository took all of them for
+# hours (story DX.5).
+matrix_caps() { # <workflow>...: fails naming each matrix with no cap, or a cap over 6
+  awk '
+    FNR == 1 { strat = 0 }
+    /^[[:space:]]*strategy:[[:space:]]*$/ { strat = FNR; cap = ""; next }
+    strat && /^[[:space:]]*max-parallel:/ { cap = $2 }
+    strat && /^[[:space:]]*matrix:/ {
+      if (cap == "" || cap + 0 > 6) { printf "%s:%d: a matrix with max-parallel %s (at most 6)\n", FILENAME, FNR, (cap == "" ? "unset" : cap); bad = 1 }
+      strat = 0
+    }
+    END { exit bad }' "$@"
+}
+expect_pass "workflows: every matrix runs at most 6 jobs at once" matrix_caps .github/workflows/*.yaml
+printf 'jobs:\n  a:\n    strategy:\n      fail-fast: false\n      matrix:\n        x: [1]\n' >"$TMP/uncapped.yaml"
+expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" matrix_caps "$TMP/uncapped.yaml"
+printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
+expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
