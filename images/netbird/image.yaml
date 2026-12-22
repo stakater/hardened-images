@@ -49,9 +49,10 @@ build:
 deviations:
   - patch: patches/0001-bump-vulnerable-go-modules.patch
     reason: >-
-      Fixable CRITICAL and HIGH vulnerabilities in Go modules the client compiles in, reported by the CVE gate of this image's first build (run 50850895575, 2026-12-21). Not fixed in the pinned release, nor in v0.85.2 (go.mod there still has compress v1.18.7, dtls v3.0.9, x/net v0.60.0). The same patch as images/netbird-relay's: one go.mod for the whole repository, at the same commit. Drop when an upstream release carries the fixes.
-    fixes: [CVE-2026-116591, CVE-2026-135388, CVE-2026-135389, CVE-2026-135390, CVE-2026-135392, CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, CVE-2026-97044, GHSA-hrxh-6v49-42gf]
+      Fixable CRITICAL and HIGH vulnerabilities in Go modules the client compiles in, reported by the CVE gate of this image's first build (run 50850895575, 2026-12-21). Not fixed in the pinned release, nor in v0.85.2 (go.mod there still has compress v1.18.7, dtls v3.0.9, x/net v0.60.0). The same patch as images/netbird-relay's: one go.mod for the whole repository, at the same commit. Since 2026-12-22 also grpc-gateway/v2 v2.29.0 (CVE-2026-37236, found by the CVE gate after the base bump). Drop when an upstream release carries the fixes.
+    fixes: [CVE-2026-116591, CVE-2026-135388, CVE-2026-135389, CVE-2026-135390, CVE-2026-135392, CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, CVE-2026-97044, GHSA-hrxh-6v49-42gf, CVE-2026-37236]
     bumps:
+      - github.com/grpc-ecosystem/grpc-gateway/v2 v2.26.3 -> v2.29.0
       - github.com/klauspost/compress v1.18.7 -> v1.20.2
       - github.com/pion/dtls/v3 v3.0.9 -> v3.1.14
       - golang.org/x/net v0.58.0 -> v0.64.0
