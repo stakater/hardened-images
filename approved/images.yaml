@@ -713,6 +713,12 @@ images:
     repository: ghcr.io/stakater/ubi/blackbox-exporter
     dmap:
       "sha256:fe4c87692215ccfc7c1cdb9bd486e04baf0062ea186193cbd64423ee9937f0a2": ["v0.30.0-1"]
+  - name: netbird-crossplane-provider
+    purpose: "NetBird's Crossplane provider rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird-crossplane-provider
+    dmap:
+      "sha256:a36896449477258bd833c5a9ee859d9243406e7be4b6df380e76281a818efc7f": ["v0.4.5-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
