@@ -5,9 +5,9 @@
 # commit into ./src, with operaton-docker (upstream's image's start scripts),
 # wait-for-it, tini and CMake under src/_sources/, each at a pinned commit;
 # Hermeto prefetches the Maven artifacts (x-maven, from our recorded lockfile,
-# ADR-003 decision 18 c), the two web UIs' npm packages and the UBI packages
-# of rpms.lock.yaml into ./hermeto-output; everything here runs with the
-# network off. Base images are parameterised and digest-pinned (ADR-004).
+# ADR-003 decision 18 c) and the two web UIs' npm packages into
+# ./hermeto-output; everything here runs with the network off. Base images
+# are parameterised and digest-pinned (ADR-004).
 
 # Build-stage toolchains: not shipped, pinned by digest all the same (ADR-004).
 # Red Hat's OpenJDK 21 and Maven 3.9.9, as images/keycloak (upstream compiles
@@ -21,7 +21,7 @@ ARG GCC_TAG=14-bookworm@sha256:5e927c284bf55a7dc796262e311a0703344f62f41f5621eb5
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/openjdk-21-runtime
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/openjdk-21-runtime
-ARG BASE_TAG=latest@sha256:1b6aaa0c6a87d0edf75abdb4f57f52d49b3cd2a82bc23578323bec3c51aac1fe
+ARG BASE_TAG=latest@sha256:1e6b8178aa6df57671192605f027ded65810492c2a19fc125d8f2db67d67d414
 
 ########## web UI stage (not shipped) ##########
 # The two web UIs (ADR-003 decision 8): the web apps (Cockpit, Tasklist,
@@ -178,20 +178,8 @@ LABEL name="stakater/operaton" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
 
-# OS and JVM fixes arrive through base-digest bumps (ADR-003 §5, ADR-004), but
-# for the packages of rpms.in.yaml: UBI's repository has fixes for their High
-# vulnerabilities that the newest base does not have yet (the same base and
-# lock as images/keycloak). Installed at the versions rpms.lock.yaml pins,
-# from the prefetched repository only, with the network off and the
-# signatures checked (ADR-003 decision 15). Remove with rpms.in.yaml when Red
-# Hat rebuilds ubi9/openjdk-21-runtime with them.
-USER 0
-# hadolint ignore=DL3041
-RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
-    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
-      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
-      expat libzstd openssl-libs dbus-libs glibc glibc-common glibc-minimal-langpack python3 python3-libs && \
-    microdnf clean all
+# No package installs or updates here: the build has no network. OS and JVM
+# fixes arrive through base-digest bumps (ADR-003 §5, ADR-004).
 
 # Red Hat certification: /licenses (HasLicense). Operaton's licence and
 # notice, its licence book (the licences of the libraries in the

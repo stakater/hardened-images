@@ -8,7 +8,7 @@
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/nginx-126
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/nginx-126
-ARG BASE_TAG=latest@sha256:f896ce2af694c34cd91838e933a27648539567a35092f0e50ad2f7669de726fb
+ARG BASE_TAG=latest@sha256:709f1eca574912cd937d2e688553c8fbe392c8a8a18fa3e5dbec403e2fc77962
 
 ########## build stage (not shipped) ##########
 # Node 24, as upstream's package.json (engines) and release workflow ask; the
@@ -145,18 +145,8 @@ LABEL name="stakater/netbird-dashboard" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
 
-# OS fixes arrive through base-digest bumps (ADR-003 §5, ADR-004), but for one
-# package whose fix is in UBI's repository and not yet in the base: expat
-# (CVE-2026-137992, High), at the version rpms.lock.yaml pins, installed from
-# the prefetched repository only, with the network off and the signature
-# checked (ADR-003 decision 15). Remove with rpms.in.yaml when Red Hat
-# rebuilds ubi9/nginx-126 with the fix.
-USER 0
-# hadolint ignore=DL3041
-RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
-    dnf install -y --nodocs --setopt=install_weak_deps=0 \
-      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d expat && \
-    dnf clean all
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through base-digest bumps (ADR-003 §5, ADR-004).
 
 # Red Hat certification: /licenses (HasLicense). The dashboard's licence
 # (AGPL-3.0), the licence texts of the packages bundled into the site, and
