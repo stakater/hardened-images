@@ -46,6 +46,53 @@ changed.*
   any other file tests everything, as before. `images.yaml` uses it on pull
   requests and tests everything otherwise. Each rule has a case in
   `tests/run.sh`.
+- **Narrower, 2026-12-21 (SA-10599):** the pull-request gates' own scripts list
+  nothing; the chart test's scripts list the images that declare `charts:`;
+  `charts/<name>/` lists the images that name it.
+
+**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: [dx4-pr-retests-published](planning/dx4-pr-retests-published.md))*
+*As the factory team, I want a pull request that changes only how images are
+tested to run that test against the images we already published, so that a
+change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
+- **Why:** `smoke-test.sh` runs for every image, so `pr-images.sh` rightly
+  lists every image for a change to it. But every listed image is rebuilt from
+  source first, and a test script cannot change what a build produces. #586's
+  change to it (a `testPod` label selector that only Valkey's chart uses)
+  rebuilt all 69 images and 7 stacks.
+- **Proposal:** split the scripts into those that make an image and those that
+  only test one (`smoke-test.sh`, `smoke-kind.sh`, `test-image.sh`,
+  `check-labels.sh`, `check-hygiene.sh`, `check-parity.sh`, `check-package.sh`,
+  `xpkg-smoke.sh`, the chart test's). A pull request whose shared changes are
+  all of the second kind runs them against each image's newest published
+  digest, as `retest-image.sh` already does every day. Images whose own files
+  changed are still built. `tests/run.sh` keeps the split true, as it does for
+  `STATIC_SCRIPTS`.
+- **Open questions:** an image with no published release yet (built, as
+  today); a stack (its images are published too); whether the evidence of such
+  a run is enough for gate 1's sweep.
+
+**Story DX.5 — the factory never takes more than its share of the organisation's runners** 👍 *(raised and approved by the owner 2026-12-22: "hardened-images can't take up all runners; we should limit and then we should be smartly using the runners"; Jira: see the pull request)*
+*As every Stakater team, I want this repository's CI to leave runners for
+everyone else, so that one day's re-scan does not stop the organisation's CI.*
+- **Why:** on 2026-12-22 the daily re-scan prepared a base bump for all 68
+  images and started `images` on each fix branch by hand. A manual start
+  compared against all zeros, so each built every image: 68 runs made 7,714
+  jobs and held all 20 of the organisation's runners for hours; other
+  repositories' CI waited. The owner cancelled them (108 runs) and the
+  `rescan` workflow is disabled until the rest of this story lands.
+- **Done (step 1):** `scripts/ci-base.sh`: a run started by hand or by the
+  re-scan on a branch compares against where it leaves `main` (everything only
+  on `main`, or with the input `all`). Every matrix runs at most 6 jobs at once
+  (`max-parallel`, stacks 3), and `tests/run.sh` fails on a matrix without a cap.
+- **Done (step 2):** the re-scan pushes a fix branch, and starts its checks,
+  only when its fix changed (`fix-unchanged.sh`, by patch-id). Every base-only
+  fix (`fix-kind.sh`) goes on one rolling branch and pull request,
+  `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
+  per-image pull requests it replaces and starts `verify` and `images` once.
+  Then `rescan` is enabled again (by a person, after the merge).
+- **Later:** a hard cap for the whole repository: its own runner group with a
+  maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
+  a concurrency limit). A person sets it up.
 
 ## Phase 1 — walking skeleton: OpenCost
 

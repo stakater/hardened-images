@@ -7,6 +7,12 @@ name: images
 on:
   # Manual start: the re-scan workflow starts this on the fix branches it pushes.
   workflow_dispatch:
+    inputs:
+      all:
+        description: Build and test every image and stack (otherwise only what the branch changes against main)
+        required: false
+        type: boolean
+        default: false
   pull_request:
     paths:
       - images/**
@@ -48,18 +54,21 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
-          # The merge commit and its first parent, the base it merges into.
-          fetch-depth: 2
+          # A branch started by hand compares against where it leaves main,
+          # so it needs main's history (story DX.5).
+          fetch-depth: 0
       - name: List the images and stacks this run must test
         id: list
         env:
           EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          ALL: ${{ inputs.all || false }}
         run: |
-          # A pull request tests only what it can affect, against the base it
-          # merges into (story DX.3). Anything else, a manual start included,
-          # tests everything: an all-zero base.
-          base=0000000000000000000000000000000000000000
-          if [ "$EVENT" = pull_request ]; then base=$(git rev-parse HEAD^1); fi
+          # Only what the run can affect (story DX.3): a pull request against
+          # the base it merges into, a branch started by hand or by the
+          # re-scan against main (DX.5). Everything only on main, or when
+          # asked for (input all).
+          base=$(scripts/ci-base.sh "$EVENT" "$BRANCH" "$ALL")
           out=$(scripts/pr-images.sh "$base" HEAD)
           dirs=$(jq -c .dirs <<<"$out")
           stacks=$(jq -c .stacks <<<"$out")
@@ -114,6 +123,8 @@ jobs:
     if: ${{ needs.list.outputs.dirs != '[]' }}
     strategy:
       fail-fast: false
+      # At most 6 images at once: the organisation's runners are shared (DX.5).
+      max-parallel: 6
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.dirs) }}
     permissions:
@@ -132,6 +143,7 @@ jobs:
     if: ${{ needs.list.outputs.stacks != '[]' }}
     strategy:
       fail-fast: false
+      max-parallel: 3 # the organisation's runners are shared (DX.5)
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.stacks) }}
     runs-on: ubuntu-24.04
