@@ -120,7 +120,15 @@ jobs:
           fi
           # A base-only fix goes on the one rolling branch, auto/fix-base (job
           # base-fix); anything else on the image's own branch (story DX.5).
-          echo "kind=$(scripts/fix-kind.sh "$IMAGE_DIR")" >> "$GITHUB_OUTPUT"
+          kind=$(scripts/fix-kind.sh "$IMAGE_DIR")
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          # The new base already has every package this image upgraded: an
+          # empty lock, which check-image rule 27 refuses. Nothing is pushed
+          # for it, and it is left out of auto/fix-base; a person removes
+          # rpms.in.yaml, rpms.lock.yaml and the install from the Containerfile.
+          if [ "$kind" = empty-lock ]; then
+            echo "::warning title=Remove the package lock::The new base of $IMAGE_DIR already has every package its rpms.lock.yaml upgraded. Remove rpms.in.yaml, rpms.lock.yaml and the install from its Containerfile, with the base bump, in a pull request of its own."
+          fi
 
       - name: Keep the base bump for the rolling pull request
         if: ${{ steps.fix.outputs.kind == 'base' }}
