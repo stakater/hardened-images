@@ -241,12 +241,11 @@ Rules for working with it:
   pull requests or issues: describe it ("SCO's charts", "MTO's operator").
   Nor is a private repository's commit hash. `scripts/check-public.sh`
   (in `make verify`) fails on a private repository's path. Owner, 2026-12-06.
-  **Nor is a customer or prospect**, anywhere: describe the need instead ("if
-  a product asks for it"). Jira tickets may name them; text copied from Jira
-  into this repository must not. `check-public.sh` checks a deny-list kept
-  outside the repository (the secret `PUBLIC_DENYLIST` in CI, the file
-  `~/.config/stakater/public-denylist` locally) and never prints a name it
-  finds. Owner, 2026-12-22.
+  **Nor is a customer or prospect**, anywhere (files, commits, pull requests,
+  issues): describe the need instead ("if a product asks for it"). Jira
+  tickets may name them; text copied from Jira into this repository must not.
+  No script checks this: whoever writes, agent or person, checks it before
+  committing. Owner, 2026-12-22.
 - **Licence claims are checked, not recalled.** Before saying a licence
   allows or forbids something, read the project's own licence page or
   `LICENSE` at that version, and state the version, the date checked and the

@@ -33,7 +33,6 @@ an issue or a chat.
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
 | 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
 | 11 | Turn on the advisory reviewer: the secret `AI_REVIEW_API_KEY` and the variable `AI_REVIEW_MODEL` | Factory owner, repo admin | the provider (OpenRouter by default), GitHub | repo |
-| 12 | The customer deny-list: the secret `PUBLIC_DENYLIST` (one customer or prospect name per line), and the same list in `~/.config/stakater/public-denylist` on each contributor's machine. Without it `verify` fails (`check-public.sh`) | Factory owner, repo admin | GitHub | repo |
 | 12 | Before the packages go private: give the OpenShift test cluster a GHCR read login (story DS.3) | Cluster owner, factory owner | GitHub, the OpenShift test cluster | repo |
 
 Steps 6 and 7 can be done in either order. If the component ID is set but
