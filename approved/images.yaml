@@ -719,6 +719,12 @@ images:
     repository: ghcr.io/stakater/ubi/netbird-crossplane-provider
     dmap:
       "sha256:a36896449477258bd833c5a9ee859d9243406e7be4b6df380e76281a818efc7f": ["v0.4.5-1"]
+  - name: provider-http
+    purpose: "Crossplane provider-http rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-http
+    dmap:
+      "sha256:a5a54d0926e8179051e03a6244151f0f4affad53b6558a46146284010bf10aec": ["v1.0.16-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
