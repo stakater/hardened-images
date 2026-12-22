@@ -707,6 +707,12 @@ images:
     repository: ghcr.io/stakater/ubi/mariadb-operator
     dmap:
       "sha256:e7540f8e08d6499b53287216d1c01625458dbc518b66596260bd1eedc3321aa3": ["26.10.2-1"]
+  - name: blackbox-exporter
+    purpose: "Prometheus blackbox exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/blackbox-exporter
+    dmap:
+      "sha256:fe4c87692215ccfc7c1cdb9bd486e04baf0062ea186193cbd64423ee9937f0a2": ["v0.30.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
