@@ -3605,7 +3605,7 @@ mkdir -p "$RF"
 (
   cd "$RF" || exit 1
   git init -q -b main up && cd up && git config user.email t@e && git config user.name t
-  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && echo x >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && printf -- '- url: https://x/old.rpm\n' >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
   git add . && git commit -qm base && cd ..
   git clone -q up work && cd work && git config user.email t@e && git config user.name t
 ) >/dev/null 2>&1
@@ -3615,13 +3615,17 @@ fk() { # <case>: edit the tree, then print fix-kind's word for images/a
     case "$1" in
       none) : ;;
       base) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak ;;
-      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo y >images/a/rpms.lock.yaml ;;
+      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf -- '- url: https://x/new.rpm\n' >images/a/rpms.lock.yaml ;;
       other) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo "deviations: []" >>images/a/image.yaml ;;
       patch) mkdir -p images/a/patches && echo p >images/a/patches/0001.patch ;;
+      empty-lock) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf 'lockfileVersion: 1\narches:\n- arch: x86_64\n' >images/a/rpms.lock.yaml ;;
     esac && "$ROOT/scripts/fix-kind.sh" images/a)
 }
 fk_is() { [ "$(fk "$1")" = "$2" ]; }
-for c in none:none base:base base-rpms:base other:other patch:other; do
+# empty-lock: the new base already has every package the image upgraded, so
+# the re-lock is empty; check-image rule 27 refuses that, and a person removes
+# the lock and the install (2026-12-22: keycloak, netbird-dashboard, operaton).
+for c in none:none base:base base-rpms:base other:other patch:other empty-lock:empty-lock; do
   expect_pass "fix-kind: ${c%%:*} is ${c##*:}" fk_is "${c%%:*}" "${c##*:}"
 done
 # fix-unchanged: the fix branch holds a's base bump; main then moves on.
