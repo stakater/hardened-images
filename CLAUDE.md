@@ -241,6 +241,11 @@ Rules for working with it:
   pull requests or issues: describe it ("SCO's charts", "MTO's operator").
   Nor is a private repository's commit hash. `scripts/check-public.sh`
   (in `make verify`) fails on a private repository's path. Owner, 2026-12-06.
+  **Nor is a customer or prospect**, anywhere (files, commits, pull requests,
+  issues): describe the need instead ("if a product asks for it"). Jira
+  tickets may name them; text copied from Jira into this repository must not.
+  No script checks this: whoever writes, agent or person, checks it before
+  committing. Owner, 2026-12-22.
 - **Licence claims are checked, not recalled.** Before saying a licence
   allows or forbids something, read the project's own licence page or
   `LICENSE` at that version, and state the version, the date checked and the
@@ -320,7 +325,8 @@ scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: us
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
-scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; everything for any other shared file
+scripts/ci-base.sh             the commit images.yaml compares against: a pull request's base, where a branch leaves main for a run started by hand or by the re-scan, all zeros (everything) only on main or with input all (DX.5)
+scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; charts/<name>/, the images that name it; everything for any other shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data: every public image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
@@ -330,6 +336,9 @@ scripts/report-findings.sh     one GitHub issue per image for its open findings
 scripts/test-result.sh         what was tested, from the tests' own logs, as an in-toto test-result predicate; the publish step signs it and attaches it to the image
 scripts/retest-image.sh        tests the newest published release again, without rebuilding, stopped after RETEST_TIMEOUT; report-test.sh keeps one issue per image that fails
 scripts/retest-openshift.sh    one image's daily re-test on OpenShift (one job per image, P.2f): the result, the waiver, the record
+scripts/fix-kind.sh            what auto-fix.sh changed: none, base (the Containerfile, and rpms.lock.yaml) or other (DX.5)
+scripts/fix-unchanged.sh       a fix branch already holds this fix (by patch-id): the re-scan pushes nothing and starts no checks
+scripts/base-fix-pr.sh         every base-only fix of the day as one commit on auto/fix-base, the re-scan's one rolling pull request
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge

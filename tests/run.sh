@@ -3551,6 +3551,127 @@ expect_pass "freshness: a current checkout decides, and names the commit" bash -
 expect_pass "freshness: in CI it only names the commit" bash -c "out=\$(cd '$FR/stale' && env -u ALLOW_STALE CI=true scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q '(CI)'"
 expect_pass "freshness: the decision itself still goes to standard output, as JSON" bash -c "cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>/dev/null | jq -e 'type == \"array\"' >/dev/null"
 
+# -------------------------------------------------------------- ci-base.sh
+# The base images.yaml compares against (story DX.5): a branch started by hand
+# or by the re-scan compares against where it leaves main, never all zeros.
+CB="$TMP/ci-base"
+mkdir -p "$CB"
+(
+  cd "$CB" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  echo a >a && git add . && git commit -qm one && echo b >b && git add . && git commit -qm two && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+  git checkout -q -b auto/fix-x && echo c >c && git add . && git commit -qm fix
+  git -C ../up commit -q --allow-empty -m "main moves on"
+  git fetch -q origin
+) >/dev/null 2>&1
+CB_FORK=$(git -C "$CB/work" rev-parse 'HEAD^1')
+expect_pass "ci-base: a branch started by hand compares against where it leaves main, not all zeros" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: a pull request compares against its merge commit's first parent" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' pull_request auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: on main a manual start is everything" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch main false)\" = 0000000000000000000000000000000000000000 ]"
+expect_pass "ci-base: all=true is everything, on any branch" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x true)\" = 0000000000000000000000000000000000000000 ]"
+expect_fail "ci-base: without origin/main it fails, it does not guess" "origin/main" \
+  bash -c "cd '$CB/up' && '$ROOT/scripts/ci-base.sh' workflow_dispatch some-branch false"
+
+# Every matrix in a workflow runs at most 6 jobs at once: the organisation's
+# runners are shared, and on 2026-12-22 this repository took all of them for
+# hours (story DX.5).
+matrix_caps() { # <workflow>...: fails naming each matrix with no cap, or a cap over 6
+  awk '
+    FNR == 1 { strat = 0 }
+    /^[[:space:]]*strategy:[[:space:]]*$/ { strat = FNR; cap = ""; next }
+    strat && /^[[:space:]]*max-parallel:/ { cap = $2 }
+    strat && /^[[:space:]]*matrix:/ {
+      if (cap == "" || cap + 0 > 6) { printf "%s:%d: a matrix with max-parallel %s (at most 6)\n", FILENAME, FNR, (cap == "" ? "unset" : cap); bad = 1 }
+      strat = 0
+    }
+    END { exit bad }' "$@"
+}
+expect_pass "workflows: every matrix runs at most 6 jobs at once" matrix_caps .github/workflows/*.yaml
+printf 'jobs:\n  a:\n    strategy:\n      fail-fast: false\n      matrix:\n        x: [1]\n' >"$TMP/uncapped.yaml"
+expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" matrix_caps "$TMP/uncapped.yaml"
+printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
+expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
+
+# ------------------------------------------------------------- re-scan fixes
+# The re-scan pushes a fix branch only when its fix changed, and puts every
+# base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
+RF="$TMP/rescan-fix"
+mkdir -p "$RF"
+(
+  cd "$RF" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && printf -- '- url: https://x/old.rpm\n' >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  git add . && git commit -qm base && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+) >/dev/null 2>&1
+rf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$@"); }
+fk() { # <case>: edit the tree, then print fix-kind's word for images/a
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd &&
+    case "$1" in
+      none) : ;;
+      base) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak ;;
+      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf -- '- url: https://x/new.rpm\n' >images/a/rpms.lock.yaml ;;
+      other) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo "deviations: []" >>images/a/image.yaml ;;
+      patch) mkdir -p images/a/patches && echo p >images/a/patches/0001.patch ;;
+      empty-lock) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf 'lockfileVersion: 1\narches:\n- arch: x86_64\n' >images/a/rpms.lock.yaml ;;
+    esac && "$ROOT/scripts/fix-kind.sh" images/a)
+}
+fk_is() { [ "$(fk "$1")" = "$2" ]; }
+# empty-lock: the new base already has every package the image upgraded, so
+# the re-lock is empty; check-image rule 27 refuses that, and a person removes
+# the lock and the install (2026-12-22: keycloak, netbird-dashboard, operaton).
+for c in none:none base:base base-rpms:base other:other patch:other empty-lock:empty-lock; do
+  expect_pass "fix-kind: ${c%%:*} is ${c##*:}" fk_is "${c%%:*}" "${c##*:}"
+done
+# fix-unchanged: the fix branch holds a's base bump; main then moves on.
+(
+  cd "$RF/work" && git checkout -q -f main && git checkout -q -b auto/fix-a &&
+    sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam fix &&
+    git push -q origin auto/fix-a && git checkout -q main &&
+    git -C ../up commit -q --allow-empty -m "main moves on" && git pull -q
+) >/dev/null 2>&1
+fu() { # <change>: commit it on main's tip, then ask fix-unchanged
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd && git checkout -q -B try &&
+    sed -i.bak "s/00/$1/" images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam try &&
+    "$ROOT/scripts/fix-unchanged.sh" "$2" images/a)
+}
+expect_pass "fix-unchanged: the same fix on a newer main is unchanged: no push, no checks" fu 11 auto/fix-a
+expect_fail "fix-unchanged: a different fix is a change" "" fu 22 auto/fix-a
+expect_fail "fix-unchanged: a branch that does not exist yet is a change" "" fu 11 auto/fix-none
+# base-fix-pr: every image's base bump, one commit on auto/fix-base.
+RFP="$TMP/rescan-fix-patches"
+mkdir -p "$RFP"
+(
+  cd "$RF/work" && git checkout -q -f main &&
+    for i in a b; do
+      sed -i.bak 's/00/33/' images/$i/Containerfile && rm -f images/$i/Containerfile.bak
+      git diff -- images/$i >"$RFP/$i.patch" && echo "os: base bumped for $i" >"$RFP/$i.txt"
+      git checkout -q -- images/$i
+    done
+) >/dev/null 2>&1
+bf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$ROOT/scripts/base-fix-pr.sh" "$@"); }
+bf_says() { # <patch dir> <line>...: base-fix-pr prints every line
+  local out l
+  out=$(bf "$1" 2>&1) || { echo "$out"; return 1; }
+  shift
+  for l in "$@"; do grep -qx -- "$l" <<<"$out" || { echo "no '$l' in: $out"; return 1; }; done
+}
+bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile ' ]; }
+expect_pass "base-fix-pr: every image's base bump in one commit, and it says changed" \
+  bf_says "$RFP" changed=true 'images=a b'
+expect_pass "base-fix-pr: ... both images' Containerfiles, in that one commit" bf_one_commit
+(cd "$RF/work" && git push -q -f origin auto/fix-base && git -C ../up commit -q --allow-empty -m "main again" && git checkout -q main && git pull -q) >/dev/null 2>&1
+expect_pass "base-fix-pr: the same bumps the next day are unchanged: no push" bf_says "$RFP" changed=false
+mkdir -p "$TMP/rescan-fix-empty"
+expect_pass "base-fix-pr: no base bump today is nothing to push" bf_says "$TMP/rescan-fix-empty" changed=false
+printf 'not a patch\n' >"$TMP/rescan-fix-bad.patch" && mkdir -p "$TMP/rescan-fix-bad" && mv "$TMP/rescan-fix-bad.patch" "$TMP/rescan-fix-bad/c.patch"
+expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" "c.patch" bf "$TMP/rescan-fix-bad"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -3597,6 +3718,18 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
+  # The pull-request gates' own scripts: only their workflows run them.
+  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "the gates' scripts" && git tag gates
+  # h deploys a chart the factory builds (charts/hc); i waives the chart test.
+  mkdir -p images/h images/i charts/hc/chart
+  printf 'charts:\n  - name: hc\n    local: charts/hc/chart\n' >images/h/image.yaml
+  printf 'chartsWaiver:\n  reason: none yet\n' >images/i/image.yaml
+  echo x >charts/hc/chart/values.yaml && echo x >scripts/chart-test.sh && echo x >scripts/chart-deploy.sh
+  git add . && git commit -qm "an image with a chart" && git tag charts-img
+  for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
+  git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
+  echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3635,6 +3768,12 @@ expect_pass "pr-images: a pin the test library names lists those images too" pr_
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
 expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
   pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the pull-request gates' own scripts list nothing" \
+  pr_images tool-src gates '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the chart test's scripts list only the images that declare charts" \
+  pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
+  pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -3644,7 +3783,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"
@@ -7036,6 +7175,12 @@ d=$(rg_repo fix-label fix/x "Fix the add script" "scripts/add.sh:echo fixed")
 expect_pass "regression test: a fix with the label no-regression-test passes, and says so" rg "$d" LABELS="bug,no-regression-test"
 d=$(rg_repo fix-functional fix/x "Fix the image" "images/a/Containerfile:FROM x" "images/a/functional/test.sh:echo test")
 expect_pass "regression test: a fix with a functional test passes" rg "$d"
+# 2026-12-21, PR #594: a stack's test may be test.bats (stacks/cnpg-*), and
+# gate 2 read only test.sh, so a fix that changed it was called untested.
+d=$(rg_repo fix-stack-bats fix/x "Fix the stack's restore wait" "stacks/s/test.bats:@test x { true; }")
+expect_pass "regression test: a fix with a stack's test.bats passes" rg "$d"
+d=$(rg_repo fix-stack-sh fix/x "Fix the stack" "stacks/s/test.sh:echo test")
+expect_pass "regression test: a fix with a stack's test.sh passes" rg "$d"
 d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
   'tests/run.sh:#!/usr/bin/env bash
 grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
