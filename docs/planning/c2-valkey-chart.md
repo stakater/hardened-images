@@ -199,6 +199,19 @@ charts. The other 60 images. `scripts/chart-deploy.sh` — see "Out of scope".
 image by approved digest, carries no fixed UID, GID or fsGroup, and enables
 authentication with the password by reference; the module assertions and their
 negative case are written; `scripts/check-public.sh` and `make verify` green;
-`docs/roadmap.md` story C.2 and the README's status updated. **Not** done:
-published (open question 9), declared in `images/valkey`'s `charts:` (rule 23),
-or gated by the two checks of SA-10550.
+`docs/roadmap.md` story C.2 and the README's status updated.
+
+**Reached on 2026-12-22** (commit 933f45d, the `images/valkey` job): the chart
+installs with the image under test under restricted pod security with no route to
+the internet, every pod Ready, the chart's own `helm test` passes, and the
+functional test runs against **the chart's pod** — `MODULE LIST`, JSON and both
+`FT.SEARCH` cases — with the do-nothing stand-in failing it, so the test is not
+vacuous.
+
+⚠️ **kind only.** A pull-request job runs no OpenShift leg, so under ADR-010
+nothing here may be claimed of OpenShift. The permitted claim is "passes the
+chart test on kind under restricted pod security with no route to the internet".
+
+**Still not done:** published (open question 9); the two checks of SA-10550, so
+nothing yet enforces the ledger against the values or the rendered chart against
+a policy; an OpenShift run (a publishing or daily run, not a PR).
