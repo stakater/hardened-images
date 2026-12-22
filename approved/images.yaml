@@ -725,6 +725,18 @@ images:
     repository: ghcr.io/stakater/ubi/provider-http
     dmap:
       "sha256:a5a54d0926e8179051e03a6244151f0f4affad53b6558a46146284010bf10aec": ["v1.0.16-1"]
+  - name: provider-grafana
+    purpose: "Crossplane provider-grafana rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-grafana
+    dmap:
+      "sha256:61fa5b3baa6e79b82f546abc23dd1ceebb738728b9e9aca82c95275321a22c18": ["v2.21.0-1"]
+  - name: provider-upjet-github
+    purpose: "Crossplane provider-upjet-github rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-upjet-github
+    dmap:
+      "sha256:b991a5ad3a6121fd4baf0e4a5b80ac955917018ff726999059715162b4329df3": ["v0.24.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
