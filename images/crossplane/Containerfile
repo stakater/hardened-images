@@ -10,7 +10,7 @@ ARG GO_TAG=1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
-ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 
 ########## build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build

@@ -46,6 +46,53 @@ changed.*
   any other file tests everything, as before. `images.yaml` uses it on pull
   requests and tests everything otherwise. Each rule has a case in
   `tests/run.sh`.
+- **Narrower, 2026-12-21 (SA-10599):** the pull-request gates' own scripts list
+  nothing; the chart test's scripts list the images that declare `charts:`;
+  `charts/<name>/` lists the images that name it.
+
+**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: [dx4-pr-retests-published](planning/dx4-pr-retests-published.md))*
+*As the factory team, I want a pull request that changes only how images are
+tested to run that test against the images we already published, so that a
+change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
+- **Why:** `smoke-test.sh` runs for every image, so `pr-images.sh` rightly
+  lists every image for a change to it. But every listed image is rebuilt from
+  source first, and a test script cannot change what a build produces. #586's
+  change to it (a `testPod` label selector that only Valkey's chart uses)
+  rebuilt all 69 images and 7 stacks.
+- **Proposal:** split the scripts into those that make an image and those that
+  only test one (`smoke-test.sh`, `smoke-kind.sh`, `test-image.sh`,
+  `check-labels.sh`, `check-hygiene.sh`, `check-parity.sh`, `check-package.sh`,
+  `xpkg-smoke.sh`, the chart test's). A pull request whose shared changes are
+  all of the second kind runs them against each image's newest published
+  digest, as `retest-image.sh` already does every day. Images whose own files
+  changed are still built. `tests/run.sh` keeps the split true, as it does for
+  `STATIC_SCRIPTS`.
+- **Open questions:** an image with no published release yet (built, as
+  today); a stack (its images are published too); whether the evidence of such
+  a run is enough for gate 1's sweep.
+
+**Story DX.5 — the factory never takes more than its share of the organisation's runners** 👍 *(raised and approved by the owner 2026-12-22: "hardened-images can't take up all runners; we should limit and then we should be smartly using the runners"; Jira: see the pull request)*
+*As every Stakater team, I want this repository's CI to leave runners for
+everyone else, so that one day's re-scan does not stop the organisation's CI.*
+- **Why:** on 2026-12-22 the daily re-scan prepared a base bump for all 68
+  images and started `images` on each fix branch by hand. A manual start
+  compared against all zeros, so each built every image: 68 runs made 7,714
+  jobs and held all 20 of the organisation's runners for hours; other
+  repositories' CI waited. The owner cancelled them (108 runs) and the
+  `rescan` workflow is disabled until the rest of this story lands.
+- **Done (step 1):** `scripts/ci-base.sh`: a run started by hand or by the
+  re-scan on a branch compares against where it leaves `main` (everything only
+  on `main`, or with the input `all`). Every matrix runs at most 6 jobs at once
+  (`max-parallel`, stacks 3), and `tests/run.sh` fails on a matrix without a cap.
+- **Done (step 2):** the re-scan pushes a fix branch, and starts its checks,
+  only when its fix changed (`fix-unchanged.sh`, by patch-id). Every base-only
+  fix (`fix-kind.sh`) goes on one rolling branch and pull request,
+  `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
+  per-image pull requests it replaces and starts `verify` and `images` once.
+  Then `rescan` is enabled again (by a person, after the merge).
+- **Later:** a hard cap for the whole repository: its own runner group with a
+  maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
+  a concurrency limit). A person sets it up.
 
 ## Phase 1 — walking skeleton: OpenCost
 
@@ -855,6 +902,17 @@ mirror, so that showback works without internet access.*
   - A chart has a licence of its own. Of the upstream charts SCO wraps, most are Apache-2.0, MIT or BSD; OpenBao's and Vault's charts are MPL-2.0, Vault itself is BUSL, Schema Registry is under the Confluent Community License and its chart repository is no longer public, and two charts could not be identified from here (`docs/licences.md`, "Helm charts").
 - **Open questions for the owner** (ADR-012, "Open questions"): (answered 2026-12-15: PgBouncer is built here, `images/pgbouncer`, SA-10382); which PostgreSQL SCO ships; what moves a wrapper's default when an image is republished; how the product's CI gets the factory's checks; the chart licences that need sign-off. And three for Red Hat, to be recorded with their answer.
 - **Done:** for cert-manager and CloudNativePG, the product's wrapper names only approved digests in its default render (the solver, PostgreSQL and PgBouncer included), carries its image list and its ledger, has an install and upgrade test with no route to the internet in its CI, and its pull request is merged there; in the factory, `cert-manager-acmesolver` is published and approved, and the Pooler cases have a passing kind run and a passing OpenShift run in the test history.
+
+**Story C.2 — a hardened chart we publish ourselves, for a service no product deploys** 👍 *(raised and approved by the owner on 2026-12-20; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 4, proposed; commercial decision on the sales side, ADR-S004, kept private; Jira: epic SA-10535, with SA-10544 to SA-10553. Nothing is built)*
+
+*As a customer buying Stakater's hardened images for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
+
+- **Why this is not story C.1.** C.1 hardens the wrapper charts a product already ships, and ADR-012 revision 2 settled that the factory publishes none of its own. Revision 2's decision 4 left one door open, for "an upstream chart that no product repository wraps, or if Stakater ever offers hardened charts outside a product". Valkey is both at once, so revision 4 re-opens revision 1's archived `kind: chart` design for that third case, and changes nothing about C.1.
+- **Cheaper than revision 1 priced it:** story T.3 already installs an image's chart with no route to the internet, on kind and on OpenShift, with an upgrade and a do-nothing control (`scripts/chart-test.sh`). The chart this story publishes becomes the entry in `images/valkey`'s `charts:`, so the factory tests exactly what it ships. Only two checks are still unwritten: the image list checked both ways, and the offline policy gate.
+- **First chart: Valkey**, over `valkey-io/valkey-helm` 1.1.1 (BSD-3-Clause, appVersion 9.2.2 — the version `images/valkey` builds), pinned by version and archive SHA-256. Not Redis 8: no image is built, it needs a licence sign-off and legal (SA-10427), and no healthy upstream chart exists to wrap, which would make it the undecided third case as well.
+- **Findings from rendering it on 2026-12-20** (each a ticket): the chart replaces the container's command, so our JSON and search modules silently do not load — a healthy pod with no modules, invisible in the render (SA-10546); ten fixed UID, GID and fsGroup lines that `restricted-v2` refuses, now verified removable from a wrapper on Helm 3.15.2 and unverified on Helm 4 (SA-10547, SA-9540); `auth.enabled: false` upstream, which a chart sold as hardened may not keep (SA-10548); two images in the full render that the factory does not build, HAProxy and redis_exporter, both by tag (SA-10549); and the search module's need for an AVX2 CPU (SA-10553).
+- **The proof that makes it sellable:** a customer's own use of the datastore as a contract test against the chart in every build of the image (T.3 decision 3), so a release cannot break them silently (SA-10552).
+- **Open:** where a factory-published chart is published and under what visibility, now that packages are private (ADR-012 open question 9); whether this is a product line or two charts (question 10); and whether Valkey's operator is in the offering too (question 11).
 
 **Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §27)*
 *As the factory team, I want an image to install UBI packages from a lockfile
