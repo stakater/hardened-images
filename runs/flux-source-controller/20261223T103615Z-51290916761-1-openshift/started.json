@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798022175,
+  "image": "flux-source-controller",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/flux-source-controller@sha256:27113378d3e19868f1a115681cb8dfb43cd69acc76709a357d182f838a241975",
+  "tag": "v1.10.3-5",
+  "commit": "04f3d81b769d9b2d64e744dbaec174b3c3533cdb",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51290916761"
+}

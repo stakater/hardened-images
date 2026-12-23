@@ -1,0 +1,150 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: entrypoint as upstream's ([\"/bin/mariadb-operator\"])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: cmd as upstream's ([])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: user 1001, the factory's rule (upstream 65532)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: every binary and script upstream's image provides is at the same path in ours"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--help)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports no version, as image.yaml says: The binary has no version flag or command (its cobra root command sets no Version; cmd/controller/main.go at the pinned "
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (k8s.mariadb.com), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-mariadb-operator-1798025673 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: mariadb-operator is up from upstream's chart, running the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the MariaDB CRDs are served"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator has not restarted"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: no MariaDB pod before the MariaDB"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a MariaDB becomes Ready on the pinned server, and accepts a connection"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a Database, a User and a Grant become Ready, and the database and the user exist in the server"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the user signs in over the MariaDB's Service with its password, and writes to its database"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a wrong password is refused"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a User for a MariaDB that does not exist never becomes Ready, and the operator says why"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the Grant, the User and the Database drops them from the server"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleting the MariaDB removes its pod"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

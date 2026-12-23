@@ -1,0 +1,126 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: entrypoint differs from upstream's (upstream [\"/ko-app/v5\"], ours [\"/usr/local/bin/grafana-operator\"]), recorded: Ours is /usr/local/bin/grafana-operator; upstream's ko image names the binary after its module path, /ko-app/v5. Upstream's chart (deploy/helm/grafana-operator,"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: cmd as upstream's ([])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: user 1001, the factory's rule (upstream 65532)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: /ko-app/v5 differs from upstream's (upstream has it, ours has no such file), recorded: See entrypoint. A pod spec that runs /ko-app/v5 by path fails on ours: not fixed yet; SA-10175 tracks such gaps. Seen once check-parity read ko's absolute paths"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--help)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports no version, as image.yaml says: The binary has no version flag (its kong CLI declares none; main.go at the pinned commit). The version is compiled in, a"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (grafana.integreatly.org), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-grafana-operator-1798022756 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: grafana-operator is up from upstream's chart, running the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the Grafana CRDs are served"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the operator runs a Grafana from a Grafana resource: the pinned image, a Service, admin credentials, and it answers"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a folder and a dashboard declared as resources appear in that Grafana, the dashboard in the folder"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a dashboard for no Grafana never appears, while the one beside it does"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

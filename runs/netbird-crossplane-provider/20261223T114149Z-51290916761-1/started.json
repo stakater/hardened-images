@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798026109,
+  "image": "netbird-crossplane-provider",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/netbird-crossplane-provider@sha256:9da51ca9be074829e8f34cc4f5c050cadd4291d7d77e80ed8846258654964c9d",
+  "tag": "v0.4.5-2",
+  "commit": "04f3d81b769d9b2d64e744dbaec174b3c3533cdb",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51290916761"
+}
