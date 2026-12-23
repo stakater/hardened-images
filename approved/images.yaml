@@ -893,6 +893,12 @@ images:
     repository: ghcr.io/stakater/ubi/rclone
     dmap:
       "sha256:7063e457101a9b81e25d10807289bac1368584a6d92f5e027e278f63d9158f3d": ["v1.76.1-1"]
+  - name: provider-azuread
+    purpose: "Crossplane provider-azuread rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-azuread
+    dmap:
+      "sha256:81be92c435e4e0bbf4eb0aa93e123cce28fa2fa4db45bf197faf8d3943a9d9fb": ["v2.5.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
