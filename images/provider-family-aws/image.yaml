@@ -1,0 +1,129 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005):
+# Crossplane reads /package.yaml from the image and runs the image as the pod.
+#
+# The family provider of Crossplane's AWS provider family, provider-upjet-aws
+# (SA-10341). One repository builds every member: each is cmd/provider/<member>,
+# with the CRDs of its two API groups. This one is the subpackage "config"
+# (cmd/provider/config), which upstream publishes as provider-family-aws with
+# the CRDs of aws.upbound.io and aws.m.upbound.io: the ProviderConfig,
+# ClusterProviderConfig and ProviderConfigUsage kinds. Every other member
+# depends on it by that name, so the directory, and the image, are named
+# provider-family-aws. The ticket calls it provider-aws-config, the name
+# Stakater's private republished copy has (production inventory, SA-10329).
+#
+# What it does: it runs crossplane-runtime's ProviderConfig reconciler for its
+# three ProviderConfig kinds. It puts a finalizer on each, counts the
+# ProviderConfigUsages that name it, tries to delete a usage no resource owns
+# (Crossplane 2.5.0's RBAC refuses it the delete; the provider records that as
+# a Warning event, seen 2026-12-22), releases
+# a usage whose owner is gone, and refuses to let a ProviderConfig go while a
+# usage remains. It does not read the credentials: the members do, when a
+# resource uses the ProviderConfig. Read at v2.10.0 on 2026-12-21
+# (internal/controller/*/providerconfig/config.go, and crossplane-runtime's
+# pkg/reconciler/providerconfig at the commit go.mod pins).
+#
+# Licence, read 2026-12-21 at v2.10.0: LICENSE is Apache-2.0 (the directory
+# built, cmd/provider/config, carries SPDX Apache-2.0 headers). NOTICE says it
+# compiles in MPL-2.0 Terraform components: HashiCorp's terraform-provider-aws
+# (replaced in go.mod by Upbound's fork, github.com/upbound/terraform-provider-aws,
+# MPL-2.0) and HashiCorp's Terraform plugin libraries; this binary imports
+# them too. No Terraform program is in the image. We change none of those
+# files; the same as provider-vault and provider-keycloak (docs/licences.md,
+# "Where we stand"). ⚠️ Dependency licences are not checked by the factory in
+# general (docs/licences.md).
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-12-21 (SA-10341):
+#   (a) no Red Hat image: Red Hat's catalog API lists no repository matching
+#       "provider-family-aws", and "crossplane" finds only our own
+#       registry.connect.redhat.com/stakater/crossplane.
+#       registry.access.redhat.com/hi/provider-family-aws answers 404;
+#   (b) Apache-2.0 (above);
+#   (c) maintained: v2.10.0 released 2026-11-20; the repository was pushed to
+#       on 2026-12-21;
+#   (d) SCO deploys it in production (owner, on SA-10341, 2026-12-21:
+#       "SCO deploys it in production", from the production inventory SA-10329).
+# Upstream commits go.sum, and no vendor/ directory.
+kind: xpkg
+name: provider-family-aws
+displayName: Stakater build of Crossplane provider-family-aws
+summary: "Crossplane provider-family-aws rebuilt from source on Red Hat UBI"
+description: >-
+  provider-family-aws is the family provider of Crossplane's AWS provider family: it holds the ProviderConfig kinds that say which AWS credentials the other members use, and keeps a ProviderConfig from being deleted while a resource uses it. Every other member of the family depends on it. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, aws, providerconfig, provider-family-aws]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/provider-upjet-aws
+  # renovate: datasource=github-tags depName=crossplane-contrib/provider-upjet-aws
+  version: v2.10.0
+  commit: 829a84d316882d938739ba0422f4fc5dea51b9aa   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/provider-family-aws:v{version}
+  license: Apache-2.0
+
+# What kind of Crossplane package this is (scripts/check-package.sh,
+# scripts/xpkg-smoke.sh).
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # top of the repository; every member's main package is in it.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 minimal in place of Alpine, and USER 1001 in place of 65532.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by `crossplane xpkg
+#     batch`. Crossplane's package specification allows both. Upstream's
+#     second annotated layer (.up/examples.yaml, for Upbound's marketplace) is
+#     not built.
+# The same: the binary's path, the entrypoint, the user agent it gives AWS, and
+# the package metadata (name provider-family-aws, the provider-family label,
+# no dependsOn) with the same 5 CRDs in the same order, each with the
+# conversion webhook. Upstream's, read on 2026-12-21 from
+# xpkg.crossplane.io/crossplane-contrib/provider-family-aws:v2.10.0
+# (linux/amd64, its base layer's package.yaml).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is compiled in (internal/version) and reported to Crossplane, but no flag prints it (the same binary source as provider-aws-s3, where --version, version and -v were each refused on 2026-12-21).
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security. It depends on no other
+# package, so it installs alone.
+# functional/test.sh then applies ProviderConfigs of all three kinds and
+# ProviderConfigUsages, with kubectl only, and checks what the provider does
+# with them: the finalizer, the count of users, an orphaned usage acted on, and
+# a ProviderConfig in use kept until its user is gone (the control). Nothing
+# reaches AWS: the provider never uses the credentials.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+consumers:
+  - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10341, 2026-12-21)
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: A fixable HIGH vulnerability in golang.org/x/net, not yet fixed in the pinned upstream release; the same bump as provider-aws-s3, from the same source. Made with "go get golang.org/x/net@v0.64.0" only on 2026-12-21, which also raised golang.org/x/crypto; drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+    upstreamPR: none yet
+
+# Story T.3, rule 36. No Helm chart deploys a Crossplane provider: Crossplane
+# installs it from its package. Until story T.3 says how a package declares
+# that, the same waiver as the other providers (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): a Crossplane provider is installed by Crossplane from its package, not by a Helm chart; this image declares its charts, or that it has none, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
