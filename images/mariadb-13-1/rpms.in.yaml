@@ -7,8 +7,12 @@
 # and libxcrypt.
 # Runtime (installed in the shipped image): those libraries, and what
 # upstream's docker-entrypoint.sh and healthcheck.sh run: find, awk, tar,
-# xz, gzip, zstd, hostname, and tzdata for mariadb-tzinfo-to-sql. Only what
-# the base lacks is locked.
+# xz, gzip, zstd and hostname. Only what the base lacks is locked, and
+# tzdata, which the base has, is reinstalled: ubi-minimal carries tzdata's
+# package without its files (no /usr/share/zoneinfo), and the entrypoint's
+# first start pipes mariadb-tzinfo-to-sql /usr/share/zoneinfo into the
+# server, so without them it exits before it creates the healthcheck user
+# (upstream's UBI Containerfile reinstalls it for the same reason).
 # Not in UBI 9, and so not used: libaio-devel (InnoDB uses its own I/O
 # threads instead), fmt-devel (fmt is a pinned source), pwgen (a pinned
 # source), bison (a build tool from its signed tarball).
@@ -46,5 +50,6 @@ packages:
   - gawk
   - zstd
   - hostname
+reinstallPackages:
   - tzdata
 arches: [x86_64]

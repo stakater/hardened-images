@@ -188,13 +188,18 @@ LABEL name="stakater/mariadb-13-1" \
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The shared libraries MariaDB was built with (most are in the base
 # already), and what upstream's entrypoint and healthcheck run. Versions are
-# pinned by rpms.lock.yaml (ADR-003 decision 15).
+# pinned by rpms.lock.yaml (ADR-003 decision 15). tzdata is reinstalled:
+# the base carries its package without /usr/share/zoneinfo, which the
+# entrypoint's first start loads (rpms.in.yaml); the build checks the files.
 # hadolint ignore=DL3041
 RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
     microdnf install -y --nodocs --setopt=install_weak_deps=0 \
       --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
-      openssl-libs zlib pcre2 ncurses-libs libstdc++ libxcrypt findutils gawk tar xz gzip zstd hostname tzdata && \
-    microdnf clean all
+      openssl-libs zlib pcre2 ncurses-libs libstdc++ libxcrypt findutils gawk tar xz gzip zstd hostname && \
+    microdnf reinstall -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d tzdata && \
+    microdnf clean all && \
+    [ -f /usr/share/zoneinfo/Europe/Stockholm ]
 
 COPY --from=build /install/ /
 COPY --from=build /licenses/ /licenses/
