@@ -530,6 +530,27 @@ cluster is our build and not upstream's.*
 - **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
   certified operator (ADR-005 question 2).
 
+
+**Story X.2 — a package's smoke test installs its dependencies** 👍 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: to write, from docs/planning/TEMPLATE.md)*
+*As the factory team, I want the smoke test of a Crossplane package that
+depends on another package to install that dependency too, so that the AWS
+provider family's members can be tested and admitted.*
+- **Why:** every member of crossplane-contrib/provider-upjet-aws but the
+  family's own provider declares `dependsOn: provider-family-aws` (its five
+  ProviderConfig CRDs). Our build rewrites that to our own package (ADR-005
+  rule 3), but `scripts/xpkg-smoke.sh` pushes only the package under test to
+  the in-cluster registry, the factory's packages are private (ADR-002 rev
+  23), and the provider pod has no route to the internet. So each member's
+  smoke test stops at "Installed" (#606).
+- **Suggested shape (the planning doc decides):** as in a customer's air gap
+  (ADR-005 rule 4), push each dependency too, our published build pinned by
+  digest in `tools.env` (as `functional-helper-function.sh` does for
+  functions), and give Crossplane an ImageConfig whose rewriteImage maps
+  `ghcr.io/stakater/ubi/` to that registry. Alternative: a stack that builds
+  the family provider and the member from one checkout.
+- **Order:** provider-family-aws (merged, #610) first, then this story, then
+  the six members (SA-10347 s3, SA-10342 ec2, SA-10343 iam, SA-10344 kms,
+  SA-10345 organizations, SA-10346 route53).
 **Story T.1 — the factory proves each image works** 🔨 *(asked for by the owner 2026-11-29; planning: [t1-proven-images](planning/t1-proven-images.md); decision: ADR-010)*
 *As anyone deciding whether to use an image, I want the factory itself to show
 the image does its job, so that I do not have to take "it starts" on trust or
