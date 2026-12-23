@@ -882,6 +882,12 @@ images:
     repository: ghcr.io/stakater/ubi/csi-provisioner
     dmap:
       "sha256:3459b2288d64ec73c97fdf8646207441b2613a5776a2cc511162c4b6773ba068": ["v6.4.1-1"]
+  - name: rclone
+    purpose: "rclone cloud storage sync program rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rclone
+    dmap:
+      "sha256:7063e457101a9b81e25d10807289bac1368584a6d92f5e027e278f63d9158f3d": ["v1.76.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
