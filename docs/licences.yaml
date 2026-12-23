@@ -111,3 +111,8 @@ signoffs:
     by: Rasheed Amir (owner), SA-10465
     date: 2026-12-19
     version: v3.1.2
+  rabbitmq-cluster-operator:
+    license: MPL-2.0
+    by: Rasheed Amir (owner)
+    date: 2026-12-21
+    version: v2.23.3
