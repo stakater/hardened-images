@@ -530,6 +530,27 @@ cluster is our build and not upstream's.*
 - **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
   certified operator (ADR-005 question 2).
 
+
+**Story X.2 — a package's smoke test installs its dependencies** 👍 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: [x2-xpkg-dependencies](planning/x2-xpkg-dependencies.md))*
+*As the factory team, I want the smoke test of a Crossplane package that
+depends on another package to install that dependency too, so that the AWS
+provider family's members can be tested and admitted.*
+- **Why:** every member of crossplane-contrib/provider-upjet-aws but the
+  family's own provider declares `dependsOn: provider-family-aws` (its five
+  ProviderConfig CRDs). Our build rewrites that to our own package (ADR-005
+  rule 3), but `scripts/xpkg-smoke.sh` pushes only the package under test to
+  the in-cluster registry, the factory's packages are private (ADR-002 rev
+  23), and the provider pod has no route to the internet. So each member's
+  smoke test stops at "Installed" (#606).
+- **Suggested shape (the planning doc decides):** as in a customer's air gap
+  (ADR-005 rule 4), push each dependency too, our published build pinned by
+  digest in `tools.env` (as `functional-helper-function.sh` does for
+  functions), and give Crossplane an ImageConfig whose rewriteImage maps
+  `ghcr.io/stakater/ubi/` to that registry. Alternative: a stack that builds
+  the family provider and the member from one checkout.
+- **Order:** provider-family-aws (merged, #610) first, then this story, then
+  the six members (SA-10347 s3, SA-10342 ec2, SA-10343 iam, SA-10344 kms,
+  SA-10345 organizations, SA-10346 route53).
 **Story T.1 — the factory proves each image works** 🔨 *(asked for by the owner 2026-11-29; planning: [t1-proven-images](planning/t1-proven-images.md); decision: ADR-010)*
 *As anyone deciding whether to use an image, I want the factory itself to show
 the image does its job, so that I do not have to take "it starts" on trust or
@@ -902,6 +923,17 @@ mirror, so that showback works without internet access.*
   - A chart has a licence of its own. Of the upstream charts SCO wraps, most are Apache-2.0, MIT or BSD; OpenBao's and Vault's charts are MPL-2.0, Vault itself is BUSL, Schema Registry is under the Confluent Community License and its chart repository is no longer public, and two charts could not be identified from here (`docs/licences.md`, "Helm charts").
 - **Open questions for the owner** (ADR-012, "Open questions"): (answered 2026-12-15: PgBouncer is built here, `images/pgbouncer`, SA-10382); which PostgreSQL SCO ships; what moves a wrapper's default when an image is republished; how the product's CI gets the factory's checks; the chart licences that need sign-off. And three for Red Hat, to be recorded with their answer.
 - **Done:** for cert-manager and CloudNativePG, the product's wrapper names only approved digests in its default render (the solver, PostgreSQL and PgBouncer included), carries its image list and its ledger, has an install and upgrade test with no route to the internet in its CI, and its pull request is merged there; in the factory, `cert-manager-acmesolver` is published and approved, and the Pooler cases have a passing kind run and a passing OpenShift run in the test history.
+
+**Story C.2 — a hardened chart we publish ourselves, for a service no product deploys** 👍 *(raised and approved by the owner on 2026-12-20; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 4, proposed; commercial decision on the sales side, ADR-S004, kept private; Jira: epic SA-10535, with SA-10544 to SA-10553. Nothing is built)*
+
+*As a customer buying Stakater's hardened images for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
+
+- **Why this is not story C.1.** C.1 hardens the wrapper charts a product already ships, and ADR-012 revision 2 settled that the factory publishes none of its own. Revision 2's decision 4 left one door open, for "an upstream chart that no product repository wraps, or if Stakater ever offers hardened charts outside a product". Valkey is both at once, so revision 4 re-opens revision 1's archived `kind: chart` design for that third case, and changes nothing about C.1.
+- **Cheaper than revision 1 priced it:** story T.3 already installs an image's chart with no route to the internet, on kind and on OpenShift, with an upgrade and a do-nothing control (`scripts/chart-test.sh`). The chart this story publishes becomes the entry in `images/valkey`'s `charts:`, so the factory tests exactly what it ships. Only two checks are still unwritten: the image list checked both ways, and the offline policy gate.
+- **First chart: Valkey**, over `valkey-io/valkey-helm` 1.1.1 (BSD-3-Clause, appVersion 9.2.2 — the version `images/valkey` builds), pinned by version and archive SHA-256. Not Redis 8: no image is built, it needs a licence sign-off and legal (SA-10427), and no healthy upstream chart exists to wrap, which would make it the undecided third case as well.
+- **Findings from rendering it on 2026-12-20** (each a ticket): the chart replaces the container's command, so our JSON and search modules silently do not load — a healthy pod with no modules, invisible in the render (SA-10546); ten fixed UID, GID and fsGroup lines that `restricted-v2` refuses, now verified removable from a wrapper on Helm 3.15.2 and unverified on Helm 4 (SA-10547, SA-9540); `auth.enabled: false` upstream, which a chart sold as hardened may not keep (SA-10548); two images in the full render that the factory does not build, HAProxy and redis_exporter, both by tag (SA-10549); and the search module's need for an AVX2 CPU (SA-10553).
+- **The proof that makes it sellable:** a customer's own use of the datastore as a contract test against the chart in every build of the image (T.3 decision 3), so a release cannot break them silently (SA-10552).
+- **Open:** where a factory-published chart is published and under what visibility, now that packages are private (ADR-012 open question 9); whether this is a product line or two charts (question 10); and whether Valkey's operator is in the offering too (question 11).
 
 **Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §27)*
 *As the factory team, I want an image to install UBI packages from a lockfile

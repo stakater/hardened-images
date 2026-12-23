@@ -1,0 +1,109 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005).
+# Crossplane does not run an image we hand it: it pulls a package, reads
+# /package.yaml from it, installs the CRDs, and runs the package image as the
+# provider's pod. This image is that package.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-12-21 (Jira SA-10349):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/provider-http
+#       and hi/crossplane-provider-http answer 404 (hi/nginx answers 200, so
+#       the query works), and the Ecosystem Catalog's API lists no repository
+#       matching provider-http or http-provider;
+#   (b) Apache-2.0: LICENSE at v1.0.16 is the Apache License 2.0, the only
+#       licence file in the repository, and package/crossplane.yaml says the same;
+#   (c) maintained: v1.0.16 released 2026-12-02, upstream's latest; last push
+#       2026-12-03; not archived;
+#   (d) SCO deploys it in production (owner, on SA-10349, 2026-12-21, from the
+#       production inventory SA-10329).
+# Lockfile: upstream commits go.sum (ADR-003).
+kind: xpkg
+name: provider-http
+displayName: Stakater build of Crossplane provider-http
+summary: "Crossplane provider-http rebuilt from source on Red Hat UBI"
+description: >-
+  provider-http is a Crossplane provider that manages resources behind HTTP APIs: a Request creates, reads, updates and deletes one through the calls it maps, and a DisposableRequest sends one HTTP request once. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, http, rest, api, provider-http]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/provider-http
+  # renovate: datasource=github-tags depName=crossplane-contrib/provider-http
+  version: v1.0.16
+  commit: 23e39d72c1de88ec7fd6ab8956c45eb220056fda   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/provider-http:v{version}
+  license: Apache-2.0
+
+# What kind of Crossplane package this is. The smoke test creates a Provider
+# or a Function accordingly, and scripts/check-package.sh checks package.yaml
+# against it.
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of 65532.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both. Compared on 2026-12-21
+#     with upstream's published v1.0.16 package (amd64): the same ten objects
+#     (the Provider and nine CRDs), apart from an empty status block on each
+#     CRD that upstream's tools leave behind.
+#   - upstream's examples/ are not in the package (Crossplane does not use them).
+# The same: the binary's path and name, the entrypoint, the CRDs and their API
+# groups, and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      No flag prints a version: cmd/provider/main.go at v1.0.16 declares none (kingpin with no Version), and the source has no internal/version package for upstream's ldflag to set (read 2026-12-21).
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security. functional/test.sh then
+# runs an HTTP server in the namespace and has the provider create, read and
+# delete an item on it (Request) and send it one notification (DisposableRequest).
+
+redhat:
+  # Partner Connect component ID: a person fills it in (add-image step 6).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/provider-http, private. Never public: customers
+# get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO deploys it in production (owner, SA-10349, 2026-12-21)
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in golang.org/x/net v0.60.0, reported on
+      the first build (2026-12-21): two by trivy, one by grype. Not fixed in
+      v1.0.16, upstream's latest release; upstream's main has v0.62.0
+      (checked 2026-12-21), which fixes CVE-2026-78661 but not
+      CVE-2026-97044. Made with `go get golang.org/x/net@v0.64.0` (Go
+      1.27.5), which also raised the golang.org/x modules it requires.
+    fixes: [CVE-2026-78661, CVE-2026-97044, GO-2026-7051]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.64.0
+      - golang.org/x/mod v0.41.0 -> v0.42.0
+      - golang.org/x/sync v0.23.0 -> v0.25.0
+      - golang.org/x/sys v0.48.0 -> v0.50.0
+      - golang.org/x/term v0.46.0 -> v0.48.0
+      - golang.org/x/text v0.42.0 -> v0.44.0
+      - golang.org/x/tools v0.51.0 -> v0.52.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a chart of its own; this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
