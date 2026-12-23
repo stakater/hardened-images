@@ -797,6 +797,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-upjet-github
     dmap:
       "sha256:b991a5ad3a6121fd4baf0e4a5b80ac955917018ff726999059715162b4329df3": ["v0.24.0-1"]
+  - name: netbird
+    purpose: "NetBird client rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird
+    dmap:
+      "sha256:6291534d48c6b0717aa816b0fc92f7c44496e7701d7a758357ff08155d68d4c2": ["v0.84.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
