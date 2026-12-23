@@ -44,7 +44,7 @@ status, image names or version numbers here; they go stale.
 | What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
 | How the pieces fit together (diagrams) | `README.md`, "How it works" |
 | How an image reaches a customer through Red Hat | `docs/red-hat-distribution.md` |
-| What the public catalogue site shows, and from what | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
+| What the public catalogue site shows, and from what (every image, public or private; a private one with no pull address, ADR-002 rev 24) | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
@@ -101,8 +101,9 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 
 1. **Build from source at a pinned commit.** Never re-tag or re-layer upstream
    binaries. `image.yaml` carries both the tag and the commit it must point to
-   (ADR-002 rule 2, ADR-003); an upstream with no release, its commit's Go
-   pseudo-version instead of a tag (ADR-002 rev 16). The only allowed deviations from upstream are a
+   (ADR-002 rule 2, ADR-003); an upstream with no release, its commit's
+   snapshot name, `v<base>_git<UTC date>.<hash>`, instead of a tag (ADR-002 rev
+   25; images not yet moved keep a Go pseudo-version, rev 16). The only allowed deviations from upstream are a
    toolchain patch bump or a dependency bump that fixes a vulnerability in the
    patch SLA, recorded in `image.yaml` and offered upstream.
 2. **No network inside the build.** Dependencies are prefetched with Hermeto
@@ -240,6 +241,11 @@ Rules for working with it:
   pull requests or issues: describe it ("SCO's charts", "MTO's operator").
   Nor is a private repository's commit hash. `scripts/check-public.sh`
   (in `make verify`) fails on a private repository's path. Owner, 2026-12-06.
+  **Nor is a customer or prospect**, anywhere (files, commits, pull requests,
+  issues): describe the need instead ("if a product asks for it"). Jira
+  tickets may name them; text copied from Jira into this repository must not.
+  No script checks this: whoever writes, agent or person, checks it before
+  committing. Owner, 2026-12-22.
 - **Licence claims are checked, not recalled.** Before saying a licence
   allows or forbids something, read the project's own licence page or
   `LICENSE` at that version, and state the version, the date checked and the
@@ -253,7 +259,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -280,7 +286,7 @@ scripts/build-image.sh         fetch -> source licence check -> prefetch -> buil
 scripts/advisory-review.sh     an independent model reviews a pull request's diff against CLAUDE.md and posts one comment; advisory, never a gate; OpenAI-compatible provider (OpenRouter default), secret AI_REVIEW_API_KEY and variable AI_REVIEW_MODEL, added by a person (Q.1 gate 8; workflow advisory-review.yaml; docs/setup.md step 11)
 scripts/check-sweep.sh         a changed check (check-image, check-labels, check-parity), old and new, over every image and its newest published release: a lost finding fails unless the pull request says 'intended: <text>' (Q.1 gate 1; workflow check-sweep.yaml)
 scripts/check-regression-test.sh  a fix (branch fix/, or a commit subject that says fix) changes a test, and with tests/ changed, the head's tests fail on the base (Q.1 gate 2; workflow regression-test.yaml; escape: the label no-regression-test, added by a person)
-scripts/check-source-licence.sh  the fetched source carries upstream.license and nothing docs/licences.yaml puts in 'never' (trivy's licence scan, offline; Q.1 gate 6); its report goes with the evidence
+scripts/check-source-licence.sh  the fetched source carries upstream.license and nothing docs/licences.yaml puts in 'never' (trivy's licence scan, offline; Q.1 gate 6), except an offered licence in the file that offers upstream's choice (upstream.licenseChoice, Q.2); its report goes with the evidence
 scripts/test-image.sh          labels, /licenses, non-root, starts
 scripts/check-labels.sh        the label policy (ADR-009), checked on the built image
 scripts/check-hygiene.sh       checks every image must pass: numeric user, entrypoint, safe PATH, no password hashes, no setuid files beyond the base's, no build leftovers
@@ -306,6 +312,7 @@ scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftove
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
+scripts/snapshot-version.sh    the snapshot name of an untagged commit, v<base>_git<UTC date>[_<n>].<hash> (ADR-002 rev 25); fetch-source.sh checks it, new-image.sh writes it
 scripts/push-image.sh          pushes by digest, with no tag, and prints the digest reference; assert-tag-free.sh refuses an existing tag
 scripts/sign-image.sh          signs a digest and attests both SBOMs and the test results; a release is tagged only after it (ADR-002 rule 3, rev 17)
 scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged; by digest, with no tag, unless one is given
@@ -318,7 +325,8 @@ scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: us
 scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
-scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; everything for any other shared file
+scripts/ci-base.sh             the commit images.yaml compares against: a pull request's base, where a branch leaves main for a run started by hand or by the re-scan, all zeros (everything) only on main or with input all (DX.5)
+scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; charts/<name>/, the images that name it; everything for any other shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data: every public image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
@@ -328,6 +336,9 @@ scripts/report-findings.sh     one GitHub issue per image for its open findings
 scripts/test-result.sh         what was tested, from the tests' own logs, as an in-toto test-result predicate; the publish step signs it and attaches it to the image
 scripts/retest-image.sh        tests the newest published release again, without rebuilding, stopped after RETEST_TIMEOUT; report-test.sh keeps one issue per image that fails
 scripts/retest-openshift.sh    one image's daily re-test on OpenShift (one job per image, P.2f): the result, the waiver, the record
+scripts/fix-kind.sh            what auto-fix.sh changed: none, base (the Containerfile, and rpms.lock.yaml) or other (DX.5)
+scripts/fix-unchanged.sh       a fix branch already holds this fix (by patch-id): the re-scan pushes nothing and starts no checks
+scripts/base-fix-pr.sh         every base-only fix of the day as one commit on auto/fix-base, the re-scan's one rolling pull request
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge

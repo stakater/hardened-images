@@ -76,11 +76,18 @@ for name in $names; do
   where=$(jq -r 'if .chart then .chart elif .source then "the upstream source, " + .source else "this repository, " + .local end' <<<"$c")
   echo "--- chart test: $name, chart $(jq -r '.version' <<<"$c") from $where"
   pod=$(jq -r --arg r "ct-$name" '.testPod // "" | gsub("\\{release\\}"; $r)' <<<"$c")
+  # A chart that takes a tag renders <name>:<tag>@<digest>: the smoke test
+  # looks for that string in the pods, and swaps it for the stand-in, so it
+  # gets that string (issue #542: by digest alone, no pod matched).
+  ref=$REF
+  if jq -e '(.image.reference // "") == "" and (.image.tag // "") != ""' <<<"$c" >/dev/null; then
+    ref=$(chart_tagged_ref "$REF")
+  fi
   if HELM="$HELM" CHART_NAME="$name" CHART_IMAGE_DIR="$DIR" \
     CHART_PREVIOUS_IMAGE="$previous" \
     SMOKE_DEPLOY="$ROOT/scripts/chart-deploy.sh" SMOKE_CLEANUP="$ROOT/scripts/chart-cleanup.sh" \
     SMOKE_TEST_POD="$pod" SMOKE_PREVIOUS_IMAGE='' \
-    "$SMOKE_TEST" "$REF" "$DIR"; then
+    "$SMOKE_TEST" "$ref" "$DIR"; then
     echo "ok   - chart test: $(basename "$DIR") works and does its job in chart $name"
   else
     echo "FAIL - chart test: $(basename "$DIR") in chart $name"

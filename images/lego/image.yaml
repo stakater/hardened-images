@@ -1,0 +1,82 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10460):
+#   (a) no Red Hat image: registry.access.redhat.com/v2/hi/lego returns 404,
+#       and the Red Hat Ecosystem Catalog has no repository named lego
+#       (checked 2026-12-19);
+#   (b) MIT (LICENSE at v5.10.3);
+#   (c) maintained: v5.10.3 released 2026-12-14;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: lego
+displayName: Stakater build of lego
+summary: "lego, the ACME client, rebuilt from source on Red Hat UBI"
+description: >-
+  lego, a Let's Encrypt and ACME client: it registers ACME accounts, obtains, renews and revokes certificates, and solves HTTP-01, TLS-ALPN-01 and DNS-01 challenges, with built-in support for many DNS providers. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. lego keeps accounts and certificates under --path: on a read-only root filesystem, give it a writable volume there.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [lego, acme, letsencrypt, certificates, tls, cli]
+
+upstream:
+  repo: https://github.com/go-acme/lego
+  # renovate: datasource=github-tags depName=go-acme/lego
+  version: v5.10.3
+  commit: 5a36ab2498a81306e1b71e893fe0123c6216dccc   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/goacme/lego:v{version}
+  license: MIT
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10460 (comment of 2026-12-19): "catalog is a product itself! and
+  # it won't be just part of SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream commits no
+  # vendor/ directory.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image (docker.io/goacme/lego), on purpose:
+#   - UBI minimal in place of Alpine, with UBI's CA bundle, and USER 1001 in
+#     place of root.
+#   - The same binary path and entrypoint as upstream's published image,
+#     /lego (not the /usr/bin/lego of the Dockerfile in its repository; that
+#     is not what upstream publishes), built as upstream's Makefile and
+#     .goreleaser.yml build it: the same build tags, and the tag as
+#     main.version.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--version"]
+  # "lego version v5.10.3 linux/amd64" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (rule 23).
+  badConfig:
+    command: ["validate", "--config", "/no/such/lego.yaml"]
+    message: "/no/such/lego.yaml"
+
+# Smoke test: lego serves nothing of its own, so smoke/deploy.sh runs it as a
+# pod that waits, under restricted pod security, next to a local ACME server
+# (Pebble, PEBBLE_IMAGE in tools.env). The pod is Ready only once lego has
+# registered an ACME account there. functional/test.sh then obtains, lists and
+# revokes a certificate, with the HTTP-01 challenge served by lego itself.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no Helm chart deploys lego yet; upstream publishes none.
+chartsWaiver:
+  reason: "No chart deploys lego yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10460). Declare one here when a chart deploys it."
+  until: 2027-01-19
+
+# Staged to ghcr.io/stakater/ubi/lego, private by default. To make it public,
+# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []

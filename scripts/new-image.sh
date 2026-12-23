@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Scaffold a new certified UBI rebuild (kind: container):
-#   scripts/new-image.sh <name> <github-owner/repo> <tag> [go|rust]
+#   scripts/new-image.sh <name> <github-owner/repo> <tag | commit> [go|rust]
 # <name> must be a lowercase slug (letters, digits, hyphens). The language
 # (default go) picks scripts/templates/<language>/: its Containerfile, and its
 # build.yaml, the build: block of image.yaml (ADR-003 decision 13 for rust).
 # Resolves the tag to its commit (ADR-003) so image.yaml is pinned from day one.
+# Given a full commit instead (an upstream with no release, ADR-002 rev 16 and
+# 25), it clones upstream and names the commit by its snapshot name,
+# v<base>_git<UTC date>.<hash> (scripts/snapshot-version.sh). UPSTREAM_GIT_URL
+# overrides where upstream is read from (the tests use a local repository).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
-NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag}; LANG_=${4:-go}
+NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag or commit}; LANG_=${4:-go}
+URL=${UPSTREAM_GIT_URL:-https://github.com/${REPO}}
 TEMPLATES="$(dirname "$0")/templates/${LANG_}"
 [[ "$LANG_" =~ ^[a-z]+$ ]] && [ -f "$TEMPLATES/Containerfile" ] && [ -f "$TEMPLATES/build.yaml" ] ||
   { echo "no template for language '$LANG_' (scripts/templates/<language>/Containerfile and build.yaml)"; exit 1; }
@@ -15,10 +20,22 @@ TEMPLATES="$(dirname "$0")/templates/${LANG_}"
 DIR="images/${NAME}"
 [ -e "$DIR" ] && { echo "$DIR exists"; exit 1; }
 
-# Annotated tags: prefer the dereferenced commit (^{}); lightweight tags: the tag itself
-COMMIT=$(git ls-remote "https://github.com/${REPO}" "refs/tags/${VERSION}^{}" | cut -f1)
-[ -n "$COMMIT" ] || COMMIT=$(git ls-remote "https://github.com/${REPO}" "refs/tags/${VERSION}" | cut -f1)
-[ -n "$COMMIT" ] || { echo "tag ${VERSION} not found in ${REPO}"; exit 1; }
+RENOVATE="datasource=github-tags depName=${REPO}"
+if [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]]; then
+  # An untagged commit: its snapshot name, from a full clone (history and tags).
+  COMMIT=$VERSION
+  CLONE=$(mktemp -d)
+  trap 'rm -rf "$CLONE"' EXIT
+  git clone -q --filter=blob:none --no-checkout "$URL" "$CLONE" || { echo "could not clone ${URL}"; exit 1; }
+  VERSION=$("$(dirname "$0")/snapshot-version.sh" "$CLONE" "$COMMIT") || { echo "commit ${COMMIT} not found in ${REPO}"; exit 1; }
+  # Renovate cannot derive a snapshot name, and leaves it alone (renovate.json).
+  RENOVATE="datasource=git-refs depName=https://github.com/${REPO}"
+else
+  # Annotated tags: prefer the dereferenced commit (^{}); lightweight tags: the tag itself
+  COMMIT=$(git ls-remote "$URL" "refs/tags/${VERSION}^{}" | cut -f1)
+  [ -n "$COMMIT" ] || COMMIT=$(git ls-remote "$URL" "refs/tags/${VERSION}" | cut -f1)
+  [ -n "$COMMIT" ] || { echo "tag ${VERSION} not found in ${REPO}"; exit 1; }
+fi
 
 mkdir -p "$DIR"
 
@@ -32,7 +49,7 @@ description: >-
 tags: []   # TODO catalog search terms, lowercase slugs (ADR-009)
 upstream:
   repo: https://github.com/${REPO}
-  # renovate: datasource=github-tags depName=${REPO}
+  # renovate: ${RENOVATE}
   version: ${VERSION}
   commit: ${COMMIT}
   # TODO upstream's published image of this version, with {version} for the

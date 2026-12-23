@@ -10,7 +10,7 @@ Not legal advice. When in doubt, ask before you build.
 
 | | Licences | In plain words |
 |---|---|---|
-| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0 (ICU), CC0-1.0, OFL-1.1 (fonts) | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
+| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0 (ICU), CC0-1.0, OFL-1.1 (fonts), BSL-1.0 (Boost; not BUSL) | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
 | ⚠️ **Ask first** | MPL-2.0, PostgreSQL, LGPL, GPL, AGPL | Allowed, but you owe something back. A person at Stakater must say yes |
 | ⛔ **Never** | BUSL, SSPL, Elastic License, "source-available", no licence file | Not allowed for what we do. Do not build it |
 
@@ -18,7 +18,7 @@ Not legal advice. When in doubt, ask before you build.
 
 | Licence | You can | You must | You must not |
 |---|---|---|---|
-| **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0, CC0-1.0** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
+| **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0, CC0-1.0, BSL-1.0** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
 | **PostgreSQL** | Same as above | Same as above | Same as above |
 | **MPL-2.0** | Change it, ship it, sell it | Share the files **you changed** | Hide your changes to their files |
 | **GPL** | Change it, ship it, sell it | Share the **whole** source of what you ship | Build it into closed software and ship that |
@@ -75,4 +75,5 @@ The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image
 | Compiled into the Valkey modules: zlib (valkey-search, through gRPC) | Zlib | ✅ Fine: permissive, added by the owner, 2026-12-09 |
 | Compiled into the Valkey modules: HdrHistogram_c (valkey-search) | CC0-1.0 or BSD-2-Clause | ✅ Fine: permissive, added by the owner, 2026-12-09 |
 | Bundled in Keycloak's web UI: Font Awesome's fonts | OFL-1.1 | ✅ Fine: permissive, added by the owner, 2026-12-17. The fonts may be shipped inside software, not sold on their own |
+| Compiled into Redis 8: fpconv (`deps/fpconv`) | BSL-1.0 (Boost) | ✅ Fine: permissive, approved by the owner with story Q.2, 2026-12-21 (SA-10507) |
 | Bundled in Keycloak, unchanged: MySQL's driver (GPL-2.0 with the Universal FOSS exception), MariaDB's driver and JFreeChart (LGPL), H2 (MPL-2.0 or EPL-1.0), Nashorn and jdk-classfile-backport (GPL-2.0 with the Classpath exception), the Jakarta APIs (EPL-2.0) | as named | ⚠️ Approved by the owner, 2026-12-16, for the public image ([detail](licences.md)) |

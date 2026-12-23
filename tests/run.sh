@@ -165,6 +165,17 @@ expect_fail "zizmor rejects an insecure workflow" "dangerous-triggers|template-i
   make -s lint-workflows-security WORKFLOWS="$FIX/bad/workflows/insecure.yaml"
 expect_fail "renovate validator rejects a bad config" "" \
   make -s check-renovate RENOVATE_CONFIG="$FIX/bad/renovate.json"
+# Renovate cannot derive the name of an untagged commit, so the rule that
+# turns it off must match every form (ADR-002 rev 16, 18, 20, 25), and not a
+# release.
+untagged_rule() { # <version>: the disabled rule matches it
+  jq -r '.packageRules[] | select(.enabled == false and .matchCurrentValue != null) | .matchCurrentValue' renovate.json |
+    sed -E 's#^/(.*)/$#\1#' | while IFS= read -r re; do printf '%s\n' "$1" | grep -Eq -- "$re" && echo hit; done | grep -q hit
+}
+for v in v0.0.0-20261215000003-1a27121a9a93 v0.1.42-g0123456 v6.5-gb8617ca v1.4.0_git20261215.1a27121 v0.0.0_git20261215_2.1a27121; do
+  expect_pass "renovate: leaves the untagged name $v alone" untagged_rule "$v"
+done
+expect_fail "renovate: does not leave a release alone" "" untagged_rule v1.4.0
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
 # formatted and passes a string to %d.
 expect_fail "gofmt rejects a badly formatted Go file" "bad.go" \
@@ -297,6 +308,70 @@ expect_fail "source licence: no source to scan fails" "no source" \
   scripts/check-source-licence.sh "$FIX/image-good" "$SL/no-source"
 expect_pass "source licence: the evidence lists each licence and its file" \
   grep -qx "$(printf 'MIT\tui/LICENSE')" "$SL/ev-ok/source-licences.txt"
+
+# Story Q.2 (SA-10506): upstream offers a choice of licences and we take one.
+# upstream.licenseChoice lists what upstream offers (offers) and the file that
+# says so (statedIn). check-image rule 38 checks its shape; rule 37 still
+# applies to the licence taken. The source gate sets aside a 'never' finding
+# only if it is one of the offers and found in statedIn; every other 'never'
+# finding still fails. Redis 8 is the case: LICENSE.txt offers RSALv2, SSPLv1
+# or AGPLv3, and trivy 0.76.2 reports AGPL-3.0 and SSPL-1.0 in it.
+CHOICE_POLICY="$TMP/choice.licences.yaml"
+printf '%s\n' 'licences:' '  Apache-2.0: allowed' '  BSD-3-Clause: allowed' '  AGPL-3.0-only: ask-first' \
+  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' 'signoffs:' '  image-good:' "$SIGNOFF" >"$CHOICE_POLICY"
+choice_dir() { # <case> <license> <licenseChoice lines, two-space indented under upstream>: an image directory
+  local dir
+  dir=$(mutate "$1" image.yaml "s/license: Apache-2.0/license: $2/")
+  ADD="$3" awk '{ print } /^  license: / && ENVIRON["ADD"] != "" { print ENVIRON["ADD"] }' "$dir/image.yaml" >"$dir/image.yaml.new"
+  mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+REDIS_CHOICE='  licenseChoice:
+    offers: [LicenseRef-RSALv2, SSPL-1.0, AGPL-3.0-only]
+    statedIn: LICENSE.txt'
+choice=$(choice_dir choice-ok AGPL-3.0-only "$REDIS_CHOICE")
+expect_pass "check-image: a licence choice that takes one of the offers passes rules 37 and 38" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$choice"
+dir=$(choice_dir choice-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "check-image: upstream.license not among the offers fails rule 38" "rule 38:.*AGPL-3.0-only.*offers" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-unknown-offer AGPL-3.0-only "${REDIS_CHOICE/SSPL-1.0/WTFPL}")
+expect_fail "check-image: an offer docs/licences.yaml does not list fails rule 38" "rule 38:.*WTFPL" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-one-offer AGPL-3.0-only '  licenseChoice:
+    offers: [AGPL-3.0-only]
+    statedIn: LICENSE.txt')
+expect_fail "check-image: a choice of one licence fails rule 38" "rule 38:.*at least two" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-no-file AGPL-3.0-only "$(grep -v statedIn <<<"$REDIS_CHOICE")")
+expect_fail "check-image: a choice that does not name the file stating it fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-file-outside AGPL-3.0-only "${REDIS_CHOICE/statedIn: LICENSE.txt/statedIn: ../LICENSE.txt}")
+expect_fail "check-image: statedIn outside the source fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+expect_fail "check-image: the licence taken from a choice still needs its sign-off (rule 37)" "rule 37:.*sign-off" \
+  env LICENCE_POLICY="$(lic_policy choice-unsigned "")" scripts/check-image.sh "$choice"
+dir=$(mutate licence-boost image.yaml 's/license: Apache-2.0/license: BSL-1.0/')
+expect_pass "check-image: BSL-1.0 (Boost) is allowed in docs/licences.yaml (SA-10507)" scripts/check-image.sh "$dir"
+expect_pass "licences.yaml: RSALv2, an offer of Redis 8, is classified 'never'" \
+  bash -c "grep -qxF '  LicenseRef-RSALv2: never' docs/licences.yaml"
+
+slc() { LICENCE_POLICY="$CHOICE_POLICY" sl "$@"; }
+expect_pass "source licence: a 'never' licence among the offers, in the file stating the choice, is set aside" \
+  slc "$(sl_report choice-redis AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BSL-1.0:deps/fpconv/LICENSE.txt BSD-3-Clause:deps/x/COPYING)" "$choice"
+expect_pass "source licence: what a choice set aside is named in the output" \
+  bash -c "LICENCE_POLICY='$CHOICE_POLICY' SOURCE_LICENCE_SCAN='$SL/choice-redis.json' scripts/check-source-licence.sh '$choice' '$SL/no-source' 2>&1 | grep -q 'set aside.*SSPL-1.0.*LICENSE.txt'"
+expect_fail "source licence: an offered 'never' licence in another file still fails" "never.*SSPL-1.0: vendor/LICENSE" \
+  slc "$(sl_report choice-elsewhere AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt SSPL-1.0:vendor/LICENSE)" "$choice"
+expect_fail "source licence: a 'never' licence not among the offers still fails, even in the file stating the choice" "never.*BUSL-1.1: LICENSE.txt" \
+  slc "$(sl_report choice-busl AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BUSL-1.1:LICENSE.txt)" "$choice"
+expect_fail "source licence: the file stating the choice must carry the licence taken" "LICENSE.txt.*does not find AGPL-3.0-only" \
+  slc "$(sl_report choice-not-stated SSPL-1.0:LICENSE.txt AGPL-3.0:other/LICENSE)" "$choice"
+dir=$(choice_dir choice-gate-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "source licence: upstream.license not among the offers fails" "not among.*offers" \
+  slc "$SL/choice-redis.json" "$dir"
+expect_fail "source licence: without a declared choice, SSPL-1.0 in LICENSE.txt still fails" "never.*SSPL-1.0: LICENSE.txt" \
+  sl "$(sl_report no-choice AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt)" "$(mutate no-choice-agpl image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')"
 expect_pass "build-image.sh checks the source's licences after the fetch, before the build" \
   bash -c "grep -n 'fetch-source.sh\|check-source-licence.sh\|prefetch.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'fetch-source.sh.*check-source-licence.sh.*prefetch.sh'"
 
@@ -538,6 +613,44 @@ rt_os_fail() {
     GITHUB_SHA=0000000 scripts/retest-openshift.sh "$FIX/image-good" "$RT/os" "$RT/records"
 }
 expect_fail "retest-openshift: a failing image fails its job" "image-good: failed on OpenShift" rt_os_fail
+# SA-10522: on 2026-12-20 Red Hat's signature server answered 500, the
+# OpenShift test cluster could not pull the test's own UBI init image, and
+# the daily re-test reported ~30 published images as failing. An outside
+# outage (a registry's 5xx, a signature fetch, rate limiting, a timeout) is
+# "infrastructure": tried once more, then reported as that, never as the
+# image failing.
+RTI="$TMP/retest-infra"
+mkdir -p "$RTI"
+SIG500='Warning   Failed   pod/smoke   Failed to pull image "registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:969c": unable to pull image or OCI artifact: pull image err: copying system image from manifest list: reading signatures: reading signature from https://access.redhat.com/webassets/docker/content/sigstore/ubi9/ubi-minimal@sha256=24c2/signature-17: received unexpected HTTP status: 500 Internal Server Error'
+printf 'ok   - pod admitted\nFAIL - the pod did not become Ready within 120s\n%s\n' "$SIG500" >"$RTI/sig500.log"
+printf 'FAIL - x\nFailed to pull image "docker.io/library/busybox:1": toomanyrequests: You have reached your pull rate limit\n' >"$RTI/ratelimit.log"
+printf 'FAIL - x\nFailed to pull image "ghcr.io/stakater/ubi/x@sha256:aa": rpc error: manifest unknown\n' >"$RTI/unknown.log"
+printf 'FAIL - functional: stores a row\n' >"$RTI/real.log"
+expect_pass "test-infra-cause: a signature server's 500 on a pull is infrastructure, and says which image" \
+  bash -c "scripts/test-infra-cause.sh '$RTI/sig500.log' | grep -q 'ubi9/ubi-minimal.*HTTP status: 500'"
+expect_pass "test-infra-cause: a registry's rate limit is infrastructure" \
+  bash -c "scripts/test-infra-cause.sh '$RTI/ratelimit.log' | grep -q toomanyrequests"
+expect_pass "test-infra-cause: an image that does not exist is not infrastructure" \
+  bash -c "[ -z \"\$(scripts/test-infra-cause.sh '$RTI/unknown.log')\" ]"
+expect_pass "test-infra-cause: a functional failure is not infrastructure" \
+  bash -c "[ -z \"\$(scripts/test-infra-cause.sh '$RTI/real.log')\" ]"
+# A stand-in smoke test that hits the outage on its first run, then passes.
+# shellcheck disable=SC2016 # the stand-in's own variables
+printf '#!/usr/bin/env bash\nn=$(cat "%s/count" 2>/dev/null || echo 0); echo $((n + 1)) >"%s/count"\n[ "$n" -ge 1 ] && { echo "ok   - passed"; exit 0; }\ncat "%s/sig500.log"; exit 1\n' "$RTI" "$RTI" "$RTI" >"$RTI/flaky.sh"
+# shellcheck disable=SC2016 # the stand-in's own variables
+printf '#!/usr/bin/env bash\ncat "%s/sig500.log"; exit 1\n' "$RTI" >"$RTI/outage.sh"
+chmod +x "$RTI/flaky.sh" "$RTI/outage.sh"
+rt_infra() { # <stand-in>: retest-image.sh's key=value lines
+  rm -f "$RTI/count"
+  rwl 60 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RTI/$1" RETEST_INFRA_WAIT=0 \
+    scripts/retest-image.sh "$FIX/image-good" "$RTI/out-$1" 2>/dev/null
+}
+expect_pass "retest-image: an outside outage is tried once more, and a pass then is a pass" \
+  bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; rt_infra flaky.sh | grep -qx 'result=passed'"
+expect_pass "retest-image: an outage on both tries is infrastructure, with its cause, not a failure" \
+  bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; out=\$(rt_infra outage.sh); grep -qx 'result=infrastructure' <<<\"\$out\" && grep -q '^cause=.*HTTP status: 500' <<<\"\$out\""
+expect_pass "retest-image: a real failure is not tried again, and stays failed" \
+  bash -c "$(declare -f rwl); out=\$(rwl 30 env RETEST_REF='$RT_REF' RETEST_SMOKE='$RT/fail.sh' RETEST_INFRA_WAIT=0 scripts/retest-image.sh '$FIX/image-good' '$RTI/out-real' 2>/dev/null); grep -qx 'result=failed' <<<\"\$out\""
 # The publish run's OpenShift job has no build of its own, like the daily
 # re-test: it must fetch the pinned source (deploy scripts install upstream's
 # chart or CRDs from it) and pull the image (the Crossplane package test saves
@@ -612,6 +725,24 @@ dir=$(admitted exc-buildv-none "$BUILDV" '')
 expect_fail "check-image: an upstream build version with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(admitted exc-buildv-other v0.1.42-gfffffff "${EXC}    review: 2027-05-30\n")
 expect_fail "check-image: an upstream build version that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# A snapshot name (ADR-002 rev 25, story R.2): v<base>_git<YYYYMMDD>[_<n>].<first
+# 7 of the commit>. Untagged like a pseudo-version, so it needs the exception;
+# fetch-source.sh checks the base, the date and the count against the source.
+SNAP=v1.4.0_git20261130.0123456
+dir=$(admitted exc-snap-ok "$SNAP" "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: an untagged upstream named by its snapshot name, with an exception, passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-seq v0.0.0_git20261130_2.0123456 "${EXC}    review: 2027-05-30\n")
+expect_pass "check-image: a snapshot with no base and a same-day count passes rule 28" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-none "$SNAP" '')
+expect_fail "check-image: a snapshot name with no exception fails rule 28" "rule 28:.*exception" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-other v1.4.0_git20261130.fffffff "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name that names another commit fails rule 28" "rule 28:.*fffffff.*0123456" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-bad-date v1.4.0_git20261340.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name whose date is not a date fails rule 28" "rule 28:.*date" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-zero-seq v1.4.0_git20261130_0.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot name with a same-day count of 0 fails rule 28" "rule 28:.*_0" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(admitted exc-snap-bare-zero v0_git20261130.0123456 "${EXC}    review: 2027-05-30\n")
+expect_fail "check-image: a snapshot with no base written 0, not 0.0.0, fails rule 28" "rule 28:.*0\\.0\\.0" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 # The version of what upstream packages, read from a file of its source at the
 # pinned commit (upstream.versionFrom, ADR-002 rev 20): v<appVersion>-g<short commit>.
 from_chart() { # <case-name> <version> <versionFrom> <exception lines>
@@ -1307,6 +1438,109 @@ d=$(fs_image pseudo-side "$(pseudo "$SIDE")" "$SIDE")
 expect_fail "fetch-source: a pseudo-version of a commit that is not on the default branch fails" "default branch" \
   scripts/fetch-source.sh "$d" "$TMP/fs/pseudo-side/src"
 
+# A snapshot of an upstream that does not release (ADR-002 rev 25, story R.2):
+# v<base>_git<YYYYMMDD>.<first 7 of the commit>, or, for a later pin from the
+# same UTC day, v<base>_git<YYYYMMDD>_<n>.<hash>. <base> is the newest release
+# tag that is an ancestor of the commit (0.0.0 when none is), the date is the
+# commit's committer date in UTC, and n is the number of that day's commits
+# among the commit's ancestors (itself included). Each part is checked.
+# $UP: v1.0.0 (SHA1), v1.1.0 (SHA2), v1.2.0 (SHA3), then the chart commit on
+# main ($CHART), and a tag v9.0.0 on the side branch, not an ancestor of $CHART.
+git -C "$UP" tag v9.0.0 "$SIDE"
+cday=$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d --format=%cd "$CHART")
+d=$(fs_image snap-ok "v1.2.0_git$cday.$short" "$CHART")
+expect_pass "fetch-source: an untagged upstream is fetched from its snapshot name, v<newest ancestor release>_git<UTC date>.<hash>" \
+  bash -c "scripts/fetch-source.sh '$d' '$TMP/fs/snap-ok/src' && [ \"\$(git -C '$TMP/fs/snap-ok/src' rev-parse HEAD)\" = '$CHART' ]"
+expect_pass "fetch-source: the tags fetched to find the base are not left in the source (the prefetch sees what it saw before)" \
+  bash -c "[ -z \"\$(git -C '$TMP/fs/snap-ok/src' tag)\" ]"
+d=$(fs_image snap-date "v1.2.0_git20000101.$short" "$CHART")
+expect_fail "fetch-source: a snapshot whose date is not the commit's UTC date fails" "date 20000101 .*$cday" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-date/src"
+d=$(fs_image snap-other "v1.2.0_git$cday.$(printf '%s' "$SHA2" | cut -c1-7)" "$CHART")
+expect_fail "fetch-source: a snapshot that names another commit fails" "names commit" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-other/src"
+d=$(fs_image snap-old-base "v1.1.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot based on an older release, when a newer one is an ancestor, fails" "base 1\.1\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-old-base/src"
+d=$(fs_image snap-not-ancestor "v9.0.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot based on a release that is not an ancestor fails" "base 9\.0\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-not-ancestor/src"
+d=$(fs_image snap-no-base "v0.0.0_git$cday.$short" "$CHART")
+expect_fail "fetch-source: a snapshot with no base when a release is an ancestor fails" "base 0\.0\.0 .*1\.2\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-no-base/src"
+sday=$(TZ=UTC git -C "$UP" log -1 --date=format-local:%Y%m%d --format=%cd "$SIDE")
+d=$(fs_image snap-side "v1.2.0_git$sday.$(printf '%s' "$SIDE" | cut -c1-7)" "$SIDE")
+expect_fail "fetch-source: a snapshot of a commit that is not on the default branch fails" "default branch" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap-side/src"
+# An upstream that never released, with three commits whose dates are set:
+# two on 2026-12-15 (UTC), and one at 00:30 on 2026-12-16 in UTC+2, which is
+# still 2026-12-15 in UTC.
+UP4="$TMP/upstream-snap"
+mkdir -p "$UP4"
+(
+  cd "$UP4" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  printf 'package main\n\nfunc main() {}\n' >main.go
+  git add . && GIT_COMMITTER_DATE='2026-12-15T10:00:00Z' git commit -q -m one
+  printf '// two\n' >>main.go
+  GIT_COMMITTER_DATE='2026-12-15T12:00:00Z' git commit -q -am two
+  printf '// three\n' >>main.go
+  GIT_COMMITTER_DATE='2026-12-16T00:30:00+02:00' git commit -q -am three
+) >/dev/null 2>&1
+S1=$(git -C "$UP4" rev-parse HEAD~2)
+S2=$(git -C "$UP4" rev-parse HEAD~1)
+S3=$(git -C "$UP4" rev-parse HEAD)
+snap_image() { # <case> <version> <commit>
+  local d
+  d=$(fs_image "$1" "$2" "$3")
+  sed -i.bak "s#file://$UP\$#file://$UP4#" "$d/image.yaml" && rm -f "$d/image.yaml.bak"
+  echo "$d"
+}
+d=$(snap_image snap0-ok "v0.0.0_git20261215.$(printf '%s' "$S1" | cut -c1-7)" "$S1")
+expect_pass "fetch-source: an upstream with no release at all is v0.0.0_git<date>.<hash>" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-ok/src"
+d=$(snap_image snap0-seq "v0.0.0_git20261215_2.$(printf '%s' "$S2" | cut -c1-7)" "$S2")
+expect_pass "fetch-source: a later pin from the same UTC day carries the day's commit count (_2)" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-seq/src"
+d=$(snap_image snap0-utc "v0.0.0_git20261215_3.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_pass "fetch-source: the date is the UTC date (00:30 on the 16th at UTC+2 is the 15th)" scripts/fetch-source.sh "$d" "$TMP/fs/snap0-utc/src"
+d=$(snap_image snap0-local "v0.0.0_git20261216.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_fail "fetch-source: a snapshot dated by the committer's local date fails" "date 20261216 .*20261215" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-local/src"
+d=$(snap_image snap0-badseq "v0.0.0_git20261215_2.$(printf '%s' "$S3" | cut -c1-7)" "$S3")
+expect_fail "fetch-source: a same-day number that is not the day's commit count fails" "_2 .*_3" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-badseq/src"
+d=$(snap_image snap0-base "v0_git20261215.$(printf '%s' "$S1" | cut -c1-7)" "$S1")
+expect_fail "fetch-source: no base is written 0.0.0, not 0 (v0_git sorts after v0.1.0)" "base 0 .*0\.0\.0" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/snap0-base/src"
+# snapshot-version.sh computes the name new-image.sh and /add-image write.
+git clone -q "$UP4" "$TMP/snap-clone" >/dev/null 2>&1
+expect_pass "snapshot-version: prints v<base>_git<UTC date>.<hash> for a commit" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh '$TMP/snap-clone' '$S3')\" = 'v0.0.0_git20261215.$(printf '%s' "$S3" | cut -c1-7)' ]"
+expect_pass "snapshot-version: --seq adds the day's commit count" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh --seq '$TMP/snap-clone' '$S3')\" = 'v0.0.0_git20261215_3.$(printf '%s' "$S3" | cut -c1-7)' ]"
+git clone -q "$UP" "$TMP/snap-clone-up" >/dev/null 2>&1
+expect_pass "snapshot-version: the base is the newest release tag that is an ancestor" \
+  bash -c "[ \"\$(scripts/snapshot-version.sh '$TMP/snap-clone-up' '$CHART')\" = 'v1.2.0_git$cday.$short' ]"
+git clone -q --depth 1 "file://$UP4" "$TMP/snap-shallow" >/dev/null 2>&1
+expect_fail "snapshot-version: a shallow clone cannot show the ancestors, so it fails" "shallow" \
+  scripts/snapshot-version.sh "$TMP/snap-shallow" "$S3"
+# new-image.sh given a commit instead of a tag scaffolds the commit's snapshot
+# name (the /add-image skill's untagged path), with real git on a local upstream.
+cp scripts/snapshot-version.sh "$SANDBOX/scripts/"
+s3short=$(printf '%s' "$S3" | cut -c1-7)
+expect_pass "new-image: a commit is scaffolded under its snapshot name" \
+  bash -c "cd '$SANDBOX' && UPSTREAM_GIT_URL='file://$UP4' scripts/new-image.sh snappy example/snappy '$S3'"
+expect_pass "new-image: the snapshot name and the commit are in image.yaml" \
+  bash -c "grep -q 'version: v0.0.0_git20261215.$s3short\$' '$SANDBOX/images/snappy/image.yaml' && grep -q 'commit: $S3' '$SANDBOX/images/snappy/image.yaml'"
+expect_pass "new-image: the Containerfile carries the snapshot name" \
+  has images/snappy/Containerfile "^ARG UPSTREAM_VERSION=v0.0.0_git20261215.$s3short\$"
+expect_pass "new-image: a snapshot's renovate comment is git-refs (Renovate leaves it alone)" \
+  has images/snappy/image.yaml "# renovate: datasource=git-refs depName=https://github.com/example/snappy"
+expect_fail "new-image: a commit upstream does not have fails" "" \
+  bash -c "cd '$SANDBOX' && UPSTREAM_GIT_URL='file://$UP4' scripts/new-image.sh ghost2 example/ghost2 ffffffffffffffffffffffffffffffffffffffff"
+
 # build.extraSources (ADR-003 decision 10, story K.1): a second pinned source,
 # fetched into the first one's tree. A throwaway second repository plays it.
 UP2="$TMP/upstream2"
@@ -1978,7 +2212,12 @@ cat >"$CHT/bin/kubectl" <<'STUB'
 case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
 also=""
 [ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
-printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$TEST_IMAGE" "$also"
+# The pod runs what the chart renders: registry/repository:tag, as a chart
+# like openbao-helm does, when helm was given them; else the image under test.
+image=$TEST_IMAGE
+a() { sed -n "s/^server\.image\.$1=//p" "${CT_HELM_ARGS:?}" 2>/dev/null; }
+[ -z "$(a registry)" ] || image="$(a registry)/$(a repository):$(a tag)"
+printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$image" "$also"
 STUB
 chmod +x "$CHT/bin/helm" "$CHT/bin/kubectl"
 ct_deploy() { # <image dir> <chart name>
@@ -1992,6 +2231,28 @@ dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.co
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
 expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
 expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+# Issue #542: on OpenShift the published image is tested by digest alone. The
+# chart renders <name>:<tag>@<digest>, so that exact string is the image under
+# test: chart-test.sh hands it to the smoke test, which looks for it in the pods
+# and swaps it for the stand-in.
+ct_deploy_ref() { # <ref> <image dir> <chart name>
+  local ref=$1
+  shift
+  PATH="$CHT/bin:$PATH" HELM="$CHT/bin/helm" CT_HELM_ARGS="$CHT/args" TEST_NAMESPACE=ns TEST_IMAGE="$ref" \
+    CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
+}
+expect_fail "chart-deploy: a digest-only reference is not what the chart's pods run (name:latest@digest)" "no pod runs the image under test" ct_deploy_ref registry.example.com/team/app@sha256:abc "$dir" app
+expect_pass "chart-deploy: the tagged reference chart-test.sh hands it is what the pods run" ct_deploy_ref registry.example.com/team/app:latest@sha256:abc "$dir" app
+expect_pass "chart-deploy: ... and a digest-only reference gets the tag latest in the chart" grep -qx 'server.image.tag=latest@sha256:abc' "$CHT/args"
+ct_ref_says() { # <ref> <image dir> <pattern>
+  local out
+  out=$(ct "$1" "$2") && printf '%s\n' "$out" | grep -q -- "$3"
+}
+expect_pass "chart-test: a chart that takes a tag gets the digest-only reference with the tag latest (issue #542)" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:latest@sha256:abc deploy=chart-deploy.sh'
+expect_pass "chart-test: ... a tagged reference is left as it is" ct_ref_says ghcr.io/stakater/ubi/app:1.2.3@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:1.2.3@sha256:abc deploy='
+expect_pass "chart-test: ... a registry port is not a tag" ct_ref_says localhost:5000/app@sha256:abc "$dir" '^smoke localhost:5000/app:latest@sha256:abc deploy='
+refdir=$(ct_image ref-only 'charts:\n  - name: two\n    source: deploy/helm/two\n    version: 2.0.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: ... a chart that takes the whole reference gets it as it is" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$refdir" '^smoke ghcr.io/stakater/ubi/app@sha256:abc deploy='
 expect_fail "chart-deploy: a chart whose pods never become Ready fails (helm --wait skips OnDelete StatefulSets)" "not Ready" ct_deploy_not_ready "$dir" app
 expect_fail "chart-deploy: a pod of the chart on upstream's own image fails" "runs upstream's image \\(example.com/example:1.2.3\\)" ct_deploy_upstream "$dir" app
 dir=$(ct_image oci-moved "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: sha256:$(printf '0%.0s' $(seq 64))\n    image:\n      repository: image.repository\n")
@@ -2153,6 +2414,10 @@ expect_pass "next-release: a longer version with the same prefix is ignored" nex
 expect_pass "next-release: signature and non-numeric tags are ignored" \
   next_release v1.2.3 2 v1.2.3-1 v1.2.3 latest v1.2.3-rc1 sha256-abc.sig v1.2.3-1.att
 expect_fail "next-release: a version is required" "" bash -c 'echo | scripts/next-release.sh'
+expect_pass "next-release: a snapshot name counts its own releases, not its base release's" \
+  next_release v1.4.0_git20261215.ea27121 3 v1.4.0-7 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.0abc123-5
+expect_pass "next-release: a base release does not count a snapshot's releases" \
+  next_release v1.4.0 2 v1.4.0-1 v1.4.0_git20261215.ea27121-9
 
 # ------------------------------------------------------- Red Hat credentials
 # Stubs: curl answers with STUB_BODY and STUB_CODE and records its arguments;
@@ -3380,6 +3645,138 @@ expect_pass "freshness: a current checkout decides, and names the commit" bash -
 expect_pass "freshness: in CI it only names the commit" bash -c "out=\$(cd '$FR/stale' && env -u ALLOW_STALE CI=true scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q '(CI)'"
 expect_pass "freshness: the decision itself still goes to standard output, as JSON" bash -c "cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>/dev/null | jq -e 'type == \"array\"' >/dev/null"
 
+# -------------------------------------------------------------- ci-base.sh
+# The base images.yaml compares against (story DX.5): a branch started by hand
+# or by the re-scan compares against where it leaves main, never all zeros.
+CB="$TMP/ci-base"
+mkdir -p "$CB"
+(
+  cd "$CB" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  echo a >a && git add . && git commit -qm one && echo b >b && git add . && git commit -qm two && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+  git checkout -q -b auto/fix-x && echo c >c && git add . && git commit -qm fix
+  git -C ../up commit -q --allow-empty -m "main moves on"
+  git fetch -q origin
+) >/dev/null 2>&1
+CB_FORK=$(git -C "$CB/work" rev-parse 'HEAD^1')
+expect_pass "ci-base: a branch started by hand compares against where it leaves main, not all zeros" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: a pull request compares against its merge commit's first parent" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' pull_request auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: on main a manual start is everything" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch main false)\" = 0000000000000000000000000000000000000000 ]"
+expect_pass "ci-base: all=true is everything, on any branch" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x true)\" = 0000000000000000000000000000000000000000 ]"
+expect_fail "ci-base: without origin/main it fails, it does not guess" "origin/main" \
+  bash -c "cd '$CB/up' && '$ROOT/scripts/ci-base.sh' workflow_dispatch some-branch false"
+
+# Every matrix in a workflow runs at most 6 jobs at once: the organisation's
+# runners are shared, and on 2026-12-22 this repository took all of them for
+# hours (story DX.5).
+matrix_caps() { # <workflow>...: fails naming each matrix with no cap, or a cap over 6
+  awk '
+    FNR == 1 { strat = 0 }
+    /^[[:space:]]*strategy:[[:space:]]*$/ { strat = FNR; cap = ""; next }
+    strat && /^[[:space:]]*max-parallel:/ { cap = $2 }
+    strat && /^[[:space:]]*matrix:/ {
+      if (cap == "" || cap + 0 > 6) { printf "%s:%d: a matrix with max-parallel %s (at most 6)\n", FILENAME, FNR, (cap == "" ? "unset" : cap); bad = 1 }
+      strat = 0
+    }
+    END { exit bad }' "$@"
+}
+expect_pass "workflows: every matrix runs at most 6 jobs at once" matrix_caps .github/workflows/*.yaml
+printf 'jobs:\n  a:\n    strategy:\n      fail-fast: false\n      matrix:\n        x: [1]\n' >"$TMP/uncapped.yaml"
+expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" matrix_caps "$TMP/uncapped.yaml"
+printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
+expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
+
+# ------------------------------------------------------------- re-scan fixes
+# The re-scan pushes a fix branch only when its fix changed, and puts every
+# base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
+RF="$TMP/rescan-fix"
+mkdir -p "$RF"
+(
+  cd "$RF" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && printf -- '- url: https://x/old.rpm\n' >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  printf 'UBI_MINIMAL_IMAGE=registry/ubi-minimal:latest@sha256:00\nOTHER_IMAGE=x@sha256:ab\n' >tools.env
+  mkdir -p scripts/templates/go && printf 'ARG BASE_TAG=latest@sha256:00\n' >scripts/templates/go/Containerfile
+  git add . && git commit -qm base && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+) >/dev/null 2>&1
+rf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$@"); }
+fk() { # <case>: edit the tree, then print fix-kind's word for images/a
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd &&
+    case "$1" in
+      none) : ;;
+      base) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak ;;
+      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf -- '- url: https://x/new.rpm\n' >images/a/rpms.lock.yaml ;;
+      other) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo "deviations: []" >>images/a/image.yaml ;;
+      patch) mkdir -p images/a/patches && echo p >images/a/patches/0001.patch ;;
+      empty-lock) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf 'lockfileVersion: 1\narches:\n- arch: x86_64\n' >images/a/rpms.lock.yaml ;;
+    esac && "$ROOT/scripts/fix-kind.sh" images/a)
+}
+fk_is() { [ "$(fk "$1")" = "$2" ]; }
+# empty-lock: the new base already has every package the image upgraded, so
+# the re-lock is empty; check-image rule 27 refuses that, and a person removes
+# the lock and the install (2026-12-22: keycloak, netbird-dashboard, operaton).
+for c in none:none base:base base-rpms:base other:other patch:other empty-lock:empty-lock; do
+  expect_pass "fix-kind: ${c%%:*} is ${c##*:}" fk_is "${c%%:*}" "${c##*:}"
+done
+# fix-unchanged: the fix branch holds a's base bump; main then moves on.
+(
+  cd "$RF/work" && git checkout -q -f main && git checkout -q -b auto/fix-a &&
+    sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam fix &&
+    git push -q origin auto/fix-a && git checkout -q main &&
+    git -C ../up commit -q --allow-empty -m "main moves on" && git pull -q
+) >/dev/null 2>&1
+fu() { # <change>: commit it on main's tip, then ask fix-unchanged
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd && git checkout -q -B try &&
+    sed -i.bak "s/00/$1/" images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam try &&
+    "$ROOT/scripts/fix-unchanged.sh" "$2" images/a)
+}
+expect_pass "fix-unchanged: the same fix on a newer main is unchanged: no push, no checks" fu 11 auto/fix-a
+expect_fail "fix-unchanged: a different fix is a change" "" fu 22 auto/fix-a
+expect_fail "fix-unchanged: a branch that does not exist yet is a change" "" fu 11 auto/fix-none
+# base-fix-pr: every image's base bump, one commit on auto/fix-base.
+RFP="$TMP/rescan-fix-patches"
+mkdir -p "$RFP"
+(
+  cd "$RF/work" && git checkout -q -f main &&
+    for i in a b; do
+      sed -i.bak 's/00/33/' images/$i/Containerfile && rm -f images/$i/Containerfile.bak
+      git diff -- images/$i >"$RFP/$i.patch" && echo "os: base bumped for $i" >"$RFP/$i.txt"
+      git checkout -q -- images/$i
+    done
+) >/dev/null 2>&1
+bf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$ROOT/scripts/base-fix-pr.sh" "$@"); }
+bf_says() { # <patch dir> <line>...: base-fix-pr prints every line
+  local out l
+  out=$(bf "$1" 2>&1) || { echo "$out"; return 1; }
+  shift
+  for l in "$@"; do grep -qx -- "$l" <<<"$out" || { echo "no '$l' in: $out"; return 1; }; done
+}
+bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile scripts/templates/go/Containerfile tools.env ' ]; }
+expect_pass "base-fix-pr: every image's base bump in one commit, and it says changed" \
+  bf_says "$RFP" changed=true 'images=a b'
+expect_pass "base-fix-pr: ... both images' Containerfiles, tools.env and the templates, in that one commit" bf_one_commit
+# The same digest moves in tools.env (UBI_MINIMAL_IMAGE: the CVE gate's
+# self-test, the smoke test's stand-in) and the new-image templates, so no
+# follow-up pull request is needed after each base bump (#759, SA-10632).
+bf_pins() {
+  grep -qx 'UBI_MINIMAL_IMAGE=registry/ubi-minimal:latest@sha256:33' "$RF/work/tools.env" &&
+    grep -qx 'OTHER_IMAGE=x@sha256:ab' "$RF/work/tools.env" &&
+    grep -qx 'ARG BASE_TAG=latest@sha256:33' "$RF/work/scripts/templates/go/Containerfile"
+}
+expect_pass "base-fix-pr: ... the old digest moves in tools.env and the templates; other pins stay" bf_pins
+(cd "$RF/work" && git push -q -f origin auto/fix-base && git -C ../up commit -q --allow-empty -m "main again" && git checkout -q main && git pull -q) >/dev/null 2>&1
+expect_pass "base-fix-pr: the same bumps the next day are unchanged: no push" bf_says "$RFP" changed=false
+mkdir -p "$TMP/rescan-fix-empty"
+expect_pass "base-fix-pr: no base bump today is nothing to push" bf_says "$TMP/rescan-fix-empty" changed=false
+printf 'not a patch\n' >"$TMP/rescan-fix-bad.patch" && mkdir -p "$TMP/rescan-fix-bad" && mv "$TMP/rescan-fix-bad.patch" "$TMP/rescan-fix-bad/c.patch"
+expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" "c.patch" bf "$TMP/rescan-fix-bad"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -3426,6 +3823,18 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
+  # The pull-request gates' own scripts: only their workflows run them.
+  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "the gates' scripts" && git tag gates
+  # h deploys a chart the factory builds (charts/hc); i waives the chart test.
+  mkdir -p images/h images/i charts/hc/chart
+  printf 'charts:\n  - name: hc\n    local: charts/hc/chart\n' >images/h/image.yaml
+  printf 'chartsWaiver:\n  reason: none yet\n' >images/i/image.yaml
+  echo x >charts/hc/chart/values.yaml && echo x >scripts/chart-test.sh && echo x >scripts/chart-deploy.sh
+  git add . && git commit -qm "an image with a chart" && git tag charts-img
+  for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
+  git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
+  echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3464,6 +3873,12 @@ expect_pass "pr-images: a pin the test library names lists those images too" pr_
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
 expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
   pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the pull-request gates' own scripts list nothing" \
+  pr_images tool-src gates '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the chart test's scripts list only the images that declare charts" \
+  pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
+  pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -3473,7 +3888,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"
@@ -3903,6 +4318,15 @@ sweep_ignores_warnings() {
     ! grep -qE '^delete (Warning|v1|ComponentStatus|is|deprecated)' "$FN/sweep-warn.log"
 }
 expect_pass "smoke-sweep: a kubectl warning on stderr is not read as objects to delete" sweep_ignores_warnings
+# 2026-12-20: with nothing to sweep, the ERR trap of Q.1 gate 3 printed
+# "smoke-sweep.sh: failed at line 66: sort -u" in every OpenShift run: an
+# empty list read as a failure. Nothing to sweep is not a failure.
+sweep_nothing_quiet() {
+  local out
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-none.log" scripts/smoke-sweep.sh 2>&1) || return 1
+  ! grep -q 'failed at line' <<<"$out" && grep -q '0 object(s) left by earlier runs removed' <<<"$out"
+}
+expect_pass "smoke-sweep: nothing to sweep prints no failure" sweep_nothing_quiet
 # 2026-12-10: a CRD and two namespaces held by a finalizer whose controller was
 # gone were printed as "swept" by every run for a day (retest run 48482747226,
 # janitor run 48706173524) and never went. The sweep waits for its deletes
@@ -4139,6 +4563,44 @@ cleanups_only_own() {
   return $bad
 }
 expect_pass "rule 1: no image's cleanup deletes a cluster-scoped object this run did not create" cleanups_only_own
+# external-secrets' cleanup does not stop at one delete: a CRD of the run's
+# that is still there (2026-12-21 on OpenShift, issue #591: one of the
+# chart's 25 CRDs stayed, and failed the run) is deleted again until it is
+# gone, and one still there at the time limit is named. The stub lists the
+# run's CRD STAY more times after its first delete, then no more.
+ES_STUB="$TMP/es-cleanup"
+mkdir -p "$ES_STUB/bin"
+cat >"$ES_STUB/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$KLOG"
+case "$*" in
+  *' -l stakater.com/smoke-run='*' -o name'*)
+    n=$(grep -c '^delete customresourcedefinition' "$KLOG" || true)
+    [ "$n" -gt "${STAY:-0}" ] || echo customresourcedefinition.apiextensions.k8s.io/stssessiontokens.generators.external-secrets.io
+    ;;
+esac
+exit 0
+STUB
+chmod +x "$ES_STUB/bin/kubectl"
+# es_cleanup <log> [VAR=value...]
+es_cleanup() {
+  local log=$1
+  shift
+  : >"$log"
+  env PATH="$ES_STUB/bin:$PATH" KLOG="$log" TEST_NAMESPACE=smoke-es-1 TEST_RUN_ID=smoke-es-1 "$@" \
+    images/external-secrets/smoke/cleanup.sh
+}
+es_redeleted() {
+  es_cleanup "$ES_STUB/redelete.log" STAY=2 CLEANUP_TIMEOUT=30 CLEANUP_INTERVAL=0 || return 1
+  [ "$(grep -c '^delete customresourcedefinition.apiextensions.k8s.io/stssessiontokens.generators.external-secrets.io' "$ES_STUB/redelete.log")" -ge 3 ]
+}
+expect_pass "external-secrets cleanup: a CRD of the run still there after its delete is deleted again until it is gone" es_redeleted
+es_named() {
+  local err
+  err=$(es_cleanup "$ES_STUB/stuck.log" STAY=99 CLEANUP_TIMEOUT=0 2>&1 >/dev/null) || return 1
+  grep -q 'still there after 0s: customresourcedefinition.apiextensions.k8s.io/stssessiontokens.generators.external-secrets.io' <<<"$err"
+}
+expect_pass "external-secrets cleanup: ... and one still there at the time limit is named" es_named
 # Rule 2: never install a CRD the cluster already has. An image whose test
 # installs CRDs says which API groups in smoke/crd-groups.txt; a CRD of one of
 # them (or a subgroup) already on the cluster, and not from an earlier run of
@@ -4159,6 +4621,13 @@ crd_smoke() { # <log> [VAR=value...]
 CM_CRD=customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io
 expect_fail "rule 2: a CRD of a declared group (here a subgroup) already on the cluster fails the run, by name" \
   "already has.*challenges.acme.cert-manager.io.*waived" crd_smoke "$FN/r2-have.log" STUB_BEFORE="$CM_CRD" STUB_AFTER="$CM_CRD"
+# 2026-12-14 onwards (issue #429): the guard named subjectpermissions.managed.openshift.io
+# and nothing else, so nobody could tell who had made it without cluster
+# access. It says what the cluster's own listing says of each one: when it
+# was made, its labels, its annotations' keys.
+expect_fail "rule 2: the refusal says who made each CRD: its creation time, labels and annotation keys" \
+  "already has challenges.acme.cert-manager.io \(created unknown; labels: app.kubernetes.io/managed-by=Helm, team=other; annotations: none\)" \
+  crd_smoke "$FN/r2-who.log" STUB_BEFORE="$CM_CRD app.kubernetes.io/managed-by=Helm team=other" STUB_AFTER="$CM_CRD app.kubernetes.io/managed-by=Helm team=other"
 r2_nothing_deployed() { ! grep -qE '"?kind"?: *"?Pod' "$FN/r2-have.log"; }
 expect_pass "rule 2: ... and nothing is deployed" r2_nothing_deployed
 expect_pass "rule 2: a CRD of a declared group from an earlier run of ours (its label) is not refused" \
@@ -4510,6 +4979,41 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# Stopped from outside (run_with_limit: SIGTERM to the whole process group),
+# the smoke test cleans the cluster up with the pinned kubectl this wrapper
+# put in its temporary directory. The wrapper used to remove that directory
+# at once, so the cleanup found no kubectl, did nothing and said so into a
+# file it then deleted: cloudnative-pg's CRDs stayed on the shared cluster
+# (run 50738201685) and refused the next run (rule 2). No race against a
+# clock: the stub marks when it runs, and only then is the group stopped.
+cat >"$SO/smoke-test-hang" <<'STUB'
+#!/usr/bin/env bash
+trap 'sleep 1; echo "cleanup: $(kubectl 2>&1)" >>"$SO_LOG"' EXIT
+trap 'exit 143' TERM
+: >"$SO_LOG.started"
+sleep 60 &
+wait $!
+STUB
+chmod +x "$SO/smoke-test-hang"
+smoke_openshift_stopped() {
+  local log="$SO/stopped.log" pid i=0
+  : >"$log" && rm -f "$log.started"
+  set -m
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test-hang" CHART_TEST="$SO/chart-test" \
+    PLATFORM_INFO="$SO/platform-info" scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$log.started" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$log.started" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "the smoke test never started"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -qx 'cleanup: stub kubectl' "$log" || { echo "the cleanup had no kubectl: $(cat "$log")"; return 1; }
+  ! grep -q '^chart-test' "$log" || { echo "a stopped run went on to the chart test"; return 1; }
+}
+expect_pass "smoke-openshift: stopped from outside, the smoke test still cleans up with the pinned kubectl, and nothing runs after it" smoke_openshift_stopped
 expect_fail "smoke-openshift: a cluster that is not OpenShift is not level 2" "not OpenShift" \
   so_run "$SO/not-openshift.log" SMOKE_PLATFORM_OUT="$SO/p2.json" STUB_PLATFORM=kubernetes
 smoke_openshift_failed_still_records() {
@@ -4808,6 +5312,45 @@ expect_pass "latest-release --any: the newest version wins, by version order, no
 expect_pass "latest-release --any: within a version, the highest release" latest --any v2.0.0-11 v2.0.0-9 v2.0.0-11 v2.0.0-2
 expect_pass "latest-release --any: a pre-release version is a version too" latest --any v2.0.0-beta.3-2 v2.0.0-beta.3-2 sha256-x.sig
 expect_pass "latest-release --any: nothing published prints nothing" latest --any "" sha256-abc latest
+# Snapshot names (ADR-002 rev 25, story R.2) sort after their base release,
+# by UTC date, then by the same-day count, and before the next release; a
+# snapshot with no base (0.0.0) before any release. Checked with GNU sort 8.32
+# and 9.4 and Apple's sort on 2026-12-21; CI runs GNU.
+SNAPS="v1.4.1-1 v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_SORTED="v0.0.0_git20200101.abcdef1-1 v0.1.0-1 v1.4.0-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261216.0abc123-1 v1.4.1-1"
+# shellcheck disable=SC2086 # SNAPS is a list of tags
+expect_pass "latest-release --any: a release after its snapshots wins" latest --any v1.4.1-1 $SNAPS
+SNAPS_NO_141="v1.4.0_git20261216.0abc123-1 v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v0.0.0_git20200101.abcdef1-1 v1.4.0_git20261215.ea27121-1 v0.1.0-1"
+SNAPS_ONE_DAY="v1.4.0_git20261215_10.0abc123-1 v1.4.0_git20261215.ea27121-2 v1.4.0-2 v1.4.0_git20261215_2.fabc123-1 v1.4.0-1 v1.4.0_git20261215.ea27121-1"
+# shellcheck disable=SC2086
+expect_pass "latest-release --any: a snapshot of the next UTC day beats a same-day count, which beats the day's first pin" \
+  latest --any v1.4.0_git20261216.0abc123-1 $SNAPS_NO_141
+# shellcheck disable=SC2086
+expect_pass "latest-release --any: within one UTC day, the higher count wins (_10 after _2), whatever the hashes" \
+  latest --any v1.4.0_git20261215_10.0abc123-1 $SNAPS_ONE_DAY
+expect_pass "latest-release --any: a snapshot is newer than its base release" \
+  latest --any v1.4.0_git20261215.ea27121-1 v1.4.0-2 v1.4.0_git20261215.ea27121-1
+expect_pass "latest-release --any: a snapshot with no base is older than any release" \
+  latest --any v0.1.0-1 v0.0.0_git20200101.abcdef1-1 v0.1.0-1
+expect_pass "latest-release: a snapshot's releases are its own, not its base release's" \
+  latest v1.4.0 v1.4.0-2 v1.4.0-2 v1.4.0_git20261215.ea27121-7
+expect_pass "latest-release: the highest release of a snapshot" \
+  latest v1.4.0_git20261215.ea27121 v1.4.0_git20261215.ea27121-2 v1.4.0-9 v1.4.0_git20261215.ea27121-2 v1.4.0_git20261215.ea27121-1
+# --newest-first: every release tag, newest first (the catalogue site's order)
+newest_first() { # <expected, space-separated> <tags...>
+  local expected=$1 got
+  shift
+  got=$(printf '%s\n' "$@" | scripts/latest-release.sh --newest-first | tr '\n' ' ' | sed 's/ $//') || return 1
+  [ "$got" = "$expected" ] || {
+    echo "expected '$expected', got '$got'"
+    return 1
+  }
+}
+# shellcheck disable=SC2086
+expect_pass "latest-release --newest-first: releases and snapshots in version order, newest first; other tags left out" \
+  newest_first "$(printf '%s\n' $SNAPS_SORTED | awk '{ l[NR] = $0 } END { for (i = NR; i >= 1; i--) printf "%s%s", l[i], (i > 1 ? " " : "") }')" $SNAPS sha256-abc.sig latest
+expect_pass "latest-release --newest-first: a version that does not start with a digit is kept (kms-aws-v0.1.1-2)" \
+  newest_first "kms-aws-v0.1.1-2 kms-aws-v0.1.1-1" kms-aws-v0.1.1-1 kms-aws-v0.1.1-2
 
 # scan-findings.sh: trivy's report as one line per finding
 findings() { scripts/scan-findings.sh "$1"; }
@@ -4889,6 +5432,14 @@ expect_pass "report-test: a pass and an open issue: closes it" gh_did "^issue cl
 retest_report "" passed
 expect_pass "report-test: a pass and no issue: does nothing" \
   bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+retest_report 7 infrastructure
+expect_pass "report-test: infrastructure (SA-10522): an open issue is left alone, neither updated nor closed" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+retest_report "" infrastructure
+expect_pass "report-test: infrastructure (SA-10522): no issue is opened" \
+  bash -c "! grep -qE '^issue (create|edit|close)' '$RT/gh.log'"
+expect_pass "retest.yaml: an image the outage kept from being tested is reported apart from one that fails (SA-10522)" \
+  bash -c "grep -q 'infrastructure' .github/workflows/retest.yaml"
 expect_fail "report-test: a result that is neither passed nor failed is refused" "passed or failed" \
   env GH_LOG="$RT/gh.log" PATH="$RT/bin:$PATH" scripts/report-test.sh example v1.2.3-4 maybe "$RT/test.log"
 
@@ -5218,6 +5769,39 @@ smoke_stopped() {
   grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
 }
 expect_pass "smoke: stopped by a time limit, it prints the namespace's pods, events and logs" smoke_stopped "$d"
+# Stopped during the functional test's second run, or the do-nothing control,
+# whose output goes to a file: the stop says how far that run got, then the
+# dump. Before, the dump went into that run's file, which the cleanup then
+# deleted, and a stopped run said nothing at all (cloudnative-pg on
+# OpenShift, run 50738201685, issue #590). The fixture's test passes its first
+# run, then (STOP_AT: its second run, or the stand-in's) says which case it
+# reached, marks it and hangs.
+# shellcheck disable=SC2016 # for the generated test script
+STOP_TEST='n=$(cat "'"$FT"'/stop-runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"'"$FT"'/stop-runs"
+[ "$n" -lt "$STOP_AT" ] || { echo "ok   - reached case one of run $n"; : >"'"$FT"'/stop-reached"; sleep 300; }
+[ "$TEST_IMAGE" = registry.example/img@sha256:abc ]'
+smoke_stopped_in_run() { # <image dir> <run to stop in: 2 the second run, 3 the stand-in's>
+  local mark="$FT/stop-reached" log="$FT/stopped-run.log" pid i=0
+  rm -f "$mark" "$FT/stop-runs"
+  set -m
+  STOP_AT=$2 PATH="$FT/bin:$PATH" scripts/smoke-test.sh registry.example/img@sha256:abc "$1" >"$log" 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$mark" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$mark" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "never reached run $2: $(cat "$log")"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -q "reached case one of run $2" "$log" || { echo "not how far the stopped run got: $(cat "$log")"; return 1; }
+  grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
+}
+d=$(ft_image stop-in-run "$STOP_TEST")
+expect_pass "smoke: stopped during the functional test's second run, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 2
+expect_pass "smoke: stopped during the do-nothing control, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 3
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
 expect_fail "functional: a failing functional test fails the smoke test" "functional test failed" smoke "$d"
 expect_pass "functional: and the test's own explanation is shown" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the workload was not rolled'"
@@ -5319,6 +5903,48 @@ expect_fail "smoke deploy: a deploy.sh that is not executable fails, it is not s
 expect_fail "smoke deploy: cloudnative-pg's deploy.sh without its source says so" "no release manifest" \
   env PATH="$FT/bin:$PATH" TEST_NAMESPACE=ns TEST_IMAGE=registry.example/img@sha256:abc TEST_SOURCE="$FT/no-source" \
   images/cloudnative-pg/smoke/deploy.sh
+# grafana-operator's deploy.sh renders upstream's chart, which takes a tag.
+# The published image is tested on OpenShift by digest alone (name@sha256:...),
+# and the deployment must run exactly that reference: deploy.sh checks it,
+# and the mutation check swaps that exact string for the stand-in. Rendered
+# as name:latest@sha256:..., it failed its own check (issue #500, re-test run
+# 50738201685). A stub helm renders a Deployment from the image values it is
+# given; a stub kubectl keeps what is applied.
+GO="$TMP/grafana-deploy"
+mkdir -p "$GO/bin" "$GO/src/deploy/helm/grafana-operator"
+: >"$GO/src/deploy/helm/grafana-operator/Chart.yaml"
+cat >"$GO/bin/helm" <<'STUB'
+#!/usr/bin/env bash
+reg="" repo="" tag=""
+while [ $# -gt 0 ]; do
+  case "$1" in --set-string)
+    case "$2" in image.registry=*) reg=${2#*=} ;; image.repository=*) repo=${2#*=} ;; image.tag=*) tag=${2#*=} ;; esac
+    shift ;;
+  esac
+  shift
+done
+printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"grafana-operator"},"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"grafana-operator","image":"%s/%s:%s"}]}}}}\n' "$reg" "$repo" "$tag"
+STUB
+cat >"$GO/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *'create --dry-run=client'*) cat ;;
+  *'apply --server-side'*) cat >"$STUB_APPLIED" ;;
+  *'get deployments -o name'*) echo deployment.apps/grafana-operator ;;
+  *'get deployment.apps/grafana-operator -o jsonpath'*) jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image' "$STUB_APPLIED" ;;
+esac
+exit 0
+STUB
+chmod +x "$GO/bin/helm" "$GO/bin/kubectl"
+go_deploy() { # <TEST_IMAGE>: deploy.sh passes and the deployment runs exactly it
+  env PATH="$GO/bin:$PATH" STUB_APPLIED="$GO/applied.json" TEST_NAMESPACE=ns TEST_IMAGE="$1" \
+    TEST_SOURCE="$GO/src" GRAFANA_IMAGE=registry.example/grafana@sha256:def images/grafana-operator/smoke/deploy.sh &&
+    jq -e --arg i "$1" '[.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image] == [$i]' "$GO/applied.json"
+}
+expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
+  go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
+expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
+  go_deploy ghcr.io/stakater/ubi/grafana-operator:v1@sha256:abc
 d=$(ft_deploy deploy-useless 'exit 0' 'exit 0')
 expect_fail "mutation: an image that deploys itself, with a test that passes whatever runs, fails" \
   "passes even when the image does nothing" smoke "$d"
@@ -5544,7 +6170,8 @@ expect_pass "scan-image: an image's VEX file is given to the compiled-in sources
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red
 # Hat lookups. Three images: one public with a deviation, one not declared
-# public, one public with a real component ID.
+# public (private: listed, with no address that pulls without credentials;
+# ADR-002 rev 24), one public with a real component ID.
 SD="$TMP/site-data"
 mkdir -p "$SD/images/pub/patches" "$SD/images/priv" "$SD/images/listed" "$SD/stacks/pair" "$SD/out"
 sd_image() { # <name> <extra yaml appended>
@@ -5564,7 +6191,7 @@ printf '[{"name":"external-db","address":"registry.example/db","status":"Not ass
 site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$1"; }
 sdq() { jq -e "$1" "$SD/out/catalog.json" >/dev/null; } # sdq <jq filter that must be true>
 expect_pass "site-data: writes catalog.json" site_data "$SD/out"
-expect_pass "site-data: lists every image declared public" sdq '[.images[].name] | sort == ["listed","pub"]'
+expect_pass "site-data: lists every image, public or private (ADR-002 rev 24)" sdq '[.images[].name] | sort == ["listed","priv","pub"]'
 # Several images at once (SA-10397): the result is the same, in the same order,
 # as one at a time, but for the times it was generated.
 site_workers() { # <workers> <out>
@@ -5573,7 +6200,17 @@ site_workers() { # <workers> <out>
 site_same() { site_workers 1 "$SD/out-w1" && site_workers 5 "$SD/out-w5" && [ -s "$SD/out-w1.all" ] && cmp "$SD/out-w1.all" "$SD/out-w5.all"; }
 expect_pass "site-data: several images at a time give what one at a time gives" site_same
 expect_fail "site-data: a number of workers that is not one fails" "SITE_WORKERS" env SITE_WORKERS=0 SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-w0"
-expect_pass "site-data: an image not declared public is absent" sdq '[.images[].name] | index("priv") == null'
+expect_pass "site-data: a private image is listed, with visibility private and no anonymous pull address" \
+  sdq '.images[] | select(.name=="priv") | .visibility == "private" and .repository == null'
+expect_pass "site-data: a public image carries visibility public" \
+  sdq '[.images[] | select(.name!="priv") | .visibility] == ["public","public"]'
+# No ghcr.io/stakater/ubi reference for a private image anywhere the page reads.
+sd_no_private_ref() {
+  [ -f "$SD/out/details/priv.json" ] &&
+    ! jq -c '.images[] | select(.name=="priv")' "$SD/out/catalog.json" | grep -q 'ghcr\.io/stakater/ubi' &&
+    ! grep -q 'ghcr\.io/stakater/ubi' "$SD/out/details/priv.json"
+}
+expect_pass "site-data: the page data carries no ghcr.io/stakater/ubi pull reference for a private image" sd_no_private_ref
 expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
 expect_pass "site-data: deviations are carried over; the products that use an image are not (owner, 2026-12-18)" \
@@ -5590,14 +6227,14 @@ expect_pass "site-data: a placeholder component ID means not submitted to Red Ha
 expect_pass "site-data: a real component ID with no answer from Red Hat is unknown, never certified" \
   sdq '.images[] | select(.name=="listed") | .redhat.status == "unknown"'
 expect_pass "site-data: offline, no release is listed and none is marked verified" \
-  sdq '[.images[] | .releases | length] == [0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
+  sdq '[.images[] | .releases | length] == [0,0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
 expect_pass "site-data: the stacks an image is in are named" sdq '.images[] | select(.name=="pub") | .stacks == ["pair"]'
 expect_pass "site-data: images used from elsewhere are carried over" sdq '.external[0].name == "external-db"'
 expect_pass "site-data: it says when and from what it was generated" sdq '(.generated | test("^20[0-9]{2}-")) and (.offline == true)'
 # Details per image (container configuration, SBOM, scan, signature). Offline
 # none of it can be read, and the site must say so, not show an empty result.
 expect_pass "site-data: every listed image has a details file" \
-  bash -c "[ -f '$SD/out/details/pub.json' ] && [ -f '$SD/out/details/listed.json' ] && [ ! -e '$SD/out/details/priv.json' ]"
+  bash -c "[ -f '$SD/out/details/pub.json' ] && [ -f '$SD/out/details/listed.json' ] && [ -f '$SD/out/details/priv.json' ]"
 sdd() { jq -e "$1" "$SD/out/details/pub.json" >/dev/null; }
 expect_pass "site-data: offline, the scan is unknown and carries no counts, not zero findings" \
   sdd '.scan.status == "unknown" and (.scan | has("total") | not) and (.scan.findings == null)'
@@ -5606,13 +6243,16 @@ expect_pass "site-data: offline, the SBOM is unknown, not an empty package list"
 expect_pass "site-data: offline, the signature is unknown, never verified" sdd '.signature == "unknown"'
 expect_pass "site-data: offline, the container configuration is absent" sdd '.container == null'
 expect_pass "site-data: the catalogue carries the scan summary of each image, unknown offline" \
-  sdq '[.images[].scan.status] == ["unknown","unknown"] and ([.images[].scan | has("total")] | any | not)'
+  sdq '[.images[].scan.status] == ["unknown","unknown","unknown"] and ([.images[].scan | has("total")] | any | not)'
 # Images used from elsewhere (Red Hat's) are scanned too, when online. Offline
 # their scan is unknown, never clean.
 expect_pass "site-data: offline, an image used from elsewhere has an unknown scan with no counts" \
   sdq '.external[0].scan.status == "unknown" and (.external[0].scan | has("total") | not)'
 expect_pass "site-data: an image used from elsewhere keeps its hand-written fields" \
   sdq '.external[0].address == "registry.example/db" and .external[0].note == "n"'
+mkdir -p "$SD/empty/images" "$SD/empty/out"
+expect_fail "site-data: no image at all fails; an empty site is never published" "no image" \
+  env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/empty/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/empty/out"
 mkdir -p "$SD/broken/images/bad" "$SD/broken/out" && printf 'kind: container\nname: [unclosed\n' >"$SD/broken/images/bad/image.yaml"
 expect_fail "site-data: a manifest that cannot be read fails, the image is not skipped" "bad" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/broken/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/broken/out"
@@ -5643,8 +6283,18 @@ printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: pod is Ready
 printf '{"timestamp":%s,"image":"pub","trigger":"retest","ref":"x@sha256:aa"}' $((now - 200 * 86400)) >"$HIST/old/started.json"
 printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 200 * 86400)) >"$HIST/old/finished.json"
 mkdir -p "$SD/out-h"
+# A run of the private image names it by its address; the site keeps only the digest.
+mkdir -p "$SD/history/runs/priv/a"
+printf '{"timestamp":%s,"image":"priv","trigger":"retest","ref":"ghcr.io/stakater/ubi/priv@sha256:aa","tag":"v1.2.3-1"}' $((now - 600)) >"$SD/history/runs/priv/a/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind","kubernetes-version":"v1.36.4"}}' $((now - 500)) >"$SD/history/runs/priv/a/finished.json"
+printf '[{"name":"smoke: serves","result":"passed"}]' >"$SD/history/runs/priv/a/cases.json"
 expect_pass "site-data: with a history, it writes catalog.json" \
   env SITE_HISTORY_DIR="$SD/history" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-h"
+sd_private_history() {
+  jq -e '.history[0].ref == "sha256:aa"' "$SD/out-h/details/priv.json" >/dev/null &&
+    ! grep -q 'ghcr\.io/stakater/ubi/priv' "$SD/out-h/details/priv.json" "$SD/out-h/catalog.json"
+}
+expect_pass "site-data: a private image's test history keeps the digest, not its address" sd_private_history
 sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
@@ -5683,7 +6333,7 @@ expect_pass "site-data: an image never passed on OpenShift has no OpenShift clai
 expect_pass "site-data: an image with no recorded run says none, not passed" \
   sdh '.images[] | select(.name=="listed") | .tests.status == "none" and (.tests | has("last") | not)'
 expect_pass "site-data: without a history (offline), the tests are unknown" \
-  sdq '[.images[].tests.status] == ["unknown","unknown"]'
+  sdq '[.images[].tests.status] == ["unknown","unknown","unknown"]'
 # Large values (a full scan, the whole test history, an external image's scan)
 # must reach jq through files: on the command line they hit ARG_MAX ("Argument
 # list too long"), which broke the site on 2026-12-05 once Vector's scan grew.
@@ -5895,6 +6545,27 @@ expect_pass "site: 'Scan it yourself' gives both of the gate's commands" \
   bash -c "grep -q 'trivy image --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH --exit-code 2 ' site/app.js && grep -q ' --only-fixed --fail-on high' site/app.js && grep -q '\"grype registry:\"' site/app.js"
 expect_pass "site: the pages say how the two scanners' results are put together" \
   bash -c "grep -q 'if either scanner says a fix exists' site/app.js && grep -q 'the higher of the two severities' site/app.js"
+# A private image (ADR-002 rev 24) is listed with its evidence but no address
+# that pulls without credentials: a reference built from the registry address
+# may only be on a line that asks isPrivate(), and anything not declared public
+# counts as private. Search covers the name, the summary and the tags.
+site_private_no_pull() {
+  local f=${1:-site/app.js}
+  grep -q 'const isPrivate = (image) => image.visibility !== "public"' "$f" || {
+    echo "no isPrivate() in $f"
+    return 1
+  }
+  grep -q 'Available to customers through Stakater' "$f" || {
+    echo "no private notice in $f"
+    return 1
+  }
+  ! grep -nE 'image\.repository \+ "@"' "$f" | grep -v 'isPrivate('
+}
+expect_pass "site: a private image shows the customer notice, never a pull reference" site_private_no_pull
+printf 'const isPrivate = (image) => image.visibility !== "public";\n"Available to customers through Stakater"\nconst ref = image.repository + "@" + rel.digest;\n' >"$SX/private-pull.js"
+expect_fail "site: a pull reference that does not ask isPrivate() is caught" "repository" site_private_no_pull "$SX/private-pull.js"
+expect_pass "site: search covers the name, the summary and the tags" \
+  bash -c "grep -qE 'i\.name\.toLowerCase\(\)\.includes\(q\).*i\.summary.*i\.tags' site/app.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
@@ -6058,6 +6729,15 @@ expect_pass "test-record: a FAIL line is a failed case and the run is FAILURE" \
 expect_pass "test-record: the failed case is named" trec fail 'map(select(.result == "failed")) | .[0].name == "smoke: functional: stores a row"' cases.json
 expect_pass "test-record: without a platform file the platform is unknown" trec fail '.metadata.platform == "unknown"' finished.json
 expect_pass "test-record: writes a record when the logs are missing" rec "$TR/none" 0
+# SA-10526: a run an outside outage kept from testing is Prow's ERROR, with
+# its cause, not FAILURE (the daily report counts it apart).
+mkdir -p "$TR/outage" && printf 'FAIL - the pod did not become Ready within 120s\n' >"$TR/outage/test.log"
+expect_pass "test-record: writes an outage's record" \
+  env RECORD_INFRA_CAUSE="registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500" \
+  RECORD_TRIGGER=retest RECORD_REF=ghcr.io/stakater/ubi/x@sha256:aa RECORD_EXIT=1 RECORD_RUN=outage RECORD_STARTED=1764770000 \
+  scripts/test-record.sh images/x "$TR/outage" "$TR/out"
+expect_pass "test-record: an outside outage is ERROR, not FAILURE, and names its cause (SA-10526)" \
+  trec outage '.passed == false and .result == "ERROR" and (.metadata."infra-cause" | test("HTTP status: 500"))' finished.json
 expect_pass "test-record: no log means FAILURE with no cases, even with exit 0" \
   bash -c "jq -e '.passed == false' '$TR/out/x/'*'-none/finished.json' >/dev/null && jq -e 'length == 0' '$TR/out/x/'*'-none/cases.json' >/dev/null"
 expect_pass "test-record: a non-zero exit is FAILURE even when every line passed" \
@@ -6222,6 +6902,17 @@ APN=$(list_plus newest-numeric '  - name: numeric
       "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.2.0-10"]')
 expect_pass "approved: newest compares release numbers as numbers (-10 after -9)" \
   bash -c "[ \"\$(APPROVED_LIST='$APN' scripts/approved.sh newest numeric)\" = 'ghcr.io/stakater/ubi/numeric@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' ]"
+APS=$(list_plus newest-snapshot '  - name: snap
+    purpose: snapshot names (ADR-002 rev 25)
+    source: factory
+    repository: ghcr.io/stakater/ubi/snap
+    dmap:
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["v1.4.0-3"]
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["v1.4.0_git20261215.ea27121-1"]
+      "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": ["v1.4.0_git20261215_2.0abc123-1"]
+      "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd": ["v1.4.0_git20261214.fffffff-4"]')
+expect_pass "approved: newest orders snapshot names by base, UTC date and same-day count" \
+  bash -c "[ \"\$(APPROVED_LIST='$APS' scripts/approved.sh newest snap)\" = 'ghcr.io/stakater/ubi/snap@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' ]"
 expect_fail "approved: newest of a name not on the list fails" "not on the approved list" \
   env APPROVED_LIST="$APL" scripts/approved.sh newest no-such-image
 report_counts() {
@@ -6447,6 +7138,26 @@ expect_pass "functional-lib: unserved names every resource when the group/versio
 expect_fail "functional-lib: unserved fails when discovery cannot be read, rather than calling everything unserved" "" \
   unserved_is down "" gateways
 
+# bounded stops a command that hangs, so one silent kubectl exec cannot eat a
+# test's whole wait (plugin-barman-cloud on OpenShift, run 50587894848: one
+# exec sat ten minutes and returned nothing). Inside $(...) as the tests use
+# it: nothing left behind may hold the output open.
+bounded_stops_a_hang() {
+  local start out rc=0
+  start=$(date +%s)
+  out=$(bash -c '. scripts/functional-lib.sh && bounded 1 sleep 30' 2>&1) || rc=$?
+  [ "$rc" -eq 143 ] || { echo "status $rc, want 143"; return 1; }
+  [ $(($(date +%s) - start)) -lt 10 ] || { echo "took $(($(date +%s) - start))s for a 1s bound"; return 1; }
+  grep -q 'bounded: stopped after 1s: sleep 30' <<<"$out" || { echo "no message: $out"; return 1; }
+}
+expect_pass "functional-lib: bounded stops a command still running after its time, says so, and exits 143" bounded_stops_a_hang
+bounded_passes_through() {
+  local out rc=0
+  out=$(bash -c '. scripts/functional-lib.sh && bounded 30 sh -c "echo out; exit 3"') || rc=$?
+  [ "$out/$rc" = "out/3" ] || { echo "got '$out', status $rc; want 'out', status 3"; return 1; }
+}
+expect_pass "functional-lib: bounded passes a quick command's output and status through" bounded_passes_through
+
 # ------------------------------------------------------------ verify hook
 hook() { printf '%s' "$1" | VERIFY_CMD="echo VERIFY-RAN" scripts/verify-hook.sh 2>&1; }
 # Capture first, then match the command's own output line. Piping straight into
@@ -6569,6 +7280,12 @@ d=$(rg_repo fix-label fix/x "Fix the add script" "scripts/add.sh:echo fixed")
 expect_pass "regression test: a fix with the label no-regression-test passes, and says so" rg "$d" LABELS="bug,no-regression-test"
 d=$(rg_repo fix-functional fix/x "Fix the image" "images/a/Containerfile:FROM x" "images/a/functional/test.sh:echo test")
 expect_pass "regression test: a fix with a functional test passes" rg "$d"
+# 2026-12-21, PR #594: a stack's test may be test.bats (stacks/cnpg-*), and
+# gate 2 read only test.sh, so a fix that changed it was called untested.
+d=$(rg_repo fix-stack-bats fix/x "Fix the stack's restore wait" "stacks/s/test.bats:@test x { true; }")
+expect_pass "regression test: a fix with a stack's test.bats passes" rg "$d"
+d=$(rg_repo fix-stack-sh fix/x "Fix the stack" "stacks/s/test.sh:echo test")
+expect_pass "regression test: a fix with a stack's test.sh passes" rg "$d"
 d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
   'tests/run.sh:#!/usr/bin/env bash
 grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
@@ -6669,6 +7386,19 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10509 (#565): a side that pulls a tool image prints the engine's
+# progress; that is not a finding, and the other side, cached, prints none.
+# shellcheck disable=SC2016 # a stub body
+PULLS='echo "Unable to find image '"'"'mikefarah/yq:4@sha256:abc'"'"' locally"; echo "014ed6f36aa5: Pulling fs layer"; echo "014ed6f36aa5: Pull complete"; echo "Digest: sha256:abc"; echo "Status: Downloaded newer image for mikefarah/yq@sha256:abc"; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo pull-noise "$PULLS" "$ALL")
+expect_pass "check sweep: a container engine's pull progress is not a finding (SA-10509)" sw "$d"
+# SA-10508 (#564): an image new in the pull request has nothing published:
+# the published-release checks skip it, and say so; they do not fail.
+d=$(sw_repo new-image "$ALL" "$ALL")
+mkdir -p "$d/images/c" && printf 'five\n' >"$d/images/c/findings" && git -C "$d" add -A &&
+  git -C "$d" -c user.name=t -c user.email=t@t commit -qm "add c"
+expect_pass "check sweep: an image new in the pull request is skipped by the published-release checks (SA-10508)" \
+  bash -c "cd '$d' && SWEEP_CHECKS='check-labels.sh' scripts/check-sweep.sh HEAD~2 images/c | grep -q 'images/c: skipped, new in this pull request'"
 d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
@@ -6792,6 +7522,18 @@ dr_hasnt() {
   t=$(dr "$set" "$@") && ! grep -qF -- "$want" <<<"$t"
 }
 expect_pass "daily-report: all green says so, with the date and how many images" dr_has green "Daily test report 2026-12-07: no failures, 3 images"
+# SA-10526: a run an outside outage kept from testing (finished.json result
+# ERROR) is "not tested", with its cause, never "failed".
+for i in alpha beta gamma; do dr_rec outage "$i" kind true "$OKC"; done
+dr_rec outage gamma openshift true "$OKC"
+dr_rec outage alpha openshift false '[{"name":"smoke: the pod did not become Ready within 120s","result":"failed"}]'
+o="$DR/outage/alpha/20261207T060000Z-99-1-openshift/finished.json"
+jq -c '. + {result: "ERROR", metadata: (.metadata + {"infra-cause": "registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500"})}' "$o" >"$o.new" && mv "$o.new" "$o"
+expect_pass "daily-report: an outside outage is 'not tested' in the head, not failed (SA-10526)" \
+  dr_has outage "0 failed, 1 not tested (outside outage), 3 images"
+expect_pass "daily-report: and its line names the image and the cause" \
+  dr_has outage "*alpha* on OpenShift: not tested, an outside outage: registry.access.redhat.com/ubi9/ubi-minimal: HTTP status: 500"
+expect_pass "daily-report: the platform line counts it apart" dr_has outage "1 not tested"
 expect_pass "daily-report: it names the kind version from the records" dr_has green "kind v0.31.0 (Kubernetes v1.36.4)"
 expect_pass "daily-report: it names the OpenShift version from the records" dr_has green "OpenShift 4.21.32 (Kubernetes v1.34.9)"
 expect_pass "daily-report: it counts per platform" dr_has green "kind: 3 passed"
@@ -6852,12 +7594,12 @@ expect_pass "daily-report: no webhook: says so, sends nothing, exits 0" dr_no_ho
 # site-data.sh daily.json: the daily page's data (story N.2), from fixture
 # records in a history checkout. Self-contained: its own images and history.
 DS="$TMP/site-daily"
-mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/hidden" "$DS/stacks" "$DS/out"
-for i in one two hidden; do
+mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/zed" "$DS/stacks" "$DS/out"
+for i in one two zed; do
   awk -v n="$i" '/^name:/ { print "name: " n; next } { print } /^test:$/ && n == "one" { print "  openshiftWaiver:"; print "    reason: needs cluster-admin" }' \
     "$FIX/image-good/image.yaml" >"$DS/images/$i/image.yaml"
   cp "$FIX/image-good/Containerfile" "$DS/images/$i/Containerfile"
-  [ "$i" = hidden ] || printf 'staging:\n  visibility: public\n' >>"$DS/images/$i/image.yaml"
+  [ "$i" = zed ] || printf 'staging:\n  visibility: public\n' >>"$DS/images/$i/image.yaml"
 done
 echo '[]' >"$DS/external.json"
 ds_now=$(date +%s)
@@ -6881,13 +7623,12 @@ ds_rec two a-1-openshift "$ds_today" retest true "$COUNTED"
 ds_rec two b-1 "$ds_yesterday" retest true "$COUNTED"
 ds_rec two c-1 0 publish true '[]'
 ds_rec two old-1 $((40 * 86400)) retest false '[]'
-ds_rec hidden a-1 "$ds_today" retest false '[]'
 ds_data() { SITE_HISTORY_DIR="$DS/history" SITE_OFFLINE=1 SITE_IMAGES_DIR="$DS/images" SITE_STACKS_DIR="$DS/stacks" SITE_EXTERNAL="$DS/external.json" scripts/site-data.sh "$DS/out"; }
 dsq() { jq -e "$1" "$DS/out/daily.json" >/dev/null; }
 expect_pass "site-data daily: writes daily.json" ds_data
 expect_pass "site-data daily: 30 days, newest first, from today (UTC)" \
   dsq '(.days | length) == 30 and .days[0].date == (now | todate[:10]) and .days[0].date > .days[1].date'
-expect_pass "site-data daily: only public images" dsq '.images == ["one","two"]'
+expect_pass "site-data daily: every image, private ones too (ADR-002 rev 24)" dsq '.images == ["one","two","zed"]'
 expect_pass "site-data daily: a failed re-test is failed, with its stage and issue" \
   dsq '.days[0].cells[1].kind | .result == "failed" and .stage == "functional" and (.issue | test("Published%20two%20fails%20its%20tests"))'
 expect_pass "site-data daily: a passed re-test is passed, with its run" \
@@ -6898,12 +7639,12 @@ expect_pass "site-data daily: no record on a day is not run, never passed" dsq '
 expect_pass "site-data daily: yesterday's run is on yesterday" dsq '.days[1].cells[1].kind.result == "passed"'
 expect_pass "site-data daily: a publish run is not a daily re-test" dsq '.days[0].cells[1].kind.result == "failed"'
 expect_pass "site-data daily: counts per day and platform" \
-  dsq '.days[0].counts == {kind: {passed: 1, failed: 1, notRun: 0}, openshift: {passed: 1, failed: 0, notRun: 1}}'
+  dsq '.days[0].counts == {kind: {passed: 1, failed: 1, notRun: 1}, openshift: {passed: 1, failed: 0, notRun: 2}}'
 expect_pass "site-data daily: the failures of the day" \
   dsq '.days[0].failures == [{image: "two", platform: "kind", stage: "functional", url: .days[0].cells[1].kind.url, issue: .days[0].cells[1].kind.issue}]'
 expect_pass "site-data daily: the versions of the day" dsq '.days[0].versions == ["OpenShift 4.21.32 (Kubernetes v1.34.9)","kind v0.31.0 (Kubernetes v1.36.4)"]'
-ds_private() { ! grep -Eq 'cluster-scoped objects|1240|RHCOS|node-os|hidden' "$DS/out/daily.json"; }
-expect_pass "site-data daily: no check text, cluster object counts, node details or private images" ds_private
+ds_private() { ! grep -Eq 'cluster-scoped objects|1240|RHCOS|node-os' "$DS/out/daily.json"; }
+expect_pass "site-data daily: no check text, cluster object counts or node details" ds_private
 ds_none() {
   SITE_OFFLINE=1 SITE_IMAGES_DIR="$DS/images" SITE_STACKS_DIR="$DS/stacks" SITE_EXTERNAL="$DS/external.json" scripts/site-data.sh "$DS/out-none" 2>/dev/null &&
     jq -e '.status == "unknown" and .days == []' "$DS/out-none/daily.json" >/dev/null

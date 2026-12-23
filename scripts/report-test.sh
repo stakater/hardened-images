@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keep one GitHub issue per image whose published release fails its own tests:
-#   scripts/report-test.sh <image-name> <tag> <passed|failed> <log-file>
+#   scripts/report-test.sh <image-name> <tag> <passed|failed|infrastructure> <log-file>
 #
 # The daily re-test (ADR-010 layer 7) runs the smoke test and the functional
 # test again on what is already published. A published image can stop
@@ -10,6 +10,8 @@
 # failed and no open issue  -> open one, with the end of the test's output.
 # failed and an open issue  -> update its text.
 # passed and an open issue  -> close it.
+# infrastructure            -> leave issues alone: an outside outage kept the
+#                              test from running (SA-10522); not the image.
 # Uses the gh CLI with the token in GH_TOKEN. Needs issues: write.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -31,8 +33,12 @@ LABEL=functional-test
 
 case "$RESULT" in
   passed | failed) ;;
+  infrastructure)
+    echo "report-test: $IMAGE $TAG was not tested: an outside outage (SA-10522). Its issues are left as they are."
+    exit 0
+    ;;
   *)
-    echo "report-test: the result must be passed or failed, got '$RESULT'" >&2
+    echo "report-test: the result must be passed or failed (or infrastructure), got '$RESULT'" >&2
     exit 1
     ;;
 esac

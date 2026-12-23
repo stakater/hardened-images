@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.dirs) }}
     permissions:
@@ -117,6 +118,7 @@ jobs:
           DIGEST: ${{ steps.test.outputs.digest }}
           TAG: ${{ steps.test.outputs.tag }}
           RESULT: ${{ steps.test.outputs.result }}
+          CAUSE: ${{ steps.test.outputs.cause }}
           STARTED: ${{ steps.start.outputs.at }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -124,7 +126,7 @@ jobs:
           exit_status=1
           [ "$RESULT" != passed ] || exit_status=0
           RECORD_TRIGGER=retest RECORD_REF="${REF%:*}@$DIGEST" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" \
-            RECORD_COMMIT="$GITHUB_SHA" RECORD_STARTED="$STARTED" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" \
+            RECORD_COMMIT="$GITHUB_SHA" RECORD_STARTED="$STARTED" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" RECORD_INFRA_CAUSE="$CAUSE" \
             scripts/test-record.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" "$RUNNER_TEMP/records"
 
       - name: Keep the record for the record job
@@ -142,11 +144,19 @@ jobs:
           RESULT: ${{ steps.test.outputs.result }}
         run: scripts/report-test.sh "$(basename "$IMAGE_DIR")" "$TAG" "$RESULT" "$RUNNER_TEMP/retest/test.log"
 
-      - name: Fail the job if the published image failed
+      - name: Fail the job if the published image failed, or could not be tested
         if: ${{ steps.test.outputs.published == 'true' && steps.test.outputs.result != 'passed' }}
         env:
           TAG: ${{ steps.test.outputs.tag }}
+          RESULT: ${{ steps.test.outputs.result }}
         run: |
+          # An outside outage on both tries is not the image (SA-10522): no
+          # issue, but the job still fails, because a test that could not run
+          # must not pass.
+          if [ "$RESULT" = infrastructure ]; then
+            echo "::error title=Not re-tested (outside outage)::$IMAGE_DIR $TAG could not be tested: an outside outage. No issue is opened (SA-10522)."
+            exit 1
+          fi
           echo "::error title=Published image fails its tests::$IMAGE_DIR $TAG. See its issue."
           exit 1
 
@@ -251,18 +261,23 @@ jobs:
       - name: Report (one issue per image that fails on OpenShift)
         run: |
           [ -d "$RUNNER_TEMP/openshift" ] || { echo "No results."; exit 0; }
-          failed=""
+          failed="" untested=""
           for env in "$RUNNER_TEMP"/openshift/*.env; do
             grep -qx 'published=true' "$env" || continue
             name=$(basename "$env" .env)
             result=$(sed -n 's/^result=//p' "$env")
             scripts/report-test.sh "$name" "$(sed -n 's/^tag=//p' "$env")" "$result" "$RUNNER_TEMP/openshift/$name/test.log" openshift
-            [ "$result" = passed ] || failed="$failed $name"
+            case "$result" in
+              passed) ;;
+              infrastructure) untested="$untested $name" ;; # an outside outage, not the image (SA-10522)
+              *) failed="$failed $name" ;;
+            esac
           done
+          [ -z "$untested" ] || echo "::error title=Not re-tested on OpenShift (outside outage)::$untested. No issue is opened (SA-10522)."
           if [ -n "$failed" ]; then
             echo "::error title=Published images fail on OpenShift::$failed. See their issues."
-            exit 1
           fi
+          [ -z "$failed$untested" ] || exit 1
 
   # Adds every test's record to the history branch. The one job that may
   # write: it runs no image and no test, and pushes only to test-history.

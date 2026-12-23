@@ -5,8 +5,9 @@
 # 1. Fetches upstream.commit, and only that commit.
 # 2. Fails unless the tag upstream.version points at that commit. A tag that
 #    was moved or re-pointed after we pinned it stops the build. An upstream
-#    with no release has a Go pseudo-version instead (ADR-002 rev 16): its
-#    time must be the commit's, and the commit on the default branch.
+#    with no release has a snapshot name instead (ADR-002 rev 25,
+#    v<base>_git<UTC date>.<hash>; or, until it moves, a Go pseudo-version, rev
+#    16): its parts must be the commit's, and the commit on the default branch.
 # 3. Fetches each of build.extraSources the same way, into its path inside the
 #    main source (ADR-003 decision 10). An entry with submoduleOf is a git
 #    submodule of an earlier one (or of ".", the main source): it must be
@@ -60,8 +61,16 @@ TAG=${TAG:-$VERSION}
 # Or the version of what upstream packages (rev 20), v<appVersion>-g<short
 # commit>, when upstream.versionFrom names the Chart.yaml that says it: the hash
 # must be the commit's and the appVersion, read below at that commit, must match.
+# Or (rev 25, story R.2, the form every untagged pin moves to) a snapshot name,
+# v<base>_git<YYYYMMDD>[_<n>].<first 7 of the commit>: below, the base must be
+# the newest release tag that is an ancestor of the commit (0.0.0 when none is),
+# the date the commit's committer date in UTC, and n, when given, the number of
+# that day's commits among its ancestors (scripts/snapshot-version.sh).
 VERSION_FROM=$(get .upstream.versionFrom)
 pseudo_time=""
+snap_date=""
+snap_base=""
+snap_seq=""
 build_count=""
 untagged=""
 app_version=""
@@ -74,6 +83,13 @@ if [ -n "$VERSION_FROM" ]; then
   untagged=1
   [ "${BASH_REMATCH[3]}" = "${COMMIT:0:${#BASH_REMATCH[3]}}" ] ||
     die "version $VERSION names commit ${BASH_REMATCH[3]}, not the pinned commit $COMMIT. Do not build."
+elif [[ "$VERSION" =~ ^v([0-9]+(\.[0-9]+)*)_git([0-9]{8})(_([0-9]+))?\.([0-9a-f]{7})$ ]]; then
+  snap_base=${BASH_REMATCH[1]}
+  snap_date=${BASH_REMATCH[3]}
+  snap_seq=${BASH_REMATCH[5]}
+  untagged=1
+  [ "${BASH_REMATCH[6]}" = "${COMMIT:0:7}" ] ||
+    die "snapshot $VERSION names commit ${BASH_REMATCH[6]}, not the pinned commit $COMMIT. Do not build."
 elif [[ "$VERSION" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   pseudo_time=${BASH_REMATCH[1]}
   untagged=1
@@ -128,6 +144,21 @@ if [ -n "$untagged" ]; then
   git -C "$OUT" fetch -q origin HEAD || die "could not fetch the default branch of $REPO"
   git -C "$OUT" merge-base --is-ancestor "$COMMIT" FETCH_HEAD ||
     die "commit $COMMIT is not on the default branch of $REPO. An untagged upstream is pinned at a commit of its default branch. Do not build."
+  if [ -n "$snap_date" ]; then
+    # The ancestors and the tags, to find the base. The tags are removed
+    # again, so that the prefetch sees the source as it did before.
+    [ ! -f "$OUT/.git/shallow" ] || git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"
+    git -C "$OUT" fetch -q origin '+refs/tags/*:refs/tags/*' || die "could not fetch the tags of $REPO"
+    parts=$("$(dirname "$0")/snapshot-version.sh" --parts "$OUT" "$COMMIT") || die "could not derive the snapshot name of $COMMIT"
+    git -C "$OUT" for-each-ref --format='delete %(refname)' refs/tags | git -C "$OUT" update-ref --stdin
+    read -r want_base want_date want_seq _ <<<"$parts"
+    [ "$snap_date" = "$want_date" ] ||
+      die "snapshot $VERSION: the date $snap_date is not the commit's committer date in UTC, $want_date. Do not build."
+    [ "$snap_base" = "$want_base" ] ||
+      die "snapshot $VERSION: the base $snap_base is not the newest release tag that is an ancestor of the commit, $want_base (0.0.0 when none is). Do not build."
+    [ -z "$snap_seq" ] || [ "$snap_seq" = "$want_seq" ] ||
+      die "snapshot $VERSION: _$snap_seq is not the number of commits of the commit's UTC day among its ancestors, _$want_seq. Do not build."
+  fi
   if [ -n "$build_count" ]; then
     # Upstream's formula: commits from the root (excluded) to the commit.
     [ ! -f "$OUT/.git/shallow" ] || git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"

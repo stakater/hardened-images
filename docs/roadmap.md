@@ -46,6 +46,53 @@ changed.*
   any other file tests everything, as before. `images.yaml` uses it on pull
   requests and tests everything otherwise. Each rule has a case in
   `tests/run.sh`.
+- **Narrower, 2026-12-21 (SA-10599):** the pull-request gates' own scripts list
+  nothing; the chart test's scripts list the images that declare `charts:`;
+  `charts/<name>/` lists the images that name it.
+
+**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: [dx4-pr-retests-published](planning/dx4-pr-retests-published.md))*
+*As the factory team, I want a pull request that changes only how images are
+tested to run that test against the images we already published, so that a
+change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
+- **Why:** `smoke-test.sh` runs for every image, so `pr-images.sh` rightly
+  lists every image for a change to it. But every listed image is rebuilt from
+  source first, and a test script cannot change what a build produces. #586's
+  change to it (a `testPod` label selector that only Valkey's chart uses)
+  rebuilt all 69 images and 7 stacks.
+- **Proposal:** split the scripts into those that make an image and those that
+  only test one (`smoke-test.sh`, `smoke-kind.sh`, `test-image.sh`,
+  `check-labels.sh`, `check-hygiene.sh`, `check-parity.sh`, `check-package.sh`,
+  `xpkg-smoke.sh`, the chart test's). A pull request whose shared changes are
+  all of the second kind runs them against each image's newest published
+  digest, as `retest-image.sh` already does every day. Images whose own files
+  changed are still built. `tests/run.sh` keeps the split true, as it does for
+  `STATIC_SCRIPTS`.
+- **Open questions:** an image with no published release yet (built, as
+  today); a stack (its images are published too); whether the evidence of such
+  a run is enough for gate 1's sweep.
+
+**Story DX.5 — the factory never takes more than its share of the organisation's runners** 👍 *(raised and approved by the owner 2026-12-22: "hardened-images can't take up all runners; we should limit and then we should be smartly using the runners"; Jira: see the pull request)*
+*As every Stakater team, I want this repository's CI to leave runners for
+everyone else, so that one day's re-scan does not stop the organisation's CI.*
+- **Why:** on 2026-12-22 the daily re-scan prepared a base bump for all 68
+  images and started `images` on each fix branch by hand. A manual start
+  compared against all zeros, so each built every image: 68 runs made 7,714
+  jobs and held all 20 of the organisation's runners for hours; other
+  repositories' CI waited. The owner cancelled them (108 runs) and the
+  `rescan` workflow is disabled until the rest of this story lands.
+- **Done (step 1):** `scripts/ci-base.sh`: a run started by hand or by the
+  re-scan on a branch compares against where it leaves `main` (everything only
+  on `main`, or with the input `all`). Every matrix runs at most 6 jobs at once
+  (`max-parallel`, stacks 3), and `tests/run.sh` fails on a matrix without a cap.
+- **Done (step 2):** the re-scan pushes a fix branch, and starts its checks,
+  only when its fix changed (`fix-unchanged.sh`, by patch-id). Every base-only
+  fix (`fix-kind.sh`) goes on one rolling branch and pull request,
+  `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
+  per-image pull requests it replaces and starts `verify` and `images` once.
+  Then `rescan` is enabled again (by a person, after the merge).
+- **Later:** a hard cap for the whole repository: its own runner group with a
+  maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
+  a concurrency limit). A person sets it up.
 
 ## Phase 1 — walking skeleton: OpenCost
 
@@ -421,8 +468,10 @@ built, so that a person only has to review it.*
 Stakater's products use, with a detailed page for each, so that I can find the
 release to use, see what it was put through, and check it myself.*
 - **Done:** a static site on GitHub Pages, generated from this repository, the
-  registry, GitHub's attestations and Red Hat's catalogue; it lists exactly the
-  images declared public, by GHCR digest; it says "certified" only where Red
+  registry, GitHub's attestations and Red Hat's catalogue; it lists every
+  image, public or private (ADR-002 rev 24, owner 2026-12-21, Jira SA-10504:
+  a private one with its evidence and no pull address; until then exactly the
+  images declared public), a public one by GHCR digest; it says "certified" only where Red
   Hat lists the image; it is rebuilt after every publish and every day.
 - **Extension (approved by the owner 2026-12-13, Jira SA-10290):** each
   release tag links to what changed in it against the previous release:
@@ -481,6 +530,27 @@ cluster is our build and not upstream's.*
 - **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
   certified operator (ADR-005 question 2).
 
+
+**Story X.2 — a package's smoke test installs its dependencies** 👍 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: [x2-xpkg-dependencies](planning/x2-xpkg-dependencies.md))*
+*As the factory team, I want the smoke test of a Crossplane package that
+depends on another package to install that dependency too, so that the AWS
+provider family's members can be tested and admitted.*
+- **Why:** every member of crossplane-contrib/provider-upjet-aws but the
+  family's own provider declares `dependsOn: provider-family-aws` (its five
+  ProviderConfig CRDs). Our build rewrites that to our own package (ADR-005
+  rule 3), but `scripts/xpkg-smoke.sh` pushes only the package under test to
+  the in-cluster registry, the factory's packages are private (ADR-002 rev
+  23), and the provider pod has no route to the internet. So each member's
+  smoke test stops at "Installed" (#606).
+- **Suggested shape (the planning doc decides):** as in a customer's air gap
+  (ADR-005 rule 4), push each dependency too, our published build pinned by
+  digest in `tools.env` (as `functional-helper-function.sh` does for
+  functions), and give Crossplane an ImageConfig whose rewriteImage maps
+  `ghcr.io/stakater/ubi/` to that registry. Alternative: a stack that builds
+  the family provider and the member from one checkout.
+- **Order:** provider-family-aws (merged, #610) first, then this story, then
+  the six members (SA-10347 s3, SA-10342 ec2, SA-10343 iam, SA-10344 kms,
+  SA-10345 organizations, SA-10346 route53).
 **Story T.1 — the factory proves each image works** 🔨 *(asked for by the owner 2026-11-29; planning: [t1-proven-images](planning/t1-proven-images.md); decision: ADR-010)*
 *As anyone deciding whether to use an image, I want the factory itself to show
 the image does its job, so that I do not have to take "it starts" on trust or
@@ -694,7 +764,7 @@ without a Red Hat login.*
 **Story DS.4 — Red Hat lists the images from our own registry** 📝 *(raised by the owner 2026-12-20: "change the way we publish on RH from redhat registry to self hosted registry"; after DS.3, from the distribution channel until DS.1; Jira SA-10505; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
 *As the owner, I want Red Hat to list the certified images from Stakater's registry instead of hosting copies, so that one copy, under our control, serves customers and Red Hat alike.*
 
-**Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
+**Story R.1 — release notes for every image release** 👍 *(approved by the owner 2026-12-21, with R.2: "add details in the release notes ... so, our release notes are spot on!"; raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
 made and what changed in it, so that I do not have to diff SBOMs and git logs.*
@@ -713,6 +783,19 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Done:** every publish writes the note, attaches it to the image as a
   signed attestation, opens a GitHub Release for the tag, and the catalogue
   site shows it per release.
+
+**Story R.2 — readable versions, and what breaks, for upstreams that ship from main** 🔨 *(in progress from 2026-12-21: step 1, the snapshot name `v<base>_git<YYYYMMDD>[_<n>].<hash>` and its checks (ADR-002 rev 25); the four images move in a follow-up; approved by the owner 2026-12-21: "we should do the way others have done it and not re-invent anything new; as this is common! but we need to get away from this 0.0.0 etc. which gives nothing! if they say release from main and keep going forward then we can follow that approach"; raised from ratelimit, SA-10463; Jira SA-10570; planning: [r2-readable-versions-and-changes](planning/r2-readable-versions-and-changes.md), with R.1)*
+*As a customer choosing between two builds of an upstream that does not tag releases, I want a version that says what it is built from and when, and a note that says whether anything I depend on breaks, so that I can upgrade without reading upstream's git log.*
+- **Why:** four images build an upstream that does not release: ratelimit (upstream's README: "For every main commit, an image is pushed to Dockerhub. There is currently no versioning (post v1.4.0) and tags are based on commit sha", read 2026-12-21), patch-operator, rbac-permissions-operator and nfs-server-provisioner. Their tags are Go pseudo-versions such as `v0.0.0-20261215000003-1a27121a9a93-1` (ADR-002 rev 16, 20), which say nothing a buyer can use. More will come.
+- **Not chosen: inventing semver.** A machine-picked major/minor/patch is a compatibility promise the factory cannot prove for a service (what breaks is its protocol, CRDs, flags, environment, config and metrics, not its Go API), and a made-up 1.5.0 collides with upstream's own if it ever tags one. Versions stay derived, never chosen (ADR-002 rev 16).
+- **Copy, don't invent: a snapshot version, as distributions name them.** The form is `<last upstream release>` + `git<commit date>` + `<short commit>`, so it reads as "after 1.4.0, from main on 2026-12-15" and sorts after that release and by date. OCI tags cannot hold `+` (the distribution spec's tag pattern `[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}`, read 2026-12-21), so the separator must change. ⚠️ Step 0 confirms the convention from the distributions' own packaging guidelines before choosing (Debian's `+git` / `~git` snapshot form and Fedora's snapshot versioning guidelines; the Debian Policy Manual does not cover snapshots, and the Debian wiki pages returned 404 on 2026-12-21), and checks that `latest-release.sh` and `next-release.sh` sort it. An upstream with no release at all keeps a dated form with no release number. ADR-002 revision for the naming rule.
+- **What breaks, decided by checks, narrated after:** on every bump of such an image (and later of every image), compare what customers depend on between the old and the new pinned source, with existing tools: CRDs (served versions removed, fields removed or retyped, validation tightened: kubernetes-sigs' CRD compatibility checker ⚠️ to confirm its name and maturity), gRPC/protobuf (`buf breaking`), REST (OpenAPI diff), Go library APIs (`gorelease`), plus the image's own interface: entrypoint, flags, environment variables, ports, metrics names. Each finding is breaking, feature or fix; a model may phrase the note, never decide it (deterministic first, LLM advisory second).
+- **What it produces, per release** (owner, 2026-12-21: "automated detection of 'breaking' and then add details in the release notes and if required we can add little ai action as well which looks through those breaking changes and provides human readable or machine readable breaking details"):
+  - a **machine-readable** list of changes (`changes.json`: each finding's kind, breaking / feature / fix, the check that found it, the file and the old and new value), signed and attached to the image with the other attestations, and read by the site;
+  - the **human release note** of story R.1, built from it;
+  - an **optional AI step**: given the deterministic findings and the diff they point at, a model writes a plain-language explanation and a migration hint per breaking change, in the note and as structured fields. It runs behind the same OpenAI-compatible provider interface as the advisory reviewer (`scripts/advisory-review.sh`), adds no finding the checks did not make, and never changes a finding's kind; its text is marked as model-written. Without a key it is skipped, and the note still has every finding.
+- **Where it shows:** the release notes of story R.1 and the catalogue site, per release; the bump pull request (SA-10472, which moves such pins forward) waits for a person when anything is breaking.
+- **Done:** step 0's convention chosen and recorded (ADR-002 revision); ratelimit and the other three rebuilt under it, old tags kept (rule 3); the compatibility checks run on a bump, red first on a CRD field removal and a proto field removal; their findings on the site.
 
 **Story Y.1 — Python images: the barman-cloud sidecar of plugin-barman-cloud** 📝 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own)*
 *As SCO, which backs its PostgreSQL databases up with the Barman Cloud plugin,
@@ -966,6 +1049,13 @@ clusters from images we patch, and never pulls Redis.*
   8. **An independent reviewer**, advisory: an automated review on every pull request by a separate agent that sees the diff and not the author's reasoning. It comments; it never gates.
 - **Reference:** the "linter-first" principle (planning meeting, 2026-12-08); OpenSSF Scorecard's branch-protection and code-review checks (the repository already runs Scorecard); ShellCheck's guidance on `set -e` pitfalls.
 - **Done:** gates 1–4, 6 and 7 block on pull requests, each shown failing on the incident that motivated it (the ko-path check, the tag-with-digest guard, a script with no trap, a stale checkout, an unrecorded sign-off); gate 8 comments on pull requests; `docs/method.md` and `CLAUDE.md` describe them.
+
+**Story Q.2 — a licence choice upstream offers** 🔨 *(approved by the owner 2026-12-21: "approve the Redis licence story"; Jira SA-10506 and SA-10507, found while working SA-10461 (Redis 8); planning: [q2-licence-choice](planning/q2-licence-choice.md))*
+*As the owner, I want the licence gate to accept an upstream that offers several licences when we take one we may use, so that Redis 8 (RSALv2, SSPLv1 or AGPLv3; we take AGPLv3) can be built, without letting any other 'never' licence through.*
+- **Why:** Q.1's source gate fails on any 'never' licence anywhere in the source. Redis 8.12.2's `LICENSE.txt` holds the SSPL text as one of three choices, so trivy finds `SSPL-1.0` there and every Redis 8 build stops at the fetch, whatever the owner signed off. Removing the text from the source is not an allowed deviation (ADR-002 rule 2), and the gate may not be weakened. Redis also compiles in Boost-licensed code (`deps/fpconv`, BSL-1.0), which `docs/licences.yaml` did not classify.
+- **Shape:** `upstream.licenseChoice` in `image.yaml`: `offers` (every licence upstream offers, each in `docs/licences.yaml`) and `statedIn` (the source file that offers the choice). Check-image rule 38: `upstream.license` is one of the offers, at least two offers, `statedIn` a relative path; rule 37 still applies to the licence taken (an ask-first one needs its sign-off). `check-source-licence.sh`: the licence taken must be found in `statedIn`; a 'never' finding is set aside, and named, only when it is one of the offers and found in `statedIn`; every other 'never' finding still fails. `BSL-1.0: allowed` and `LicenseRef-RSALv2: never` in `docs/licences.yaml`, with the reasons in `docs/licences.md`.
+- **Not doing:** adding Redis itself (SA-10461 does); a general "ignore this finding" list (a choice is set aside only in the file that states it).
+- **Done:** red-first cases in `tests/run.sh` (an offered 'never' licence in `statedIn` passes; in another file, or not offered, it fails; the licence taken not among the offers fails; the licence taken still needs its sign-off; BSL-1.0 passes); the gate passes on Redis 8.12.2's real source with the declaration and fails without it; `docs/licences.md`, `/add-image` and `CLAUDE.md` describe it.
 
 ## Backlog (one line each, all 📝 Draft)
 

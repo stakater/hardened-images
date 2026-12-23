@@ -63,7 +63,9 @@ projects=false
 kubectl api-resources --api-group=project.openshift.io -o name 2>/dev/null | grep -qx projects.project.openshift.io && projects=true
 
 swept=0 failed=0 deleted=""
-for obj in $(printf '%s\n%s\n' "$objects" "$(printf '%s\n' "$namespaces" | grep '^namespace/smoke-' || true)" | grep -v '^$' | sort -u); do
+# Nothing to sweep is an empty list, not a failure: grep finds no line and
+# exits 1, which the ERR trap would report (2026-12-20, every OpenShift run).
+for obj in $(printf '%s\n%s\n' "$objects" "$(printf '%s\n' "$namespaces" | grep '^namespace/smoke-' || true)" | { grep -v '^$' || true; } | sort -u); do
   if grep -qxF -- "$obj" <<<"$mine"; then
     echo "kept  - $obj (the runner's own RBAC)"
     continue
