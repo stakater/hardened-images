@@ -68,7 +68,7 @@ sums() {
 # snapshot_ids: the IDs of this run's repository's snapshots, oldest first.
 snapshot_ids() {
   local out
-  out=$(r snapshots --json) || return 1
+  out=$(r snapshots --json 2>/dev/null) || return 1
   jq -r 'sort_by(.time) | .[].id' <<<"$out"
 }
 
@@ -93,8 +93,12 @@ snapshot_ids() {
   assert_success
   run r backup "$SRC" --tag functional --json
   assert_success
-  id=$(printf '%s\n' "$output" | jq -r 'select(.message_type == "summary") | .snapshot_id')
-  [ -n "$id" ] && [ "$id" != null ]
+  # run gives stdout and stderr together: read only the JSON lines.
+  id=$(printf '%s\n' "$output" | jq -rR 'fromjson? | select(.message_type == "summary") | .snapshot_id')
+  [ -n "$id" ] && [ "$id" != null ] || {
+    printf '%s\n' "$output" | tail -n 5
+    false
+  }
   run snapshot_ids
   assert_success
   assert_output --partial "$id"
