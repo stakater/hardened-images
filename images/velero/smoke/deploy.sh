@@ -17,9 +17,12 @@
 #     builds ours) as the init container that copies the plugin to /plugins;
 #   - a service account with a Role on this namespace, and a cluster role
 #     that may only get, list and watch Namespaces (velero server checks its
-#     own; a backup lists them to find the ones it includes). Upstream's
-#     install binds cluster-admin: here Velero can back up and restore this
-#     namespace only;
+#     own; a backup lists them to find the ones it includes) and
+#     ClusterRoleBindings (every backup starts the ServiceAccount actions,
+#     which list them to add the bindings of a backed-up service account:
+#     pkg/backup/actions/service_account_action.go; without it the backup
+#     fails, run 51312340809). Upstream's install binds cluster-admin: here
+#     Velero can back up and restore this namespace only;
 #   - the backup location, "default", in SeaweedFS's bucket.
 # Every pod runs under restricted pod security, as the arbitrary UID in group
 # 0 (TEST_RUN_AS_USER; the cluster assigns one where it is empty), with no
@@ -136,7 +139,8 @@ make_bucket() {
 eventually "$TIMEOUT" make_bucket || die "could not make the bucket $BUCKET in SeaweedFS"
 echo "ok   - SeaweedFS ($STORE_IMAGE) serves S3 in the namespace, with the bucket $BUCKET"
 
-# 3. Velero's identity: a Role on this namespace, Namespaces read-only.
+# 3. Velero's identity: a Role on this namespace; Namespaces and
+# ClusterRoleBindings read-only.
 kubectl -n "$NS" apply -f - >/dev/null <<YAML || die "could not create Velero's service account and Role"
 apiVersion: v1
 kind: ServiceAccount
@@ -175,6 +179,7 @@ metadata:
   name: $CR_NAME
 rules:
   - { apiGroups: [""], resources: ["namespaces"], verbs: ["get", "list", "watch"] }
+  - { apiGroups: ["rbac.authorization.k8s.io"], resources: ["clusterrolebindings"], verbs: ["get", "list", "watch"] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
