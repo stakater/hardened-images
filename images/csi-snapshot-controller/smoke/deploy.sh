@@ -101,10 +101,17 @@ if [ -z "$missing" ]; then
 else
   [ "$(printf '%s\n' "$missing" | grep -c .)" = 3 ] ||
     die "the cluster serves only part of snapshot.storage.k8s.io/v1 (missing: $(printf '%s' "$missing" | paste -sd' ' -)): this test installs all of it or none"
-  # Server-side: the CRDs are too large for the last-applied annotation;
-  # without --force-conflicts, so a CRD someone else manages is not taken over.
-  kubectl apply --server-side -f "$SRC/client/config/crd/" >/dev/null 2>&1 ||
-    kubectl apply --server-side -f "$SRC/client/config/crd/" >/dev/null ||
+  # The CRD files only: the directory also holds a kustomization.yaml, which
+  # is not a Kubernetes object. Server-side: the CRDs are too large for the
+  # last-applied annotation; without --force-conflicts, so a CRD someone else
+  # manages is not taken over.
+  crd_files=()
+  for f in "$SRC"/client/config/crd/*snapshot.storage.k8s.io_*.yaml; do
+    [ -f "$f" ] && crd_files+=(-f "$f")
+  done
+  [ "${#crd_files[@]}" = 12 ] ||
+    die "expected the six snapshot and group snapshot CRD files in $SRC/client/config/crd, found $((${#crd_files[@]} / 2))"
+  kubectl apply --server-side "${crd_files[@]}" >/dev/null ||
     die "could not install the snapshot CRDs from $SRC/client/config/crd"
   kubectl wait --for=condition=Established --timeout=60s \
     crd/volumesnapshots.snapshot.storage.k8s.io crd/volumesnapshotcontents.snapshot.storage.k8s.io \
