@@ -1,0 +1,9 @@
+{
+  "timestamp": 1797967805,
+  "image": "function-kcl",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/function-kcl@sha256:991a66faa15e70dd1152aa5d524f52ee078fcebf9b8f0d8b4a9967acff567a8f",
+  "tag": "v0.13.3-9",
+  "commit": "b82aade76e764fb5f153dc8752e38271083efe51",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51130223614"
+}

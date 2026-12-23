@@ -1,0 +1,134 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 26)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (26)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: entrypoint differs from upstream's (upstream [], ours [\"/usr/pgsql-16/bin/postgres\"]), recorded: Ours is /usr/pgsql-16/bin/postgres, so the start-up test can run it; upstream's has none. CloudNativePG, the only user, starts its own instance manager in the p"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: cmd differs from upstream's (upstream [\"bash\"], ours []), recorded: Upstream's is bash, for a shell when run alone; see entrypoint."
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: user as upstream's (26)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: every binary and script upstream's image provides is at the same path in ours"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--version)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports the pinned version (16.16) for '--version'"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: given a configuration that cannot work, it exits non-zero and says why ('--config-file=/nonexistent/postgresql.conf')"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-postgresql-16-1797974116 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: PostgreSQL 16 started and answers (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the server is the major it was built as, and pg_config reports PostgreSQL's own directories under /usr/pgsql-16"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a copy of the installation elsewhere (CloudNativePG's upgrade copy) runs with its own libraries"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pgvector: the nearest neighbour of a query vector is the expected row, with and without an HNSW index"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pgaudit: a DDL statement is logged as AUDIT: SESSION; control: a plain SELECT is not"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pg_stat_statements records a query, and contrib (pgcrypto) answers"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: built with ICU, LZ4 and Zstandard"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
