@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798044170,
+  "image": "vector",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/vector@sha256:66f7b299767d09f439e9f9b704c7f5868cd86fe6b389c94f3c7821bc1085d493",
+  "tag": "v0.63.0-8",
+  "commit": "c3336f301f209391fa9ab86443d317eb1a867a06",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51259831477"
+}

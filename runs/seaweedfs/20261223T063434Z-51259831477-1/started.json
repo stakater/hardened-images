@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798007674,
+  "image": "seaweedfs",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/seaweedfs@sha256:bbdc929f82f173adf0ef0532618f32be176429da83401abf854460917cd7d91a",
+  "tag": "4.57-4",
+  "commit": "c3336f301f209391fa9ab86443d317eb1a867a06",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51259831477"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798005578,
+  "image": "function-environment-configs",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/function-environment-configs@sha256:0a2a060e42057fe3298379b989c5d8f3a1b1ebaa1f530f960d2719b22bb42dd3",
+  "tag": "v0.9.3-14",
+  "commit": "c3336f301f209391fa9ab86443d317eb1a867a06",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51259831477"
+}

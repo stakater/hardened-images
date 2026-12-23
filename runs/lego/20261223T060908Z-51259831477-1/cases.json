@@ -1,0 +1,58 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-lego-1798006215 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: lego registered an ACME account at a local Pebble (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: lego obtains a certificate, solving HTTP-01 with its own server"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: lego lists the certificate, for the name asked, issued by Pebble"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: lego revokes it, and the CA then refuses to revoke it again"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a name whose challenge nobody answers gets no certificate"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a name the CA's policy forbids is refused"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

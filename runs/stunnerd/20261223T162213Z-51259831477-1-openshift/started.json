@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798042933,
+  "image": "stunnerd",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/stunnerd@sha256:98bc2936426e1ca2ea074d436e38de131152878488086d62d5a91680c74b55d2",
+  "tag": "v2.0.2-10",
+  "commit": "c3336f301f209391fa9ab86443d317eb1a867a06",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51259831477"
+}

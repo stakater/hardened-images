@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798042075,
+  "image": "rbac-permissions-operator",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/rbac-permissions-operator@sha256:dbc3260b2bfed6da09cc70b4533ce0c786f17b5711d3dacec1753e69984973dc",
+  "tag": "v0.1.679-gcd638fa-5",
+  "commit": "c3336f301f209391fa9ab86443d317eb1a867a06",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51259831477"
+}

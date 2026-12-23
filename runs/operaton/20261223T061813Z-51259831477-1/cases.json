@@ -1,0 +1,74 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-operaton-1798006779 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod is Ready (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: GET /engine-rest/engine on port 8080 succeeds"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: still running, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a process key that was never deployed cannot be started (404)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a BPMN process is deployed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: an instance waits at its user task, and does not finish before the task is done"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: completing the task with approved=false ends the instance in 'rejected'"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: an instance approved at its task ends in 'approved'"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a DMN decision table is deployed and evaluated, one rule per input"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: asked to stop, it stopped within 15s (0s)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798005483,
+  "image": "flux-notification-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/flux-notification-controller@sha256:84f968093a27cb77b4d0e5083e35aa941aa496d44816493f2c07b00459bec22e",
+  "tag": "v1.10.2-4",
+  "commit": "c3336f301f209391fa9ab86443d317eb1a867a06",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51259831477"
+}
