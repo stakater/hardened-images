@@ -83,9 +83,12 @@ elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")
   ! printf '%s' "$JSON" | jq -e '(.build.downloads // []) | length > 0' >/dev/null; then
   err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4), unless each download is a recorded exception in build.downloads (rule 33)"
 elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
-  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null; then
-  # Story L.2: '[]' is for an image whose every input is a pinned source.
-  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources: with neither, the build has no dependencies at all"
+  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null &&
+  [ ! -f "$DIR/rpms.lock.yaml" ]; then
+  # Story L.2: '[]' is for an image whose every input is a pinned source:
+  # extra sources, or UBI packages from its lock, which prefetch.sh hands
+  # Hermeto's rpm fetcher (ADR-003 decision 15; Redis's deps/, SA-10700).
+  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources or an rpms.lock.yaml: with neither, the build has no dependencies at all"
 fi
 
 # rule 7 is retired: it checked the field that named per-image secrets. No
