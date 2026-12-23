@@ -531,7 +531,7 @@ cluster is our build and not upstream's.*
   certified operator (ADR-005 question 2).
 
 
-**Story X.2 — a package's smoke test installs its dependencies** 👍 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: to write, from docs/planning/TEMPLATE.md)*
+**Story X.2 — a package's smoke test installs its dependencies** 👍 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: [x2-xpkg-dependencies](planning/x2-xpkg-dependencies.md))*
 *As the factory team, I want the smoke test of a Crossplane package that
 depends on another package to install that dependency too, so that the AWS
 provider family's members can be tested and admitted.*
