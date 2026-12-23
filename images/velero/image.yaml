@@ -1,0 +1,135 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23 (SA-10608):
+#   (a) Red Hat ships Velero only as the operand of OADP (OpenShift API for
+#       Data Protection): registry.access.redhat.com/oadp/oadp-velero-rhel9
+#       and -rhel8, and the migration toolkit's rhmtc/ and rhcam-*/ copies.
+#       The catalogue marks every one requires_terms, so pulling needs a Red
+#       Hat login, and an image licensed as part of OpenShift does not count
+#       (as for images/external-dns). There is no
+#       registry.access.redhat.com/hi/velero;
+#   (b) Apache-2.0: LICENSE at v1.19.0, the only licence or notice file in
+#       the tree, one Go module (the root);
+#   (c) maintained: v1.19.0 released 2026-11-23, v1.18.5 on 2026-11-30;
+#   (d) consumer: SCO (Stakater Cloud Orchestrator) backups with Velero; see
+#       SA-10571 (the ticket, SA-10608, 2026-12-21).
+# Upstream commits go.sum (ADR-003) and no vendor/ directory. The project
+# moved from github.com/vmware-tanzu/velero to github.com/velero-io/velero
+# (GitHub redirects the old name); its Go module is github.com/velero-io/velero.
+#
+# One image, several jobs, chosen by the program and its arguments, as in
+# upstream's image: /velero server (the controller), /velero node-agent server
+# (the DaemonSet that backs up pod volumes), /velero repo-maintenance (the
+# Kopia repository's maintenance Jobs), /velero-restore-helper (the init
+# container a restore of pod volumes adds) and /velero-helper (in the data
+# mover's pods). Velero starts the maintenance Jobs and the restore helper
+# with its own image, so they follow this one. Object stores and snapshots
+# are plugins, each its own image (velero-plugin-for-aws and the others:
+# SA-10609, SA-10610, SA-10611).
+kind: container
+name: velero
+displayName: Stakater build of Velero
+summary: "Velero backup and restore for Kubernetes, rebuilt from source on Red Hat UBI"
+description: >-
+  Velero backs up and restores Kubernetes resources and persistent volumes, to and from object storage, and migrates them between clusters. One image runs its server, its node agent and the helpers of its data mover (Kopia, compiled in); object-store and snapshot providers come as plugins. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [velero, backup, restore, disaster-recovery, kubernetes]
+
+upstream:
+  repo: https://github.com/velero-io/velero
+  # renovate: datasource=github-tags depName=velero-io/velero
+  version: v1.19.0
+  commit: 037f46918b63b9d4141e4051a22380802c2d615a   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/velero/velero:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # top of the repository; go.mod replaces Kopia with upstream's fork,
+  # github.com/velero-io/kopia, a pinned pseudo-version in go.sum.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in modules v1.19.0 requires, found with
+      OSV before the first build (2026-12-23): go-openapi/swag/yamlutils
+      v0.26.0 (YAML alias expansion, fixed in v0.27.1), klauspost/compress
+      v1.19.2 (zstd panic, fixed in v1.20.2) and golang.org/x/net v0.62.0
+      (net/http, fixed in v0.64.0). Made with "go get" of those three only,
+      on 2026-12-23; go moved the swag siblings and golang.org/x modules they
+      require with them. Upstream's default branch already requires
+      yamlutils v0.29.2 and compress v1.20.1 (2026-12-23), not yet x/net
+      v0.64.0; drop each bump when a release carries it.
+    fixes:
+      - CVE-2026-85280
+      - CVE-2026-116591
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - github.com/go-openapi/swag/yamlutils v0.26.0 -> v0.27.1
+      - github.com/klauspost/compress v1.19.2 -> v1.20.2
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet
+
+# Differences from upstream's image (Paketo's ubuntu-noble-run-tiny), on
+# purpose:
+#   - UBI minimal, USER 1001 in place of cnb. The three programs are at the
+#     same paths (/velero, /velero-restore-helper, /velero-helper).
+#   - A default command, /velero: upstream's image has neither an entrypoint
+#     nor a command, and every manifest (velero install, upstream's chart)
+#     names /velero as the command.
+#
+# At run time, under a read-only root filesystem, velero server needs volumes
+# at /plugins (the init containers copy the plugins there), /scratch
+# (VELERO_SCRATCH_DIR) and /tmp (the credentials it writes from each backup
+# location's Secret), as velero install mounts them. It serves metrics on
+# 8085. ImageRegistry is upstream's default, "velero": only "velero install"
+# reads it, to name the image it deploys (docker.io/velero/velero), so give
+# that command --image with this image's digest.
+test:
+  # Start-up test: these arguments replace the default command.
+  command: ["/velero", "--help"]
+  # Prints "Client:\n\tVersion: v1.19.0\n\tGit commit: <commit>"; the build
+  # fails unless it names the pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["/velero", "version", "--client-only"]
+
+# Smoke test: Velero needs its CRDs, a backup location and an object-store
+# plugin, so smoke/deploy.sh installs them in the test namespace: the CRDs
+# from the pinned source (config/crd), our SeaweedFS (SEAWEEDFS_IMAGE) as the
+# S3 store, upstream's velero-plugin-for-aws (VELERO_PLUGIN_AWS_IMAGE, a
+# fixture until SA-10609 builds ours) as an init container, and velero server
+# from this image, under restricted pod security, with no route to the
+# internet and a Role on the test namespace (and only get/list/watch on
+# Namespaces outside it). functional/test.bats then backs up and restores.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/velero, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO backups with Velero; see SA-10571 (SA-10608)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: cmd
+    reason: >-
+      Upstream's image has no command and no entrypoint; ours has the
+      command /velero, because an image must say what to run
+      (check-hygiene). A pod spec that sets command (velero install and
+      upstream's chart set /velero) or args with the program first runs
+      the same on both.
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. Upstream's chart (vmware-tanzu/helm-charts, velero) also needs an object-store plugin of ours (SA-10609) before it can run with no image of upstream's."
+  until: 2027-01-18
