@@ -456,6 +456,7 @@ images:
       "sha256:15e236f446f85b5f13b363ce64d6561d5d95cb0206bc12df63fdd42801165251": ["v2.100.0-3"]
       "sha256:fd37e7ca2ceb613885cd5241390317a10ba21c32be924f0503a032462f0dc0f3": ["v2.100.0-4"]
       "sha256:d83f862ecea1ab60f6a6d082f3197e20134de83b202f268b2ffd0cbb092b19cc": ["v2.100.0-5"]
+      "sha256:4cb6f9bb376187432d8e10a17c33548fe627b4a50b737c0b5af78a166a07d71e": ["v2.100.0-6"]
   - name: external-secrets
     purpose: "External Secrets Operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -755,6 +756,7 @@ images:
     dmap:
       "sha256:ba6fa9c9cfb719c7744de5fd4dc9a346d5b81dfa2e4951db66e815f0b392861c": ["26.6.9-redhat2-1"]
       "sha256:6e27f5bbf81e7a369d776cbc04c63f779f38c93b227983562d312e93de00919d": ["26.6.9-redhat2-2"]
+      "sha256:7a95145ff0931d01b525e607fab1a6e6a9c3294d2fab1ca83f553ae45547242e": ["26.6.9-redhat2-3"]
   - name: grafana-operator
     purpose: "Grafana Operator, which runs Grafana and keeps its dashboards and data sources in Kubernetes resources, rebuilt from source on Red Hat UBI"
     source: factory
@@ -802,6 +804,7 @@ images:
     repository: ghcr.io/stakater/ubi/operaton
     dmap:
       "sha256:285e7193badd87bc44e9d28d5792ebae79b1f0389cd5fb57ec585ee5a0c96ca2": ["v2.2.3-1"]
+      "sha256:0b5115d2adbcf3582d4045dc692c184f9076beaabc5a272a6af193ebede3c760": ["v2.2.3-2"]
   - name: lego
     purpose: "lego, the ACME client, rebuilt from source on Red Hat UBI"
     source: factory
