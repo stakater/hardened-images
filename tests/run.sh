@@ -308,6 +308,70 @@ expect_fail "source licence: no source to scan fails" "no source" \
   scripts/check-source-licence.sh "$FIX/image-good" "$SL/no-source"
 expect_pass "source licence: the evidence lists each licence and its file" \
   grep -qx "$(printf 'MIT\tui/LICENSE')" "$SL/ev-ok/source-licences.txt"
+
+# Story Q.2 (SA-10506): upstream offers a choice of licences and we take one.
+# upstream.licenseChoice lists what upstream offers (offers) and the file that
+# says so (statedIn). check-image rule 38 checks its shape; rule 37 still
+# applies to the licence taken. The source gate sets aside a 'never' finding
+# only if it is one of the offers and found in statedIn; every other 'never'
+# finding still fails. Redis 8 is the case: LICENSE.txt offers RSALv2, SSPLv1
+# or AGPLv3, and trivy 0.76.2 reports AGPL-3.0 and SSPL-1.0 in it.
+CHOICE_POLICY="$TMP/choice.licences.yaml"
+printf '%s\n' 'licences:' '  Apache-2.0: allowed' '  BSD-3-Clause: allowed' '  AGPL-3.0-only: ask-first' \
+  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' 'signoffs:' '  image-good:' "$SIGNOFF" >"$CHOICE_POLICY"
+choice_dir() { # <case> <license> <licenseChoice lines, two-space indented under upstream>: an image directory
+  local dir
+  dir=$(mutate "$1" image.yaml "s/license: Apache-2.0/license: $2/")
+  ADD="$3" awk '{ print } /^  license: / && ENVIRON["ADD"] != "" { print ENVIRON["ADD"] }' "$dir/image.yaml" >"$dir/image.yaml.new"
+  mv "$dir/image.yaml.new" "$dir/image.yaml"
+  echo "$dir"
+}
+REDIS_CHOICE='  licenseChoice:
+    offers: [LicenseRef-RSALv2, SSPL-1.0, AGPL-3.0-only]
+    statedIn: LICENSE.txt'
+choice=$(choice_dir choice-ok AGPL-3.0-only "$REDIS_CHOICE")
+expect_pass "check-image: a licence choice that takes one of the offers passes rules 37 and 38" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$choice"
+dir=$(choice_dir choice-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "check-image: upstream.license not among the offers fails rule 38" "rule 38:.*AGPL-3.0-only.*offers" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-unknown-offer AGPL-3.0-only "${REDIS_CHOICE/SSPL-1.0/WTFPL}")
+expect_fail "check-image: an offer docs/licences.yaml does not list fails rule 38" "rule 38:.*WTFPL" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-one-offer AGPL-3.0-only '  licenseChoice:
+    offers: [AGPL-3.0-only]
+    statedIn: LICENSE.txt')
+expect_fail "check-image: a choice of one licence fails rule 38" "rule 38:.*at least two" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-no-file AGPL-3.0-only "$(grep -v statedIn <<<"$REDIS_CHOICE")")
+expect_fail "check-image: a choice that does not name the file stating it fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+dir=$(choice_dir choice-file-outside AGPL-3.0-only "${REDIS_CHOICE/statedIn: LICENSE.txt/statedIn: ../LICENSE.txt}")
+expect_fail "check-image: statedIn outside the source fails rule 38" "rule 38:.*statedIn" \
+  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+expect_fail "check-image: the licence taken from a choice still needs its sign-off (rule 37)" "rule 37:.*sign-off" \
+  env LICENCE_POLICY="$(lic_policy choice-unsigned "")" scripts/check-image.sh "$choice"
+dir=$(mutate licence-boost image.yaml 's/license: Apache-2.0/license: BSL-1.0/')
+expect_pass "check-image: BSL-1.0 (Boost) is allowed in docs/licences.yaml (SA-10507)" scripts/check-image.sh "$dir"
+expect_pass "licences.yaml: RSALv2, an offer of Redis 8, is classified 'never'" \
+  bash -c "grep -qxF '  LicenseRef-RSALv2: never' docs/licences.yaml"
+
+slc() { LICENCE_POLICY="$CHOICE_POLICY" sl "$@"; }
+expect_pass "source licence: a 'never' licence among the offers, in the file stating the choice, is set aside" \
+  slc "$(sl_report choice-redis AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BSL-1.0:deps/fpconv/LICENSE.txt BSD-3-Clause:deps/x/COPYING)" "$choice"
+expect_pass "source licence: what a choice set aside is named in the output" \
+  bash -c "LICENCE_POLICY='$CHOICE_POLICY' SOURCE_LICENCE_SCAN='$SL/choice-redis.json' scripts/check-source-licence.sh '$choice' '$SL/no-source' 2>&1 | grep -q 'set aside.*SSPL-1.0.*LICENSE.txt'"
+expect_fail "source licence: an offered 'never' licence in another file still fails" "never.*SSPL-1.0: vendor/LICENSE" \
+  slc "$(sl_report choice-elsewhere AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt SSPL-1.0:vendor/LICENSE)" "$choice"
+expect_fail "source licence: a 'never' licence not among the offers still fails, even in the file stating the choice" "never.*BUSL-1.1: LICENSE.txt" \
+  slc "$(sl_report choice-busl AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt BUSL-1.1:LICENSE.txt)" "$choice"
+expect_fail "source licence: the file stating the choice must carry the licence taken" "LICENSE.txt.*does not find AGPL-3.0-only" \
+  slc "$(sl_report choice-not-stated SSPL-1.0:LICENSE.txt AGPL-3.0:other/LICENSE)" "$choice"
+dir=$(choice_dir choice-gate-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
+expect_fail "source licence: upstream.license not among the offers fails" "not among.*offers" \
+  slc "$SL/choice-redis.json" "$dir"
+expect_fail "source licence: without a declared choice, SSPL-1.0 in LICENSE.txt still fails" "never.*SSPL-1.0: LICENSE.txt" \
+  sl "$(sl_report no-choice AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt)" "$(mutate no-choice-agpl image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')"
 expect_pass "build-image.sh checks the source's licences after the fetch, before the build" \
   bash -c "grep -n 'fetch-source.sh\|check-source-licence.sh\|prefetch.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'fetch-source.sh.*check-source-licence.sh.*prefetch.sh'"
 
@@ -3487,6 +3551,127 @@ expect_pass "freshness: a current checkout decides, and names the commit" bash -
 expect_pass "freshness: in CI it only names the commit" bash -c "out=\$(cd '$FR/stale' && env -u ALLOW_STALE CI=true scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q '(CI)'"
 expect_pass "freshness: the decision itself still goes to standard output, as JSON" bash -c "cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>/dev/null | jq -e 'type == \"array\"' >/dev/null"
 
+# -------------------------------------------------------------- ci-base.sh
+# The base images.yaml compares against (story DX.5): a branch started by hand
+# or by the re-scan compares against where it leaves main, never all zeros.
+CB="$TMP/ci-base"
+mkdir -p "$CB"
+(
+  cd "$CB" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  echo a >a && git add . && git commit -qm one && echo b >b && git add . && git commit -qm two && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+  git checkout -q -b auto/fix-x && echo c >c && git add . && git commit -qm fix
+  git -C ../up commit -q --allow-empty -m "main moves on"
+  git fetch -q origin
+) >/dev/null 2>&1
+CB_FORK=$(git -C "$CB/work" rev-parse 'HEAD^1')
+expect_pass "ci-base: a branch started by hand compares against where it leaves main, not all zeros" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: a pull request compares against its merge commit's first parent" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' pull_request auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: on main a manual start is everything" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch main false)\" = 0000000000000000000000000000000000000000 ]"
+expect_pass "ci-base: all=true is everything, on any branch" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x true)\" = 0000000000000000000000000000000000000000 ]"
+expect_fail "ci-base: without origin/main it fails, it does not guess" "origin/main" \
+  bash -c "cd '$CB/up' && '$ROOT/scripts/ci-base.sh' workflow_dispatch some-branch false"
+
+# Every matrix in a workflow runs at most 6 jobs at once: the organisation's
+# runners are shared, and on 2026-12-22 this repository took all of them for
+# hours (story DX.5).
+matrix_caps() { # <workflow>...: fails naming each matrix with no cap, or a cap over 6
+  awk '
+    FNR == 1 { strat = 0 }
+    /^[[:space:]]*strategy:[[:space:]]*$/ { strat = FNR; cap = ""; next }
+    strat && /^[[:space:]]*max-parallel:/ { cap = $2 }
+    strat && /^[[:space:]]*matrix:/ {
+      if (cap == "" || cap + 0 > 6) { printf "%s:%d: a matrix with max-parallel %s (at most 6)\n", FILENAME, FNR, (cap == "" ? "unset" : cap); bad = 1 }
+      strat = 0
+    }
+    END { exit bad }' "$@"
+}
+expect_pass "workflows: every matrix runs at most 6 jobs at once" matrix_caps .github/workflows/*.yaml
+printf 'jobs:\n  a:\n    strategy:\n      fail-fast: false\n      matrix:\n        x: [1]\n' >"$TMP/uncapped.yaml"
+expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" matrix_caps "$TMP/uncapped.yaml"
+printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
+expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
+
+# ------------------------------------------------------------- re-scan fixes
+# The re-scan pushes a fix branch only when its fix changed, and puts every
+# base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
+RF="$TMP/rescan-fix"
+mkdir -p "$RF"
+(
+  cd "$RF" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && printf -- '- url: https://x/old.rpm\n' >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  git add . && git commit -qm base && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+) >/dev/null 2>&1
+rf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$@"); }
+fk() { # <case>: edit the tree, then print fix-kind's word for images/a
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd &&
+    case "$1" in
+      none) : ;;
+      base) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak ;;
+      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf -- '- url: https://x/new.rpm\n' >images/a/rpms.lock.yaml ;;
+      other) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo "deviations: []" >>images/a/image.yaml ;;
+      patch) mkdir -p images/a/patches && echo p >images/a/patches/0001.patch ;;
+      empty-lock) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf 'lockfileVersion: 1\narches:\n- arch: x86_64\n' >images/a/rpms.lock.yaml ;;
+    esac && "$ROOT/scripts/fix-kind.sh" images/a)
+}
+fk_is() { [ "$(fk "$1")" = "$2" ]; }
+# empty-lock: the new base already has every package the image upgraded, so
+# the re-lock is empty; check-image rule 27 refuses that, and a person removes
+# the lock and the install (2026-12-22: keycloak, netbird-dashboard, operaton).
+for c in none:none base:base base-rpms:base other:other patch:other empty-lock:empty-lock; do
+  expect_pass "fix-kind: ${c%%:*} is ${c##*:}" fk_is "${c%%:*}" "${c##*:}"
+done
+# fix-unchanged: the fix branch holds a's base bump; main then moves on.
+(
+  cd "$RF/work" && git checkout -q -f main && git checkout -q -b auto/fix-a &&
+    sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam fix &&
+    git push -q origin auto/fix-a && git checkout -q main &&
+    git -C ../up commit -q --allow-empty -m "main moves on" && git pull -q
+) >/dev/null 2>&1
+fu() { # <change>: commit it on main's tip, then ask fix-unchanged
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd && git checkout -q -B try &&
+    sed -i.bak "s/00/$1/" images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam try &&
+    "$ROOT/scripts/fix-unchanged.sh" "$2" images/a)
+}
+expect_pass "fix-unchanged: the same fix on a newer main is unchanged: no push, no checks" fu 11 auto/fix-a
+expect_fail "fix-unchanged: a different fix is a change" "" fu 22 auto/fix-a
+expect_fail "fix-unchanged: a branch that does not exist yet is a change" "" fu 11 auto/fix-none
+# base-fix-pr: every image's base bump, one commit on auto/fix-base.
+RFP="$TMP/rescan-fix-patches"
+mkdir -p "$RFP"
+(
+  cd "$RF/work" && git checkout -q -f main &&
+    for i in a b; do
+      sed -i.bak 's/00/33/' images/$i/Containerfile && rm -f images/$i/Containerfile.bak
+      git diff -- images/$i >"$RFP/$i.patch" && echo "os: base bumped for $i" >"$RFP/$i.txt"
+      git checkout -q -- images/$i
+    done
+) >/dev/null 2>&1
+bf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$ROOT/scripts/base-fix-pr.sh" "$@"); }
+bf_says() { # <patch dir> <line>...: base-fix-pr prints every line
+  local out l
+  out=$(bf "$1" 2>&1) || { echo "$out"; return 1; }
+  shift
+  for l in "$@"; do grep -qx -- "$l" <<<"$out" || { echo "no '$l' in: $out"; return 1; }; done
+}
+bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile ' ]; }
+expect_pass "base-fix-pr: every image's base bump in one commit, and it says changed" \
+  bf_says "$RFP" changed=true 'images=a b'
+expect_pass "base-fix-pr: ... both images' Containerfiles, in that one commit" bf_one_commit
+(cd "$RF/work" && git push -q -f origin auto/fix-base && git -C ../up commit -q --allow-empty -m "main again" && git checkout -q main && git pull -q) >/dev/null 2>&1
+expect_pass "base-fix-pr: the same bumps the next day are unchanged: no push" bf_says "$RFP" changed=false
+mkdir -p "$TMP/rescan-fix-empty"
+expect_pass "base-fix-pr: no base bump today is nothing to push" bf_says "$TMP/rescan-fix-empty" changed=false
+printf 'not a patch\n' >"$TMP/rescan-fix-bad.patch" && mkdir -p "$TMP/rescan-fix-bad" && mv "$TMP/rescan-fix-bad.patch" "$TMP/rescan-fix-bad/c.patch"
+expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" "c.patch" bf "$TMP/rescan-fix-bad"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -3533,6 +3718,18 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
+  # The pull-request gates' own scripts: only their workflows run them.
+  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "the gates' scripts" && git tag gates
+  # h deploys a chart the factory builds (charts/hc); i waives the chart test.
+  mkdir -p images/h images/i charts/hc/chart
+  printf 'charts:\n  - name: hc\n    local: charts/hc/chart\n' >images/h/image.yaml
+  printf 'chartsWaiver:\n  reason: none yet\n' >images/i/image.yaml
+  echo x >charts/hc/chart/values.yaml && echo x >scripts/chart-test.sh && echo x >scripts/chart-deploy.sh
+  git add . && git commit -qm "an image with a chart" && git tag charts-img
+  for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
+  git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
+  echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3571,6 +3768,12 @@ expect_pass "pr-images: a pin the test library names lists those images too" pr_
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
 expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
   pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the pull-request gates' own scripts list nothing" \
+  pr_images tool-src gates '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the chart test's scripts list only the images that declare charts" \
+  pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
+  pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -3580,7 +3783,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"
@@ -4671,6 +4874,41 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# Stopped from outside (run_with_limit: SIGTERM to the whole process group),
+# the smoke test cleans the cluster up with the pinned kubectl this wrapper
+# put in its temporary directory. The wrapper used to remove that directory
+# at once, so the cleanup found no kubectl, did nothing and said so into a
+# file it then deleted: cloudnative-pg's CRDs stayed on the shared cluster
+# (run 50738201685) and refused the next run (rule 2). No race against a
+# clock: the stub marks when it runs, and only then is the group stopped.
+cat >"$SO/smoke-test-hang" <<'STUB'
+#!/usr/bin/env bash
+trap 'sleep 1; echo "cleanup: $(kubectl 2>&1)" >>"$SO_LOG"' EXIT
+trap 'exit 143' TERM
+: >"$SO_LOG.started"
+sleep 60 &
+wait $!
+STUB
+chmod +x "$SO/smoke-test-hang"
+smoke_openshift_stopped() {
+  local log="$SO/stopped.log" pid i=0
+  : >"$log" && rm -f "$log.started"
+  set -m
+  env SO_LOG="$log" ENGINE="$SO/engine" SMOKE_TEST="$SO/smoke-test-hang" CHART_TEST="$SO/chart-test" \
+    PLATFORM_INFO="$SO/platform-info" scripts/smoke-openshift.sh registry.example/img@sha256:abc "$FIX/image-good" >/dev/null 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$log.started" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$log.started" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "the smoke test never started"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -qx 'cleanup: stub kubectl' "$log" || { echo "the cleanup had no kubectl: $(cat "$log")"; return 1; }
+  ! grep -q '^chart-test' "$log" || { echo "a stopped run went on to the chart test"; return 1; }
+}
+expect_pass "smoke-openshift: stopped from outside, the smoke test still cleans up with the pinned kubectl, and nothing runs after it" smoke_openshift_stopped
 expect_fail "smoke-openshift: a cluster that is not OpenShift is not level 2" "not OpenShift" \
   so_run "$SO/not-openshift.log" SMOKE_PLATFORM_OUT="$SO/p2.json" STUB_PLATFORM=kubernetes
 smoke_openshift_failed_still_records() {
@@ -5426,6 +5664,39 @@ smoke_stopped() {
   grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
 }
 expect_pass "smoke: stopped by a time limit, it prints the namespace's pods, events and logs" smoke_stopped "$d"
+# Stopped during the functional test's second run, or the do-nothing control,
+# whose output goes to a file: the stop says how far that run got, then the
+# dump. Before, the dump went into that run's file, which the cleanup then
+# deleted, and a stopped run said nothing at all (cloudnative-pg on
+# OpenShift, run 50738201685, issue #590). The fixture's test passes its first
+# run, then (STOP_AT: its second run, or the stand-in's) says which case it
+# reached, marks it and hangs.
+# shellcheck disable=SC2016 # for the generated test script
+STOP_TEST='n=$(cat "'"$FT"'/stop-runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"'"$FT"'/stop-runs"
+[ "$n" -lt "$STOP_AT" ] || { echo "ok   - reached case one of run $n"; : >"'"$FT"'/stop-reached"; sleep 300; }
+[ "$TEST_IMAGE" = registry.example/img@sha256:abc ]'
+smoke_stopped_in_run() { # <image dir> <run to stop in: 2 the second run, 3 the stand-in's>
+  local mark="$FT/stop-reached" log="$FT/stopped-run.log" pid i=0
+  rm -f "$mark" "$FT/stop-runs"
+  set -m
+  STOP_AT=$2 PATH="$FT/bin:$PATH" scripts/smoke-test.sh registry.example/img@sha256:abc "$1" >"$log" 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -e "$mark" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 1; i=$((i + 1)); done
+  [ -e "$mark" ] || { kill -KILL -- "-$pid" 2>/dev/null; echo "never reached run $2: $(cat "$log")"; return 1; }
+  kill -TERM -- "-$pid" 2>/dev/null
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  grep -q "reached case one of run $2" "$log" || { echo "not how far the stopped run got: $(cat "$log")"; return 1; }
+  grep -q -- '--- pods' "$log" || { echo "no dump: $(cat "$log")"; return 1; }
+}
+d=$(ft_image stop-in-run "$STOP_TEST")
+expect_pass "smoke: stopped during the functional test's second run, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 2
+expect_pass "smoke: stopped during the do-nothing control, it prints how far that run got, then the dump" \
+  smoke_stopped_in_run "$d" 3
 d=$(ft_image fails 'echo "the workload was not rolled" >&2; exit 1')
 expect_fail "functional: a failing functional test fails the smoke test" "functional test failed" smoke "$d"
 expect_pass "functional: and the test's own explanation is shown" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' 2>&1 | grep -q 'the workload was not rolled'"
@@ -6904,6 +7175,12 @@ d=$(rg_repo fix-label fix/x "Fix the add script" "scripts/add.sh:echo fixed")
 expect_pass "regression test: a fix with the label no-regression-test passes, and says so" rg "$d" LABELS="bug,no-regression-test"
 d=$(rg_repo fix-functional fix/x "Fix the image" "images/a/Containerfile:FROM x" "images/a/functional/test.sh:echo test")
 expect_pass "regression test: a fix with a functional test passes" rg "$d"
+# 2026-12-21, PR #594: a stack's test may be test.bats (stacks/cnpg-*), and
+# gate 2 read only test.sh, so a fix that changed it was called untested.
+d=$(rg_repo fix-stack-bats fix/x "Fix the stack's restore wait" "stacks/s/test.bats:@test x { true; }")
+expect_pass "regression test: a fix with a stack's test.bats passes" rg "$d"
+d=$(rg_repo fix-stack-sh fix/x "Fix the stack" "stacks/s/test.sh:echo test")
+expect_pass "regression test: a fix with a stack's test.sh passes" rg "$d"
 d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
   'tests/run.sh:#!/usr/bin/env bash
 grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')

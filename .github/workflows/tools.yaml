@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
         tool: [hermeto]
     env:
@@ -70,6 +71,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
         tool: [hermeto]
     # Two publishes of one tool must not race for the same tag.

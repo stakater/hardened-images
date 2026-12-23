@@ -664,6 +664,7 @@ images:
     repository: ghcr.io/stakater/ubi/ratelimit
     dmap:
       "sha256:bd18c9347b1a354ebc553d45e73a6f31afe98d7e7c0bb8047205ade12c869e5e": ["v0.0.0-20261215000003-1a27121a9a93-1"]
+      "sha256:dc5b2737a1c1b9d5006a132231dfd21b5e5dcaa58fb308dd8aa2206238d2b52d": ["v1.4.0_git20261215.1a27121-1"]
   - name: tempo
     purpose: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
     source: factory
@@ -706,6 +707,36 @@ images:
     repository: ghcr.io/stakater/ubi/mariadb-operator
     dmap:
       "sha256:e7540f8e08d6499b53287216d1c01625458dbc518b66596260bd1eedc3321aa3": ["26.10.2-1"]
+  - name: blackbox-exporter
+    purpose: "Prometheus blackbox exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/blackbox-exporter
+    dmap:
+      "sha256:fe4c87692215ccfc7c1cdb9bd486e04baf0062ea186193cbd64423ee9937f0a2": ["v0.30.0-1"]
+  - name: netbird-crossplane-provider
+    purpose: "NetBird's Crossplane provider rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/netbird-crossplane-provider
+    dmap:
+      "sha256:a36896449477258bd833c5a9ee859d9243406e7be4b6df380e76281a818efc7f": ["v0.4.5-1"]
+  - name: provider-http
+    purpose: "Crossplane provider-http rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-http
+    dmap:
+      "sha256:a5a54d0926e8179051e03a6244151f0f4affad53b6558a46146284010bf10aec": ["v1.0.16-1"]
+  - name: provider-grafana
+    purpose: "Crossplane provider-grafana rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-grafana
+    dmap:
+      "sha256:61fa5b3baa6e79b82f546abc23dd1ceebb738728b9e9aca82c95275321a22c18": ["v2.21.0-1"]
+  - name: provider-upjet-github
+    purpose: "Crossplane provider-upjet-github rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-upjet-github
+    dmap:
+      "sha256:b991a5ad3a6121fd4baf0e4a5b80ac955917018ff726999059715162b4329df3": ["v0.24.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
