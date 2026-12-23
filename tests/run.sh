@@ -3606,6 +3606,8 @@ mkdir -p "$RF"
   cd "$RF" || exit 1
   git init -q -b main up && cd up && git config user.email t@e && git config user.name t
   for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && printf -- '- url: https://x/old.rpm\n' >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  printf 'UBI_MINIMAL_IMAGE=registry/ubi-minimal:latest@sha256:00\nOTHER_IMAGE=x@sha256:ab\n' >tools.env
+  mkdir -p scripts/templates/go && printf 'ARG BASE_TAG=latest@sha256:00\n' >scripts/templates/go/Containerfile
   git add . && git commit -qm base && cd ..
   git clone -q up work && cd work && git config user.email t@e && git config user.name t
 ) >/dev/null 2>&1
@@ -3661,10 +3663,19 @@ bf_says() { # <patch dir> <line>...: base-fix-pr prints every line
   shift
   for l in "$@"; do grep -qx -- "$l" <<<"$out" || { echo "no '$l' in: $out"; return 1; }; done
 }
-bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile ' ]; }
+bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile scripts/templates/go/Containerfile tools.env ' ]; }
 expect_pass "base-fix-pr: every image's base bump in one commit, and it says changed" \
   bf_says "$RFP" changed=true 'images=a b'
-expect_pass "base-fix-pr: ... both images' Containerfiles, in that one commit" bf_one_commit
+expect_pass "base-fix-pr: ... both images' Containerfiles, tools.env and the templates, in that one commit" bf_one_commit
+# The same digest moves in tools.env (UBI_MINIMAL_IMAGE: the CVE gate's
+# self-test, the smoke test's stand-in) and the new-image templates, so no
+# follow-up pull request is needed after each base bump (#759, SA-10632).
+bf_pins() {
+  grep -qx 'UBI_MINIMAL_IMAGE=registry/ubi-minimal:latest@sha256:33' "$RF/work/tools.env" &&
+    grep -qx 'OTHER_IMAGE=x@sha256:ab' "$RF/work/tools.env" &&
+    grep -qx 'ARG BASE_TAG=latest@sha256:33' "$RF/work/scripts/templates/go/Containerfile"
+}
+expect_pass "base-fix-pr: ... the old digest moves in tools.env and the templates; other pins stay" bf_pins
 (cd "$RF/work" && git push -q -f origin auto/fix-base && git -C ../up commit -q --allow-empty -m "main again" && git checkout -q main && git pull -q) >/dev/null 2>&1
 expect_pass "base-fix-pr: the same bumps the next day are unchanged: no push" bf_says "$RFP" changed=false
 mkdir -p "$TMP/rescan-fix-empty"

@@ -1,0 +1,125 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005):
+# Crossplane reads /package.yaml from the image and runs the image as the pod.
+#
+# What upstream's image is, read at v0.24.0 on 2026-12-21:
+# cluster/images/provider-upjet-github/Dockerfile adds one binary, provider,
+# compiled from ./cmd/provider, to Alpine. No Terraform program and no
+# prebuilt binary is in it (terraformrc.hcl sits next to the Dockerfile but
+# is not copied in). The Terraform provider is compiled in as a Go module
+# (upjet's "no-fork" mode: internal/clients/github.go configures it
+# in-process). The Makefile downloads Terraform 1.5.7 (MPL-2.0) only for
+# `make generate`, whose output (apis/, internal/, package/crds) is
+# committed; the build does not run it.
+#
+# Licence, read on 2026-12-21. The provider itself is Apache-2.0 (LICENSE at
+# v0.24.0). It is generated from GitHub's Terraform provider
+# (integrations/terraform-provider-github v6.13.0, MIT, LICENSE at v6.13.0),
+# which is compiled in as a Go module, with HashiCorp's Terraform plugin
+# libraries (hashicorp/terraform-plugin-sdk v2.40.1 and others, MPL-2.0).
+# MPL-2.0 is file-level copyleft (docs/licences-tldr.md): we change none of
+# those files, and their source is public at the versions go.sum pins.
+# ⚠️ The same case as provider-vault; dependency licences are not checked by
+# the factory in general (docs/licences.md).
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-12-21:
+#   (a) no Red Hat image of it: the Red Hat Ecosystem Catalog API lists no
+#       repository matching provider-upjet-github or provider-github, and
+#       registry.access.redhat.com/hi/provider-upjet-github and
+#       hi/provider-github answer 404;
+#   (b) Apache-2.0 (above);
+#   (c) maintained: v0.24.0 released 2026-12-19; the repository is not
+#       archived;
+#   (d) SCO deploys it in production (owner, SA-10351, 2026-12-21, from the
+#       production inventory SA-10329).
+#   Lockfile: go.sum, committed upstream.
+kind: xpkg
+name: provider-upjet-github
+displayName: Stakater build of Crossplane provider-upjet-github
+summary: "Crossplane provider-upjet-github rebuilt from source on Red Hat UBI"
+description: >-
+  provider-upjet-github is a Crossplane provider that manages GitHub (repositories, teams, memberships, branch protection, Actions secrets and variables, webhooks and more) as Kubernetes resources. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, github, git, repositories, provider-upjet-github]
+
+upstream:
+  repo: https://github.com/crossplane-contrib/provider-upjet-github
+  # renovate: datasource=github-tags depName=crossplane-contrib/provider-upjet-github
+  version: v0.24.0
+  commit: e4682348a80161a64bc1ee9800a856a14fffe738   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.upbound.io/crossplane-contrib/provider-upjet-github:v{version}
+  license: Apache-2.0
+
+# What kind of Crossplane package this is (scripts/check-package.sh,
+# scripts/xpkg-smoke.sh).
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of Alpine, and USER 1001 in place of upstream's 65532.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both.
+# The same: the binary's path, the entrypoint, the CRDs and their API groups,
+# and crossplane.yaml, byte for byte. Unlike provider-grafana, nothing is
+# needed for safe start: this provider turns its CRD gate on by itself when
+# its service account may watch CRDs (cmd/provider/main.go, canWatchCRD), and
+# its package declares the SafeStart capability, for which Crossplane grants
+# that.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is compiled in (internal/version, set by the same -X flag as upstream's Makefile) but nothing reads it, and cmd/provider/main.go declares no version flag (kingpin with no .Version(); read 2026-12-21, not run).
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security.
+# functional/test.sh then runs a small stand-in for GitHub's REST API in the
+# namespace (GIT_SERVER_IMAGE in tools.env), points a ProviderConfig at it
+# through base_url (GitHub Enterprise Server mode), and has the provider
+# create a team and delete it; a team under a ProviderConfig with a wrong
+# token must never be made. Nothing reaches GitHub.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/provider-upjet-github, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, SA-10351, 2026-12-21)
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable vulnerabilities in golang.org/x/net v0.60.0 (one rated HIGH, GHSA-75pg-wvh3-34jr), linked into the binary (html, idna, http2) and not yet fixed in the pinned upstream release (OSV, queried 2026-12-21, before the first build). Made with "go get golang.org/x/net@v0.64.0" only, on 2026-12-21, which moved the other golang.org/x modules listed with it; drop when an upstream release carries the fix.
+    fixes:
+      - CVE-2026-78661
+      - CVE-2026-97045
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.64.0
+      - golang.org/x/crypto v0.57.0 -> v0.60.0
+      - golang.org/x/mod v0.41.0 -> v0.42.0
+      - golang.org/x/sync v0.23.0 -> v0.25.0
+      - golang.org/x/sys v0.48.0 -> v0.50.0
+      - golang.org/x/telemetry v0.0.0-20260924152758-ed294f943157 -> v0.0.0-20261009151841-97e8ea77aa2a
+      - golang.org/x/term v0.46.0 -> v0.48.0
+      - golang.org/x/text v0.42.0 -> v0.44.0
+      - golang.org/x/tools v0.51.0 -> v0.52.0
+    upstreamPR: none yet
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a Helm chart of its own; its charts, if any, are declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
