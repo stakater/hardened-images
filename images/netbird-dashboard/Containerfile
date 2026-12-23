@@ -145,8 +145,18 @@ LABEL name="stakater/netbird-dashboard" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
 
-# No package installs or updates here: the build has no network. OS fixes
-# arrive through base-digest bumps (ADR-003 §5, ADR-004).
+# OS fixes arrive through base-digest bumps (ADR-003 §5, ADR-004), but for one
+# package whose fix is in UBI's repository and not yet in the base: sqlite-libs
+# (CVE-2026-154739 and CVE-2026-154740, High), at the version rpms.lock.yaml pins, installed from
+# the prefetched repository only, with the network off and the signature
+# checked (ADR-003 decision 15). Remove with rpms.in.yaml when Red Hat
+# rebuilds ubi9/nginx-126 with the fix.
+USER 0
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    dnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d sqlite-libs && \
+    dnf clean all
 
 # Red Hat certification: /licenses (HasLicense). The dashboard's licence
 # (AGPL-3.0), the licence texts of the packages bundled into the site, and

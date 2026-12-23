@@ -1,0 +1,19 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# All are in ubi9/openjdk-21-runtime already, at versions with a High
+# vulnerability that UBI's repository has fixed and the newest base
+# (2026-12-16) has not: expat CVE-2026-137992, libzstd CVE-2026-124851,
+# openssl-libs CVE-2026-124709 and CVE-2026-107494, dbus-libs CVE-2026-143951,
+# glibc CVE-2026-136270, python3 CVE-2026-82049. Remove this file, the lock
+# and the install in the Containerfile when Red Hat rebuilds the base.
+# Since the base of 2026-12-22 only sqlite-libs (CVE-2026-154739 and
+# CVE-2026-154740, High) is still missing its fix there; the base has the rest.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages: []
+upgradePackages: [sqlite-libs]
+arches: [x86_64]

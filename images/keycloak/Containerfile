@@ -289,8 +289,20 @@ LABEL name="stakater/keycloak" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
 
-# No package installs or updates here: the build has no network. OS and JVM
-# fixes arrive through base-digest bumps (ADR-003 §5, ADR-004).
+# OS and JVM fixes arrive through base-digest bumps (ADR-003 §5, ADR-004), but
+# for the packages of rpms.in.yaml: UBI's repository has fixes for their High
+# vulnerabilities that the newest base does not have yet (since the base of
+# 2026-12-22: sqlite-libs, CVE-2026-154739 and CVE-2026-154740). Installed at the
+# versions rpms.lock.yaml pins, from the prefetched repository only, with the
+# network off and the signatures checked (ADR-003 decision 15). Remove with
+# rpms.in.yaml when Red Hat rebuilds ubi9/openjdk-21-runtime with them.
+USER 0
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      sqlite-libs && \
+    microdnf clean all
 
 # Red Hat certification: /licenses (HasLicense).
 COPY --from=build /src/LICENSE.txt /licenses/LICENSE.txt

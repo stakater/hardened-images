@@ -5,9 +5,9 @@
 # commit into ./src, with operaton-docker (upstream's image's start scripts),
 # wait-for-it, tini and CMake under src/_sources/, each at a pinned commit;
 # Hermeto prefetches the Maven artifacts (x-maven, from our recorded lockfile,
-# ADR-003 decision 18 c) and the two web UIs' npm packages into
-# ./hermeto-output; everything here runs with the network off. Base images
-# are parameterised and digest-pinned (ADR-004).
+# ADR-003 decision 18 c), the two web UIs' npm packages and the UBI packages
+# of rpms.lock.yaml into ./hermeto-output; everything here runs with the
+# network off. Base images are parameterised and digest-pinned (ADR-004).
 
 # Build-stage toolchains: not shipped, pinned by digest all the same (ADR-004).
 # Red Hat's OpenJDK 21 and Maven 3.9.9, as images/keycloak (upstream compiles
@@ -178,8 +178,21 @@ LABEL name="stakater/operaton" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
 
-# No package installs or updates here: the build has no network. OS and JVM
-# fixes arrive through base-digest bumps (ADR-003 §5, ADR-004).
+# OS and JVM fixes arrive through base-digest bumps (ADR-003 §5, ADR-004), but
+# for the packages of rpms.in.yaml: UBI's repository has fixes for their High
+# vulnerabilities that the newest base does not have yet (the same base and
+# lock as images/keycloak; since the base of 2026-12-22, only sqlite-libs:
+# CVE-2026-154739 and CVE-2026-154740). Installed at the versions rpms.lock.yaml pins,
+# from the prefetched repository only, with the network off and the
+# signatures checked (ADR-003 decision 15). Remove with rpms.in.yaml when Red
+# Hat rebuilds ubi9/openjdk-21-runtime with them.
+USER 0
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      sqlite-libs && \
+    microdnf clean all
 
 # Red Hat certification: /licenses (HasLicense). Operaton's licence and
 # notice, its licence book (the licences of the libraries in the
