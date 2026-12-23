@@ -876,6 +876,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-family-aws
     dmap:
       "sha256:0d2eb1aef714a71dbcaa5c5468b2d9ade4985094d5f0d09ff662121572029be0": ["v2.10.0-1"]
+  - name: csi-provisioner
+    purpose: "Kubernetes CSI external-provisioner sidecar rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/csi-provisioner
+    dmap:
+      "sha256:3459b2288d64ec73c97fdf8646207441b2613a5776a2cc511162c4b6773ba068": ["v6.4.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
