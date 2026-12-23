@@ -49,14 +49,14 @@ setup() {
 # in_pod <bash script>: run it in the restic pod. kubectl exec has no deadline
 # of its own (SA-10582): bounded gives it one.
 in_pod() {
-  bounded "$TIMEOUT" kubectl -n "$NS" exec restic -- /bin/bash -c "$1" </dev/null
+  bounded "$TIMEOUT" kubectl -n "$NS" exec restic -c restic -- /bin/bash -c "$1" </dev/null
 }
 # restic_with <password> <args>...: restic, through the image's entrypoint,
 # on this run's repository.
 restic_with() {
   local pass=$1
   shift
-  bounded "$TIMEOUT" kubectl -n "$NS" exec restic -- \
+  bounded "$TIMEOUT" kubectl -n "$NS" exec restic -c restic -- \
     env RESTIC_REPOSITORY="$REPO" RESTIC_PASSWORD="$pass" /entrypoint.sh "$@" </dev/null
 }
 r() { restic_with "$PASS" "$@"; }
@@ -153,7 +153,7 @@ snapshot_ids() {
   run restic_with "not-the-password-$RUN" snapshots
   assert_failure
   assert_output --partial "wrong password"
-  refute_output --partial functional
+  refute_output --partial "$SRC"
 }
 
 @test "control: restoring a snapshot ID that does not exist fails and writes nothing" {
