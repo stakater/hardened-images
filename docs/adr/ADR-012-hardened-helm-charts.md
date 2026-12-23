@@ -1,6 +1,6 @@
-# ADR-012: Hardened Helm charts: the hardening goes into the product's own wrapper charts
+# ADR-012: Hardened Helm charts: in the product's own wrapper, or published by the factory
 
-- **Status:** Proposed revision 4, 2026-12-20 (a third case: a chart the factory publishes, for a service no product wraps — the owner's decision of 2026-12-20, Jira SA-10535; revision 3 is in `archive/`). Proposed revision 3, 2026-12-16 (rule 19: PgBouncer is built here; the owner's decision of 2026-12-15, Jira SA-10382). Proposed revision 2, 2026-12-11 (accepted when its PR merges, per ADR-001). The owner accepted this re-scope on 2026-12-11: the factory publishes no charts; the hardening goes into the wrapper charts the product already has. Revision 1 (2026-12-11, `kind: chart`, factory-published wrapper charts) is in `archive/`. Nothing in either revision is built.
+- **Status:** Proposed revision 4, 2026-12-20 (a second case: a chart the factory publishes, for a service no product wraps — the owner's decision of 2026-12-20, Jira SA-10535; revision 3 is in `archive/`). Proposed revision 3, 2026-12-16 (rule 19: PgBouncer is built here; the owner's decision of 2026-12-15, Jira SA-10382). Proposed revision 2, 2026-12-11 (accepted when its PR merges, per ADR-001). The owner accepted this re-scope on 2026-12-11: the factory publishes no charts; the hardening goes into the wrapper charts the product already has. Revision 1 (2026-12-11, `kind: chart`, factory-published wrapper charts) is in `archive/`. Nothing in revisions 1 to 3 is built; revision 4's first chart is story C.2.
 - **Date:** 2026-12-11
 - **References:** `docs/references.md` §25. Revision 4 adds, all read on 2026-12-20: this ADR's own archived revision 1 (the design it revives) ✅; `images/valkey/image.yaml` and `Containerfile` ✅; `docs/planning/t3-images-in-their-charts.md` and `scripts/chart-test.sh` ✅; and upstream's `valkey-io/valkey-helm` chart 1.1.1 — fetched, checksum-verified against the repository index, and rendered with Helm 3.15.2 both with its defaults and with every component enabled ✅. Big Bang's passthrough chart, per-package ledger and image annotation (source read ✅ on its GitHub mirror); oc-mirror v2's Helm collector (source read ✅); Kyverno CLI and policy library (✅); `helm/chart-testing` (✅); Red Hat chart-verifier (source read ✅); HIP-0015 (✅, a draft); Helm 4's change to post-renderers (✅). The two upstream charts this starts with were read and rendered on 2026-12-11 (§25, "The first two charts").
 - **Story:** C.2 (`docs/roadmap.md`) for revision 4, approved by the owner on 2026-12-20; Jira epic SA-10535, with SA-10544 to SA-10553. Commercially this follows the sales side's ADR-S004 (a private repository: the chart is how a hardened image is sold for a service no product deploys), which is where the pricing and positioning stay. Story C.1 (`docs/roadmap.md`), approved by the owner on 2026-12-10: "start with cert-manager and CloudNativePG; first document thoroughly". Plan: `docs/planning/c1-hardened-charts.md`. Jira: epic SA-9801 (only approved images in SCO); SA-9804 (the approved-list check on pull requests in SCO's charts), SA-10146 (their CI refuses charts that download at run time, and runs install tests with no route to the internet), SA-10161 (the backlog of image references there), SA-10231 (Crossplane functions and providers by digest).
@@ -11,7 +11,7 @@ Revision 2 ended the factory's charts for the case it was looking at, and said s
 
 > "A factory-published chart is not ruled out for ever, only not decided now. It remains possible for an upstream chart that no product repository wraps, or if Stakater ever offers hardened charts outside a product. Either is a later, separate decision with its own ADR revision. Revision 1's design for it is kept in `archive/` for that day."
 
-Both limbs now apply at once. Valkey is deployed by no Stakater product's wrapper chart, and the owner decided on 2026-12-20 to offer hardened charts to a customer directly, starting with it. **Revision 4 is that separate decision.** It re-opens revision 1's `kind: chart` design for this third case only, and changes nothing about revisions 2 and 3: the product's 23 wrappers stay the product's, hardened one pull request at a time, under SA-9801.
+Both limbs now apply at once. Valkey is deployed by no Stakater product's wrapper chart, and the owner decided on 2026-12-20 to offer hardened charts to a customer directly, starting with it. **Revision 4 is that separate decision.** It re-opens revision 1's `kind: chart` design for this second case only, and changes nothing about revisions 2 and 3: the product's 23 wrappers stay the product's, hardened one pull request at a time, under SA-9801.
 
 So the ADR now covers three cases, and the first question about any chart is which one it is:
 
@@ -19,13 +19,13 @@ So the ADR now covers three cases, and the first question about any chart is whi
 |---|---|---|
 | An upstream chart a product wraps | The product, one pull request per chart (revisions 2 and 3) | The product |
 | An upstream chart **no product wraps**, offered to a customer | The factory, as `charts/<name>/` (revision 4) | The factory |
-| A service with **no upstream chart at all** | ⚠️ Undecided. Revision 1 assumed an upstream to wrap, and rules 5 and 12 depend on one. Redis 8 would be the first case; it is not in scope here | — |
+| A service with **no upstream chart at all** | ⚠️ Undecided. Revision 1 assumed an upstream to wrap, and rules 5 and 12 depend on one. Redis 8 would be its first instance; it is not in scope here | — |
 
 **One fact revision 1 did not have, and it makes this much cheaper than revision 1 priced it.** Story T.3 (approved 2026-12-19) already installs charts in this repository: `scripts/chart-test.sh` installs the chart an image declares in `image.yaml` (`charts:`, rule 36), pinned by version and archive digest, under restricted pod security **with no route to the internet**, checks every pod is on the image under test, runs the chart's own `helm test` and the image's functional test against that install, upgrades from the previous release, and proves the test is real by replacing the image with one that does nothing and requiring a failure. `images/openbao` already declares its chart this way, and T.3's rollout order names valkey next, with the first consumer contract test.
 
 Revision 1 budgeted for building install tests. They exist. What ADR-012 still records as "planned, not written" is only the image-list check and the policy gate, and revision 4 keeps both (rules 7, 8 and 10) and makes Valkey where they get written.
 
-There is also a convergence worth naming: **the chart the factory publishes under revision 4 is the chart that image then declares in `charts:`.** The factory tests exactly what it ships, which is the one consequence revision 2 had to accept and could not fix ("What the factory tested is no longer what the product installs, by construction"). For this third case that gap does not exist.
+There is also a convergence worth naming: **the chart the factory publishes under revision 4 is the chart that image then declares in `charts:`.** The factory tests exactly what it ships, which is the one consequence revision 2 had to accept and could not fix ("What the factory tested is no longer what the product installs, by construction"). For this second case that gap does not exist.
 
 ## What changed in revision 2, and why
 
@@ -83,17 +83,17 @@ The factory hardens images. A product does not deploy images; it deploys charts,
 
 ### A chart the factory publishes (revision 4)
 
-These apply **only** to the third case: an upstream chart no product wraps. Rules 5 to 16 apply to it unchanged; these add to them.
+These apply **only** to the second case: an upstream chart no product wraps. Rules 5 to 16 apply to it unchanged; these add to them.
 
 21. **`charts/<name>/` in this repository, `kind: chart`, as revision 1 designed it.** Its archived text is the specification: the wrapper chart under `charts/<name>/chart/` (a directory of its own, because `chart.yaml` and Helm's `Chart.yaml` collide on a case-insensitive file system), the `chart.yaml` ledger beside it recording upstream's pin, every override with its reason, the image list, patches and policy exceptions. Re-read it before implementing; do not re-derive it.
-22. **The chart is public and carries no entitlement.** It is a wrapper over a public upstream chart and holds nothing we need to withhold. What a customer buys is access to the images and the service around them, which is controlled where images are pulled and never inside an artifact (the sales side's ADR-S002). A chart that checks for a licence is not a thing we build.
+22. **The chart carries no entitlement.** It is a wrapper over a public upstream chart and holds nothing we need to withhold; whether it is published publicly is decided under rule 25 and open question 9, not here. What a customer buys is access to the images and the service around them, which is controlled where images are pulled and never inside an artifact (the sales side's ADR-S002). A chart that checks for a licence is not a thing we build.
 23. **The image declares the chart, and the chart declares the image.** The published wrapper becomes an entry in that image's `charts:` (rule 36, story T.3), so `scripts/chart-test.sh` installs it on kind and on OpenShift in every pipeline, and the image's functional test runs against it. An image whose own chart is not in its `charts:` list fails. This replaces revision 1's rule 16, which revision 2 withdrew because the factory could not install a product's private chart: its own chart it can.
 24. **A consumer contract test may be a chart's test too.** Where a customer's own use is the reason the chart exists, that use runs against the chart in every build of the image (`images/<name>/contracts/<consumer>/test.sh`, T.3 decision 3), not only against the bare image.
 25. **Publishing follows revision 1 rules 19 to 22**, with one change: ⚠️ revision 1 wrote `staging.visibility: public` into its design, and ADR-002 revision 23 (owner, 2026-12-20) has since made GHCR packages private, with customers served from the distribution channel. Where the chart is published, and whether a chart follows the images' channel or a path of its own, is open question 9 and must be settled before the first publish.
 26. **Three cases, and the ADR says which.** A new chart's first recorded decision is which of the three cases above it is. A chart in the second case that a product later wraps moves to the first; it is not wrapped twice.
 27. **Nothing here changes the product's wrappers.** Revision 4 adds a case; it does not reopen revisions 2 or 3. A reader who takes it as permission to move SCO's charts into the factory has misread it.
 
-### Decided for the first chart of the third case: Valkey (revision 4)
+### Decided for the first chart of the second case: Valkey (revision 4)
 
 The findings below come from fetching, verifying and rendering upstream's chart on 2026-12-20. Each is a Jira ticket under SA-10535.
 
@@ -107,7 +107,7 @@ The findings below come from fetching, verifying and rendering upstream's chart 
 
 ### Withdrawn or deferred from revision 1
 
-**Revision 4 re-opens the first five rows of this table for the third case only** (an upstream chart no product wraps). They stay withdrawn for a chart a product wraps, which is what the "Now" column describes. The rest of the table is unaffected.
+**Revision 4 re-opens the first five rows of this table for the second case only** (an upstream chart no product wraps). They stay withdrawn for a chart a product wraps, which is what the "Now" column describes. The rest of the table is unaffected.
 
 | Revision 1 | Now | Why |
 |---|---|---|
@@ -139,7 +139,7 @@ The findings below come from fetching, verifying and rendering upstream's chart 
 - \+ One wrapper per chart, one pin of each thing, in the repository that ships it. No second chart pipeline in the factory.
 - \+ The factory stays what its name says: images, the approved list, and the checks.
 - \+ An unapproved image fails the product's pull request (SA-9804), not a release gate.
-- \+ For the third case (revision 4) the factory installs exactly what it publishes, so the gap below does not arise there; story T.3's harness already does the installing.
+- \+ For the second case (revision 4) the factory installs exactly what it publishes, so the gap below does not arise there; story T.3's harness already does the installing.
 - − For a chart a product wraps: **what the factory tested is no longer what the product installs, by construction.** The factory's image tests install upstream's chart with flags; the product installs its wrapper. Revision 1 closed that gap with one shared chart. Now it is closed only if the product's CI runs the install tests of rule 11 on the wrapper (SA-10146). Until then, "the image passed its functional test" says nothing about the wrapper's values.
 - − The factory cannot see whether a wrapper follows these rules: the repository is private and its CI is its own. The evidence is the product's.
 - − Rule 16 needs a pull request in the product for every image republish. With about forty images this is the main running cost, as it was in revision 1; it has moved, not gone.
@@ -162,15 +162,14 @@ The findings below come from fetching, verifying and rendering upstream's chart 
 
 For the owner:
 
-9. **Where a factory-published chart goes, and under what visibility** (revision 4, rule 25). Revision 1 assumed public GHCR; ADR-002 revision 23 has since made packages private with customers served from the distribution channel. A chart carries no entitlement (rule 22), so it could stay public while the images it names do not — but that is a decision, not an inference.
-10. **Is the third case a product line or two charts?** Valkey, then Redis 8 if a product asks for it, and no more — or a catalogue. It decides whether rule 7 and 10's checks (SA-10550) are written as reusable tooling or as one chart's scripts.
-11. **Does the offering include Valkey's operator?** Upstream ships `valkey-operator` and a `valkey-resources` CR chart beside the server chart, and a customer wanting a database team to own instances is better served by an operator than by a chart.
-
 1. Answered 2026-12-15: PgBouncer is built here (rule 19).
 2. **Which PostgreSQL SCO ships** (rule 20), and which of the two `hi/postgresql` digests is the approved one.
 3. **What moves a wrapper's default when an image is republished** (rule 16): Renovate in the product's repository reading the approved list, or a person.
 4. **Where the reusable check lives and how the product's CI gets it**: the product's CI checks out this repository at a commit and calls its scripts (it already can for `approved.sh`), or the scripts are copied. The plan proposes the first.
 5. **The chart licences that need sign-off** (`docs/licences.md`, "Helm charts"): OpenBao's chart (MPL-2.0), Vault (the application is BUSL), Wazuh (GPL and AGPL), Schema Registry (Confluent Community License; its chart could not be read), and two charts that could not be identified.
+9. **Where a factory-published chart goes, and under what visibility** (revision 4, rule 25). Revision 1 assumed public GHCR; ADR-002 revision 23 has since made packages private with customers served from the distribution channel. A chart carries no entitlement (rule 22), so it could stay public while the images it names do not — but that is a decision, not an inference.
+10. **Is the second case a product line or two charts?** Valkey, then Redis 8 if a product asks for it, and no more — or a catalogue. It decides whether rule 7 and 10's checks (SA-10550) are written as reusable tooling or as one chart's scripts.
+11. **Does the offering include Valkey's operator?** Upstream ships `valkey-operator` and a `valkey-resources` CR chart beside the server chart, and a customer wanting a database team to own instances is better served by an operator than by a chart.
 
 For Red Hat, through our partner contact. ⚠️ The owner's brief of 2026-12-11 says these were sent; the date and the channel are not recorded in this repository. Record them, and the answer, here:
 
