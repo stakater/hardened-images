@@ -80,6 +80,16 @@ tools_env_shape() { # [file, default tools.env]
   ' "${1:-tools.env}"
 }
 expect_pass "tool pins: every tools.env entry is tag@digest with a renovate comment" tools_env_shape
+# Each name once: a second line for the same pin silently overrides the first
+# (two pull requests added NETBIRD_MANAGEMENT_IMAGE, 2026-12-23).
+tools_env_unique() { # [file]: fails naming each variable set twice
+  local d
+  d=$(grep -oE '^[A-Z0-9_]+=' "${1:-tools.env}" | sort | uniq -d)
+  [ -z "$d" ] || { echo "set twice in ${1:-tools.env}: $(echo $d)"; return 1; }
+}
+expect_pass "tool pins: tools.env sets each name once" tools_env_unique
+printf 'A_IMAGE=x@sha256:00\nB_IMAGE=y@sha256:11\nA_IMAGE=x@sha256:00\n' >"$TMP/tools-dup.env"
+expect_fail "tool pins: a name set twice fails, naming it" "A_IMAGE" tools_env_unique "$TMP/tools-dup.env"
 # The RPM lock generator (story U.1) is pinned here like every tool: the image
 # it runs in by digest, the tool by tag and commit.
 generator_pinned() {
