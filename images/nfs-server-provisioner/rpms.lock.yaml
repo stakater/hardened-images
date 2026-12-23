@@ -1,5 +1,5 @@
 # Written by scripts/rpm-lock.sh from rpms.in.yaml; do not edit (ADR-003 decision 15).
-# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:86638b0af48c43458a1f8ea850d0847137359b95d0db1615672affd49bf4e88b
+# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 # generator: rpm-lockfile-prototype v0.31.0
 ---
 lockfileVersion: 1
@@ -1043,27 +1043,34 @@ arches:
     name: python3-setuptools-wheel
     evr: 53.0.0-15.el9
     sourcerpm: python-setuptools-53.0.0-15.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-252-79.el9_9.1.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-252-79.el9_9.4.x86_64.rpm
     repoid: ubi-9-baseos-rpms
-    size: 4396903
-    checksum: sha256:38f36d12bf8ff4a0b75d503913742efc4630dff2ef96dc09e29dd89d4fd557b3
+    size: 4399890
+    checksum: sha256:3d8518a380b1819c138afa1e2df2b133ac03945871646fcbfdb2f2dbd6b9e306
     name: systemd
-    evr: 252-79.el9_9.1
-    sourcerpm: systemd-252-79.el9_9.1.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-pam-252-79.el9_9.1.x86_64.rpm
+    evr: 252-79.el9_9.4
+    sourcerpm: systemd-252-79.el9_9.4.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-libs-252-79.el9_9.4.x86_64.rpm
     repoid: ubi-9-baseos-rpms
-    size: 259347
-    checksum: sha256:3a7ae96e4a9445b824a104f0ba7c8f74e681774b110f698964c8351c24d27977
+    size: 664127
+    checksum: sha256:67fa6e044faa715b8f05215bd9a47b267d5df593102c1f666790db4bceb1417d
+    name: systemd-libs
+    evr: 252-79.el9_9.4
+    sourcerpm: systemd-252-79.el9_9.4.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-pam-252-79.el9_9.4.x86_64.rpm
+    repoid: ubi-9-baseos-rpms
+    size: 259881
+    checksum: sha256:a98b1b58f0e3050266223f89298ac80115775ac801890ef196fa63c7ca788ae4
     name: systemd-pam
-    evr: 252-79.el9_9.1
-    sourcerpm: systemd-252-79.el9_9.1.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-rpm-macros-252-79.el9_9.1.noarch.rpm
+    evr: 252-79.el9_9.4
+    sourcerpm: systemd-252-79.el9_9.4.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/systemd-rpm-macros-252-79.el9_9.4.noarch.rpm
     repoid: ubi-9-baseos-rpms
-    size: 41813
-    checksum: sha256:07f7baa81b0ba437650f222813b0e8f316914d1b06440fa83b819a8c7e4bef6d
+    size: 42620
+    checksum: sha256:482d0c0694644aff72d0066fd8b195128306189cc1873cedef855b74d2c21d44
     name: systemd-rpm-macros
-    evr: 252-79.el9_9.1
-    sourcerpm: systemd-252-79.el9_9.1.src.rpm
+    evr: 252-79.el9_9.4
+    sourcerpm: systemd-252-79.el9_9.4.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/t/tar-1.34-13.el9_8.x86_64.rpm
     repoid: ubi-9-baseos-rpms
     size: 914200
