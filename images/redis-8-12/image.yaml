@@ -1,0 +1,163 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10461: Redis 8.12, the server, rebuilt from source on UBI 9 minimal.
+# One image per release line (as postgresql-16/17/18): redis-8-12 follows
+# 8.12.x; other lines are their own images (SA-10541, SA-10542, SA-10543).
+#
+# Owner decisions, 2026-12-23 (SA-10461, recorded word for word):
+#   1. Why Redis and not Valkey: "some customers want Redis and that is it".
+#      Valkey stays; Redis is offered alongside it.
+#   2. Consumer (admission d): no Stakater product deploys it yet.
+#      admission.catalogue with reason "In the hardened-images catalogue as a
+#      product of its own (owner, 2026-12-23): customers ask for Redis
+#      itself"; owner Rasheed Amir; decided 2026-12-23.
+#   3. Licence: AGPL-3.0-only (the AGPLv3 option of Redis 8's choice) is
+#      signed off by the owner (Rasheed Amir) on 2026-12-23; record it in
+#      docs/licences.yaml signoffs with the version pinned, and declare
+#      upstream.licenseChoice as #602 allows.
+#   4. Admission (a): Red Hat ships no hi/redis (check again); if it does by
+#      now, admission.redHat with the same reason as loki/tempo.
+#   "All approved and get it built" (owner, 2026-12-23).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23:
+#   (a) Red Hat ships no Redis 8: the catalogue has no hi/redis (its API
+#       returns total 0 for repository==hi/redis). Its newest Redis is
+#       rhel9/redis-7 (Redis 7, a RHEL application stream); the rest are
+#       parts of other Red Hat products (OpenStack, Trusted Artifact Signer).
+#       So no admission.redHat (decision 4);
+#   (b) Redis 8 offers RSALv2, SSPLv1 or AGPLv3 (LICENSE.txt at 8.12.2, read
+#       2026-12-23); we take AGPL-3.0-only, ask-first, signed off by the owner
+#       (docs/licences.yaml, signoffs.redis). What it compiles in from deps/
+#       is permissive (BSD-2/3, MIT, BSL-1.0, the Lua and jemalloc licences);
+#   (c) maintained: 8.12.2 released 2026-12-08;
+#   (d) no Stakater product deploys it: admission.catalogue (decision 2).
+#
+# What it ships: the server only, as `make` builds it from the source tree:
+# redis-server (with vector sets, which 8.12 builds into the server, TLS and
+# replication compression), redis-cli, redis-benchmark, and the
+# redis-sentinel, redis-check-aof and redis-check-rdb links. Upstream's
+# docker.io/library/redis:8.12.2 also ships four modules in
+# /usr/local/lib/redis/modules (RedisBloom, RediSearch, RedisJSON,
+# RedisTimeSeries; seen with crane, 2026-12-23), each a repository of its own
+# that upstream's build clones at build time, built with a Rust toolchain
+# that rustup downloads and clang/lld 21 from Debian backports. None is
+# built here yet: each needs its own pinned sources and Cargo prefetch, as
+# the Valkey modules did (story L.2); SA-10698. Not shipped, and recorded
+# as a parity difference below.
+kind: container
+name: redis-8-12
+displayName: Stakater build of Redis 8.12
+summary: "Redis 8.12, the server, rebuilt from source on UBI under AGPLv3"
+description: >-
+  Redis 8.12, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal and taken under the AGPLv3 option of its licence: redis-server with vector sets, TLS and replication compression, redis-cli, redis-benchmark and redis-sentinel, in /usr/local/bin as in upstream's image. The modules upstream's image adds (RediSearch, RedisJSON, RedisTimeSeries, RedisBloom) are not included. Runs as UID 1001 in group 0, with its data in /data; protected mode stays on, as Redis itself defaults, so set a password or bind for clients from other pods.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [redis, database, cache, key-value, in-memory]
+
+upstream:
+  repo: https://github.com/redis/redis
+  # renovate: datasource=github-tags depName=redis/redis
+  version: 8.12.2
+  commit: 048c952b2e2625af56ed152431a18556804a322d   # lightweight tag
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/library/redis:{version}
+  # The licence we take (story Q.2, rule 38): Redis 8's LICENSE.txt offers
+  # "your choice of: (a) the Redis Source Available License v2 (RSALv2);or
+  # (b) the Server Side Public License v1 (SSPLv1); or (c) the GNU Affero
+  # General Public License v3 (AGPLv3)" (read at 8.12.2, 2026-12-23).
+  license: AGPL-3.0-only
+  licenseChoice:
+    offers: [LicenseRef-RSALv2, SSPL-1.0, AGPL-3.0-only]
+    statedIn: LICENSE.txt
+
+admission:
+  # ADR-002 revision 22, (d) by decision: the owner's words and date, from
+  # Jira SA-10461 (comment of 2026-12-23).
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-23): customers ask for Redis itself"
+    owner: Rasheed Amir
+    decided: 2026-12-23
+
+build:
+  # Nothing for a typed package-manager fetcher: Redis vendors its C
+  # dependencies in deps/ (jemalloc, Lua, hiredis, linenoise, hdr_histogram,
+  # fpconv, xxhash, tre, CRoaring), and the build stage's UBI packages come
+  # from rpms.lock.yaml. ⚠️ The CVE gate sees neither the server nor what
+  # deps/ vendors: no scanner reads a package list out of a C binary, and
+  # code vendored in upstream's tree has no sources-SBOM entry yet (SA-10699,
+  # SA-10170).
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/redis, Debian), on
+# purpose:
+#   - UBI 9 minimal; built with make from the source tree, as upstream's
+#     image builds it (BUILD_TLS=yes, BUILD_COMPRESSION=yes, jemalloc with
+#     upstream's own JEMALLOC_CONFIGURE_OPTS for 4 KiB pages and 2 MiB huge
+#     pages, as its Dockerfile gives for amd64), but without systemd
+#     support (USE_SYSTEMD=no; nothing in a container uses it) and without
+#     LTO (upstream enables it only for the module build);
+#   - protected mode is Redis's own default, on: upstream's image edits
+#     src/config.c to turn it off, a change to the source this factory does
+#     not make (ADR-002 rule 2). Without a password, a client from another
+#     pod is refused until the pod sets --protected-mode no or a password;
+#   - no modules (see above).
+
+test:
+  # Start-up test: no entrypoint, as upstream's command (see parity).
+  command: ["redis-server", "--version"]
+  version:
+    entrypoint: redis-server
+    command: ["--version"]
+  badConfig:
+    command: ["redis-server", "/no/such/redis.conf"]
+    message: "Fatal error, can't open config file"
+
+# Smoke test: smoke/deploy.sh runs the image as one pod with its default
+# command under restricted pod security, with an emptyDir for /data, and
+# asks it for PING and INFO server.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/redis-8-12, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      None: upstream's docker-entrypoint.sh is a script of another
+      repository (redis/docker-library-redis) that drops root, fixes the
+      ownership of /data, sets a umask and loads the modules, none of which
+      applies to ours (non-root, no modules). Its command, redis-server,
+      is kept, so a pod spec that passes 'redis-server ...' as args or as
+      its command runs the same here. Arguments that start with an option
+      ('--port 7000' alone), which upstream's script prefixes with
+      redis-server, must name redis-server here.
+  - difference: /usr/local/bin/docker-entrypoint.sh
+    reason: >-
+      See entrypoint.
+  - difference: /usr/local/lib/redis/modules/redisbloom.so
+    reason: >-
+      The modules are not built here yet (see the notes above): each is
+      a repository of its own with Rust and C++ parts; tracked by SA-10698.
+  - difference: /usr/local/lib/redis/modules/redisearch.so
+    reason: >-
+      See /usr/local/lib/redis/modules/redisbloom.so.
+  - difference: /usr/local/lib/redis/modules/redistimeseries.so
+    reason: >-
+      See /usr/local/lib/redis/modules/redisbloom.so.
+  - difference: /usr/local/lib/redis/modules/rejson.so
+    reason: >-
+      See /usr/local/lib/redis/modules/redisbloom.so.
+
+# Story T.3, rule 36. No chart deploys this image yet: a Redis Helm chart,
+# built by the factory and tested in depth, follows as its own story (owner,
+# 2026-12-23).
+chartsWaiver:
+  reason: "No chart deploys it yet: a Redis Helm chart, built by the factory and tested in depth, follows as its own story (owner, SA-10461, 2026-12-23)."
+  until: 2027-01-22
