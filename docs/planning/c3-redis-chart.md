@@ -608,21 +608,23 @@ Each is written and seen failing before the change that makes it pass.
 
 ## Risks and open questions
 
-Open questions for the owner:
+Answered by the owner on 2026-12-24 ("yes to both"):
 
-1. **The chart's own licence.** Ours, written here: Apache-2.0 would match
-   every chart we learned from; the Redis it deploys stays AGPL-3.0-only. Needed
-   before step 1 adds the licence row.
-2. **The name "redis".** Bitnami, CloudPirates and others name their charts
-   `redis`, but ⚠️ Redis Ltd's trademark policy was not read for this plan;
-   `docs/licences.md` already notes a project's name may not suggest
-   endorsement. Read it before step 11 publishes; `stakater-redis` is the
-   fallback.
-3. **The default topology** with no values: `standalone` (installs on any
-   cluster, one node) as proposed, or `sentinel` (HA by default, needs three
-   schedulable nodes).
-4. **A first release after step 4** (standalone, replication, Sentinel; no
-   Cluster, metrics, HAProxy, backup), or only after step 10.
+1. **The chart's own licence: Apache-2.0.** The Redis it deploys stays
+   AGPL-3.0-only (SA-10461). Step 1 adds the licence row.
+2. **The name "redis":** read Redis Ltd's trademark policy before step 11
+   publishes, and use `stakater-redis` if the policy does not allow `redis`.
+   ⚠️ Not read yet.
+3. **The default topology: `sentinel`** (HA by default; three schedulable
+   nodes). `standalone` stays one value away (`architecture: standalone`) and
+   is what the single-node install scenarios set explicitly. The values,
+   schema and unit tests of step 2 must default to `sentinel` once step 4 lands
+   Sentinel; until then step 2's skeleton refuses an unset architecture rather
+   than default to a topology that does not exist yet.
+4. **The first release after step 5:** standalone, replication and Sentinel,
+   with the nightly failover suite (step 5) proven green first — not before
+   failover is tested. Cluster, TLS, metrics, HAProxy and backup follow in
+   later releases.
 
 Risks (⚠️ until checked):
 
