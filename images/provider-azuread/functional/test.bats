@@ -19,6 +19,19 @@
 # refuses the provider's login, the Group reports Synced=False, never Ready,
 # and no group of that name is ever created.
 #
+# Proves the CRDs' conversion webhook (SA-10634). Upstream's package build
+# gives every CRD a conversion webhook, served by the provider; six CRDs
+# serve two versions whose schemas differ. A cluster-scoped Group is written
+# at v1beta1 with dynamicMembership as a list (v1beta1's schema) and read
+# back at v1beta2, its storage version, where dynamicMembership is an object
+# with the same enabled and rule: only the provider's webhook turns one into
+# the other; an API server converting by renaming the version leaves a list.
+# It is read back at v1beta1 too, the same list. The Group is paused
+# (crossplane.io/paused), so the provider never manages it and it reaches
+# nothing; it is the only cluster-scoped object the test makes, and it is
+# deleted. Controls: every CRD of the provider declares the webhook; and the
+# smoke test's stand-in (an image that serves no webhook) must fail this case.
+#
 # How the provider is pointed at the stub. Its ProviderConfig names a cloud
 # (`environment`) but takes no address. The Terraform provider it embeds
 # reads one from the environment, ARM_METADATA_HOSTNAME: it then asks
@@ -59,12 +72,16 @@ setup_file() {
   export CONTROL=groups.groups.azuread.m.upbound.io/wrong-secret
   export NAME=made-by-provider-azuread
   export DENIED_NAME=never-made-by-provider-azuread
+  export CONVERTED=functional-conversion
+  export RULE='user.department -eq "Stakater functional test"'
 }
 
 teardown_file() {
   # The control's Group made nothing, and its login is refused: its
   # management policies leave Delete out, so it goes without a call to the stub.
   kubectl -n "$NS" delete "$CONTROL" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  # Cluster-scoped, and paused, so it holds no finalizer of the provider's.
+  kubectl delete "groups.v1beta2.groups.azuread.upbound.io/$CONVERTED" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
 
 setup() {
@@ -114,7 +131,7 @@ provider_ready() {
 # while after Crossplane reports it healthy. Wait for the ones this test uses.
 wait_crds() {
   local deadline=$(($(date +%s) + TIMEOUT * 3)) crd
-  for crd in groups.groups.azuread.m.upbound.io providerconfigs.azuread.m.upbound.io; do
+  for crd in groups.groups.azuread.m.upbound.io providerconfigs.azuread.m.upbound.io groups.groups.azuread.upbound.io; do
     until kubectl wait "crd/$crd" --for=condition=Established --timeout=10s >/dev/null 2>&1; do
       [ "$(date +%s)" -lt "$deadline" ] || return 1
       sleep 3
@@ -340,6 +357,44 @@ PY
     kubectl -n "$NS" logs -l "$PROVIDER_LABEL" --tail=15 >&2 || true
     fail "no Ready provider pod with the stub's certificate within $((TIMEOUT * 3))s"
   }
+}
+
+@test "the conversion webhook: a Group written at v1beta1 reads back at v1beta2 converted, and at v1beta1 unchanged" {
+  wait_crds || fail "the provider's Group and ProviderConfig kinds were not available within $((TIMEOUT * 3))s"
+  # Control: every CRD of the provider converts through the webhook, as upstream's package says.
+  crds=$(kubectl get crd -o json | jq -r '.items[]
+    | select(.spec.group | test("(^|[.])azuread([.]m)?[.]upbound[.]io$"))
+    | "\(.metadata.name) \(.spec.conversion.strategy // "None")"') || fail "could not list the provider's CRDs"
+  [ "$(printf '%s\n' "$crds" | grep -c .)" -gt 1 ] || fail "found no CRDs of the provider: '$crds'"
+  if printf '%s\n' "$crds" | grep -v ' Webhook$' >&2; then fail "the CRDs above have no conversion webhook"; fi
+  # Two versions, so there is something to convert.
+  run kubectl get crd groups.groups.azuread.upbound.io -o jsonpath='{.spec.versions[*].name}'
+  assert_output 'v1beta1 v1beta2'
+
+  kubectl delete "groups.v1beta2.groups.azuread.upbound.io/$CONVERTED" --ignore-not-found --timeout="${TIMEOUT}s" >/dev/null ||
+    fail "could not delete the Group $CONVERTED an earlier run left"
+  jq -n --arg name "$CONVERTED" --arg rule "$RULE" '{
+    apiVersion: "groups.azuread.upbound.io/v1beta1", kind: "Group",
+    metadata: { name: $name, annotations: { "crossplane.io/paused": "true" } },
+    spec: { forProvider: { displayName: $name, securityEnabled: true, types: ["DynamicMembership"],
+      dynamicMembership: [ { enabled: true, rule: $rule } ] } } }' |
+    kubectl create --request-timeout=60s -f - >/dev/null ||
+    fail "could not create a Group at v1beta1: the API server could not convert it to v1beta2, its storage version"
+
+  v2=$(kubectl get --request-timeout=60s "groups.v1beta2.groups.azuread.upbound.io/$CONVERTED" -o json) ||
+    fail "could not read the Group at v1beta2"
+  jq -e --arg rule "$RULE" --arg name "$CONVERTED" '.apiVersion == "groups.azuread.upbound.io/v1beta2"
+    and .spec.forProvider.dynamicMembership == { enabled: true, rule: $rule }
+    and .spec.forProvider.displayName == $name' <<<"$v2" >/dev/null ||
+    fail "read at v1beta2, the Group was not converted (dynamicMembership must be an object): $(jq -c '.spec.forProvider' <<<"$v2")"
+  v1=$(kubectl get --request-timeout=60s "groups.v1beta1.groups.azuread.upbound.io/$CONVERTED" -o json) ||
+    fail "could not read the Group at v1beta1"
+  jq -e --arg rule "$RULE" '.apiVersion == "groups.azuread.upbound.io/v1beta1"
+    and .spec.forProvider.dynamicMembership == [ { enabled: true, rule: $rule } ]' <<<"$v1" >/dev/null ||
+    fail "read at v1beta1, the Group did not come back as written: $(jq -c '.spec.forProvider' <<<"$v1")"
+
+  kubectl delete "groups.v1beta2.groups.azuread.upbound.io/$CONVERTED" --timeout="${TIMEOUT}s" >/dev/null ||
+    fail "the paused Group $CONVERTED was not deleted within ${TIMEOUT}s"
 }
 
 @test "the provider created the group: the stub got the login and the create, holds the group, and the Group is Synced and Ready" {

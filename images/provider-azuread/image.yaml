@@ -71,8 +71,18 @@ build:
 #   - package.yaml is a file in the image, not a separately annotated layer:
 #     the package is built by the Containerfile, not by the Crossplane CLI.
 #     Crossplane's package specification allows both.
-# The same: the binary's path, the entrypoint, the CRDs and their API groups,
-# and crossplane.yaml, byte for byte.
+#   - the conversion webhook block upstream's package build adds to every CRD
+#     (Makefile target kustomize-crds, package/kustomize/webhook.yaml, read
+#     at v2.5.0 on 2026-12-23) is added by awk in the Containerfile, not by
+#     kustomize and upstream's plugin; the CRDs are otherwise upstream's
+#     package/crds (SA-10634). Compared on 2026-12-23 with upstream's
+#     published v2.5.0 package (the Containerfile's step run on package/crds
+#     at v2.5.0): the same 81 objects, apart from an empty status block and
+#     kustomize annotations that upstream's tools leave behind. ⚠️ Re-compare
+#     on every upstream bump: if upstream changes what its kustomize step
+#     does, ours must follow.
+# The same: the binary's path, the entrypoint, the CRDs' API groups and
+# versions, and crossplane.yaml, byte for byte.
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
@@ -87,7 +97,10 @@ test:
 # Graph endpoints in the namespace (GIT_SERVER_IMAGE in tools.env), points the
 # provider at it, and has the provider create a group in it and delete it
 # again; a Group under a ProviderConfig with a wrong client secret must never
-# be made. Nothing reaches Microsoft or the internet.
+# be made. Nothing reaches Microsoft or the internet. It also proves the
+# conversion webhook (SA-10634): a Group written at v1beta1 reads back at
+# v1beta2 with its dynamicMembership turned from a list into an object, which
+# the API server cannot do by renaming the version.
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"

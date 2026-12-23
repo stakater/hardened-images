@@ -12,7 +12,7 @@ ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
-ARG BASE_TAG=latest@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 
 ########## build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
@@ -32,15 +32,38 @@ WORKDIR /src
 # stream. It is what `crossplane xpkg build` writes; Crossplane reads it from
 # the image root (its package specification allows that when no layer is
 # annotated). Sorted, so the same source gives the same file.
+#
+# Every CRD is changed on the way, as upstream's own package build changes it
+# (SA-10634): upstream patches every CRD with a conversion webhook, with
+# kustomize (Makefile target kustomize-crds, package/kustomize/webhook.yaml,
+# read at v2.5.0 on 2026-12-23). Six CRDs serve two versions whose schemas
+# differ (Group: dynamicMembership is a list in v1beta1, an object in
+# v1beta2); without the webhook the API server would convert them by
+# renaming the version only. Here awk adds upstream's block under each CRD's
+# "spec:", as images/provider-helm and images/provider-family-aws do;
+# Crossplane fills in the service. The build fails if a CRD already has a
+# conversion, or unless every CRD got the block exactly once.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
       -ldflags "-s -w -X github.com/upbound/provider-azuread/v2/internal/version.Version=${UPSTREAM_VERSION}" \
       -o /out/provider ./cmd/provider && \
     cat package/crossplane.yaml >/out/package.yaml && \
-    for crd in $(find package/crds -name '*.yaml' | LC_ALL=C sort); do \
-      printf '%s\n' '---' >>/out/package.yaml && cat "${crd}" >>/out/package.yaml; \
-    done
+    find package/crds -name '*.yaml' | LC_ALL=C sort >/tmp/crds.txt && \
+    [ -s /tmp/crds.txt ] && \
+    while read -r crd; do \
+      if grep -q '^  conversion:' "${crd}"; then echo "${crd} already has a conversion" >&2; exit 1; fi; \
+      printf '%s\n' '---' >>/out/package.yaml; \
+      awk 'NR == 1 && $0 == "---" { next } \
+           { print } \
+           $0 == "spec:" && !done { \
+             print "  conversion:"; print "    strategy: Webhook"; print "    webhook:"; \
+             print "      clientConfig:"; print "        service:"; \
+             print "          name: \"\""; print "          namespace: \"\""; print "          path: /convert"; \
+             print "      conversionReviewVersions:"; print "      - v1"; done = 1 }' "${crd}" >>/out/package.yaml; \
+    done </tmp/crds.txt && \
+    [ "$(grep -c '^    strategy: Webhook$' /out/package.yaml)" = "$(wc -l </tmp/crds.txt)" ] && \
+    echo "package.yaml: $(wc -l </tmp/crds.txt) CRDs, each with the conversion webhook" >&2
 
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
