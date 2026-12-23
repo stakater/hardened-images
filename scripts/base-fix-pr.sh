@@ -11,6 +11,8 @@
 #                        (scripts/fix-unchanged.sh), so nothing to push
 #   images=<a b ...>     the images in the commit
 #
+# The same digests move in tools.env and the new-image templates.
+#
 # When UBI publishes a new base, every image gets the same one-line change.
 # One branch, one pull request and one run of the checks, capped at 6 jobs at
 # a time, instead of one per image: 68 per-image runs held all of the
@@ -43,6 +45,29 @@ while IFS= read -r p; do
   names+=("$name")
   [ ! -f "$DIR/$name.txt" ] || notes+="$name: $(tr '\n' ' ' <"$DIR/$name.txt")"$'\n'
 done <<<"$patches"
+
+# The same digest moves wherever else the factory pins it: tools.env
+# (UBI_MINIMAL_IMAGE: the CVE gate's self-test and the smoke test's stand-in)
+# and the new-image templates. Otherwise each base bump needs a follow-up
+# pull request, and the self-test fails on every pull request until it lands
+# (#759, SA-10632). Pairs are read from the patches: a removed line's digest
+# and the next added line's.
+pairs=$(while IFS= read -r p; do
+  awk '/^-[^-]/ && match($0, /@sha256:[0-9a-f]+/) { old = substr($0, RSTART + 8, RLENGTH - 8); next }
+       /^\+[^+]/ && old != "" && match($0, /@sha256:[0-9a-f]+/) { new = substr($0, RSTART + 8, RLENGTH - 8); if (new != old) print old, new; old = ""; next }
+       { old = "" }' "$p"
+done <<<"$patches" | sort -u)
+pinned=$(ls tools.env scripts/templates/*/Containerfile 2>/dev/null || true)
+if [ -n "$pairs" ] && [ -n "$pinned" ]; then
+  while read -r old new; do
+    # shellcheck disable=SC2086 # one argument per file; no spaces in these paths
+    grep -lE "@sha256:$old([^0-9a-f]|\$)" $pinned 2>/dev/null | while IFS= read -r f; do
+      sed -E -i.bak "s/@sha256:$old([^0-9a-f]|\$)/@sha256:$new\1/g" "$f" && rm -f "$f.bak"
+      git add "$f"
+      echo "base-fix-pr: $f: $old -> $new" >&2
+    done
+  done <<<"$pairs"
+fi
 
 git commit -q -m "Base image bump for ${#names[@]} image(s), found by the re-scan
 
