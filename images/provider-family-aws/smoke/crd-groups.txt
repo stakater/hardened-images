@@ -1,0 +1,10 @@
+# The API groups of the CRDs this test installs (ADR-007 rev 6, rule 2):
+# a CRD of one of them, or of a subgroup, that the cluster already has and no
+# earlier run of ours made fails the run before anything is deployed; a CRD
+# the run installs of a group not listed here fails it too.
+crossplane.io     # Crossplane (scripts/xpkg-smoke.sh)
+aws.upbound.io    # the provider's own, cluster-scoped kinds
+aws.m.upbound.io  # the provider's own, namespaced kinds and ClusterProviderConfig
+# As subgroups, these also cover every other family member's groups
+# (s3.aws.upbound.io, ...): a cluster that has any member installed is refused,
+# which is right, since every member needs this package's kinds.
