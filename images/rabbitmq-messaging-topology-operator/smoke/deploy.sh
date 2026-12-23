@@ -127,7 +127,7 @@ cluster_scoped=$(jq -r '[.items[] | select(.kind | IN("ClusterRole", "ClusterRol
 # (a fixed namespace on OpenShift keeps its Secrets between runs, and the
 # broker takes its default user from the configuration only on first start).
 if ! kubectl -n "$NS" get secret "$BROKER" >/dev/null 2>&1; then
-  password=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 || true)
+  password=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 32 || true)
   [ "${#password}" = 32 ] || die "could not make a password for the broker"
   # loopback_users = none: the user may sign in from another pod. Logs to the
   # console only: the root filesystem is read-only. A memory alarm well inside

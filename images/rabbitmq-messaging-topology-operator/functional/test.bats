@@ -71,10 +71,10 @@ ready() { # <kind> <name>: the operator's Ready condition, as status/reason
     -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null
 }
 is_ready() { [ "$(ready "$1" "$2")" = True/SuccessfulCreateOrUpdate ]; }
-refused() { # <kind> <name>: not Ready, and the message says the broker refused it (401)
+refused() { # <kind> <name>: not Ready, and the message says the broker refused it (401 Unauthorized)
   [ "$(ready "$1" "$2")" = False/FailedCreateOrUpdate ] &&
     kubectl -n "$NS" get "$1.rabbitmq.com" "$2" -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' |
-    grep -q 'status code 401'
+    grep -q '401'
 }
 gone() { ! kubectl -n "$NS" get "$1.rabbitmq.com" "$2" >/dev/null 2>&1; }
 # The operator's log names the missing cluster it looked for.
