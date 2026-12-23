@@ -803,6 +803,12 @@ images:
     repository: ghcr.io/stakater/ubi/netbird
     dmap:
       "sha256:6291534d48c6b0717aa816b0fc92f7c44496e7701d7a758357ff08155d68d4c2": ["v0.84.0-1"]
+  - name: provider-family-aws
+    purpose: "Crossplane provider-family-aws rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-family-aws
+    dmap:
+      "sha256:0d2eb1aef714a71dbcaa5c5468b2d9ade4985094d5f0d09ff662121572029be0": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
