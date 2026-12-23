@@ -32,7 +32,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [008](docs/adr/ADR-008-supply-chain-evidence.md) | SBOMs, cosign, provenance, CVE gate + daily re-scan, OpenVEX exceptions |
 | [010](docs/adr/ADR-010-proving-an-image-works.md) | How an image is proven to work: functional tests, checks for every image, daily re-test (Proposed) |
 | [011](docs/adr/ADR-011-approved-image-list.md) | One approved list of image digests for Stakater products, read by every check. Revision 2 is proposed and not built: the list moves to a private repository (story A.3) |
-| [012](docs/adr/ADR-012-hardened-helm-charts.md) | Hardened Helm charts: the hardening goes into the product's own wrapper charts, one pull request per chart; the factory supplies the images, the approved list and the checks, and publishes no charts (Proposed revision 2) |
+| [012](docs/adr/ADR-012-hardened-helm-charts.md) | Hardened Helm charts, in three cases: a chart a product wraps is hardened in the product's own wrapper, one pull request per chart, with the images, the approved list and the checks from the factory; a chart no product wraps is wrapped and published by the factory (revision 4); where no upstream chart passes the bar, the factory writes one from scratch (revision 6). Factory charts are private (revision 5) (Proposed revision 6) |
 
 ## Status
 **Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
