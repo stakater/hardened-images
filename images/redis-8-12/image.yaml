@@ -42,8 +42,9 @@
 # that upstream's build clones at build time, built with a Rust toolchain
 # that rustup downloads and clang/lld 21 from Debian backports. None is
 # built here yet: each needs its own pinned sources and Cargo prefetch, as
-# the Valkey modules did (story L.2); SA-10698. Not shipped, and recorded
-# as a parity difference below.
+# the Valkey modules did (story L.2); SA-10698. Not shipped. They are no
+# parity record: scripts/check-parity.sh does not compare /usr/local/lib.
+# A pod spec that loads them by path fails on ours.
 kind: container
 name: redis-8-12
 displayName: Stakater build of Redis 8.12
@@ -141,19 +142,6 @@ parity:
   - difference: /usr/local/bin/docker-entrypoint.sh
     reason: >-
       See entrypoint.
-  - difference: /usr/local/lib/redis/modules/redisbloom.so
-    reason: >-
-      The modules are not built here yet (see the notes above): each is
-      a repository of its own with Rust and C++ parts; tracked by SA-10698.
-  - difference: /usr/local/lib/redis/modules/redisearch.so
-    reason: >-
-      See /usr/local/lib/redis/modules/redisbloom.so.
-  - difference: /usr/local/lib/redis/modules/redistimeseries.so
-    reason: >-
-      See /usr/local/lib/redis/modules/redisbloom.so.
-  - difference: /usr/local/lib/redis/modules/rejson.so
-    reason: >-
-      See /usr/local/lib/redis/modules/redisbloom.so.
 
 # Story T.3, rule 36. No chart deploys this image yet: a Redis Helm chart,
 # built by the factory and tested in depth, follows as its own story (owner,
