@@ -7,6 +7,55 @@ lockfileVendor: redhat
 arches:
 - arch: x86_64
   packages:
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nspr-4.39.0-8.el9_8.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 142777
+    checksum: sha256:19632fe164bc1925787473f57a5c99dff4cc1ffb5448d7c93988299f5b9e0a3c
+    name: nspr
+    evr: 4.39.0-8.el9_8
+    sourcerpm: nss-3.124.0-8.el9_8.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nss-3.124.0-8.el9_8.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 751628
+    checksum: sha256:236702592d34829bf7a94bef246871414f0677856e017875805238cec34b51e5
+    name: nss
+    evr: 3.124.0-8.el9_8
+    sourcerpm: nss-3.124.0-8.el9_8.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nss-softokn-3.124.0-8.el9_8.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 433054
+    checksum: sha256:3fff2214568249473f3d8204c4731dfedf6590a1a1ff3f4eb44f47a36250567b
+    name: nss-softokn
+    evr: 3.124.0-8.el9_8
+    sourcerpm: nss-3.124.0-8.el9_8.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nss-softokn-freebl-3.124.0-8.el9_8.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 405040
+    checksum: sha256:69999c4b9b36091e7399f2d5247c16cba1a9a0b2c63fb72a2e26fd2259a0587f
+    name: nss-softokn-freebl
+    evr: 3.124.0-8.el9_8
+    sourcerpm: nss-3.124.0-8.el9_8.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nss-sysinit-3.124.0-8.el9_8.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 24576
+    checksum: sha256:b4b03ae0000e1a7c5177928d8779bbfbbd18d2a1854f5bfe98b923bd7cf7fcd1
+    name: nss-sysinit
+    evr: 3.124.0-8.el9_8
+    sourcerpm: nss-3.124.0-8.el9_8.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nss-util-3.124.0-8.el9_8.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 97957
+    checksum: sha256:fa3e201d5a10ebf1063292d68c6b10ebfbc1fc373a70eae994dd56907f90fff9
+    name: nss-util
+    evr: 3.124.0-8.el9_8
+    sourcerpm: nss-3.124.0-8.el9_8.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/shadow-utils-4.9-17.el9_9.1.x86_64.rpm
+    repoid: ubi-9-baseos-rpms
+    size: 1255940
+    checksum: sha256:70985920650edca3af71a85c5f03a623a13e8c98adc0e42bf3962d6ccc188968
+    name: shadow-utils
+    evr: 2:4.9-17.el9_9.1
+    sourcerpm: shadow-utils-4.9-17.el9_9.1.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/sqlite-libs-3.34.1-13.el9_9.x86_64.rpm
     repoid: ubi-9-baseos-rpms
     size: 666679

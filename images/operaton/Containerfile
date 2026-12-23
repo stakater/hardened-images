@@ -191,7 +191,7 @@ USER 0
 RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
     microdnf install -y --nodocs --setopt=install_weak_deps=0 \
       --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
-      sqlite-libs && \
+      sqlite-libs shadow-utils nspr nss nss-softokn nss-softokn-freebl nss-sysinit nss-util && \
     microdnf clean all
 
 # Red Hat certification: /licenses (HasLicense). Operaton's licence and
