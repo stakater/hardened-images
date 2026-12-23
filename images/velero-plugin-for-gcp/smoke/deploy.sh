@@ -146,6 +146,10 @@ metadata:
   labels: { app: fake-gcs, stakater.com/no-internet: "true" }
 spec:
   automountServiceAccountToken: false
+  # No service links: the Service below is named fake-gcs, so Kubernetes
+  # would set FAKE_GCS_PORT=tcp://<ip>:4443 in the pod, which fake-gcs-server
+  # reads as its own port setting and refuses (seen in CI, 2026-12-23).
+  enableServiceLinks: false
   securityContext: $POD_SC
   initContainers: $PLAIN_INITS
   containers:
