@@ -1046,6 +1046,103 @@ expect_fail "check-package: a dependency on an upstream package fails" "xpkg.upb
 expect_fail "check-package: a missing file fails" "" scripts/check-package.sh "$PKG/does-not-exist.yaml" provider
 expect_fail "check-package: an unknown type fails" "provider or function" scripts/check-package.sh "$PKG/provider.yaml" configuration
 
+# xpkg-deps.sh (story X.2): a package's dependencies, each with the pin in
+# tools.env that xpkg-smoke.sh installs first. Ours only (ADR-005 rule 3); a
+# dependency with no pin fails, naming it.
+x2_pin=$(sed -n 's/^PROVIDER_FAMILY_AWS_IMAGE=//p' tools.env)
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: ghcr.io/stakater/ubi/provider-nothing-here\n      version: ">=v1.0.0"\n' && pkg_crd things.example.org; } >"$PKG/dep-no-pin.yaml"
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: xpkg.crossplane.io/crossplane-contrib/provider-family-aws\n      version: ">=v1.0.0"\n' && pkg_crd things.example.org; } >"$PKG/dep-upstream.yaml"
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: ghcr.io/stakater/ubi/provider-family-aws\n      version: ">=v1.0.0"\n    - function: ghcr.io/stakater/ubi/function-kcl\n      version: ">=v0.0.0"\n' && pkg_crd things.example.org; } >"$PKG/dep-two.yaml"
+xd_none() { local out; out=$(scripts/xpkg-deps.sh "$PKG/provider.yaml") && [ -z "$out" ]; }
+expect_pass "xpkg-deps: a package with no dependsOn prints nothing" xd_none
+xd_one() {
+  local out
+  out=$(scripts/xpkg-deps.sh "$PKG/our-dep.yaml") || return 1
+  [ -n "$x2_pin" ] && [ "$out" = "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" ] || {
+    echo "got: $out"
+    return 1
+  }
+}
+expect_pass "xpkg-deps: a dependency of ours prints its name, the pin in tools.env, and its kind" xd_one
+expect_fail "xpkg-deps: a dependency with no pin in tools.env fails, naming it" "provider-nothing-here.*PROVIDER_NOTHING_HERE_IMAGE" \
+  scripts/xpkg-deps.sh "$PKG/dep-no-pin.yaml"
+expect_fail "xpkg-deps: a dependency on upstream's package fails, citing ADR-005 rule 3" "xpkg.crossplane.io/crossplane-contrib/provider-family-aws.*ADR-005 rule 3" \
+  scripts/xpkg-deps.sh "$PKG/dep-upstream.yaml"
+xd_two() {
+  local out
+  out=$(scripts/xpkg-deps.sh "$PKG/dep-two.yaml") || return 1
+  if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ] &&
+    printf '%s\n' "$out" | grep -qx "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" &&
+    printf '%s\n' "$out" | grep -qE '^ghcr.io/stakater/ubi/function-kcl ghcr.io/stakater/ubi/function-kcl:[^ ]+@sha256:[a-f0-9]{64} function$'; then
+    return 0
+  fi
+  echo "got: $out"
+  return 1
+}
+expect_pass "xpkg-deps: two dependencies print two lines" xd_two
+expect_fail "xpkg-deps: a missing file fails" "" scripts/xpkg-deps.sh "$PKG/does-not-exist.yaml"
+
+# xpkg-smoke.sh's manifests, rendered without a cluster (XPKG_SMOKE_RENDER=1):
+# a dependency is mirrored the customer's way (ADR-005 rule 4), installed by
+# the test under its own name, and runs as restricted as the package under
+# test. No kubectl, helm or kind is called.
+XR="$TMP/xr" && mkdir -p "$XR/bin"
+for t in kubectl helm kind; do
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf '#!/usr/bin/env bash\necho "%s $*" >>"%s/called"\nexit 1\n' "$t" "$XR" >"$XR/bin/$t"
+  chmod +x "$XR/bin/$t"
+done
+xr() { # <package.yaml> [VAR=value...]: what xpkg-smoke.sh would apply, as one JSON array
+  local p=$1
+  shift
+  : >"$XR/called"
+  env PATH="$XR/bin:$PATH" XPKG_SMOKE_RENDER=1 XPKG_SMOKE_PACKAGE_YAML="$p" XPKG_SMOKE_REGISTRY_IP=10.96.0.10 \
+    TEST_NAMESPACE=smoke-x TEST_IMAGE=localhost/provider-aws-s3:test TEST_NAME=provider-aws-s3 TEST_PACKAGE_TYPE=provider \
+    TEST_PACKAGE_VERSION=v2.10.0 TEST_RUN_AS_USER=1000650000 "$@" scripts/xpkg-smoke.sh >"$XR/out.json" || return 1
+  [ ! -s "$XR/called" ] || {
+    echo "called a cluster tool in render mode:"
+    cat "$XR/called"
+    return 1
+  }
+  jq -s '[.[].items[]]' "$XR/out.json"
+}
+xr_no_deps() {
+  xr "$PKG/provider.yaml" | jq -e 'map(.kind) == ["DeploymentRuntimeConfig", "Provider"] and .[1].metadata.name == "provider-aws-s3"
+    and .[1].spec.package == "10.96.0.10:5000/stakater/provider-aws-s3:v2.10.0"' >/dev/null
+}
+expect_pass "xpkg-smoke render: a package with no dependencies gets only its own runtime config and Provider, as before" xr_no_deps
+xr_mirror() {
+  xr "$PKG/our-dep.yaml" | jq -e '[.[] | select(.kind == "ImageConfig")] | length == 1 and (.[0] | .apiVersion == "pkg.crossplane.io/v1beta1"
+    and .metadata.name == "xpkg-smoke-mirror" and .spec.matchImages == [{ type: "Prefix", prefix: "ghcr.io/stakater/ubi/" }]
+    and .spec.rewriteImage.prefix == "10.96.0.10:5000/stakater/ubi/")' >/dev/null
+}
+expect_pass "xpkg-smoke render: one ImageConfig rewrites ghcr.io/stakater/ubi/ to the test's registry" xr_mirror
+# shellcheck disable=SC2016 # jq source, not shell
+XR_DEP='(map(select(.kind == "Provider" and .metadata.name == "provider-family-aws")) | first) as $p
+  | (map(select(.kind == "DeploymentRuntimeConfig" and .metadata.name == "xpkg-smoke-dep-provider-family-aws")) | first) as $d
+  | ($d.spec.deploymentTemplate.spec.template) as $t
+  | $p.spec.package == "ghcr.io/stakater/ubi/provider-family-aws:v2.10.0-1"
+    and $p.spec.runtimeConfigRef.name == "xpkg-smoke-dep-provider-family-aws"
+    and $p.metadata.labels["stakater.com/xpkg-smoke"] == "dependency" and $d.metadata.labels["stakater.com/xpkg-smoke"] == "dependency"
+    and $t.metadata.labels["stakater.com/no-internet"] == "true"
+    and $t.spec.securityContext == { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" }, runAsUser: 1000650000, runAsGroup: 0, fsGroup: 0 }
+    and $t.spec.containers[0].name == "package-runtime"
+    and $t.spec.containers[0].securityContext == { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+    and $t.spec.containers[0].image == $image'
+xr_dep() {
+  xr "$PKG/our-dep.yaml" | jq -e --arg image "$x2_pin" "$XR_DEP" >/dev/null
+}
+expect_pass "xpkg-smoke render: the dependency is a Provider under its own name, restricted, no route to the internet, its pod on the pinned digest" xr_dep
+xr_dep_kind() {
+  xr "$PKG/our-dep.yaml" SMOKE_KIND_CLUSTER=c | jq -e --arg image "ghcr.io/stakater/ubi/provider-family-aws:v2.10.0-1" "$XR_DEP" >/dev/null
+}
+expect_pass "xpkg-smoke render: on kind the dependency's pod runs the pinned image as loaded onto the node" xr_dep_kind
+xr_dep_first() {
+  xr "$PKG/our-dep.yaml" | jq -e '(map(.metadata.name) | index("provider-family-aws")) < (map(.metadata.name) | index("provider-aws-s3"))' >/dev/null
+}
+expect_pass "xpkg-smoke render: the dependency comes before the package under test" xr_dep_first
+expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
+
 # ---------------------------------------------------------- check-tool.sh
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
@@ -4351,6 +4448,26 @@ xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'he
 expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
 expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
 expect_fail "crossplane_claim: a cluster it cannot ask fails" "could not ask" xp XP_FORBIDDEN=1
+# xpkg-smoke-cleanup.sh (story X.2): while Crossplane still runs, the package
+# under test goes, then the dependencies the test installed and their runtime
+# configs, then the ImageConfig; only if this run's Crossplane is installed.
+xc() { : >"$XP/log"; env PATH="$XP/bin:$PATH" XLOG="$XP/log" TEST_NAMESPACE=ns TEST_NAME=provider-aws-s3 TEST_PACKAGE_TYPE=provider TEST_TIMEOUT=1 "$@" scripts/xpkg-smoke-cleanup.sh; }
+xc_line() { grep -n -- "$1" "$XP/log" | head -n 1 | cut -d: -f1; }
+xc_dependencies() {
+  xc XP_OWNED=1 >/dev/null 2>&1 || return 1
+  local pkg deps drcs mirror helm
+  pkg=$(xc_line '^kubectl delete provider.pkg.crossplane.io provider-aws-s3 ')
+  deps=$(xc_line '^kubectl delete providers.pkg.crossplane.io,functions.pkg.crossplane.io -l stakater.com/xpkg-smoke=dependency ')
+  drcs=$(xc_line '^kubectl delete deploymentruntimeconfigs.pkg.crossplane.io -l stakater.com/xpkg-smoke=dependency ')
+  mirror=$(xc_line '^kubectl delete imageconfigs.pkg.crossplane.io xpkg-smoke-mirror ')
+  helm=$(xc_line '^helm uninstall')
+  cat "$XP/log" # shown only if the case fails
+  [ -n "$pkg" ] && [ -n "$deps" ] && [ -n "$drcs" ] && [ -n "$mirror" ] && [ -n "$helm" ] &&
+    [ "$pkg" -lt "$deps" ] && [ "$deps" -lt "$drcs" ] && [ "$drcs" -lt "$mirror" ] && [ "$mirror" -lt "$helm" ]
+}
+expect_pass "xpkg-smoke-cleanup: the package, then its dependencies and their runtime configs, then the ImageConfig, before Crossplane goes" xc_dependencies
+xc_not_owned() { xc >/dev/null 2>&1; ! grep -qE 'xpkg-smoke-mirror|stakater.com/xpkg-smoke=dependency|provider-aws-s3' "$XP/log"; }
+expect_pass "xpkg-smoke-cleanup: without the claim, no dependency or ImageConfig is deleted" xc_not_owned
 labels_new_objects() {
   # The run itself fails (the new object stays in this stub); the label is
   # what is checked here.

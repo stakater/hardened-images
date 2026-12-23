@@ -11,16 +11,32 @@
 #   1. installs Crossplane (upstream's chart, our published image, both pinned
 #      by CROSSPLANE_IMAGE in tools.env) into the test namespace;
 #   2. starts a registry there and pushes the image under test to it;
-#   3. asks Crossplane to install that package, with a DeploymentRuntimeConfig
+#   3. installs the packages it depends on (spec.dependsOn of its
+#      /package.yaml, scripts/xpkg-deps.sh), each our published build pinned
+#      in tools.env: pushed to the same registry, found there through one
+#      ImageConfig (xpkg-smoke-mirror, ghcr.io/stakater/ubi/ -> the registry:
+#      the customer's air-gap path, ADR-005 rule 4), and installed by the test
+#      under its own name, so the package's dependsOn is already satisfied;
+#   4. asks Crossplane to install that package, with a DeploymentRuntimeConfig
 #      that runs it as restricted pod security and OpenShift require: an
 #      arbitrary UID in group 0, a read-only root filesystem, no capabilities.
+#      A dependency gets a runtime config of its own, as restricted.
 # Passes when Crossplane reports the package Installed and Healthy, and its
 # pod runs the image under test and has not restarted.
 #
 # The pod's image is set to TEST_IMAGE, which is already on the node, because
 # the node cannot pull from a registry inside the cluster. It is the same
-# image Crossplane read the package from.
-# Story X.1, docs/planning/x1-crossplane-packages.md.
+# image Crossplane read the package from. A dependency's pod runs its pinned
+# image: on kind (SMOKE_KIND_CLUSTER, set by scripts/smoke-kind.sh) loaded
+# onto the node by tag; elsewhere pulled by the node by digest. Without a
+# runtime config the ImageConfig would point the pod at the registry in the
+# cluster too, which the node cannot pull from (story X.2's spike).
+#
+# XPKG_SMOKE_RENDER=1 prints the manifests it would apply and stops, without a
+# cluster, for tests/run.sh: the package.yaml is XPKG_SMOKE_PACKAGE_YAML and
+# the registry's address XPKG_SMOKE_REGISTRY_IP.
+# Stories X.1 and X.2, docs/planning/x1-crossplane-packages.md,
+# docs/planning/x2-xpkg-dependencies.md.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -46,12 +62,47 @@ case "$TYPE" in
     exit 1
     ;;
 esac
-for tool in helm kubectl jq; do
+RENDER=${XPKG_SMOKE_RENDER:-}
+tools="helm kubectl jq"
+[ -z "$RENDER" ] || tools=jq
+for tool in $tools; do
   command -v "$tool" >/dev/null || {
     echo "xpkg-smoke: $tool is required" >&2
     exit 1
   }
 done
+
+work=$(mktemp -d)
+pf_pid=""
+push_cid=""
+cleanup() {
+  [ -z "$pf_pid" ] || kill "$pf_pid" >/dev/null 2>&1 || true
+  [ -z "$push_cid" ] || "$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# The packages it depends on, from its own /package.yaml, before anything is
+# installed: one that is not ours, or has no pin, fails here (xpkg-deps.sh).
+if [ -n "$RENDER" ]; then
+  pkgyaml=${XPKG_SMOKE_PACKAGE_YAML:?XPKG_SMOKE_RENDER needs XPKG_SMOKE_PACKAGE_YAML}
+else
+  pkgyaml="$work/package.yaml"
+  cid=$("$ENGINE" create "$IMAGE")
+  "$ENGINE" cp "$cid:/package.yaml" "$pkgyaml" >/dev/null || {
+    "$ENGINE" rm -f "$cid" >/dev/null 2>&1 || true
+    echo "xpkg-smoke: could not read /package.yaml from $IMAGE" >&2
+    exit 1
+  }
+  "$ENGINE" rm -f "$cid" >/dev/null
+fi
+deps=$("$(dirname "$0")/xpkg-deps.sh" "$pkgyaml")
+if [ -n "$deps" ] && [ -z "$RENDER" ] && [ -n "${SMOKE_KIND_CLUSTER:-}" ]; then
+  command -v kind >/dev/null || {
+    echo "xpkg-smoke: kind is required to load the package's dependencies onto the node" >&2
+    exit 1
+  }
+fi
 
 # CROSSPLANE_IMAGE is <repository>:<version>-<release>@sha256:<digest>.
 repository=${CROSSPLANE_IMAGE%%:*}
@@ -69,6 +120,77 @@ security=$(jq -cn --arg uid "$uid" '
 pod_security=$(jq -cn --arg uid "$uid" '
   { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
   + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0, fsGroup: 0 } end)')
+init=$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)
+
+# runtime_config <name> <pod image> <writable JSON list> <labels JSON>: a
+# DeploymentRuntimeConfig that runs a package's pod restricted, with no route
+# to the internet (the policy is applied by scripts/smoke-test.sh), on
+# <pod image>, with an empty volume at each writable path.
+runtime_config() {
+  jq -n --arg name "$1" --arg image "$2" --argjson writable "$3" --argjson labels "$4" \
+    --argjson pod "$pod_security" --argjson init "$init" '
+    { apiVersion: "pkg.crossplane.io/v1beta1", kind: "DeploymentRuntimeConfig",
+      metadata: ({ name: $name } + (if $labels == {} then {} else { labels: $labels } end)),
+      spec: { deploymentTemplate: { spec: { selector: {}, template: {
+        metadata: { labels: { "stakater.com/no-internet": "true" } },
+        spec: {
+        securityContext: $pod,
+        initContainers: $init,
+        containers: [ {
+          name: "package-runtime", image: $image, imagePullPolicy: "IfNotPresent",
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+          volumeMounts: ($writable | to_entries | map({ name: "writable-\(.key)", mountPath: .value }))
+        } ],
+        volumes: ($writable | to_entries | map({ name: "writable-\(.key)", emptyDir: {} }))
+      } } } } } }'
+}
+# package_object <Provider|Function> <name> <package> <runtime config> <labels JSON>
+package_object() {
+  jq -n --arg kind "$1" --arg name "$2" --arg package "$3" --arg rc "$4" --argjson labels "$5" '
+    { apiVersion: "pkg.crossplane.io/v1", kind: $kind,
+      metadata: ({ name: $name } + (if $labels == {} then {} else { labels: $labels } end)),
+      spec: { package: $package, runtimeConfigRef: { name: $rc } } }'
+}
+as_list() { jq -s '{ apiVersion: "v1", kind: "List", items: . }'; }
+DEP_LABEL='{"stakater.com/xpkg-smoke":"dependency"}'
+# dependency_manifests <registry address>: the ImageConfig, then each
+# dependency's runtime config and package, or nothing without dependencies.
+# The package is named as the package's dependsOn names it, by its tag, so
+# Crossplane's lock records that source and installs no second copy; its pod
+# runs the pinned image (see the header).
+dependency_manifests() {
+  [ -n "$deps" ] || return 0
+  {
+    jq -n --arg to "$1:5000/stakater/ubi/" '
+      { apiVersion: "pkg.crossplane.io/v1beta1", kind: "ImageConfig",
+        metadata: { name: "xpkg-smoke-mirror", labels: { "stakater.com/xpkg-smoke": "dependency" } },
+        spec: { matchImages: [ { type: "Prefix", prefix: "ghcr.io/stakater/ubi/" } ], rewriteImage: { prefix: $to } } }'
+    while read -r dname dpin dkind; do
+      [ -n "$dname" ] || continue
+      dbase=${dname##*/}
+      dref=${dpin%@*}
+      dimage=$dpin
+      [ -z "${SMOKE_KIND_CLUSTER:-}" ] || dimage=$dref
+      runtime_config "xpkg-smoke-dep-$dbase" "$dimage" '[]' "$DEP_LABEL"
+      case "$dkind" in provider) dk=Provider ;; *) dk=Function ;; esac
+      package_object "$dk" "$dbase" "$dref" "xpkg-smoke-dep-$dbase" "$DEP_LABEL"
+    done <<<"$deps"
+  } | as_list
+}
+# package_manifests <package reference>: the package under test.
+package_manifests() {
+  {
+    runtime_config "xpkg-smoke-$NAME" "$IMAGE" "$writable" '{}'
+    package_object "$KIND" "$NAME" "$1" "xpkg-smoke-$NAME" '{}'
+  } | as_list
+}
+
+if [ -n "$RENDER" ]; then
+  ip=${XPKG_SMOKE_REGISTRY_IP:?XPKG_SMOKE_RENDER needs XPKG_SMOKE_REGISTRY_IP}
+  dependency_manifests "$ip"
+  package_manifests "$ip:5000/stakater/$NAME:$VERSION"
+  exit 0
+fi
 
 # 1. Crossplane. It owns Crossplane's cluster-scoped objects, and
 # scripts/xpkg-smoke-cleanup.sh removes them: the OpenShift cluster outlives
@@ -103,16 +225,6 @@ jq -n --arg image "$REGISTRY_IMAGE" --argjson pod "$pod_security" '
   ] }' | kubectl -n "$NS" apply -f - >/dev/null
 kubectl -n "$NS" wait --for=condition=Ready pod/xpkg-smoke-registry --timeout="${TIMEOUT}s" >/dev/null
 
-work=$(mktemp -d)
-pf_pid=""
-push_cid=""
-cleanup() {
-  [ -z "$pf_pid" ] || kill "$pf_pid" >/dev/null 2>&1 || true
-  [ -z "$push_cid" ] || "$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
-  rm -rf "$work"
-}
-trap cleanup EXIT
-
 "$ENGINE" save "$IMAGE" -o "$work/image.tar"
 chmod 0644 "$work/image.tar" # docker cp keeps the mode; crane may not run as root
 # All interfaces, so the crane container can reach the forwarded port through
@@ -130,21 +242,42 @@ done
   cat "$work/pf.log" >&2
   exit 1
 }
-# The image goes into crane's container by copy, not a bind mount: on the
+# push <tar> <path:tag>: into the registry in the cluster, with crane. The
+# image goes into crane's container by copy, not a bind mount: on the
 # OpenShift runner the container engine cannot see the runner's files, and a
 # path it cannot see is mounted as an empty directory (SA-10174).
-if ! {
-  push_cid=$("$ENGINE" create --add-host=host.docker.internal:host-gateway \
-    "$CRANE_IMAGE" push --insecure /image.tar "host.docker.internal:$port/stakater/$NAME:$VERSION" 2>"$work/push.log") &&
-    "$ENGINE" cp "$work/image.tar" "$push_cid:/image.tar" 2>>"$work/push.log" &&
-    "$ENGINE" start -a "$push_cid" >/dev/null 2>>"$work/push.log"
-}; then
-  echo "xpkg-smoke: could not push the image to the registry in the cluster" >&2
-  cat "$work/push.log" >&2
-  exit 1
-fi
-"$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
-push_cid=""
+push() {
+  if ! {
+    push_cid=$("$ENGINE" create --add-host=host.docker.internal:host-gateway \
+      "$CRANE_IMAGE" push --insecure /image.tar "host.docker.internal:$port/$2" 2>"$work/push.log") &&
+      "$ENGINE" cp "$1" "$push_cid:/image.tar" 2>>"$work/push.log" &&
+      "$ENGINE" start -a "$push_cid" >/dev/null 2>>"$work/push.log"
+  }; then
+    echo "xpkg-smoke: could not push $2 to the registry in the cluster" >&2
+    cat "$work/push.log" >&2
+    exit 1
+  fi
+  "$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
+  push_cid=""
+}
+push "$work/image.tar" "stakater/$NAME:$VERSION"
+# Each dependency: our published build, by its pin (CI is logged in to GHCR),
+# into the registry under the name the ImageConfig rewrites to, and on kind
+# onto the node as well, by tag, as smoke-kind.sh loads the image under test.
+while read -r dname dpin _; do
+  [ -n "$dname" ] || continue
+  dref=${dpin%@*}
+  "$ENGINE" pull "$dpin" >/dev/null
+  "$ENGINE" tag "$dpin" "$dref"
+  "$ENGINE" save "$dref" -o "$work/dependency.tar"
+  chmod 0644 "$work/dependency.tar"
+  push "$work/dependency.tar" "stakater/ubi/${dref#ghcr.io/stakater/ubi/}"
+  rm -f "$work/dependency.tar"
+  if [ -n "${SMOKE_KIND_CLUSTER:-}" ]; then
+    kind load docker-image "$dref" --name "$SMOKE_KIND_CLUSTER" >&2
+  fi
+  echo "ok   - its dependency $dpin is in the cluster's registry"
+done <<<"$deps"
 kill "$pf_pid" >/dev/null 2>&1 || true
 wait "$pf_pid" 2>/dev/null || true
 pf_pid=""
@@ -154,31 +287,26 @@ ip=$(kubectl -n "$NS" get service xpkg-smoke-registry -o jsonpath='{.spec.cluste
 package="$ip:5000/stakater/$NAME:$VERSION"
 echo "ok   - the image under test is in the cluster's registry as $package"
 
-# 3. The package, installed by Crossplane.
-jq -n --arg name "$NAME" --arg kind "$KIND" --arg package "$package" --arg image "$IMAGE" \
-  --argjson pod "$pod_security" --argjson writable "$writable" \
-  --argjson init "$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)" '
-  { apiVersion: "v1", kind: "List", items: [
-    { apiVersion: "pkg.crossplane.io/v1beta1", kind: "DeploymentRuntimeConfig",
-      metadata: { name: ("xpkg-smoke-" + $name) },
-      spec: { deploymentTemplate: { spec: { selector: {}, template: {
-        # No route to the internet for the package under test (the policy is
-        # applied by scripts/smoke-test.sh).
-        metadata: { labels: { "stakater.com/no-internet": "true" } },
-        spec: {
-        securityContext: $pod,
-        initContainers: $init,
-        containers: [ {
-          name: "package-runtime", image: $image, imagePullPolicy: "IfNotPresent",
-          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
-          volumeMounts: ($writable | to_entries | map({ name: "writable-\(.key)", mountPath: .value }))
-        } ],
-        volumes: ($writable | to_entries | map({ name: "writable-\(.key)", emptyDir: {} }))
-      } } } } } },
-    { apiVersion: "pkg.crossplane.io/v1", kind: $kind,
-      metadata: { name: $name },
-      spec: { package: $package, runtimeConfigRef: { name: ("xpkg-smoke-" + $name) } } }
-  ] }' | kubectl apply -f - >/dev/null
+# 3. Its dependencies, installed and healthy first.
+if [ -n "$deps" ]; then
+  dependency_manifests "$ip" | kubectl apply -f - >/dev/null
+  while read -r dname dpin dkind; do
+    [ -n "$dname" ] || continue
+    dres="$dkind.pkg.crossplane.io/${dname##*/}"
+    for condition in Installed Healthy; do
+      kubectl wait "$dres" --for="condition=$condition" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
+        echo "xpkg-smoke: Crossplane did not report the dependency $dname ($dpin) $condition within $((TIMEOUT * 2))s" >&2
+        kubectl get "$dres" -o json | jq -r '.status.conditions[]? | "  \(.type)=\(.status): \(.message // .reason)"' >&2 || true
+        kubectl -n "$NS" get pods >&2 || true
+        exit 1
+      }
+    done
+    echo "ok   - its dependency ${dname##*/} is installed and healthy ($dpin)"
+  done <<<"$deps"
+fi
+
+# 4. The package, installed by Crossplane.
+package_manifests "$package" | kubectl apply -f - >/dev/null
 
 resource="$TYPE.pkg.crossplane.io/$NAME"
 for condition in Installed Healthy; do

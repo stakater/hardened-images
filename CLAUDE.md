@@ -297,7 +297,8 @@ scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
-scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
+scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it, after its dependencies (our published builds, from the test's own registry through an ImageConfig, story X.2); xpkg-smoke-cleanup.sh undoes it; XPKG_SMOKE_RENDER=1 prints its manifests without a cluster
+scripts/xpkg-deps.sh           a package's dependencies (spec.dependsOn of its /package.yaml), each with its pin in tools.env (<NAME>_IMAGE); fails on one that is not ours (ADR-005 rule 3) or has no pin
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
 scripts/chart-test.sh          the image in each Helm chart its image.yaml declares (T.3): smoke-test.sh with chart-deploy.sh (pinned fetch, digest check, helm install through chart-postrender.sh, helm test) as its deploy step and chart-cleanup.sh as its cleanup; smoke-kind.sh and smoke-openshift.sh run it after the smoke test
 scripts/bats.sh                runs a functional/test.bats with bats from the pinned BATS_IMAGE (ADR-010 decision 10)

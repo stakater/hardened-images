@@ -531,7 +531,7 @@ cluster is our build and not upstream's.*
   certified operator (ADR-005 question 2).
 
 
-**Story X.2 — a package's smoke test installs its dependencies** 👍 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: [x2-xpkg-dependencies](planning/x2-xpkg-dependencies.md))*
+**Story X.2 — a package's smoke test installs its dependencies** 🔨 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: [x2-xpkg-dependencies](planning/x2-xpkg-dependencies.md))*
 *As the factory team, I want the smoke test of a Crossplane package that
 depends on another package to install that dependency too, so that the AWS
 provider family's members can be tested and admitted.*
@@ -551,6 +551,10 @@ provider family's members can be tested and admitted.*
 - **Order:** provider-family-aws (merged, #610) first, then this story, then
   the six members (SA-10347 s3, SA-10342 ec2, SA-10343 iam, SA-10344 kms,
   SA-10345 organizations, SA-10346 route53).
+- **In progress, 2026-12-23:** the spike (step 0) passed on kind; the
+  implementation (`scripts/xpkg-deps.sh`, `xpkg-smoke.sh`, the cleanup, the
+  pin `PROVIDER_FAMILY_AWS_IMAGE`) is in review. Done when #606 passes its
+  smoke and functional tests with the dependency installed.
 **Story T.1 — the factory proves each image works** 🔨 *(asked for by the owner 2026-11-29; planning: [t1-proven-images](planning/t1-proven-images.md); decision: ADR-010)*
 *As anyone deciding whether to use an image, I want the factory itself to show
 the image does its job, so that I do not have to take "it starts" on trust or
