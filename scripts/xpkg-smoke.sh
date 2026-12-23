@@ -229,6 +229,7 @@ kubectl -n "$NS" wait --for=condition=Ready pod/xpkg-smoke-registry --timeout="$
 chmod 0644 "$work/image.tar" # docker cp keeps the mode; crane may not run as root
 # All interfaces, so the crane container can reach the forwarded port through
 # the host. The port is chosen by kubectl and read from its output.
+: >"$work/pf.log" # exists before the background job's redirect: sed below must not race it
 kubectl -n "$NS" port-forward --address 0.0.0.0 pod/xpkg-smoke-registry :5000 >"$work/pf.log" 2>&1 &
 pf_pid=$!
 port=""
