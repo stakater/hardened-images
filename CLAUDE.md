@@ -49,7 +49,7 @@ status, image names or version numbers here; they go stale.
 | How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail), `docs/licences.yaml` (the policy and each image's sign-off, as data: check-image rule 37) |
-| How an upstream Helm chart is hardened (in the product's own wrapper chart; the factory publishes no charts), and what the factory supplies for it | `docs/adr/ADR-012-hardened-helm-charts.md`, `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` story C.1 |
+| How an upstream Helm chart is hardened — and which of ADR-012's three cases it is: a chart a product wraps (the product's own wrapper), a chart **no product wraps** (the factory publishes it, `charts/<name>/`, `kind: chart`), or a service with no upstream chart (undecided) | `docs/adr/ADR-012-hardened-helm-charts.md` (revision 4), `docs/planning/c1-hardened-charts.md`, `docs/roadmap.md` stories C.1 and C.2 |
 | The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
