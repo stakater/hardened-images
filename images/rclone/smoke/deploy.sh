@@ -11,6 +11,8 @@
 #   - rclone, as the pod "rclone" that waits, with a writable /tmp (its HOME,
 #     where it keeps its cache), and an S3 remote named "s3" configured from
 #     its environment (RCLONE_CONFIG_S3_*): no configuration file.
+#     RCLONE_CONFIG=/dev/null tells rclone so (its config is then in memory);
+#     otherwise every command logs that a config file was not found.
 # The rclone pod's container first makes a bucket on SeaweedFS through that
 # remote and lists it, then waits; it is Ready only once that worked. The
 # functional test then copies, checks and syncs through the same pod.
@@ -90,7 +92,8 @@ trap "exit 0" TERM
 while :; do sleep 1; done'
 pod rclone "$IMAGE" "$(jq -n --arg script "$start" --arg key "$KEY" --arg secret "$SECRET" '{
   command: [ "/bin/bash", "-c", $script ],
-  env: [ { name: "RCLONE_CONFIG_S3_TYPE", value: "s3" },
+  env: [ { name: "RCLONE_CONFIG", value: "/dev/null" },
+         { name: "RCLONE_CONFIG_S3_TYPE", value: "s3" },
          { name: "RCLONE_CONFIG_S3_PROVIDER", value: "SeaweedFS" },
          { name: "RCLONE_CONFIG_S3_ENDPOINT", value: "http://seaweedfs:8333" },
          { name: "RCLONE_CONFIG_S3_REGION", value: "us-east-1" },
