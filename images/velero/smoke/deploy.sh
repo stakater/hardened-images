@@ -22,7 +22,8 @@
 #     which list them to add the bindings of a backed-up service account:
 #     pkg/backup/actions/service_account_action.go; without it the backup
 #     fails, run 51312340809). Upstream's install binds cluster-admin: here
-#     Velero can back up and restore this namespace only;
+#     Velero can back up and restore this namespace only, so velero server
+#     runs with --disable-informer-cache (below);
 #   - the backup location, "default", in SeaweedFS's bucket.
 # Every pod runs under restricted pod security, as the arbitrary UID in group
 # 0 (TEST_RUN_AS_USER; the cluster assigns one where it is empty), with no
@@ -227,7 +228,12 @@ spec:
         - name: velero
           image: $IMAGE
           command: ["/velero"]
-          args: ["server", "--uploader-type=kopia"]
+          # --disable-informer-cache (a velero install option): a restore
+          # then reads each object it restores with a GET in its namespace,
+          # instead of an informer that lists and watches the kind across
+          # the cluster, which the Role does not allow (the restore stayed
+          # InProgress, run 51314662241).
+          args: ["server", "--uploader-type=kopia", "--disable-informer-cache=true"]
           ports: [{ name: metrics, containerPort: 8085 }]
           env:
             - { name: VELERO_SCRATCH_DIR, value: /scratch }

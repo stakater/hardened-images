@@ -106,8 +106,10 @@ test:
 # fixture until SA-10609 builds ours) as an init container, and velero server
 # from this image, under restricted pod security, with no route to the
 # internet and a Role on the test namespace (and only get/list/watch on
-# Namespaces and ClusterRoleBindings outside it). functional/test.bats then
-# backs up and restores.
+# Namespaces and ClusterRoleBindings outside it; so velero server runs with
+# --disable-informer-cache, and a restore reads each object in its namespace
+# rather than watching its kind across the cluster). functional/test.bats
+# then backs up and restores.
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
