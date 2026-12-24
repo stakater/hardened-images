@@ -424,6 +424,22 @@ expect_fail "check-image: a deviation that names no vulnerability fails rule 12"
 
 expect_fail "check-image: missing directory fails" "" scripts/check-image.sh "$TMP/does-not-exist"
 
+# rule 39 (SA-10730, DX.6): notes is free text about the image, never a
+# label; any string passes, anything else fails.
+with_notes() { # <case-name> <notes lines>: the good fixture with them appended
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  printf '%s\n' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+expect_pass "check-image: notes on one line pass" scripts/check-image.sh "$(with_notes notes-line 'notes: Tested against our own b.')"
+expect_pass "check-image: notes as a folded block pass" scripts/check-image.sh "$(with_notes notes-block 'notes: >-
+  Tested against our own b;
+  not for Red Hat.')"
+expect_fail "check-image: notes as a list fail rule 39" "rule 39:.*notes" scripts/check-image.sh "$(with_notes notes-list 'notes:
+  - one')"
+expect_fail "check-image: empty notes fail rule 39" "rule 39:.*notes" scripts/check-image.sh "$(with_notes notes-empty 'notes:')"
+
 # rule 21 (ADR-010, story T.1): no image without a functional test. An image
 # that has none yet says so with a waiver that names a reason and runs out
 # within 30 days. "Today" is 2026-12-01 here.
@@ -3704,7 +3720,7 @@ expect_pass "changed-images: a field after the consumers lists the image" \
 parity_change() { # <image.yaml before> <after> <expected-json>
   local dir got
   dir=$(mktemp -d "$TMP/changed-parity.XXXXXX")
-  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh scripts/freshness-lib.sh "$dir/scripts/"
+  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh scripts/freshness-lib.sh scripts/lib.sh "$dir/scripts/" && cp tools.env "$dir/"
   (
     cd "$dir" || exit 1
     git init -q -b main . && git config user.email test@example.com && git config user.name test
@@ -3729,6 +3745,15 @@ CHS='charts:\n  - name: a\n    source: deploy/helm/a\n    version: 1.0.0\n    im
 expect_pass "changed-images: adding a charts waiver lists nothing" parity_change "$UPI" "$UPI$CHW" '[]'
 expect_pass "changed-images: replacing the waiver with declared charts lists nothing" parity_change "$UPI$CHW" "$UPI$CHS" '[]'
 expect_pass "changed-images: a field after the charts lists the image" parity_change "$UPI$CHS" "$UPI${CHS}redhat:\n  componentId: x\n" '["images/a"]'
+# Nor is notes: free text about the image, never a label (SA-10730, DX.6).
+# Compared parsed, with notes deleted on both sides.
+NOTE='notes: >-\n  Tested against our own b.\n  Not for Red Hat.\n'
+expect_pass "changed-images: adding notes lists nothing" parity_change "$UPI" "$NOTE$UPI" '[]'
+expect_pass "changed-images: changing notes lists nothing" parity_change "$UPI${NOTE}redhat: {}\n" "${UPI}notes: one line now\nredhat: {}\n" '[]'
+expect_pass "changed-images: notes and a waiver together list nothing" parity_change "$UPI" "$UPI$NOTE$CHW" '[]'
+expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
+no_engine() { ENGINE=false "$@"; } # a container engine that cannot run yq
+expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
 
 # --------------------------------------------------- freshness-lib.sh
 # A decision from a stale checkout is not CI's (story Q.1, gate 4): on
@@ -3899,7 +3924,7 @@ expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" 
 PR="$TMP/pr-images"
 mkdir -p "$PR/scripts" "$PR/docs" "$PR/stacks/s"
 for i in a b c d e ee f g; do mkdir -p "$PR/images/$i/functional"; done
-cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
+cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2>/dev/null
 (
   cd "$PR" || exit 1
   git init -q -b main .
@@ -3948,6 +3973,13 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
   git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
   echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
+  # notes: free text about the image, never a label (SA-10730, DX.6).
+  mkdir -p images/n && printf 'name: n\nupstream:\n  version: v1\n' >images/n/image.yaml
+  git add . && git commit -qm "an image n" && git tag n
+  printf 'name: n\nnotes: >-\n  Tested against\n  our own a.\nupstream:\n  version: v1\n' >images/n/image.yaml
+  git commit -qam "notes for n" && git tag notes
+  printf 'name: n\nnotes: Tested against our own a.\nupstream:\n  version: v2\n' >images/n/image.yaml
+  git commit -qam "notes and a version for n" && git tag notes-more
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3992,6 +4024,12 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
+# The fixture's tools.env has no yq pin; the repository's is the one CI uses.
+PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
+with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
+expect_pass "pr-images: a change to an image's notes only lists nothing" with_yq pr_images n notes '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: notes and another field changed list the image" with_yq pr_images notes notes-more '{"dirs":["images/n"],"stacks":[]}'
+expect_pass "pr-images: notes only, when yq cannot run, list the image" with_yq no_engine pr_images n notes '{"dirs":["images/n"],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
