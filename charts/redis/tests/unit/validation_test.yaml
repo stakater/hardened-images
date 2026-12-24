@@ -1,0 +1,59 @@
+# What the chart refuses, each with its message (plan C.3, Checks 2). One case
+# per row: the values, and the message the install must fail with.
+suite: refused values
+templates:
+  - templates/statefulset.yaml
+tests:
+  - it: refuses an unset architecture (sentinel, the default to come, does not exist yet)
+    asserts:
+      - failedTemplate:
+          errorPattern: "architecture is required"
+  - it: refuses an architecture this version does not have
+    set:
+      architecture: sentinel
+    asserts:
+      - failedTemplate: {}
+  - it: refuses authentication off without acknowledgeNoAuth
+    set:
+      architecture: standalone
+      auth.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.acknowledgeNoAuth"
+  - it: refuses an image with no digest
+    set:
+      architecture: standalone
+      image.digest: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "image.digest is required"
+  - it: refuses a digest that is not sha256
+    set:
+      architecture: standalone
+      image.digest: "latest"
+    asserts:
+      - failedTemplate: {}
+  - it: refuses an unknown value (the schema is strict)
+    set:
+      architecture: standalone
+      replicaCount: 3
+    asserts:
+      - failedTemplate: {}
+  - it: refuses requirepass in config.extra (authentication is the chart's)
+    set:
+      architecture: standalone
+      config.extra: "requirepass hunter2"
+    asserts:
+      - failedTemplate: {}
+  - it: refuses an aclfile line in config.extra
+    set:
+      architecture: standalone
+      config.extra: "maxclients 100\naclfile /tmp/x"
+    asserts:
+      - failedTemplate: {}
+  - it: takes other redis.conf lines in config.extra
+    set:
+      architecture: standalone
+      config.extra: "maxclients 100"
+    asserts:
+      - notFailedTemplate: {}

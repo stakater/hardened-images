@@ -13,19 +13,20 @@ export HADOLINT_IMAGE SHELLCHECK_IMAGE ACTIONLINT_IMAGE ZIZMOR_IMAGE RENOVATE_IM
 
 # What each target checks. Tests override these to point at broken fixtures.
 CONTAINERFILES  ?= $(wildcard images/*/Containerfile tools/*/Containerfile)
-SHELL_SCRIPTS   ?= $(wildcard scripts/*.sh tests/*.sh images/*/functional/*.sh images/*/smoke/*.sh stacks/*/test.sh)
+SHELL_SCRIPTS   ?= $(wildcard scripts/*.sh tests/*.sh images/*/functional/*.sh images/*/smoke/*.sh stacks/*/test.sh charts/*/chart/files/*.sh)
 WORKFLOWS       ?= $(wildcard .github/workflows/*.yaml .github/workflows/*.yml)
 RENOVATE_CONFIG ?= renovate.json
 IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
 TOOL_DIRS       ?= $(patsubst %/,%,$(wildcard tools/*/))
+CHART_DIRS      ?= $(patsubst %/chart.yaml,%,$(wildcard charts/*/chart.yaml))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-scripts e2e test \
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-scripts check-charts e2e test \
         test-result \
 	build test-image scan preflight image test-hermetic test-gate publish-rehearsal smoke smoke-openshift test-smoke stack site
 
-verify: lint check-renovate check-images check-tools check-approved check-public check-scripts test ## run every check
+verify: lint check-renovate check-images check-tools check-approved check-charts check-public check-scripts test ## run every check
 	@echo "verify: all checks passed"
 
 check-public: ## this public repository names no private repository (scripts/check-public.sh)
@@ -72,6 +73,9 @@ check-approved: ## the approved list and each product's in-use file (scripts/app
 check-images: ## our own rules for every images/<name>/ (scripts/check-image.sh)
 	@test -n "$(IMAGE_DIRS)" || { echo "check-images: no image directories found" >&2; exit 1; }
 	@rc=0; for d in $(IMAGE_DIRS); do ENGINE=$(ENGINE) scripts/check-image.sh "$$d" || rc=1; done; exit $$rc
+
+check-charts: ## the static rules of every charts/<name>/ (scripts/check-chart.sh, ADR-012 revision 6)
+	@rc=0; for d in $(CHART_DIRS); do ENGINE=$(ENGINE) scripts/check-chart.sh "$$d" || rc=1; done; exit $$rc
 
 check-tools: ## patched pipeline tools under tools/<name>/ (scripts/check-tool.sh, ADR-003 decision 12)
 	@rc=0; for d in $(TOOL_DIRS); do scripts/check-tool.sh "$$d" || rc=1; done; exit $$rc

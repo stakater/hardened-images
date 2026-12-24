@@ -1,0 +1,62 @@
+{{- include "redis.validate" . -}}
+{{- $fullname := include "redis.fullname" . -}}
+# helm test (and the chart test): through the client Service, as the app
+# user, a value is written and read back; with authentication on, a client
+# with no user is refused (files/helm-test.sh).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $fullname }}-test
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    {{- include "redis.podSecurityContext" . | nindent 4 }}
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: test
+      image: {{ include "redis.image" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command: [sh, /etc/redis/scripts/helm-test.sh]
+      env:
+        - name: REDIS_HOST
+          value: {{ $fullname }}
+        - name: REDIS_PORT
+          value: {{ .Values.service.port | quote }}
+        - name: REDISCLI_HISTFILE
+          value: /dev/null
+        {{- if .Values.auth.enabled }}
+        - name: REDIS_USER
+          value: app
+        - name: REDISCLI_AUTH
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "redis.usersSecret" . }}
+              key: app
+        {{- end }}
+      securityContext:
+        {{- include "redis.containerSecurityContext" . | nindent 8 }}
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+      volumeMounts:
+        - name: scripts
+          mountPath: /etc/redis/scripts
+          readOnly: true
+  volumes:
+    - name: scripts
+      configMap:
+        name: {{ $fullname }}-scripts

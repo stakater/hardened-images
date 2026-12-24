@@ -269,6 +269,7 @@ images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (R
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
+charts/<name>/chart.yaml       a chart's ledger: an upstream pin (a wrapper) or source: stakater (a chart we write, ADR-012 rev 6: chart/ with ci/<scenario>-values.yaml and files/*.sh, tests/unit (helm-unittest), tests/scripts (bats), tests/functional/<scenario>.bats run by the image's functional test in the chart test)
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
@@ -276,6 +277,7 @@ scripts/approved-add.sh        adds a published digest to a factory entry (or a 
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
 scripts/check-image.sh         our own rules for one image directory
+scripts/check-chart.sh         the static rules of charts/<name>/ (ADR-012 rev 6): the ledger's form; for a chart we write, LICENSE packaged, helm lint per ci/ scenario, kubeconform, helm.sh/images both ways and approved, the rule 10 pod rules, helm-unittest and the scripts' bats tests (make check-charts, in make verify)
 scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
