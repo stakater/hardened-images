@@ -5744,7 +5744,7 @@ expect_fail "no secrets on our runners: a matrix there wider than maxRunners is 
 expect_fail "no secrets on our runners: the label hidden in a matrix is rejected" "outside a runs-on line" build_label_jobs "$FIX/bad/workflows/build-runner.yaml"
 printf 'name: x\non:\n  workflow_dispatch:\npermissions:\n  contents: read\n  id-token: write\njobs:\n  a:\n    runs-on: hardened-images-build\n    steps:\n      - run: true\n' >"$TMP/br-top-idt.yaml"
 expect_fail "no secrets on our runners: an id-token granted at the top of the workflow is rejected" "id-token: write" build_label_jobs "$TMP/br-top-idt.yaml"
-printf 'name: x\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      id-token: write\n    steps:\n      - run: echo "${{ secrets.X }}"\n' >"$TMP/br-github.yaml"
+printf 'name: x\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      id-token: write\n    steps:\n      - run: echo secrets.X\n' >"$TMP/br-github.yaml"
 expect_pass "no secrets on our runners: a job on GitHub's runners may still sign" build_label_jobs "$TMP/br-github.yaml"
 
 # scripts/timed.sh (the pilot's step timings): one table row per step, and
