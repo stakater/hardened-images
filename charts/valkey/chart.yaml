@@ -1,0 +1,207 @@
+# One file per chart (ADR-012 revision 4, rule 21; the shape is revision 1's,
+# archived at docs/adr/archive/ADR-012-hardened-helm-charts.v1.md rule 6).
+#
+# This is the first chart the factory publishes. It exists because Valkey is
+# deployed by no Stakater product, so there is no product wrapper chart to
+# harden: ADR-012's second case. Story C.2, plan in
+# docs/planning/c2-valkey-chart.md, Jira epic SA-10535.
+#
+# The ledger records what we CHANGE, never what upstream already gets right.
+# An upstream default copied into values.yaml unchanged is a finding, not an
+# override: it hides what we still override at the next upstream bump.
+kind: chart
+name: valkey
+displayName: Stakater build of Valkey with JSON and search, as a chart
+summary: "Upstream's Valkey chart with our image by approved digest, the modules loaded, authentication on, and no fixed UID"
+consumers:
+  - a customer buying hardened images for a datastore no Stakater product deploys
+
+upstream:
+  chart: valkey
+  version: "1.1.1"
+  appVersion: "9.2.2"
+  license: BSD-3-Clause
+  repo: https://github.com/valkey-io/valkey-helm
+  # The archive's SHA-256 (ADR-012 rule 5). Verified 2026-12-20 against the
+  # digest the chart repository's index.yaml declares for this version.
+  sha256: "89b798eca9e9aac3a7cd5e168bd4c79131210fbcffb10a8548f8ac46665bf106"
+  # Fetch from the release URL the index names, NOT from the chart repository
+  # path: https://valkey.io/valkey-helm/valkey-1.1.1.tgz answers HTTP 200 with
+  # an HTML page (sha256 b620507312c5e...), not the archive. Rule 5's checksum
+  # is what catches it.
+  url: https://github.com/valkey-io/valkey-helm/releases/download/valkey-1.1.1/valkey-1.1.1.tgz
+  # The wrapper may not take the dependency's own name: a parent named valkey
+  # depending on valkey makes .Values.valkey ambiguous. The DEPENDENCY keeps
+  # upstream's name and takes no alias (rule 2), which is what makes our render
+  # identical to upstream's; only the parent is named differently.
+  wrapperName: stakater-valkey
+
+overrides:
+  - path: image.registry
+    value: ghcr.io
+    reason: >-
+      Rule 6: our image is the chart's DEFAULT, because oc-mirror, Zarf and
+      Hauler read defaults only. Upstream ships docker.io.
+  - path: image.repository
+    value: stakater/ubi/valkey
+    reason: As image.registry.
+  - path: image.tag
+    value: "9.2.2-2@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc"
+    reason: >-
+      The approved digest (scripts/approved.sh newest valkey, 2026-12-20).
+      Upstream's helper prints "registry/repository:tag", so a pure
+      repository@digest is not expressible; tag@digest is a valid OCI reference
+      and the digest is what resolves. Upstream intends this form: its version
+      label strips "@sha.*" from the tag.
+  - path: podSecurityContext.runAsUser
+    value: null
+    reason: >-
+      Rule 10, OpenShift: restricted-v2 assigns the UID from the namespace's
+      range and refuses one outside it. Upstream defaults to 1000. Verified on
+      Helm 3.15.2 that nulling a subchart's value from the parent removes the
+      field; Helm 4 unverified (SA-9540, SA-10547).
+  - path: podSecurityContext.runAsGroup
+    value: null
+    reason: As podSecurityContext.runAsUser.
+  - path: podSecurityContext.fsGroup
+    value: null
+    reason: As podSecurityContext.runAsUser.
+  - path: securityContext.runAsUser
+    value: null
+    reason: As podSecurityContext.runAsUser, at container level.
+  - path: podSecurityContext.runAsNonRoot
+    value: true
+    reason: >-
+      Upstream sets runAsNonRoot on each container but not on the pod, so with
+      the three UID fields nulled the pod-level context carries nothing and a
+      container added to the pod later inherits nothing. Restricted pod security
+      then rejects the pod, none is created, and the install waits until it times
+      out - seen in CI on 2026-12-21, where the chart test's own no-internet init
+      container was the one rejected. At pod level this is also the better rule:
+      no container may run as root, without naming a UID, which is what
+      OpenShift's restricted-v2 wants.
+  - path: extraConfig
+    value: "loadmodule <json>, then loadmodule <search>"
+    reason: >-
+      SA-10546. Our image loads the JSON and search modules through its CMD, and
+      its own label warns that arguments replace that command. Upstream's chart
+      sets command and args on the container, so both ENTRYPOINT and CMD are
+      replaced and the modules silently do not load: FT.CREATE and JSON.SET then
+      fail at run time, with a healthy pod, passing probes and nothing wrong in
+      the render. This is a property of the chart, not a parity difference -
+      upstream's own image loads its modules from an entrypoint script the same
+      command bypasses. valkey.conf takes loadmodule, so this is rule 12's first
+      option: a value upstream already offers. JSON loads BEFORE search, because
+      search indexes JSON documents.
+  - path: auth.enabled
+    value: true
+    reason: >-
+      Upstream ships false, and its own values.yaml says what that means:
+      "anyone can access the database without credentials, creating a security
+      risk". A chart sold as hardened may not default to an unauthenticated
+      datastore (SA-10548).
+  - path: auth.usersExistingSecret
+    value: "{{ .Release.Name }}-valkey-users"
+    reason: >-
+      CLAUDE.md: secrets by reference only. Upstream documents templating in
+      this field. No password appears in this chart, in any values file or in
+      the render. The operator creates the secret; the install test creates it
+      as a precondition.
+  - path: auth.aclUsers.default.permissions
+    value: "~* &* +@all"
+    reason: >-
+      auth.enabled renders only if a user is configured, and the default user
+      must be one of them or authentication is effectively off. Permissions
+      only - the password comes from usersExistingSecret, keyed by username.
+  - path: metrics.enabled
+    value: false
+    reason: >-
+      Rule 6 allows no silent fourth option: the exporter image
+      (ghcr.io/oliver006/redis_exporter) is not built and has no approved
+      digest, so the part that starts it is off in the defaults and recorded
+      here (SA-10549). Upstream's own ServiceMonitor, PodMonitor and
+      PrometheusRule come with it and overlap an observability chart Stakater
+      already publishes for this exporter; which owns the alerts is settled
+      before either is turned on.
+  - path: haproxy.enabled
+    value: false
+    reason: >-
+      As metrics.enabled: docker.io/haproxy is not built. Upstream also refuses
+      HAProxy without replication and sentinel, so it is not a default anyway.
+      Red Hat may ship a usable HAProxy, in which case ADR-002 rule 1(a) says we
+      do not rebuild it (SA-10549).
+
+# Not overridden, deliberately: readOnlyRootFilesystem, allowPrivilegeEscalation,
+# capabilities.drop, runAsNonRoot and seccompProfile. Upstream already sets each
+# the way rule 10 wants. Copying an upstream default in would hide what we
+# actually change when upstream bumps.
+
+images:
+  - name: valkey
+    job: the datastore
+    start: render
+    reference: ghcr.io/stakater/ubi/valkey@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc
+    valuePath: image
+    approved: true
+  - name: haproxy
+    job: routes clients to whichever node sentinel promoted
+    start: render
+    reference: null
+    valuePath: haproxy.image
+    approved: false
+    offByDefault: haproxy.enabled
+    note: Not built; no approved digest (SA-10549). Reachable only with haproxy.enabled.
+  - name: redis-exporter
+    job: Prometheus metrics
+    start: render
+    reference: null
+    valuePath: metrics.exporter.image
+    approved: false
+    offByDefault: metrics.enabled
+    note: Not built; no approved digest (SA-10549). Reachable only with metrics.enabled.
+
+# ⚠️ The helm.sh/images annotation lists ONLY the image in the default render,
+# not all three. Rule 7 says the list names every image the chart "can cause to
+# run", and read literally that is three. But the annotation is what mirroring
+# tools read, and naming an unbuilt image by tag there would tell oc-mirror to
+# mirror something that has no approved digest - the opposite of what rule 6 is
+# for. The ledger above is the complete list and records why two are absent.
+# Which of the two the annotation should hold is for SA-10550, the ticket that
+# writes the rule-8 checker, to settle; it is recorded here rather than decided
+# quietly.
+#
+# No hook, argument or runtime image: every image this chart can start is in the
+# render. So it is a good first case for the rule-8 checker and a poor exercise
+# of its runtime path (which is where CloudNativePG's PostgreSQL and PgBouncer
+# live).
+
+# What the DEFAULTS actually install, stated plainly because a reader will
+# assume otherwise of a datastore sold as hardened: one Valkey, no replication,
+# no sentinel and NO PERSISTENCE - upstream's own default architecture, which
+# this chart does not change. That suits a cache (the rate-limiter use this
+# chart was built for) and does not suit a system of record. Replication needs
+# persistence and sentinel, and routing clients to a promoted primary needs
+# HAProxy, whose image is not built - so an HA default is blocked on SA-10549,
+# not merely unset. Whoever turns replication on must read upstream's UPGRADE.md
+# and set persistence.size.
+notes:
+  defaultArchitecture: standalone, no persistence
+  haBlockedOn: SA-10549 (HAProxy image not built)
+
+policy:
+  exceptions: []
+
+test:
+  # The module assertions are the whole point of the install test: no render can
+  # see whether a module loaded (SA-10546), and the chart renders perfectly
+  # without them.
+  modules: [json, search]
+  commands:
+    - MODULE LIST contains json and search
+    - JSON.SET then FT.CREATE then FT.SEARCH over the document
+  negative: >-
+    The same assertions against the chart WITHOUT the extraConfig override must
+    fail. Without that case, the positive one proves nothing.
+  precondition: >-
+    The users secret named by auth.usersExistingSecret must exist before
+    install.
