@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798148784,
+  "image": "velero-plugin-for-gcp",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/velero-plugin-for-gcp@sha256:f6fc7c4603d521dbd5c25cae07228277d3b876da2a6568738b479148f8645bf8",
+  "tag": "v1.15.0-1",
+  "commit": "af1878fc1ef9c11c3ca61097353f8e62a4b6371e",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51669924765"
+}
