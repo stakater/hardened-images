@@ -134,7 +134,10 @@ deviations:
 #     =false and KOPIA_CHECK_FOR_UPDATES=false. /app/config, /app/cache,
 #     /app/logs and /app/rclone are group 0 and group-writable, for
 #     OpenShift's arbitrary UID; with a read-only root filesystem, mount
-#     volumes on them.
+#     volumes on them. As upstream's, the cache directory is one for the
+#     container: a second repository connected in the same container needs
+#     its own (--cache-directory or KOPIA_CACHE_DIRECTORY), or kopia reads it
+#     with the first one's format ("invalid repository password").
 #   - The binary is built as upstream's release build (.goreleaser.yml): no
 #     cgo, -trimpath, -s -w, and the version, commit and repository as
 #     repo.BuildVersion, repo.BuildInfo and repo.BuildGitHubRepo.

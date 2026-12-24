@@ -67,12 +67,17 @@ in_pod() {
   bounded "$TIMEOUT" kubectl -n "$NS" exec kopia -c kopia -- /bin/bash -c "$1" </dev/null
 }
 # kopia_with <config file> <password> <args>...: kopia from the image, with
-# that configuration file and password, not the server's.
+# that configuration file and password, not the server's, and a cache
+# directory next to the file. The image's KOPIA_CACHE_DIRECTORY, /app/cache,
+# is one directory for whatever repository the container connects to: kopia
+# keeps the repository's format there, so a second repository with the same
+# cache would be read with the server's (first CI run: "invalid repository
+# password").
 kopia_with() {
   local conf=$1 pass=$2
   shift 2
   bounded "$TIMEOUT" kubectl -n "$NS" exec kopia -c kopia -- \
-    env KOPIA_CONFIG_PATH="$conf" KOPIA_PASSWORD="$pass" kopia "$@" </dev/null
+    env KOPIA_CONFIG_PATH="$conf" KOPIA_CACHE_DIRECTORY="${conf%/*}/cache" KOPIA_PASSWORD="$pass" kopia "$@" </dev/null
 }
 k() { kopia_with "$CONF" "$PASS" "$@"; }
 # sums <directory>: every regular file's path (relative) and SHA-256, and
