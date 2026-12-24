@@ -18,6 +18,9 @@
 #     on every pull request, every image included;
 #   - deploy/, what the cluster's owners apply (runner RBAC, the build
 #     runners): nothing. No build or test reads it;
+#   - .github/actionlint.yaml and .github/build-runners.yaml: nothing. The
+#     first configures the workflow linter, the second holds the build
+#     runners' label and maximum for tests/run.sh (ADR-007 rev 7);
 #   - scripts/leftovers-allowed.txt: nothing. Only a long-lived cluster's run
 #     fails on a leftover; a pull request's kind cluster only reports them
 #     (smoke-kind.sh), and make verify checks the file's lines;
@@ -122,7 +125,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = scripts/leftovers-allowed.txt ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = scripts/leftovers-allowed.txt || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
       :

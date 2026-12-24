@@ -3966,6 +3966,7 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
   echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
   mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/timed.sh
+  echo x >.github/actionlint.yaml && echo x >.github/build-runners.yaml
   git add . && git commit -qm "what the cluster's owners apply, the leftovers list, the pilot's timer" && git tag deploy
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
@@ -4011,7 +4012,7 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
-expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt and the pilot's timer list nothing" \
+expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
   pr_images chart-dir deploy '{"dirs":[],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
