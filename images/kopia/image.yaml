@@ -1,0 +1,193 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-24 (Jira SA-10613):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/kopia
+#       answers 404 (2026-12-24). The Ecosystem Catalog's one kopia
+#       repository (API, repository=iregex=kopia, 2026-12-24) is another
+#       vendor's, quay.io/netapp/kopiablockrestore. The kopia inside OADP is
+#       part of that product and does not count;
+#   (b) Apache-2.0 (LICENSE at v0.23.1; GitHub's licence detection agrees).
+#       The web UI built into the binary, kopia/htmlui, is Apache-2.0 too
+#       (LICENSE and package.json at e9f6ace7);
+#   (c) by the owner's exception, below: v0.23.1 (2026-06-16) is upstream's
+#       newest release, outside the 6-month window (v0.23.0 2026-05-12,
+#       v0.22.3 2025-12-02; GitHub releases API, 2026-12-24). The repository
+#       is not archived and master has commits daily (newest 2026-12-23);
+#   (d) by the owner's decision (ADR-002 revision 22), below.
+# Upstream commits go.sum, and htmlui commits package-lock.json (ADR-003).
+kind: container
+name: kopia
+displayName: Stakater build of kopia
+summary: "kopia backup program rebuilt from source on Red Hat UBI"
+description: >-
+  kopia is a fast and secure backup program: it takes encrypted, compressed and deduplicated snapshots of files to repositories on local disk, S3 and other object stores, SFTP and WebDAV servers, restores them, and runs a repository server with a web UI for many clients. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kopia, backup, restore, snapshot, s3, encryption, deduplication]
+
+admission:
+  # ADR-002 rule 1(c) exception (revision 16, check-image rule 28). The
+  # owner's decision on Jira SA-10613, 2026-12-24.
+  exception:
+    reason: "Upstream is actively maintained (commits on master daily) but has not released since v0.23.1 on 2026-06-16; the owner admits it by exception (2026-12-24)"
+    owner: Rasheed Amir
+    decided: 2026-12-24
+    review: 2027-03-31
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10613 (its description, 2026-12-21).
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/kopia/kopia
+  # renovate: datasource=github-tags depName=kopia/kopia
+  version: v0.23.1
+  commit: 72ec08fd8edb86c67ed27099bf1b955e1f308ffa   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh),
+  # tagged without the v.
+  image: docker.io/kopia/kopia:{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: Go modules for
+  # kopia, npm packages for its web UI. Upstream commits no vendor/
+  # directory.
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "npm", "path": "_sources/htmlui"}]'
+  # kopia's web UI (kopia server), built here from its source (ADR-003
+  # decisions 8 and 10). Upstream compiles it in from the Go module
+  # github.com/kopia/htmluibuild, which holds it prebuilt (go:embed): kopia
+  # v0.23.1's go.mod pins v0.0.1-0.20260608231842-7bf9fcc0831d. That would
+  # ship a build we did not make, so the Containerfile builds this source and
+  # puts it in place of the module's build/ directory before kopia is
+  # compiled (decision 10 (b)). No renovate comment on purpose: it follows
+  # the htmluibuild module kopia's go.mod pins; bump it with
+  # upstream.version, and HTMLUI_COMMIT in the Containerfile with it (the
+  # build fails unless the module was built from that commit).
+  extraSources:
+    - path: _sources/htmlui
+      repo: https://github.com/kopia/htmlui
+      untagged: "htmlui has no tags; this is the commit kopia's htmluibuild module v0.0.1-0.20260608231842-7bf9fcc0831d was built from (htmluibuild commit 7bf9fcc0831d, 'HTMLUI update for https://github.com/kopia/htmlui/commit/e9f6ace7...', and its build/index.html names it)"
+      commit: e9f6ace72ea3a9edd4f8526e133885afa33c42e7
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Modules compiled into the binary have fixable HIGH and CRITICAL
+      vulnerabilities (trivy 0.76.2 and grype 0.122.1 on a build of v0.23.1,
+      2026-12-24). Not fixed in v0.23.1, upstream's latest release; master
+      has every fix (go.mod at 37f2f39f, 2026-12-23). go get (Go 1.27.5) for
+      exactly the modules named; it also raised the go directive to 1.26.0
+      (dropping toolchain go1.25.11), cel.dev/expr, the GCP detectors,
+      go-spiffe, x/sync, x/sys and x/term, which those versions require.
+    fixes:
+      - CVE-2026-116587   # go-jose/v4, GHSA-mgcc-cww5-fp2q
+      - CVE-2026-63209    # klauspost/compress
+      - CVE-2026-116591   # klauspost/compress, GHSA-fpmh-frq8-7rj8
+      - CVE-2026-56854    # x/crypto
+      - GO-2026-6354      # x/crypto
+      - GO-2026-6355      # x/crypto
+      - CVE-2026-56864    # x/mod
+      - CVE-2026-56865    # x/mod
+      - CVE-2026-46600    # x/net
+      - CVE-2026-39821    # x/net, GO-2026-5026
+      - CVE-2026-78669    # x/net
+      - CVE-2026-78661    # x/net
+      - CVE-2026-97044    # x/net, GO-2026-7051
+      - GO-2026-6612      # x/net, critical
+      - GO-2026-6603      # x/net
+      - GO-2026-6610      # x/net
+      - GO-2026-6611      # x/net
+      - GO-2026-6617      # x/net
+      - CVE-2026-56851    # x/text
+      - CVE-2026-56852    # x/text, GO-2026-5970
+      - GHSA-hrxh-6v49-42gf   # grpc
+      - CVE-2026-84445    # grpc, GHSA-2v4p-qf9q-27wj
+      - CVE-2026-84304    # grpc, GHSA-vp52-pcj8-j9qc
+    bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - github.com/klauspost/compress v1.18.6 -> v1.20.2
+      - golang.org/x/crypto v0.52.0 -> v0.60.0
+      - golang.org/x/mod v0.36.0 -> v0.42.0
+      - golang.org/x/net v0.55.0 -> v0.64.0
+      - golang.org/x/text v0.37.0 -> v0.44.0
+      - google.golang.org/grpc v1.81.1 -> v1.83.2
+      - golang.org/x/sync v0.21.0 -> v0.25.0
+      - golang.org/x/sys v0.46.0 -> v0.50.0
+      - golang.org/x/term v0.43.0 -> v0.48.0
+      - cel.dev/expr v0.25.1 -> v0.25.2
+      - github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.31.0 -> v1.33.0
+      - github.com/spiffe/go-spiffe/v2 v2.6.0 -> v2.7.0
+      - go.opentelemetry.io/contrib/detectors/gcp v1.42.0 -> v1.44.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that (master already has newer versions)
+
+# Differences from upstream's image (docker.io/kopia/kopia, Ubuntu jammy), on
+# purpose:
+#   - UBI minimal in place of Ubuntu, and USER 1001 in place of root.
+#   - The same binary path, /bin/kopia (UBI's /bin is /usr/bin), the same
+#     entrypoint, the same working directory, /app, and the same environment:
+#     KOPIA_CONFIG_PATH=/app/config/repository.config, KOPIA_LOG_DIR,
+#     KOPIA_CACHE_DIRECTORY, RCLONE_CONFIG, KOPIA_PERSIST_CREDENTIALS_ON_CONNECT
+#     =false and KOPIA_CHECK_FOR_UPDATES=false. /app/config, /app/cache,
+#     /app/logs and /app/rclone are group 0 and group-writable, for
+#     OpenShift's arbitrary UID; with a read-only root filesystem, mount
+#     volumes on them.
+#   - The binary is built as upstream's release build (.goreleaser.yml): no
+#     cgo, -trimpath, -s -w, and the version, commit and repository as
+#     repo.BuildVersion, repo.BuildInfo and repo.BuildGitHubRepo.
+#   - The web UI built into the binary (kopia server) is kopia/htmlui
+#     e9f6ace7 built here from its source with upstream's own command (npm
+#     run build, as htmlui's build workflow), not the prebuilt files of the
+#     htmluibuild module (build above). Its version line says it was built
+#     by Stakater; every other file came out byte for byte the same as
+#     upstream's prebuilt ones (compared by hand on 2026-12-24 with Node
+#     24.21; upstream built with Node 23, which is end of life).
+#   - HOME is /tmp: UID 1001 has no passwd entry, so HOME would be /, which it
+#     cannot write. On a read-only root filesystem a pod mounts an emptyDir
+#     on /tmp.
+#   - No rclone binary: upstream's image adds one at /bin/rclone, for kopia's
+#     rclone storage backend. The factory builds rclone as its own image
+#     (images/rclone, SA-10614); the rclone backend cannot run in this one.
+#   - Of the packages upstream's image adds, UBI minimal has ca-certificates,
+#     curl and tzdata. It has no fuse3 or sshfs, and the build has no network
+#     to add them: kopia mount (which needs /dev/fuse and privileges a
+#     restricted pod never has) cannot run. The SFTP backend is in the binary
+#     (Go's ssh), as upstream's; its external-ssh option has no ssh to run.
+#   None of these is a path check-parity.sh compares (it compares the
+#   entrypoint's program, /usr/local/bin, and files named like it), so none
+#   is recorded under parity.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--version"]
+  # "0.23.1 build: 72ec08fd... from: kopia/kopia" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A repository configuration file that does not exist: refused, with a
+  # message (rule 23).
+  badConfig:
+    command: ["--config-file=/no/such/repository.config", "snapshot", "list"]
+    message: "repository is not connected"
+
+# Smoke test: smoke/deploy.sh runs our own SeaweedFS (SEAWEEDFS_IMAGE in
+# tools.env) serving S3 in the namespace, and kopia as a repository server
+# (kopia server start, over TLS with a certificate it makes) on a repository
+# in a SeaweedFS bucket, under restricted pod security. The pod is Ready only
+# once the server answers with the web UI. functional/test.sh then creates
+# repositories, takes snapshots, restores and verifies them, and takes one
+# through the repository server, with controls.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no Helm chart deploys kopia yet; upstream publishes none.
+chartsWaiver:
+  reason: "No chart deploys kopia yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10613). Declare one here when a chart deploys it."
+  until: 2027-01-23
+
+# Staged to ghcr.io/stakater/ubi/kopia, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
