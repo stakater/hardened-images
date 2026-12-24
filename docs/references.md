@@ -447,6 +447,18 @@ A survey of every Redis chart with more than a handful of users, read from each 
 
 **Where we go further (do not copy down):** none of the seven charts tests failover, durability, upgrade or OpenShift in public CI; none ships non-empty alert rules by default; none has backup and restore. C.3's plan traces each of its requirements R1 to R16 to one of the shortcomings above.
 
+## 33. One directory per package, and no hand-kept list (read 2026-12-24, story DX.6, SA-10697)
+
+Read with the GitHub API on 2026-12-24 (default branches; the repositories' own READMEs and top-level listings). ✅ read; ⚠️ not checked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| [Homebrew/homebrew-core](https://github.com/Homebrew/homebrew-core) ✅ | One file per formula, under `Formula/<first letter>/`. Its README lists no formula: it says how to install them and links elsewhere | The README lists no image (DX.6 step 1); each image is `images/<name>/` |
+| [Homebrew/formulae.brew.sh](https://github.com/Homebrew/formulae.brew.sh) ✅ (README) | The package browser for homebrew-core and homebrew-cask, and its JSON API; its README says a GitHub Action run periodically "pulls changes from each tap and deploys the site to GitHub Pages". ⚠️ The workflow itself (`tests.yml`) was not read | The catalogue site (story S.1) is the list, generated from the repository, not written by hand |
+| [chainguard-images/images](https://github.com/chainguard-images/images) ✅ | `images/<name>/` per image (`locked_config.json`, `metadata.yaml`, its own `README.md`, tests); the repository README lists no image and sends readers to the catalogue at images.chainguard.dev. It does keep hand-kept files at the top level for withdrawn and reinstated images (`withdrawn-images.txt`, `reinstated-images.txt`). ⚠️ How images.chainguard.dev is generated, and from what, was not checked: it is not in this repository | The same split: per-image directory, README without a list, the catalogue elsewhere |
+
+Both hold as the DX.6 plan described them, except that how Chainguard's catalogue is built is not visible from its repository.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.
