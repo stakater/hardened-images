@@ -6563,7 +6563,7 @@ expect_pass "site: every page's header has Charts after Images" site_nav_charts
 printf '<header><nav><a href="index.html">Images</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$SX/no-charts.html"
 expect_fail "site: a header without Charts is caught" "no Charts" site_nav_charts "$SX/no-charts.html"
 expect_pass "site: the charts page says when there is no chart, and make site copies it" \
-  bash -c "grep -q 'No charts published yet' site/app.js && grep -q 'site/charts.html' Makefile && grep -q 'data-page=\"charts\"' site/charts.html"
+  bash -c "grep -q 'No charts published yet' site/app.js && make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/(\\*|charts)\\.html' && grep -q 'data-page=\"charts\"' site/charts.html"
 site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
   local f=${1:-site/app.js}
   sed -n '/^function renderCharts/,/^}/p' "$f" | grep -q 'PRIVATE_NOTE' || { echo "no renderCharts with the customer notice in $f"; return 1; }
