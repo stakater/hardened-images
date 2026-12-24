@@ -906,6 +906,12 @@ images:
     repository: ghcr.io/stakater/ubi/nats
     dmap:
       "sha256:065c3baee193e122b34f95c66b0f9a8a754b5a90e0535487c3bc19c7308b6177": ["v2.15.4-1"]
+  - name: redis-8-12
+    purpose: "Redis 8.12, the server, rebuilt from source on UBI under AGPLv3"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-8-12
+    dmap:
+      "sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d": ["8.12.2-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
