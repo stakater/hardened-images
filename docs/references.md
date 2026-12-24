@@ -459,6 +459,19 @@ Read with the GitHub API on 2026-12-24 (default branches; the repositories' own 
 
 Both hold as the DX.6 plan described them, except that how Chainguard's catalogue is built is not visible from its repository.
 
+## 34. Ephemeral build runners on Kubernetes, for a public repository (read 2026-12-24, story DX.5 step 3, ADR-007 rev 7)
+
+Read on 2026-12-24. ✅ read; ⚠️ not checked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub, Actions Runner Controller: `gha-runner-scale-set` chart 0.15.1, its `values.yaml` ✅ | A runner scale set: `githubConfigUrl` (a repository, an organisation or an enterprise), `minRunners`, `maxRunners`, and a pod `template`. Its documented Docker-in-Docker template: an init container copying the runner's externals, a privileged `dind` sidecar (`restartPolicy: Always`) serving `/var/run/docker.sock`, the runner with `DOCKER_HOST` and `RUNNER_WAIT_FOR_DOCKER_IN_SECONDS`, `emptyDir` volumes | `deploy/build-runners/values.yaml`: that template, with our node selector, toleration, ServiceAccount, resources and the pinned images; scoped to this repository |
+| GitHub Docs, "Authenticating ARC to the GitHub API" ✅ | A GitHub App for repository-level runners needs Administration read and write and Metadata read on the repository, and Self-hosted runners read and write on the organisation | `deploy/build-runners/README.md`, what the organisation admin creates |
+| GitHub Docs, "Secure use reference", self-hosted runners ✅ | "Self-hosted runners should almost never be used for public repositories"; just-in-time runners "perform at most one job before being automatically removed"; re-used hardware "can risk exposing information from the environment"; runner groups as boundaries | ADR-007 rev 7 assumes hostile code: one pod per job (ARC's runners are just-in-time), nodes of their own, no RBAC, no secret, publishing elsewhere |
+| GitHub, `actions/runner` `images/Dockerfile` ✅ | The runner image ARC uses: .NET runtime-deps on Ubuntu 24.04, sudo, curl, jq, unzip, git, the Docker CLI and buildx, user `runner` (1001) in group `docker` (123) | `tools/build-runner/`: that image by digest, plus what the factory's scripts call on the host (make, gawk, kind, kubectl) |
+
+⚠️ Not checked: Docker-in-Docker and kind inside a pod on OpenShift (CRI-O, cgroup v2, SELinux). The pilot checks it (`docs/planning/dx5-runners-openshift.md`, step 2).
+
 ## Gaps: decisions with no reference (flagged as risk)
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.
