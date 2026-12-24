@@ -955,6 +955,12 @@ images:
     repository: ghcr.io/stakater/ubi/restic
     dmap:
       "sha256:66ab3702fa0647409690bb2db55459e6b2b5c32a49fea8d64690ad34365d5072": ["v0.20.0-1"]
+  - name: rabbitmq-messaging-topology-operator
+    purpose: "RabbitMQ Messaging Topology Operator, which manages queues, exchanges, bindings, users and other RabbitMQ objects from Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rabbitmq-messaging-topology-operator
+    dmap:
+      "sha256:9757c4ac716287306afb9418a9f8d2bf9225a10fe452c6990432e99d5772bf50": ["v1.20.6-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
