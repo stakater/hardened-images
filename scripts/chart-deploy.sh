@@ -34,6 +34,8 @@ NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 DIR=${CHART_IMAGE_DIR:?CHART_IMAGE_DIR must be set}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 CHART_NAME=${CHART_NAME:?CHART_NAME must be set}
 HELM=${HELM:-helm}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)

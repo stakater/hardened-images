@@ -333,7 +333,7 @@ scripts/                        # one script per pipeline step; the same scripts
 scripts/templates/              # what new-image.sh scaffolds from
 .claude/skills/                 # add-image and fix-cve procedures for Claude Code
 Makefile                        # make verify (checks on the repo), make image (build + check one image)
-tools.env                       # every tool image, pinned by digest; the only place a tool is pinned
+tools.env                       # every shared tool image, pinned by digest; a fixture only one image's tests use is in its images/<name>/test-pins.env (story DX.6)
 tools/hermeto/                  # a patched Hermeto, while its fix waits upstream (ADR-003 decision 12, issue #221): Containerfile, patches, self-test
 tests/                          # tests for the scripts and the checks
 .github/workflows/build-certify.yaml  # the pipeline, as a reusable workflow (ADR-006)

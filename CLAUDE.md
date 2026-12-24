@@ -198,7 +198,8 @@ Rules for working with it:
 - **Run `make verify` before calling a change done**, and report its real
   output. It needs a running container engine (`ENGINE=docker` or `podman`);
   every tool is a container image pinned by digest in `tools.env`, the only
-  place a tool is pinned.
+  place a shared tool is pinned (a test fixture only one image's or stack's
+  tests use is pinned in its own `test-pins.env`, story DX.6).
 - **A new rule starts as a failing case in `tests/run.sh`**, then the rule.
 - **The gates of story Q.1 run on every pull request** (`docs/method.md`, "Gates against agent mistakes"): a changed check is swept over every image (`intended: <text>` in the PR for a finding it loses on purpose); a fix needs a test that fails without it; every build checks the source's licences. Never add the label `no-regression-test` yourself.
 - A check that cannot run must fail. Never make one skip silently.
@@ -266,9 +267,10 @@ images/<name>/patches/*.patch  optional dependency-only patches (version bumps, 
 images/<name>/vex.openvex.json optional CVE exceptions
 images/<name>/artifacts.lock.yaml, keys/  optional: build tools from their signed release tarballs (Bison, Flex for PostgreSQL), declared in build.buildTools, never shipped (ADR-003 decision 16, rule 29)
 images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
+images/<name>/test-pins.env    optional: test-fixture pins only this image's tests use (or stacks/<name>/test-pins.env), the format of tools.env; lib.sh load_image_pins loads it, Renovate keeps it current, a name is set in one place only (story DX.6)
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
-images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
+images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, the tool pins of tools.env, and its own test-pins.env
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
 docs/licences/images/<name>.yaml  one image's licence facts (compiledIn, notes) and, for an ask-first licence, the owner's signoff (rule 37, story DX.6)
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
@@ -343,7 +345,7 @@ scripts/fix-kind.sh            what auto-fix.sh changed: none, base (the Contain
 scripts/fix-unchanged.sh       a fix branch already holds this fix (by patch-id): the re-scan pushes nothing and starts no checks
 scripts/base-fix-pr.sh         every base-only fix of the day as one commit on auto/fix-base, the re-scan's one rolling pull request
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
-scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
+scripts/lib.sh, tools.env      shared: container engine, and every shared tool image pinned by digest; load_image_pins <dir> adds an image's or stack's test-pins.env
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks

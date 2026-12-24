@@ -23,8 +23,8 @@
     },
     {
       "customType": "regex",
-      "description": "Tool images in tools.env: the only place a tool is pinned",
-      "managerFilePatterns": ["/^tools\\.env$/"],
+      "description": "Tool images in tools.env: the only place a shared tool is pinned; and the test-fixture pins only one image's or stack's tests use, in its test-pins.env (story DX.6)",
+      "managerFilePatterns": ["/^tools\\.env$/", "/^(images|stacks)/[^/]+/test-pins\\.env$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+_IMAGE=\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]

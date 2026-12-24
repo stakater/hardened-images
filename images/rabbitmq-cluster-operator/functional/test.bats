@@ -7,7 +7,7 @@
 # operator up in the namespace, watching only it, under restricted pod
 # security.
 #
-# The broker is Red Hat's hi/rabbitmq, pinned in tools.env (RABBITMQ_IMAGE),
+# The broker is Red Hat's hi/rabbitmq, pinned in test-pins.env (RABBITMQ_IMAGE),
 # named as each RabbitmqCluster's image: it stands in until the factory's own
 # RabbitMQ exists (story L.4, SA-10501). Everything is checked against the
 # broker the operator made, not only the resource's status: the node answers
@@ -25,7 +25,7 @@
 setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
-  export RABBITMQ=${RABBITMQ_IMAGE:?RABBITMQ_IMAGE must be set (tools.env)}
+  export RABBITMQ=${RABBITMQ_IMAGE:?RABBITMQ_IMAGE must be set (test-pins.env)}
   export RUN_AS_USER=${TEST_RUN_AS_USER:-}
   run_id=$(date +%s)
   export RMQ=rmq-$run_id BAD=rmq-bad-$run_id CLIENT=rmq-client-$run_id QUEUE=functional-$run_id

@@ -13,7 +13,7 @@
 #       (2026-07-15 the latest);
 #   (b) MPL-2.0: LICENSE.txt at v2.23.3, and GitHub's licence for the
 #       repository. Ask-first: signed off by the owner on 2026-12-21
-#       (SA-10601; docs/licences.yaml signoffs). go.sum is committed; no
+#       (SA-10601; docs/licences/images/rabbitmq-cluster-operator.yaml). go.sum is committed; no
 #       vendor/ directory;
 #   (c) maintained: v2.23.3 released 2026-11-11 (the newest release), after
 #       v2.23.2 (2026-10-27) and v2.23.1 (2026-10-13); not archived;
@@ -89,7 +89,7 @@ test:
 # with this image, watching only the test namespace (OPERATOR_SCOPE_NAMESPACE)
 # with a Role in place of upstream's ClusterRole, and without its webhook
 # (ENABLE_WEBHOOKS=false, so no cert-manager). functional/test.bats then has
-# it run a RabbitMQ broker (RABBITMQ_IMAGE, tools.env: Red Hat's hi/rabbitmq
+# it run a RabbitMQ broker (RABBITMQ_IMAGE, test-pins.env: Red Hat's hi/rabbitmq
 # until the factory's own, story L.4, SA-10501), publish a message to a
 # queue and consume it, and report a cluster with a broken spec as failed.
 

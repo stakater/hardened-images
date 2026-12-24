@@ -158,7 +158,11 @@ In `image.yaml`:
   happen when it should not). Show it fails once by running it where the image
   is not present, and say so in the PR. Cover the image's main jobs, not one.
   If what it does needs something to talk to (a server, a second function),
-  run one in the namespace, pinned in `tools.env`. Only if the test truly
+  run one in the namespace, pinned in the image's own
+  `images/<name>/test-pins.env` (the format of `tools.env`: a
+  `# renovate:` comment, then `NAME_IMAGE=<repo>:<tag>@sha256:<digest>`; the
+  test scripts load it, story DX.6). Only a pin another image's tests
+  already use stays in, or moves to, `tools.env`. Only if the test truly
   cannot be written yet, set `test.functionalWaiver` in `image.yaml` with a
   reason and an `until` date at most 30 days ahead. See
   `images/kubectl/functional/test.sh`.

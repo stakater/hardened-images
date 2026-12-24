@@ -90,6 +90,96 @@ tools_env_unique() { # [file]: fails naming each variable set twice
 expect_pass "tool pins: tools.env sets each name once" tools_env_unique
 printf 'A_IMAGE=x@sha256:00\nB_IMAGE=y@sha256:11\nA_IMAGE=x@sha256:00\n' >"$TMP/tools-dup.env"
 expect_fail "tool pins: a name set twice fails, naming it" "A_IMAGE" tools_env_unique "$TMP/tools-dup.env"
+# A test-fixture pin only one image's or stack's tests use lives with it, in
+# images/<name>/test-pins.env or stacks/<name>/test-pins.env (story DX.6,
+# check 3), so an admission does not edit tools.env. The same shape as
+# tools.env; Renovate keeps both current.
+test_pins_files() { # [root]: every test-pins.env
+  ls "${1:-.}"/images/*/test-pins.env "${1:-.}"/stacks/*/test-pins.env 2>/dev/null || true
+}
+test_pins_shape() {
+  local f rc=0
+  for f in $(test_pins_files); do tools_env_shape "$f" || { echo "in $f"; rc=1; }; done
+  return $rc
+}
+expect_pass "tool pins: every test-pins.env entry is tag@digest with a renovate comment" test_pins_shape
+# pins_once [root]: a name is set once in each file; never in both tools.env
+# and a test-pins.env (which one would win?); and two images that pin the same
+# name pin it at the same digest, or the pin belongs in tools.env.
+pins_once() {
+  local root=${1:-.} f d rc=0 shared name vals
+  for f in "$root/tools.env" $(test_pins_files "$root"); do
+    d=$(grep -oE '^[A-Z0-9_]+=' "$f" | sort | uniq -d | tr -d =)
+    [ -z "$d" ] || { echo "set twice in ${f#"$root"/}: $(tr '\n' ' ' <<<"$d")"; rc=1; }
+  done
+  for f in $(test_pins_files "$root"); do
+    shared=$(grep -oE '^[A-Z0-9_]+=' "$f" | grep -xF -f <(grep -oE '^[A-Z0-9_]+=' "$root/tools.env") || true)
+    [ -z "$shared" ] || { echo "set in both tools.env and ${f#"$root"/}: $(tr -d = <<<"$shared" | tr '\n' ' ')"; rc=1; }
+  done
+  # shellcheck disable=SC2046 # one path per test-pins.env
+  for name in $(cat /dev/null $(test_pins_files "$root") | grep -oE '^[A-Z0-9_]+=' | sort | uniq -d | tr -d =); do
+    # shellcheck disable=SC2046
+    vals=$(grep -h "^$name=" /dev/null $(test_pins_files "$root") | sort -u | wc -l | tr -d ' ')
+    [ "$vals" = 1 ] || { echo "$name is pinned at different digests in two images' test-pins.env: pin it once, in tools.env"; rc=1; }
+  done
+  return $rc
+}
+expect_pass "tool pins: each name is set once, in tools.env or test-pins.env files at one digest" pins_once
+PO="$TMP/pins-once"
+po_case() { # <case> <tools.env line> <images/a line> <images/b line>
+  rm -rf "${PO:?}/$1" && mkdir -p "$PO/$1/images/a" "$PO/$1/images/b"
+  printf '%s\n' "$2" >"$PO/$1/tools.env"
+  [ -z "$3" ] || printf '%s\n' "$3" >"$PO/$1/images/a/test-pins.env"
+  [ -z "$4" ] || printf '%s\n' "$4" >"$PO/$1/images/b/test-pins.env"
+  echo "$PO/$1"
+}
+expect_pass "tool pins: one name in two images' test-pins.env at the same digest passes" \
+  pins_once "$(po_case same 'T_IMAGE=t:1@sha256:00' 'FOO_IMAGE=f:1@sha256:11' 'FOO_IMAGE=f:1@sha256:11')"
+expect_fail "tool pins: a name in both tools.env and a test-pins.env fails, naming both" "both tools.env and images/a/test-pins.env: FOO_IMAGE" \
+  pins_once "$(po_case both 'FOO_IMAGE=f:1@sha256:11' 'FOO_IMAGE=f:1@sha256:11' '')"
+expect_fail "tool pins: one name pinned at two digests in two images' files fails" "FOO_IMAGE is pinned at different digests" \
+  pins_once "$(po_case two-digests 'T_IMAGE=t:1@sha256:00' 'FOO_IMAGE=f:1@sha256:11' 'FOO_IMAGE=f:2@sha256:22')"
+expect_fail "tool pins: a name set twice in one test-pins.env fails" "set twice in images/a/test-pins.env: FOO_IMAGE" \
+  pins_once "$(po_case twice 'T_IMAGE=t:1@sha256:00' "$(printf 'FOO_IMAGE=f:1@sha256:11\nFOO_IMAGE=f:1@sha256:11')" '')"
+# load_image_pins <dir> (scripts/lib.sh) exports a test-pins.env the way
+# tools.env is loaded: a variable already set wins; no file, nothing.
+mkdir -p "$TMP/lip/images/x"
+printf '# renovate: datasource=docker depName=example.com/foo\nFOO_IMAGE=example.com/foo:1@sha256:11\n' >"$TMP/lip/images/x/test-pins.env"
+# shellcheck disable=SC2016 # expanded by the bash it runs in
+LIP='. scripts/lib.sh && load_image_pins "$1" && bash -c "echo \"\${FOO_IMAGE:-}\""'
+lip() { # <preset FOO_IMAGE or empty> <dir>: FOO_IMAGE as a child process of the caller sees it
+  if [ -n "$1" ]; then FOO_IMAGE=$1 bash -c "$LIP" _ "$2"; else env -u FOO_IMAGE bash -c "$LIP" _ "$2"; fi
+}
+lip_export() { [ "$(lip "" "$TMP/lip/images/x")" = example.com/foo:1@sha256:11 ]; }
+expect_pass "load_image_pins: exports each pin of the image's test-pins.env" lip_export
+lip_preset() { [ "$(lip example.com/foo:0@sha256:00 "$TMP/lip/images/x")" = example.com/foo:0@sha256:00 ]; }
+expect_pass "load_image_pins: a variable already set wins" lip_preset
+lip_none() { [ -z "$(lip "" "$TMP/lip/images")" ]; }
+expect_pass "load_image_pins: a directory with no test-pins.env loads nothing, and passes" lip_none
+# Every script that runs one image's or one stack's tests loads its pins.
+runs_tests_load_pins() {
+  local s rc=0
+  for s in smoke-test smoke-kind smoke-openshift retest-image chart-test chart-deploy xpkg-smoke stack-test; do
+    grep -q 'load_image_pins "' "scripts/$s.sh" || { echo "scripts/$s.sh does not call load_image_pins"; rc=1; }
+  done
+  return $rc
+}
+expect_pass "load_image_pins: every script that runs one image's or stack's tests calls it" runs_tests_load_pins
+# Renovate reads test-pins.env with the same manager as tools.env.
+renovate_reads_test_pins() {
+  local pats p f ok
+  pats=$(jq -r '.customManagers[] | select(.description | startswith("Tool images in tools.env")) | .managerFilePatterns[]' renovate.json)
+  for f in tools.env images/x/test-pins.env stacks/x/test-pins.env; do
+    ok=0
+    while IFS= read -r p; do
+      p=${p#/} p=${p%/}
+      printf '%s\n' "$f" | grep -qE "$p" && ok=1
+    done <<<"$pats"
+    [ "$ok" = 1 ] || { echo "renovate's tool-pin manager does not read $f"; return 1; }
+  done
+  ! printf 'images/x/tools.env\n' | grep -qE "$(sed 's#^/##; s#/$##' <<<"$pats" | paste -sd'|' -)" || { echo "it reads images/x/tools.env"; return 1; }
+}
+expect_pass "renovate: the tool-pin manager reads tools.env and every test-pins.env" renovate_reads_test_pins
 # The RPM lock generator (story U.1) is pinned here like every tool: the image
 # it runs in by digest, the tool by tag and commit.
 generator_pinned() {
@@ -3669,6 +3759,8 @@ cp scripts/changed-images.sh scripts/freshness-lib.sh "$CT/scripts/" 2>/dev/null
   git add . && git commit -q -m "tests only"
   echo t3 >images/a/functional/test.bats && echo a2 >images/a/image.yaml
   git add . && git commit -q -m "tests and the image"
+  echo 'FOO_IMAGE=f:1@sha256:11' >images/a/test-pins.env
+  git add . && git commit -q -m "a test pin"
 ) >/dev/null 2>&1
 ctested() { # <before> <after> <expected-json>
   local got
@@ -3679,9 +3771,11 @@ ctested() { # <before> <after> <expected-json>
   }
 }
 expect_pass "changed-images: a change to an image's tests only (functional/, smoke/) lists nothing" \
-  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '[]'
+  ctested "$(git -C "$CT" rev-parse HEAD~3)" "$(git -C "$CT" rev-parse HEAD~2)" '[]'
 expect_pass "changed-images: a change to the tests and the image lists the image" \
-  ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
+  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '["images/a"]'
+expect_pass "changed-images: a change to an image's test pins only (test-pins.env, DX.6) lists nothing" \
+  ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '[]'
 
 # Nor does adding or renewing a waiver (test.functionalWaiver,
 # test.openshiftWaiver): it changes what is tested, not the image (owner,
@@ -3981,6 +4075,8 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
   git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
   echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
+  echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
+  echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -4014,6 +4110,10 @@ expect_pass "pr-images: the rules, their tests, the Go tests and other workflows
 expect_pass "pr-images: a pin in tools.env lists what names it" pr_images pins bump-e '{"dirs":["images/d"],"stacks":[]}'
 expect_pass "pr-images: a pin no image, stack or shared script names lists nothing" pr_images bump-e bump-u '{"dirs":[],"stacks":[]}'
 expect_pass "pr-images: a pin a pipeline script names lists every image and stack" pr_images bump-u bump-s "$PR_ALL2"
+expect_pass "pr-images: an image's test-pins.env lists that image only (DX.6)" \
+  pr_images chart-dir test-pins '{"dirs":["images/d"],"stacks":[]}'
+expect_pass "pr-images: a stack's test-pins.env lists that stack and its images (DX.6)" \
+  pr_images test-pins stack-pins '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
 expect_pass "pr-images: the test library lists the images whose tests use it" pr_images lib lib2 '{"dirs":["images/f"],"stacks":[]}'
 expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[]}'
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
@@ -7436,7 +7536,7 @@ hook_runs() {
 }
 hook_skips() { ! hook_runs "$1"; }
 
-for f in images/opencost/Containerfile images/opencost/image.yaml scripts/new-image.sh \
+for f in images/opencost/Containerfile images/opencost/image.yaml scripts/new-image.sh images/lego/test-pins.env docs/licences/images/openbao.yaml \
   renovate.json Makefile .github/workflows/verify.yaml tests/run.sh .hadolint.yaml \
   approved/images.yaml approved/in-use/sco.yaml; do
   expect_pass "hook: runs verify after editing $f" hook_runs "$f"
