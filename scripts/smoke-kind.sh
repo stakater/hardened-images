@@ -60,6 +60,9 @@ if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
   "$ROOT/scripts/platform-info.sh" --kind "$KIND_NODE_IMAGE" >"$SMOKE_PLATFORM_OUT"
 fi
 kind load docker-image "$REF" --name "$CLUSTER" >&2
+# scripts/xpkg-smoke.sh loads a Crossplane package's dependencies onto the
+# same node (story X.2).
+export SMOKE_KIND_CLUSTER="$CLUSTER"
 # The cluster is deleted next, so a leftover is reported, not failed; on a
 # long-lived cluster (level 2) it fails the run.
 rc=0

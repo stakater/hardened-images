@@ -1,0 +1,146 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-22 (Jira SA-10603):
+#   (a) Red Hat ships registry.access.redhat.com/hi/nats (catalog.redhat.com
+#       API: published, vendor redhat; its tag list answers with no login).
+#       Admitted by the owner's decision (admission.redHat below);
+#   (b) Apache-2.0 (LICENSE at v2.15.4; GitHub's licence API agrees). The
+#       whole build is the root module;
+#   (c) maintained: v2.15.4 released 2026-12-15, upstream's latest (v2.14.11
+#       the same day);
+#   (d) by the owner's decision (ADR-002 rev 22): admitted to the catalogue
+#       as a product of its own, no Stakater product deploys it yet
+#       (admission.catalogue below).
+# Lockfile: go.sum, committed at the tag; no vendor/ directory.
+kind: container
+name: nats
+displayName: Stakater build of the NATS server
+summary: "NATS messaging server rebuilt from source on Red Hat UBI"
+description: >-
+  NATS is a high-performance messaging system for cloud native applications: publish and subscribe, request and reply, and persistent streams with JetStream. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [nats, messaging, pubsub, jetstream, streaming]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # the description of Jira SA-10603 (decisions given 2026-12-21).
+  redHat:
+    image: registry.access.redhat.com/hi/nats
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19, applied to this image 2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # the description of Jira SA-10603.
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/nats-io/nats-server
+  # renovate: datasource=github-tags depName=nats-io/nats-server
+  version: v2.15.4
+  commit: 0045630c9d65e23d6173642b071d4c5d78d0de87   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # alpine variant, the one upstream's chart (nats-io/k8s) deploys by default.
+  # It is built in nats-io/nats-docker from the release binary; the plain tag
+  # is a scratch image of the same binary.
+  image: docker.io/library/nats:{version}-alpine
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# No deviations. OSV, queried 2026-12-22 for every module in go.mod's graph
+# and the Go 1.27.5 standard library: only golang.org/x/mod v0.33.0
+# (GO-2026-6179, GO-2026-6180), which is not compiled into nats-server (go
+# version -m of a build at the pinned commit lists nine modules, x/mod not
+# among them).
+
+# Differences from upstream's image, on purpose:
+#   - UBI minimal in place of alpine, and USER 1001 in place of root.
+#   - The binary is built from source as upstream's .goreleaser.yml builds its
+#     release (-trimpath, CGO off, the version and short commit as ldflags);
+#     upstream's image downloads that release binary instead.
+#   - The binary is at upstream's path, /usr/local/bin/nats-server, and the
+#     default configuration at upstream's path, /etc/nats/nats-server.conf.
+#     That configuration listens on 4222 (clients) and 8222 (monitoring), as
+#     upstream's does, without upstream's cluster block: that block opens
+#     port 6222 to routes with a fixed user and password printed in the
+#     image's documentation (ruser/T0pS3cr3t), so anyone who reaches the port
+#     could join as a route. A cluster is configured by its deployment (the
+#     chart writes its own configuration and passes it with --config).
+#   - JetStream is off by default, as in upstream's image; a configuration
+#     turns it on, with its store on a volume (the root filesystem is read
+#     only under restricted pod security).
+parity:
+  - difference: entrypoint
+    reason: >-
+      Ours runs nats-server directly. Upstream's docker-entrypoint.sh only
+      puts nats-server in front of arguments that start with a dash;
+      upstream's chart passes '--config <file>' as args, which run the same
+      way here.
+  - difference: cmd
+    reason: >-
+      The same arguments, '--config /etc/nats/nats-server.conf', without the
+      leading 'nats-server' that upstream's entrypoint script needs (see
+      entrypoint).
+  - difference: /usr/local/bin/docker-entrypoint.sh
+    reason: >-
+      Upstream's argument wrapper (see entrypoint), from nats-io/nats-docker;
+      not needed when nats-server is the entrypoint. The chart calls
+      nats-server by name (its preStop hook), which is on the PATH here.
+
+test:
+  # Start-up test: the image must exit 0 with these arguments.
+  command: ["--help"]
+  # "nats-server: v2.15.4" (ADR-010, rule 22). Seen on a build at the
+  # pinned commit, 2026-12-22.
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23): "nats-server: open /no/such/nats-server.conf: no such
+  # file or directory", exit 1. Seen on a build at the pinned commit,
+  # 2026-12-22.
+  badConfig:
+    command: ["--config", "/no/such/nats-server.conf"]
+    message: "no such file or directory"
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security with the image's default command, and require /healthz on the
+# monitoring port. functional/test.sh then publishes and subscribes through
+# it, and starts a server of its own with JetStream and a password.
+smoke:
+  port: 8222
+  path: /healthz
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# The Helm chart that deploys this image (story T.3, rule 36): upstream's,
+# nats-io/k8s (Apache-2.0, LICENSE in that repository, checked 2026-12-22; the
+# packaged chart carries no LICENSE file). Installed with its config reloader
+# and nats-box turned off: both are other images. Its helm test runs in
+# nats-box, so it is not run; the functional test runs against the chart's
+# pod instead.
+charts:
+  - name: nats
+    chart: https://nats-io.github.io/k8s/helm/charts/
+    repoChart: nats
+    version: 2.15.4
+    # sha256 of nats-2.15.4.tgz, the same as the repository index's digest,
+    # checked 2026-12-22
+    digest: sha256:edb06ed617d148fcb87eb9db6b2fc040181c0745ecfa24b5fc709f03a11f3c33
+    image:
+      registry: container.image.registry
+      repository: container.image.repository
+      tag: container.image.tag
+    values: charts/nats.values.yaml
+    testPod: "{release}-0"
+
+# Staged to ghcr.io/stakater/ubi/nats, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []

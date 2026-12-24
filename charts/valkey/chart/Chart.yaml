@@ -1,0 +1,42 @@
+# The wrapper (ADR-012 revision 4, rule 21). Its one dependency is upstream's
+# chart, unmodified and WITHOUT an alias: an alias puts the chart's name into
+# every object's name and labels, which would make moving from upstream's chart
+# to ours a migration rather than a swap (rule 2, measured in revision 1 as 760
+# differing lines for cert-manager).
+#
+# The parent is named stakater-valkey, not valkey: a parent that shares its
+# dependency's name makes .Values.valkey ambiguous. Only the parent's name
+# differs; the dependency keeps upstream's, which is what keeps our render
+# identical to upstream's.
+apiVersion: v2
+name: stakater-valkey
+description: Valkey, hardened — Stakater's image by approved digest, the JSON and search modules loaded, authentication on, and no fixed UID so OpenShift's restricted-v2 admits every pod
+type: application
+version: 0.1.0
+appVersion: "9.2.2"
+home: https://github.com/stakater/hardened-images
+sources:
+  - https://github.com/stakater/hardened-images
+  - https://github.com/valkey-io/valkey-helm
+keywords:
+  - valkey
+  - key-value
+  - cache
+  - database
+  - hardened
+maintainers:
+  - name: Stakater
+    url: https://github.com/stakater
+annotations:
+  # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
+  # Digests only (Carvel's ImagesLock). Generated from charts/valkey/chart.yaml;
+  # the two may not disagree (rule 7). Only the image in the default render is
+  # listed: haproxy and redis-exporter have no approved digest and the parts
+  # that start them are off in these defaults (see the ledger).
+  helm.sh/images: |
+    - name: valkey
+      image: ghcr.io/stakater/ubi/valkey@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc
+dependencies:
+  - name: valkey
+    version: 1.1.1
+    repository: https://valkey.io/valkey-helm/
