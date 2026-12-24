@@ -961,6 +961,12 @@ images:
     repository: ghcr.io/stakater/ubi/rabbitmq-messaging-topology-operator
     dmap:
       "sha256:9757c4ac716287306afb9418a9f8d2bf9225a10fe452c6990432e99d5772bf50": ["v1.20.6-1"]
+  - name: velero-plugin-for-aws
+    purpose: "Velero's object-store and snapshot plugin for AWS S3 and EBS, rebuilt from source on Red Hat UBI, for an init container to copy"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero-plugin-for-aws
+    dmap:
+      "sha256:8a772cc1d0b130bec35e20bda2b24c13bf8a364e00559a200689cd5ffc83be57": ["v1.15.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
