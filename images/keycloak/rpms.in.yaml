@@ -6,6 +6,9 @@
 # openssl-libs CVE-2026-124709 and CVE-2026-107494, dbus-libs CVE-2026-143951,
 # glibc CVE-2026-136270, python3 CVE-2026-82049. Remove this file, the lock
 # and the install in the Containerfile when Red Hat rebuilds the base.
+# Still missing their fix in the base (the CVE gate, 2026-12-23): sqlite-libs
+# (CVE-2026-154739, CVE-2026-154740), shadow-utils (CVE-2026-150246), nss and
+# nspr (CVE-2026-149235), all High; the base has the rest.
 contentOrigin:
   repos:
     - repoid: ubi-9-baseos-rpms
@@ -13,5 +16,5 @@ contentOrigin:
     - repoid: ubi-9-appstream-rpms
       baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
 packages: []
-upgradePackages: [expat, libzstd, openssl-libs, dbus-libs, glibc, glibc-common, glibc-minimal-langpack, python3, python3-libs]
+upgradePackages: [sqlite-libs, shadow-utils, nspr, nss, nss-softokn, nss-softokn-freebl, nss-sysinit, nss-util]
 arches: [x86_64]

@@ -27,15 +27,26 @@ setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
   RUN=$(date +%s)$RANDOM
-  export RUN POD=valkey-$RUN CONTROL=valkey-plain-$RUN
+  export RUN CONTROL=valkey-plain-$RUN
   # shellcheck source=scripts/functional-lib.sh
   . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
-  valkey_pod "$NS" "$POD" "valkey-$RUN" "$IMAGE"
+  if [ -n "${TEST_POD:-}" ]; then
+    # The chart test (story T.3): talk to the pod the chart installed, not to one
+    # of our own. This is the whole point of running against a chart - a pod we
+    # start ourselves runs the image's default command and would pass even if the
+    # chart had dropped the modules (SA-10546), which is exactly the failure
+    # these cases exist to catch.
+    export POD=$TEST_POD CHART_MODE=1
+  else
+    export POD=valkey-$RUN CHART_MODE=0
+    valkey_pod "$NS" "$POD" "valkey-$RUN" "$IMAGE"
+  fi
 }
 
 teardown_file() {
-  # Wait until they are gone: the smoke test's mutation step replaces the
-  # image in every pod still in the namespace.
+  # Only pods this test started carry the label, so the chart's own pods are
+  # never touched. Wait until they are gone: the smoke test's mutation step
+  # replaces the image in every pod still in the namespace.
   kubectl -n "$NS" delete pod -l "stakater.com/functional=valkey-$RUN" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || true
 }
 
@@ -47,8 +58,20 @@ setup() {
   . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
 }
 
+# vcli <args...>: valkey-cli against the pod under test. The hardened chart's
+# defaults enable ACL authentication, so in chart mode the password comes from
+# the environment the chart gives the container and is exported inside the pod;
+# it is never an argument here and never reaches a log.
+vcli() {
+  if [ "${CHART_MODE:-0}" = 1 ]; then
+    valkey_cli_auth "$NS" "$POD" "$@"
+  else
+    valkey_cli "$NS" "$POD" "$@"
+  fi
+}
+
 @test "MODULE LIST names json at 1.1.0 (10100) and search at 1.3.0 (66304)" {
-  run valkey_cli "$NS" "$POD" MODULE LIST
+  run vcli MODULE LIST
   assert_success
   # One "name <module> ver <number> ..." block per module; read the version
   # that follows each name.
@@ -62,27 +85,27 @@ setup() {
 }
 
 @test "JSON.SET stores a document, JSON.GET reads it, JSON.ARRAPPEND changes it" {
-  run valkey_cli "$NS" "$POD" JSON.SET "doc:$RUN" '$' '{"a":[1,2],"name":"stakater"}'
+  run vcli JSON.SET "doc:$RUN" '$' '{"a":[1,2],"name":"stakater"}'
   assert_success
   assert_output OK
-  run valkey_cli "$NS" "$POD" JSON.GET "doc:$RUN" '$.a'
+  run vcli JSON.GET "doc:$RUN" '$.a'
   assert_output '[[1,2]]'
-  run valkey_cli "$NS" "$POD" JSON.GET "doc:$RUN" '$.name'
+  run vcli JSON.GET "doc:$RUN" '$.name'
   assert_output '["stakater"]'
-  run valkey_cli "$NS" "$POD" JSON.ARRAPPEND "doc:$RUN" '$.a' 3
+  run vcli JSON.ARRAPPEND "doc:$RUN" '$.a' 3
   assert_output 3
-  run valkey_cli "$NS" "$POD" JSON.GET "doc:$RUN" '$.a'
+  run vcli JSON.GET "doc:$RUN" '$.a'
   assert_output '[[1,2,3]]'
 }
 
 @test "FT.SEARCH over hashes returns them in score order, and not a hash outside the prefix" {
-  run valkey_cli "$NS" "$POD" FT.CREATE "items-$RUN" ON HASH PREFIX 1 "item:$RUN:" SCHEMA name TAG score NUMERIC SORTABLE
+  run vcli FT.CREATE "items-$RUN" ON HASH PREFIX 1 "item:$RUN:" SCHEMA name TAG score NUMERIC SORTABLE
   assert_output OK
-  valkey_cli "$NS" "$POD" HSET "item:$RUN:a" name a score 5 >/dev/null
-  valkey_cli "$NS" "$POD" HSET "item:$RUN:b" name b score 9 >/dev/null
-  valkey_cli "$NS" "$POD" HSET "item:$RUN:c" name c score 1 >/dev/null
-  valkey_cli "$NS" "$POD" HSET "other:$RUN:d" name d score 7 >/dev/null
-  run valkey_cli "$NS" "$POD" FT.SEARCH "items-$RUN" '@score:[0 +inf]' SORTBY score DESC
+  vcli HSET "item:$RUN:a" name a score 5 >/dev/null
+  vcli HSET "item:$RUN:b" name b score 9 >/dev/null
+  vcli HSET "item:$RUN:c" name c score 1 >/dev/null
+  vcli HSET "other:$RUN:d" name d score 7 >/dev/null
+  run vcli FT.SEARCH "items-$RUN" '@score:[0 +inf]' SORTBY score DESC
   assert_success
   assert_line --index 0 3
   # The keys, in the order returned: b (9), a (5), c (1); never d.
@@ -95,12 +118,12 @@ setup() {
 }
 
 @test "FT.SEARCH over JSON documents returns them in timestamp order, and JSON.GET reads one back" {
-  run valkey_cli "$NS" "$POD" FT.CREATE "docs-$RUN" ON JSON PREFIX 1 "jdoc:$RUN:" SCHEMA '$.name' AS name TAG '$.ts' AS ts NUMERIC SORTABLE
+  run vcli FT.CREATE "docs-$RUN" ON JSON PREFIX 1 "jdoc:$RUN:" SCHEMA '$.name' AS name TAG '$.ts' AS ts NUMERIC SORTABLE
   assert_output OK
-  valkey_cli "$NS" "$POD" JSON.SET "jdoc:$RUN:a" '$' '{"name":"a","ts":20}' >/dev/null
-  valkey_cli "$NS" "$POD" JSON.SET "jdoc:$RUN:b" '$' '{"name":"b","ts":30}' >/dev/null
-  valkey_cli "$NS" "$POD" JSON.SET "jdoc:$RUN:c" '$' '{"name":"c","ts":10}' >/dev/null
-  run valkey_cli "$NS" "$POD" FT.SEARCH "docs-$RUN" '@ts:[0 +inf]' SORTBY ts ASC
+  vcli JSON.SET "jdoc:$RUN:a" '$' '{"name":"a","ts":20}' >/dev/null
+  vcli JSON.SET "jdoc:$RUN:b" '$' '{"name":"b","ts":30}' >/dev/null
+  vcli JSON.SET "jdoc:$RUN:c" '$' '{"name":"c","ts":10}' >/dev/null
+  run vcli FT.SEARCH "docs-$RUN" '@ts:[0 +inf]' SORTBY ts ASC
   assert_success
   assert_line --index 0 3
   keys=$(printf '%s\n' "$output" | grep -E "^jdoc:$RUN:" | tr '\n' ' ')
@@ -109,7 +132,7 @@ setup() {
     echo "$output"
     return 1
   }
-  run valkey_cli "$NS" "$POD" JSON.GET "jdoc:$RUN:a" '$.name'
+  run vcli JSON.GET "jdoc:$RUN:a" '$.name'
   assert_output '["a"]'
 }
 

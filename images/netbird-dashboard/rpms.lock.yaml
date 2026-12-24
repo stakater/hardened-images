@@ -1,5 +1,5 @@
 # Written by scripts/rpm-lock.sh from rpms.in.yaml; do not edit (ADR-003 decision 15).
-# base: registry.access.redhat.com/ubi9/nginx-126:latest@sha256:f896ce2af694c34cd91838e933a27648539567a35092f0e50ad2f7669de726fb
+# base: registry.access.redhat.com/ubi9/nginx-126:latest@sha256:709f1eca574912cd937d2e688553c8fbe392c8a8a18fa3e5dbec403e2fc77962
 # generator: rpm-lockfile-prototype v0.31.0
 ---
 lockfileVersion: 1
@@ -7,12 +7,19 @@ lockfileVendor: redhat
 arches:
 - arch: x86_64
   packages:
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/e/expat-2.5.0-9.el9_9.11.x86_64.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/shadow-utils-4.9-17.el9_9.1.x86_64.rpm
     repoid: ubi-9-baseos-rpms
-    size: 133111
-    checksum: sha256:e3e3460ef658d0d867275ffd2a1a7d1f886bb8d92ce769a0f755410d0628f800
-    name: expat
-    evr: 2.5.0-9.el9_9.11
-    sourcerpm: expat-2.5.0-9.el9_9.11.src.rpm
+    size: 1255940
+    checksum: sha256:70985920650edca3af71a85c5f03a623a13e8c98adc0e42bf3962d6ccc188968
+    name: shadow-utils
+    evr: 2:4.9-17.el9_9.1
+    sourcerpm: shadow-utils-4.9-17.el9_9.1.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/s/sqlite-libs-3.34.1-13.el9_9.x86_64.rpm
+    repoid: ubi-9-baseos-rpms
+    size: 666679
+    checksum: sha256:9f6bdd5ce5baba81c12a3e2dd7eaff26fa5c4c33a15045a1d5606d434f24c70a
+    name: sqlite-libs
+    evr: 3.34.1-13.el9_9
+    sourcerpm: sqlite-3.34.1-13.el9_9.src.rpm
   source: []
   module_metadata: []

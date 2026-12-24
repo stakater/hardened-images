@@ -1,0 +1,152 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23 (Jira SA-10614):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/rclone
+#       answers 404 (tags/list, 2026-12-23). The Ecosystem Catalog lists three
+#       rclone repositories (API, repository=iregex=rclone, 2026-12-23): Red
+#       Hat's rhacm2/volsync-mover-rclone-rhel8, a helper inside Advanced
+#       Cluster Management, requires_terms, licensed only with that product;
+#       and two of other vendors' (alquimiaai/rclone,
+#       seldonio/rclone-storage-initializer);
+#   (b) MIT (COPYING at v1.76.1; GitHub's licence detection agrees). The web
+#       GUI built into the binary, rclone/rclone-web 1.2.3, is MIT too
+#       (LICENSE at 1.2.3);
+#   (c) maintained: v1.76.1 released 2026-12-09, upstream's latest (v1.76.0
+#       2026-11-06, v1.75.2 2026-10-09); the repository is not archived;
+#   (d) by the owner's decision (ADR-002 revision 22), below.
+# Upstream commits go.sum, and rclone-web commits package-lock.json (ADR-003).
+kind: container
+name: rclone
+displayName: Stakater build of rclone
+summary: "rclone cloud storage sync program rebuilt from source on Red Hat UBI"
+description: >-
+  rclone is a command line program to manage files on cloud storage: it copies, syncs, checks and moves files between local disk and more than 70 storage systems, S3 and other object stores among them. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [rclone, sync, copy, s3, object-storage, cloud-storage]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10614 (its description, 2026-12-21).
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/rclone/rclone
+  # renovate: datasource=github-tags depName=rclone/rclone
+  version: v1.76.1
+  commit: 90b51bb9bccc1df9ab0edb9524b30345315ab00b   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh),
+  # tagged without the v.
+  image: docker.io/rclone/rclone:{version}
+  license: MIT
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: Go modules for
+  # rclone, npm packages for its web GUI. Upstream commits no vendor/
+  # directory.
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "npm", "path": "_sources/rclone-web"}]'
+  # rclone's web GUI (`rclone gui`), built here from its source (ADR-003
+  # decisions 8 and 10). Upstream commits it prebuilt, as
+  # cmd/gui/dist.zip with its version in cmd/gui/dist.tag, downloaded from
+  # rclone-web's GitHub release by bin/fetch-gui-dist.sh, and embeds it in the
+  # binary (go:embed). That would ship a build we did not make, so the
+  # Containerfile builds the version dist.tag names from this source and
+  # replaces dist.zip with it before rclone is compiled. No renovate comment
+  # on purpose: it follows upstream's dist.tag; bump it with upstream.version
+  # (the build fails if the two disagree).
+  extraSources:
+    - path: _sources/rclone-web
+      repo: https://github.com/rclone/rclone-web
+      version: 1.2.3
+      commit: c8aca2c5da2f784e6da47fb41ef3fdb716f8c8c5
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.62.0, compiled into the binary, has two fixable
+      vulnerabilities, fixed in v0.64.0 (OSV, queried 2026-12-23 before the
+      first build; GitHub rates both high); the same ones restic, seaweedfs
+      and blackbox-exporter carry patches for. Not fixed in v1.76.1,
+      upstream's latest release. go get (Go 1.27.5) also raised
+      golang.org/x/crypto, x/sync, x/sys, x/term and x/text, which x/net
+      v0.64.0 requires. x/crypto v0.60.0 also leaves GO-2026-5932 behind (its
+      openpgp package deprecated; no CVE).
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+      - golang.org/x/sync v0.24.0 -> v0.25.0
+      - golang.org/x/sys v0.49.0 -> v0.50.0
+      - golang.org/x/term v0.47.0 -> v0.48.0
+      - golang.org/x/text v0.43.0 -> v0.44.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image (docker.io/rclone/rclone), on purpose:
+#   - UBI minimal in place of Alpine, and USER 1001 in place of root
+#     (upstream's image makes a user rclone, 1009, but runs as root).
+#   - The same binary path, /usr/local/bin/rclone, the same entrypoint
+#     (rclone, found on PATH), the same working directory, /data, and the
+#     same XDG_CONFIG_HOME, /config, so rclone reads
+#     /config/rclone/rclone.conf as upstream's image does. Both directories
+#     are group 0 and group-writable, for OpenShift's arbitrary UID; with a
+#     read-only root filesystem, mount volumes on them.
+#   - The binary is built as upstream's image builds it (its Dockerfile runs
+#     make): no cgo, -s, and the version as fs.Version; with -trimpath, as
+#     upstream's release binaries (bin/cross-compile.go).
+#   - The web GUI built into the binary (rclone gui) is rclone-web 1.2.3
+#     built here from its source, not upstream's prebuilt dist.zip (build
+#     above). Built with upstream's own command (npm run build, as
+#     rclone-web's release workflow), it gave the same files, byte for byte,
+#     as upstream's dist.zip (compared by hand on 2026-12-23 with Node 24.15).
+#     Nothing is downloaded at run time: the GUI is in the binary. rclone
+#     v1.76 removed the old --rc-web-gui, which downloaded
+#     rclone-webui-react from GitHub when started; it now fails with "has
+#     been superseded by the rclone gui command".
+#   - HOME is /tmp: UID 1001 has no passwd entry, so HOME would be /, which it
+#     cannot write; rclone keeps its cache in $HOME/.cache. On a read-only
+#     root filesystem a pod mounts an emptyDir on /tmp.
+#   - Of the packages upstream's image adds, UBI minimal has ca-certificates
+#     and tzdata. It has no fuse3 and no mailcap, and the build has no network
+#     to add them: rclone mount (which needs /dev/fuse and privileges a
+#     restricted pod never has, upstream's image too) cannot run, and rclone
+#     serve guesses MIME types from Go's built-in table only. None of these
+#     is a path check-parity.sh compares, so none is recorded under parity.
+#   - rclone selfupdate is in the binary, as upstream's: it downloads a new
+#     rclone from rclone.org only when asked, and cannot replace the binary
+#     on a read-only root filesystem.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version"]
+  # "rclone v1.76.1" (ADR-010, rule 22).
+  version:
+    command: ["version"]
+  # A configuration file that does not exist, named for a remote it must
+  # define: refused, with a message naming the remote (rule 23).
+  badConfig:
+    command: ["--config", "/no/such/rclone.conf", "lsd", "no-such-remote:"]
+    message: "didn't find section in config file"
+
+# Smoke test: rclone serves nothing, so smoke/deploy.sh runs it as a pod that
+# waits, under restricted pod security, next to our own SeaweedFS
+# (SEAWEEDFS_IMAGE in tools.env) serving S3 in the namespace. The pod is Ready
+# only once rclone has made a bucket there and listed it, through a remote
+# configured from the environment. functional/test.sh then copies, checks and
+# syncs files, with controls.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no Helm chart deploys rclone yet; upstream publishes none.
+chartsWaiver:
+  reason: "No chart deploys rclone yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10614). Declare one here when a chart deploys it."
+  until: 2027-01-22
+
+# Staged to ghcr.io/stakater/ubi/rclone, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
