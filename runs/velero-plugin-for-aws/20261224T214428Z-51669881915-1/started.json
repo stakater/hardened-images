@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798148668,
+  "image": "velero-plugin-for-aws",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/velero-plugin-for-aws@sha256:8a772cc1d0b130bec35e20bda2b24c13bf8a364e00559a200689cd5ffc83be57",
+  "tag": "v1.15.0-1",
+  "commit": "5d0cd5366f7cf57084d77d48df1279a9eca737b1",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51669881915"
+}
