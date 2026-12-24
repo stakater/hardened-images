@@ -925,6 +925,12 @@ images:
     repository: ghcr.io/stakater/ubi/rabbitmq-cluster-operator
     dmap:
       "sha256:bb4b3626e1681d8d89f12ac69a9243e82f203b41bc5f90b2fe6e04acd41b5a91": ["v2.23.3-1"]
+  - name: memcached
+    purpose: "memcached, the in-memory key-value cache, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/memcached
+    dmap:
+      "sha256:d8553830c5bde36a677ef81f85ba77835b851433fed68eff15152eda4c6ece27": ["1.6.47-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
