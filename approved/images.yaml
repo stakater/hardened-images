@@ -913,6 +913,18 @@ images:
     repository: ghcr.io/stakater/ubi/redis-8-12
     dmap:
       "sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d": ["8.12.2-1"]
+  - name: velero
+    purpose: "Velero backup and restore for Kubernetes, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero
+    dmap:
+      "sha256:363f3c050a6b78d8b20d27caae42e1f5f260f0c75830d97734047cf5a626d44d": ["v1.19.0-1"]
+  - name: rabbitmq-cluster-operator
+    purpose: "RabbitMQ Cluster Operator, which runs RabbitMQ clusters on Kubernetes from RabbitmqCluster resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rabbitmq-cluster-operator
+    dmap:
+      "sha256:bb4b3626e1681d8d89f12ac69a9243e82f203b41bc5f90b2fe6e04acd41b5a91": ["v2.23.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
