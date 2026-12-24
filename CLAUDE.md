@@ -39,6 +39,7 @@ status, image names or version numbers here; they go stale.
 | Question | Where to look |
 |---|---|
 | What works today, what is not built yet | `README.md`, "Status" |
+| Which images there are, and the state of each | `ls images`; the catalogue site (https://stakater.github.io/hardened-images/); `images/<name>/image.yaml`. The README lists no image (story DX.6) |
 | Which stories are approved, in progress, done | `docs/roadmap.md` |
 | What an image is pinned to, and its deviations | `images/<name>/image.yaml` |
 | What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
