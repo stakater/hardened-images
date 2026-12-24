@@ -101,13 +101,33 @@ condition() {
   kubectl -n "$NS" get "$1" -o json |
     jq -r --arg t "$2" '.status.conditions[]? | select(.type == $t) | "\(.status) \(.message // .reason // "")"'
 }
+# diagnose <resource>: what the provider did with it, for a failure message:
+# its conditions and events, the provider's log, and the provider's own
+# metrics (reconciles and workers per controller, AWS API calls per service),
+# read from the client pod. These tell a controller that never ran from a
+# reconcile stuck in a call, and a call to Moto from one to somewhere else.
+diagnose() {
+  local name=${1#*/} ip
+  echo "--- $1: conditions" >&2
+  kubectl -n "$NS" get "$1" -o json --request-timeout=20s |
+    jq -r '.status.conditions[]? | "  \(.type)=\(.status): \(.message // .reason)"' >&2 || true
+  echo "--- $1: events" >&2
+  kubectl -n "$NS" get events --request-timeout=20s --field-selector "involvedObject.name=$name" >&2 || true
+  echo "--- the provider's log" >&2
+  kubectl -n "$NS" logs -l pkg.crossplane.io/provider=provider-aws-iam --tail=60 --request-timeout=20s >&2 || true
+  ip=$(kubectl -n "$NS" get pods -l pkg.crossplane.io/provider=provider-aws-iam -o jsonpath='{.items[0].status.podIP}' --request-timeout=20s 2>/dev/null) || ip=
+  if [ -n "$ip" ]; then
+    echo "--- the provider's metrics (http://$ip:8080/metrics): reconciles, workers, API calls" >&2
+    kubectl -n "$NS" exec moto-client --request-timeout=40s -- timeout 20 curl -s --max-time 15 "http://$ip:8080/metrics" </dev/null 2>&1 |
+      grep -E '^(controller_runtime_(reconcile_total|active_workers|reconcile_errors_total)\{[^}]*(role|rolepolic)|upjet_resource_external_api_calls_total|upjet_resource_(ttr|cli_ops)|crossplane_managed_resource_(exists|ready|synced))' >&2 || true
+  fi
+}
 # wait_ready <resource>: Synced, then Ready, or fail with what it says.
 wait_ready() {
   local c
   for c in Synced Ready; do
     kubectl -n "$NS" wait "$1" --for="condition=$c" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
-      kubectl -n "$NS" get "$1" -o json | jq -r '.status.conditions[]? | "  \(.type)=\(.status): \(.message // .reason)"' >&2 || true
-      kubectl -n "$NS" logs -l pkg.crossplane.io/provider=provider-aws-iam --tail=15 >&2 || true
+      diagnose "$1"
       fail "$1 did not become $c within $((TIMEOUT * 2))s"
     }
   done
@@ -167,7 +187,7 @@ wait_ready() {
   # The provider reports it: Synced False, with Moto's refusal. A stand-in
   # reports nothing.
   kubectl -n "$NS" wait "$CONTROL" --for=condition=Synced=false --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
-    kubectl -n "$NS" logs -l pkg.crossplane.io/provider=provider-aws-iam --tail=15 >&2 || true
+    diagnose "$CONTROL"
     fail "the provider did not report the Role under the wrong secret as failing within $((TIMEOUT * 2))s"
   }
   run condition "$CONTROL" Synced
