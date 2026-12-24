@@ -1813,6 +1813,12 @@ sed -i.bak -e "s/^  prefetch: .*/  prefetch: '[]'/" "$dir/image.yaml" && rm -f "
 expect_pass "check-image: prefetch '[]' with extraSources passes rule 6" scripts/check-image.sh "$dir"
 dir=$(mutate prefetch-empty-alone image.yaml "s/^  prefetch: .*/  prefetch: '[]'/")
 expect_fail "check-image: prefetch '[]' without extraSources fails rule 6" "rule 6:.*extraSources" scripts/check-image.sh "$dir"
+# A C program that vendors its libraries in its own tree (Redis's deps/,
+# SA-10461) has no extra source, only UBI packages for its build: the lock
+# is its pinned input (ADR-003 decision 15), which prefetch.sh hands Hermeto.
+dir=$(rpm_image prefetch-empty-rpm-lock)
+rpm_sed "$dir/image.yaml" "s/^  prefetch: .*/  prefetch: '[]'/"
+expect_pass "check-image: prefetch '[]' with an rpms.lock.yaml and no extraSources passes rule 6" scripts/check-image.sh "$dir"
 dir=$(mutate lockfile-deviation image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n    reason: upstream commits no lockfile\n' >>"$dir/image.yaml"
