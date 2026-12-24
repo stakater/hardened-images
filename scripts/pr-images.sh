@@ -114,6 +114,7 @@ tool_pins() {
 # notes_only <dir>: its image.yaml at BASE and at HEAD, parsed with one yq run,
 # are equal once notes is deleted. Fails if yq cannot run, so the image is
 # listed: unknown means test it.
+# shellcheck source=scripts/lib.sh
 notes_only() {
   { git show "$BASE:$1/image.yaml" && printf '\n---\n' && git show "$HEAD:$1/image.yaml"; } 2>/dev/null |
     (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
