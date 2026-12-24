@@ -46,6 +46,13 @@ name=$(get .name)
 [[ "$name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || err 2 "name '$name' must be a lowercase slug: letters, digits and hyphens"
 [ "$name" = "$(basename "$DIR")" ] || err 2 "name '$name' must equal the directory name '$(basename "$DIR")'"
 
+# rule 39: notes, if present, is free text (SA-10730, DX.6). It is not a label
+# and is never built into the image, so a change to it alone neither rebuilds
+# (pr-images.sh) nor releases (changed-images.sh) the image.
+if [ "$(get 'has("notes")')" = "true" ] && [ "$(get '.notes | type')" != "string" ]; then
+  err 39 "notes must be text (a string), got $(get '.notes | type')"
+fi
+
 # rule 3: pinned upstream (ADR-003 §1)
 repo=$(get .upstream.repo)
 version=$(get .upstream.version)
