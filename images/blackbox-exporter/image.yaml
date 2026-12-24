@@ -1,0 +1,105 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-21 (Jira SA-10338):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/prometheus-blackbox-exporter (its
+#       tags/list answered 200 on 2026-12-21; the Ecosystem Catalog lists it,
+#       Generally Available), and the owner builds ours all the same.
+#       hi/blackbox-exporter and hi/blackbox_exporter answer 404;
+#   (b) Apache-2.0 (LICENSE at v0.30.0), with a NOTICE;
+#   (c) maintained: v0.30.0 released 2026-12-05, upstream's latest;
+#   (d) SCO deploys it (the owner, on the ticket, 2026-12-21).
+# Upstream commits go.sum (ADR-003).
+# The production inventory (SA-10329) runs upstream's v0.28.0; this pins
+# upstream's latest release, v0.30.0.
+kind: container
+name: blackbox-exporter
+displayName: Stakater build of the Prometheus blackbox exporter
+summary: "Prometheus blackbox exporter rebuilt from source on Red Hat UBI"
+description: >-
+  The Prometheus blackbox exporter probes endpoints over HTTP, HTTPS, DNS, TCP, ICMP and gRPC and exposes the results as Prometheus metrics. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [blackbox, exporter, prometheus, probe, monitoring, metrics]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10338 (comment of 2026-12-21).
+  redHat:
+    image: registry.access.redhat.com/hi/prometheus-blackbox-exporter
+    reason: "The owner builds our own although Red Hat ships one (2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/prometheus/blackbox_exporter
+  # renovate: datasource=github-tags depName=prometheus/blackbox_exporter
+  version: v0.30.0
+  commit: 7e14eb2dbd65c994e7246622061ff61a33f942d2   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). The
+  # community chart's default is the same build.
+  image: quay.io/prometheus/blackbox-exporter:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.63.0, compiled into the binary, has two fixable
+      vulnerabilities, fixed in v0.64.0 (OSV, queried 2026-12-21 before the
+      first build); the same ones the gate reported HIGH in pushgateway's
+      first build. Not fixed in v0.30.0, upstream's latest release. go get
+      also raised golang.org/x/crypto, which x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.63.0 -> v0.64.0
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image, on purpose: UBI minimal in place of
+# upstream's busybox base, and USER 1001 in place of nobody (the factory's
+# rule). The binary's path, /bin/blackbox_exporter, the default configuration
+# file, /etc/blackbox_exporter/config.yml (upstream's blackbox.yml), the
+# entrypoint, the command and the port are the same. The build user and date
+# are not compiled in, so the same source gives the same binary; the version
+# and revision are. The ICMP prober needs a capability (NET_RAW) or ping
+# sockets the restricted profile does not give; HTTP, TCP, DNS and gRPC need
+# none.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist: it exits 1 and says so.
+  badConfig:
+    command: ["--config.file=/no/such/blackbox.yml"]
+    message: "Error loading config"
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security, with its default configuration, and require /-/healthy.
+# functional/test.sh probes targets in the namespace through it.
+smoke:
+  port: 9115
+  path: /-/healthy
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/blackbox-exporter, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO (owner, 2026-12-21; Jira SA-10338)
+
+# Story T.3, rule 36: the chart that deploys it (prometheus-community's
+# prometheus-blackbox-exporter, as SCO deploys it) is declared in its own pull
+# request, in the rollout order of docs/planning/t3-images-in-their-charts.md.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18

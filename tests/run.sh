@@ -481,7 +481,7 @@ chart-unpinned-version|/^    version: 1.2.3$/d|version
 chart-remote-without-digest|/^    digest: sha256:/d|digest
 chart-digest-not-a-digest|s/^    digest: sha256:.*/    digest: latest/|digest
 chart-no-image-values|/^      repository: image.repository/d|image
-chart-no-source|/^    chart: oci/d|either chart
+chart-no-source|/^    chart: oci/d|exactly one
 chart-name-not-a-slug|s/^  - name: example/  - name: Not A Slug/|name
 chart-values-file-missing|s/^    helmTest: true/    values: charts\/nothing.values.yaml/|values
 chart-helm-test-not-boolean|s/^    helmTest: true/    helmTest: sometimes/|helmTest
@@ -496,6 +496,39 @@ dir=$(mutate chart-values-file image.yaml 's/^    helmTest: true/    values: cha
 expect_pass "check-image: a chart with its values file in the image's directory passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(mutate chart-duplicate image.yaml 's/^consumers: \[\]/consumers: []/') && printf '  - name: example\n    source: deploy/helm/other\n    version: 1.0.0\n    image:\n      reference: image\n' >>"$dir/image.yaml"
 expect_fail "check-image: two charts with one name fail rule 36" "rule 36:.*twice" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
+# rule 36, the local form (SA-10572, ADR-012 revision 4 rule 23): a chart this
+# repository itself builds, under charts/<name>/chart. Without it the harness
+# cannot install a factory-published chart until it is published, so the first
+# publish of every chart would be the one it never tested. A local chart has no
+# published archive, so it takes no digest; its shape is checked here and its
+# existence by scripts/chart-deploy.sh, exactly as source: is.
+dir=$(mutate chart-local image.yaml 's#^    chart: oci://example.com/charts/example#    local: charts/example/chart#; /^    digest: sha256:/d')
+expect_pass "check-image: a chart this repository builds needs no digest (rule 36, local)" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+while IFS='|' read -r name expr pattern; do
+  [ -z "$name" ] && continue
+  dir=$(mutate "$name" image.yaml "$expr")
+  expect_fail "check-image: $name fails rule 36" "rule 36:.*$pattern" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+done <<'CASES'
+chart-local-and-chart|s#^    chart: oci://example.com/charts/example#    chart: oci://example.com/charts/example\n    local: charts/example/chart#|exactly one
+chart-local-and-source|s#^    chart: oci://example.com/charts/example#    source: deploy/helm/example\n    local: charts/example/chart#|exactly one
+chart-local-escapes|s#^    chart: oci://example.com/charts/example#    local: ../outside/chart#|local
+chart-local-absolute|s#^    chart: oci://example.com/charts/example#    local: /etc/chart#|local
+chart-local-with-digest|s#^    chart: oci://example.com/charts/example#    local: charts/example/chart#|digest
+CASES
+
+# rule 36, preInstall: a script run before the install, for what a chart's own
+# defaults need to exist first (charts/valkey's users secret). It exists so a
+# test can install the chart's real defaults instead of weakening them, so it
+# must be a file in the image directory, and executable.
+dir=$(mutate chart-preinstall image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
+expect_pass "check-image: a chart with an executable preInstall script passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-preinstall-missing image.yaml 's/^    helmTest: true/    preInstall: charts\/nothing.sh/')
+expect_fail "check-image: a preInstall script that is not in the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-preinstall-not-executable image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod -x "$dir/charts/pre.sh"
+expect_fail "check-image: a preInstall script that is not executable fails rule 36" "rule 36:.*executable" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-preinstall-escapes image.yaml 's/^    helmTest: true/    preInstall: ..\/..\/pre.sh/')
+expect_fail "check-image: a preInstall script outside the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
 # rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
 # OpenShift cluster does not give says so with test.openshiftWaiver, a reason
@@ -1045,6 +1078,103 @@ expect_fail "check-package: an object that is not a CRD fails" "ConfigMap" scrip
 expect_fail "check-package: a dependency on an upstream package fails" "xpkg.upbound.io" scripts/check-package.sh "$PKG/upstream-dep.yaml" provider
 expect_fail "check-package: a missing file fails" "" scripts/check-package.sh "$PKG/does-not-exist.yaml" provider
 expect_fail "check-package: an unknown type fails" "provider or function" scripts/check-package.sh "$PKG/provider.yaml" configuration
+
+# xpkg-deps.sh (story X.2): a package's dependencies, each with the pin in
+# tools.env that xpkg-smoke.sh installs first. Ours only (ADR-005 rule 3); a
+# dependency with no pin fails, naming it.
+x2_pin=$(sed -n 's/^PROVIDER_FAMILY_AWS_IMAGE=//p' tools.env)
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: ghcr.io/stakater/ubi/provider-nothing-here\n      version: ">=v1.0.0"\n' && pkg_crd things.example.org; } >"$PKG/dep-no-pin.yaml"
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: xpkg.crossplane.io/crossplane-contrib/provider-family-aws\n      version: ">=v1.0.0"\n' && pkg_crd things.example.org; } >"$PKG/dep-upstream.yaml"
+{ pkg_meta v1 Provider && printf 'spec:\n  dependsOn:\n    - provider: ghcr.io/stakater/ubi/provider-family-aws\n      version: ">=v1.0.0"\n    - function: ghcr.io/stakater/ubi/function-kcl\n      version: ">=v0.0.0"\n' && pkg_crd things.example.org; } >"$PKG/dep-two.yaml"
+xd_none() { local out; out=$(scripts/xpkg-deps.sh "$PKG/provider.yaml") && [ -z "$out" ]; }
+expect_pass "xpkg-deps: a package with no dependsOn prints nothing" xd_none
+xd_one() {
+  local out
+  out=$(scripts/xpkg-deps.sh "$PKG/our-dep.yaml") || return 1
+  [ -n "$x2_pin" ] && [ "$out" = "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" ] || {
+    echo "got: $out"
+    return 1
+  }
+}
+expect_pass "xpkg-deps: a dependency of ours prints its name, the pin in tools.env, and its kind" xd_one
+expect_fail "xpkg-deps: a dependency with no pin in tools.env fails, naming it" "provider-nothing-here.*PROVIDER_NOTHING_HERE_IMAGE" \
+  scripts/xpkg-deps.sh "$PKG/dep-no-pin.yaml"
+expect_fail "xpkg-deps: a dependency on upstream's package fails, citing ADR-005 rule 3" "xpkg.crossplane.io/crossplane-contrib/provider-family-aws.*ADR-005 rule 3" \
+  scripts/xpkg-deps.sh "$PKG/dep-upstream.yaml"
+xd_two() {
+  local out
+  out=$(scripts/xpkg-deps.sh "$PKG/dep-two.yaml") || return 1
+  if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ] &&
+    printf '%s\n' "$out" | grep -qx "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" &&
+    printf '%s\n' "$out" | grep -qE '^ghcr.io/stakater/ubi/function-kcl ghcr.io/stakater/ubi/function-kcl:[^ ]+@sha256:[a-f0-9]{64} function$'; then
+    return 0
+  fi
+  echo "got: $out"
+  return 1
+}
+expect_pass "xpkg-deps: two dependencies print two lines" xd_two
+expect_fail "xpkg-deps: a missing file fails" "" scripts/xpkg-deps.sh "$PKG/does-not-exist.yaml"
+
+# xpkg-smoke.sh's manifests, rendered without a cluster (XPKG_SMOKE_RENDER=1):
+# a dependency is mirrored the customer's way (ADR-005 rule 4), installed by
+# the test under its own name, and runs as restricted as the package under
+# test. No kubectl, helm or kind is called.
+XR="$TMP/xr" && mkdir -p "$XR/bin"
+for t in kubectl helm kind; do
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf '#!/usr/bin/env bash\necho "%s $*" >>"%s/called"\nexit 1\n' "$t" "$XR" >"$XR/bin/$t"
+  chmod +x "$XR/bin/$t"
+done
+xr() { # <package.yaml> [VAR=value...]: what xpkg-smoke.sh would apply, as one JSON array
+  local p=$1
+  shift
+  : >"$XR/called"
+  env PATH="$XR/bin:$PATH" XPKG_SMOKE_RENDER=1 XPKG_SMOKE_PACKAGE_YAML="$p" XPKG_SMOKE_REGISTRY_IP=10.96.0.10 \
+    TEST_NAMESPACE=smoke-x TEST_IMAGE=localhost/provider-aws-s3:test TEST_NAME=provider-aws-s3 TEST_PACKAGE_TYPE=provider \
+    TEST_PACKAGE_VERSION=v2.10.0 TEST_RUN_AS_USER=1000650000 "$@" scripts/xpkg-smoke.sh >"$XR/out.json" || return 1
+  [ ! -s "$XR/called" ] || {
+    echo "called a cluster tool in render mode:"
+    cat "$XR/called"
+    return 1
+  }
+  jq -s '[.[].items[]]' "$XR/out.json"
+}
+xr_no_deps() {
+  xr "$PKG/provider.yaml" | jq -e 'map(.kind) == ["DeploymentRuntimeConfig", "Provider"] and .[1].metadata.name == "provider-aws-s3"
+    and .[1].spec.package == "10.96.0.10:5000/stakater/provider-aws-s3:v2.10.0"' >/dev/null
+}
+expect_pass "xpkg-smoke render: a package with no dependencies gets only its own runtime config and Provider, as before" xr_no_deps
+xr_mirror() {
+  xr "$PKG/our-dep.yaml" | jq -e '[.[] | select(.kind == "ImageConfig")] | length == 1 and (.[0] | .apiVersion == "pkg.crossplane.io/v1beta1"
+    and .metadata.name == "xpkg-smoke-mirror" and .spec.matchImages == [{ type: "Prefix", prefix: "ghcr.io/stakater/ubi/" }]
+    and .spec.rewriteImage.prefix == "10.96.0.10:5000/stakater/ubi/")' >/dev/null
+}
+expect_pass "xpkg-smoke render: one ImageConfig rewrites ghcr.io/stakater/ubi/ to the test's registry" xr_mirror
+# shellcheck disable=SC2016 # jq source, not shell
+XR_DEP='(map(select(.kind == "Provider" and .metadata.name == "provider-family-aws")) | first) as $p
+  | (map(select(.kind == "DeploymentRuntimeConfig" and .metadata.name == "xpkg-smoke-dep-provider-family-aws")) | first) as $d
+  | ($d.spec.deploymentTemplate.spec.template) as $t
+  | $p.spec.package == "ghcr.io/stakater/ubi/provider-family-aws:v2.10.0-1"
+    and $p.spec.runtimeConfigRef.name == "xpkg-smoke-dep-provider-family-aws"
+    and $p.metadata.labels["stakater.com/xpkg-smoke"] == "dependency" and $d.metadata.labels["stakater.com/xpkg-smoke"] == "dependency"
+    and $t.metadata.labels["stakater.com/no-internet"] == "true"
+    and $t.spec.securityContext == { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" }, runAsUser: 1000650000, runAsGroup: 0, fsGroup: 0 }
+    and $t.spec.containers[0].name == "package-runtime"
+    and $t.spec.containers[0].securityContext == { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+    and $t.spec.containers[0].image == $image'
+xr_dep() {
+  xr "$PKG/our-dep.yaml" | jq -e --arg image "$x2_pin" "$XR_DEP" >/dev/null
+}
+expect_pass "xpkg-smoke render: the dependency is a Provider under its own name, restricted, no route to the internet, its pod on the pinned digest" xr_dep
+xr_dep_kind() {
+  xr "$PKG/our-dep.yaml" SMOKE_KIND_CLUSTER=c | jq -e --arg image "ghcr.io/stakater/ubi/provider-family-aws:v2.10.0-1" "$XR_DEP" >/dev/null
+}
+expect_pass "xpkg-smoke render: on kind the dependency's pod runs the pinned image as loaded onto the node" xr_dep_kind
+xr_dep_first() {
+  xr "$PKG/our-dep.yaml" | jq -e '(map(.metadata.name) | index("provider-family-aws")) < (map(.metadata.name) | index("provider-aws-s3"))' >/dev/null
+}
+expect_pass "xpkg-smoke render: the dependency comes before the package under test" xr_dep_first
+expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
 # ---------------------------------------------------------- check-tool.sh
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
@@ -1859,6 +1989,12 @@ sed -i.bak -e "s/^  prefetch: .*/  prefetch: '[]'/" "$dir/image.yaml" && rm -f "
 expect_pass "check-image: prefetch '[]' with extraSources passes rule 6" scripts/check-image.sh "$dir"
 dir=$(mutate prefetch-empty-alone image.yaml "s/^  prefetch: .*/  prefetch: '[]'/")
 expect_fail "check-image: prefetch '[]' without extraSources fails rule 6" "rule 6:.*extraSources" scripts/check-image.sh "$dir"
+# A C program that vendors its libraries in its own tree (Redis's deps/,
+# SA-10461) has no extra source, only UBI packages for its build: the lock
+# is its pinned input (ADR-003 decision 15), which prefetch.sh hands Hermeto.
+dir=$(rpm_image prefetch-empty-rpm-lock)
+rpm_sed "$dir/image.yaml" "s/^  prefetch: .*/  prefetch: '[]'/"
+expect_pass "check-image: prefetch '[]' with an rpms.lock.yaml and no extraSources passes rule 6" scripts/check-image.sh "$dir"
 dir=$(mutate lockfile-deviation image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-lock.patch"
 printf 'deviations:\n  - patch: patches/0001-lock.patch\n    kind: lockfile\n    reason: upstream commits no lockfile\n' >>"$dir/image.yaml"
@@ -2173,6 +2309,12 @@ ct_has() { # <uid> <yq expression that must print true>
 expect_pass "chart-postrender: a pod template gets the no-internet label" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.metadata.labels."stakater.com/no-internet"] | .[0] == "true"'
 expect_pass "chart-postrender: and the no-internet init container, first" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.initContainers[0].name] | .[0] == "wait-for-no-internet"'
 expect_pass "chart-postrender: and the arbitrary UID in group 0 on kind" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext | ((.runAsUser == 1000680000) and (.runAsGroup == 0))] | .[0]'
+# fsGroup as well, and for the same reason OpenShift assigns one: a secret
+# volume is owned by root and charts mount it 0400, so without fsGroup the
+# kubelet never adds group read and a non-root pod cannot read its own
+# credentials. It starts, fails, and the install times out saying nothing.
+expect_pass "chart-postrender: and the fsGroup on kind, so a 0400 secret volume is readable" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup == 1000680000] | .[0]'
+expect_pass "chart-postrender: on OpenShift (no UID given) no fsGroup is set either" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup == null] | .[0]'
 expect_pass "chart-postrender: on OpenShift (no UID given) the cluster's UID is left to it" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.runAsUser == null] | .[0]'
 expect_pass "chart-postrender: a Service is left alone" ct_has 1000680000 '[select(.kind == "Service") | .metadata.labels == null] | .[0]'
 
@@ -2202,6 +2344,8 @@ dir=$(ct_image two 'charts:\n  - name: one\n    source: deploy/helm/one\n    ver
 expect_pass "chart-test: each chart runs the smoke test with the chart deploy step" ct_says "$dir" 'smoke example/ref:1 deploy=chart-deploy.sh cleanup=chart-cleanup.sh chart=one pod=ct-one-0'
 expect_pass "chart-test: ... the second chart too" ct_says "$dir" 'chart=two pod=$'
 expect_fail "chart-test: an unknown chart name is refused" "no chart named three" ct example/ref:1 "$dir" three
+dir=$(ct_image local-says 'charts:\n  - name: one\n    local: charts/one/chart\n    version: 0.1.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: a local chart says it comes from this repository, not from the upstream source" ct_says "$dir" 'chart 0.1.0 from this repository, charts/one/chart'
 
 # chart-deploy.sh: the chart is the pinned one, or nothing is installed.
 cat >"$CHT/bin/helm" <<'STUB'
@@ -2267,6 +2411,59 @@ dir=$(ct_image source-version "charts:\n  - name: app\n    source: deploy/helm/a
 expect_fail "chart-deploy: a chart in the source at another version than declared is refused" "is version 9.9.9, image.yaml declares 1.0.0" ct_deploy "$dir" app
 dir=$(ct_image upgrade "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    upgradeFrom: 1.2.2\n    upgradeFromDigest: $good_digest\n    image:\n      repository: image.repository\n")
 expect_fail "chart-deploy: upgradeFrom without the previous release fails, and says why" "needs the previous published release" ct_deploy "$dir" app
+
+# chart-deploy.sh, the local form (SA-10572): a chart this repository builds.
+# There is no published archive to pin, so what must be verified is every
+# dependency it vendors, against the ledger beside the chart (ADR-012 rule 21).
+# CHART_LOCAL_ROOT points at a chart tree here, as TEST_SOURCE does for source:.
+ct_local() { # <case> <chart Chart.yaml body> <ledger body>
+  local d="$CHT/local-$1/charts/app"
+  mkdir -p "$d/chart"
+  printf '%b' "$2" >"$d/chart/Chart.yaml"
+  [ -z "$3" ] || printf '%b' "$3" >"$d/chart.yaml"
+  echo "$CHT/local-$1"
+}
+ct_deploy_local() { # <image dir> <chart name> <local root>
+  CHART_LOCAL_ROOT="$3" ct_deploy "$1" "$2"
+}
+dep_chart='apiVersion: v2\nname: app\nversion: 0.1.0\ndependencies:\n  - name: example\n    version: 1.2.3\n    repository: https://charts.example.com/\n'
+ledger_ok="kind: chart\nname: app\nupstream:\n  chart: example\n  version: \"1.2.3\"\n  sha256: \"${good_digest#sha256:}\"\n"
+dir=$(ct_image local "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    image:\n      repository: image.repository\n")
+root=$(ct_local ok "$dep_chart" "$ledger_ok")
+expect_pass "chart-deploy: a local chart installs, with its dependency verified against the ledger" ct_deploy_local "$dir" app "$root"
+# fetch() returns the chart's path on stdout, so anything else printed there is
+# captured with it and handed to helm as part of the chart argument. CI caught
+# this and this case did not, because the stub helm accepts any argument: assert
+# on what actually reached it ("invalid chart URL format", 2026-12-21).
+ct_chart_arg_clean() {
+  ! grep -q "dependency valkey\|ok   - dependency" "$CHT/args" &&
+    grep -qE '^/.*/new/chart$' "$CHT/args"
+}
+expect_pass "chart-deploy: helm gets the local chart's path alone, with no progress line mixed into it" ct_chart_arg_clean
+root=$(ct_local badsha "$dep_chart" "kind: chart\nname: app\nupstream:\n  chart: example\n  version: \"1.2.3\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n")
+expect_fail "chart-deploy: a local chart whose dependency does not match the ledger's pin is refused" "the ledger pins" ct_deploy_local "$dir" app "$root"
+root=$(ct_local unpinned "$dep_chart" "kind: chart\nname: app\nupstream:\n  chart: other\n  sha256: \"${good_digest#sha256:}\"\n")
+expect_fail "chart-deploy: a local chart with a dependency the ledger does not pin is refused" "the ledger does not pin" ct_deploy_local "$dir" app "$root"
+root=$(ct_local noledger "$dep_chart" '')
+expect_fail "chart-deploy: a local chart with dependencies and no ledger is refused" "no ledger" ct_deploy_local "$dir" app "$root"
+root=$(ct_local version 'apiVersion: v2\nname: app\nversion: 9.9.9\n' "$ledger_ok")
+expect_fail "chart-deploy: a local chart at another version than declared is refused" "is version 9.9.9, image.yaml declares 0.1.0" ct_deploy_local "$dir" app "$root"
+root=$(ct_local nodeps 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
+expect_pass "chart-deploy: a local chart with no dependencies needs no ledger" ct_deploy_local "$dir" app "$root"
+
+# preInstall: what a chart's own defaults need before it installs.
+dir=$(ct_image preinstall "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    preInstall: charts/pre.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the preInstall script, not here
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "made $CHART_RELEASE in $TEST_NAMESPACE" >"${CHT_PRE_RAN:?}"\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
+root=$(ct_local nodeps2 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
+ct_pre_ran() { # <image dir> <local root>: preInstall ran, and knew the release and namespace
+  rm -f "$CHT/pre.ran"
+  CHT_PRE_RAN="$CHT/pre.ran" ct_deploy_local "$1" app "$2" >/dev/null &&
+    grep -qx 'made ct-app in ns' "$CHT/pre.ran"
+}
+expect_pass "chart-deploy: preInstall runs before the install, with the release and namespace" ct_pre_ran "$dir" "$root"
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\nexit 3\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
+expect_fail "chart-deploy: a preInstall that fails stops the install, and says which script" "preInstall script charts/pre.sh failed" ct_deploy_local "$dir" app "$root"
 
 # ------------------------------------------------------------ check-vex.sh
 # NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
@@ -3597,6 +3794,138 @@ expect_pass "freshness: a current checkout decides, and names the commit" bash -
 expect_pass "freshness: in CI it only names the commit" bash -c "out=\$(cd '$FR/stale' && env -u ALLOW_STALE CI=true scripts/changed-images.sh HEAD HEAD 2>&1) && printf '%s' \"\$out\" | grep -q '(CI)'"
 expect_pass "freshness: the decision itself still goes to standard output, as JSON" bash -c "cd '$FR/current' && env -u CI -u ALLOW_STALE scripts/changed-images.sh HEAD HEAD 2>/dev/null | jq -e 'type == \"array\"' >/dev/null"
 
+# -------------------------------------------------------------- ci-base.sh
+# The base images.yaml compares against (story DX.5): a branch started by hand
+# or by the re-scan compares against where it leaves main, never all zeros.
+CB="$TMP/ci-base"
+mkdir -p "$CB"
+(
+  cd "$CB" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  echo a >a && git add . && git commit -qm one && echo b >b && git add . && git commit -qm two && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+  git checkout -q -b auto/fix-x && echo c >c && git add . && git commit -qm fix
+  git -C ../up commit -q --allow-empty -m "main moves on"
+  git fetch -q origin
+) >/dev/null 2>&1
+CB_FORK=$(git -C "$CB/work" rev-parse 'HEAD^1')
+expect_pass "ci-base: a branch started by hand compares against where it leaves main, not all zeros" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: a pull request compares against its merge commit's first parent" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' pull_request auto/fix-x false)\" = '$CB_FORK' ]"
+expect_pass "ci-base: on main a manual start is everything" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch main false)\" = 0000000000000000000000000000000000000000 ]"
+expect_pass "ci-base: all=true is everything, on any branch" \
+  bash -c "[ \"\$(cd '$CB/work' && '$ROOT/scripts/ci-base.sh' workflow_dispatch auto/fix-x true)\" = 0000000000000000000000000000000000000000 ]"
+expect_fail "ci-base: without origin/main it fails, it does not guess" "origin/main" \
+  bash -c "cd '$CB/up' && '$ROOT/scripts/ci-base.sh' workflow_dispatch some-branch false"
+
+# Every matrix in a workflow runs at most 6 jobs at once: the organisation's
+# runners are shared, and on 2026-12-22 this repository took all of them for
+# hours (story DX.5).
+matrix_caps() { # <workflow>...: fails naming each matrix with no cap, or a cap over 6
+  awk '
+    FNR == 1 { strat = 0 }
+    /^[[:space:]]*strategy:[[:space:]]*$/ { strat = FNR; cap = ""; next }
+    strat && /^[[:space:]]*max-parallel:/ { cap = $2 }
+    strat && /^[[:space:]]*matrix:/ {
+      if (cap == "" || cap + 0 > 6) { printf "%s:%d: a matrix with max-parallel %s (at most 6)\n", FILENAME, FNR, (cap == "" ? "unset" : cap); bad = 1 }
+      strat = 0
+    }
+    END { exit bad }' "$@"
+}
+expect_pass "workflows: every matrix runs at most 6 jobs at once" matrix_caps .github/workflows/*.yaml
+printf 'jobs:\n  a:\n    strategy:\n      fail-fast: false\n      matrix:\n        x: [1]\n' >"$TMP/uncapped.yaml"
+expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" matrix_caps "$TMP/uncapped.yaml"
+printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
+expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
+
+# ------------------------------------------------------------- re-scan fixes
+# The re-scan pushes a fix branch only when its fix changed, and puts every
+# base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
+RF="$TMP/rescan-fix"
+mkdir -p "$RF"
+(
+  cd "$RF" || exit 1
+  git init -q -b main up && cd up && git config user.email t@e && git config user.name t
+  for i in a b; do mkdir -p images/$i && printf 'FROM base@sha256:00\n' >images/$i/Containerfile && printf -- '- url: https://x/old.rpm\n' >images/$i/rpms.lock.yaml && echo "name: $i" >images/$i/image.yaml; done
+  printf 'UBI_MINIMAL_IMAGE=registry/ubi-minimal:latest@sha256:00\nOTHER_IMAGE=x@sha256:ab\n' >tools.env
+  mkdir -p scripts/templates/go && printf 'ARG BASE_TAG=latest@sha256:00\n' >scripts/templates/go/Containerfile
+  git add . && git commit -qm base && cd ..
+  git clone -q up work && cd work && git config user.email t@e && git config user.name t
+) >/dev/null 2>&1
+rf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$@"); }
+fk() { # <case>: edit the tree, then print fix-kind's word for images/a
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd &&
+    case "$1" in
+      none) : ;;
+      base) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak ;;
+      base-rpms) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf -- '- url: https://x/new.rpm\n' >images/a/rpms.lock.yaml ;;
+      other) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && echo "deviations: []" >>images/a/image.yaml ;;
+      patch) mkdir -p images/a/patches && echo p >images/a/patches/0001.patch ;;
+      empty-lock) sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && printf 'lockfileVersion: 1\narches:\n- arch: x86_64\n' >images/a/rpms.lock.yaml ;;
+    esac && "$ROOT/scripts/fix-kind.sh" images/a)
+}
+fk_is() { [ "$(fk "$1")" = "$2" ]; }
+# empty-lock: the new base already has every package the image upgraded, so
+# the re-lock is empty; check-image rule 27 refuses that, and a person removes
+# the lock and the install (2026-12-22: keycloak, netbird-dashboard, operaton).
+for c in none:none base:base base-rpms:base other:other patch:other empty-lock:empty-lock; do
+  expect_pass "fix-kind: ${c%%:*} is ${c##*:}" fk_is "${c%%:*}" "${c##*:}"
+done
+# fix-unchanged: the fix branch holds a's base bump; main then moves on.
+(
+  cd "$RF/work" && git checkout -q -f main && git checkout -q -b auto/fix-a &&
+    sed -i.bak 's/00/11/' images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam fix &&
+    git push -q origin auto/fix-a && git checkout -q main &&
+    git -C ../up commit -q --allow-empty -m "main moves on" && git pull -q
+) >/dev/null 2>&1
+fu() { # <change>: commit it on main's tip, then ask fix-unchanged
+  (cd "$RF/work" && git checkout -q -f main && git clean -qfd && git checkout -q -B try &&
+    sed -i.bak "s/00/$1/" images/a/Containerfile && rm -f images/a/Containerfile.bak && git commit -qam try &&
+    "$ROOT/scripts/fix-unchanged.sh" "$2" images/a)
+}
+expect_pass "fix-unchanged: the same fix on a newer main is unchanged: no push, no checks" fu 11 auto/fix-a
+expect_fail "fix-unchanged: a different fix is a change" "" fu 22 auto/fix-a
+expect_fail "fix-unchanged: a branch that does not exist yet is a change" "" fu 11 auto/fix-none
+# base-fix-pr: every image's base bump, one commit on auto/fix-base.
+RFP="$TMP/rescan-fix-patches"
+mkdir -p "$RFP"
+(
+  cd "$RF/work" && git checkout -q -f main &&
+    for i in a b; do
+      sed -i.bak 's/00/33/' images/$i/Containerfile && rm -f images/$i/Containerfile.bak
+      git diff -- images/$i >"$RFP/$i.patch" && echo "os: base bumped for $i" >"$RFP/$i.txt"
+      git checkout -q -- images/$i
+    done
+) >/dev/null 2>&1
+bf() { (cd "$RF/work" && git checkout -q -f main && git clean -qfd && "$ROOT/scripts/base-fix-pr.sh" "$@"); }
+bf_says() { # <patch dir> <line>...: base-fix-pr prints every line
+  local out l
+  out=$(bf "$1" 2>&1) || { echo "$out"; return 1; }
+  shift
+  for l in "$@"; do grep -qx -- "$l" <<<"$out" || { echo "no '$l' in: $out"; return 1; }; done
+}
+bf_one_commit() { [ "$(git -C "$RF/work" diff --name-only 'HEAD^' HEAD | tr '\n' ' ')" = 'images/a/Containerfile images/b/Containerfile scripts/templates/go/Containerfile tools.env ' ]; }
+expect_pass "base-fix-pr: every image's base bump in one commit, and it says changed" \
+  bf_says "$RFP" changed=true 'images=a b'
+expect_pass "base-fix-pr: ... both images' Containerfiles, tools.env and the templates, in that one commit" bf_one_commit
+# The same digest moves in tools.env (UBI_MINIMAL_IMAGE: the CVE gate's
+# self-test, the smoke test's stand-in) and the new-image templates, so no
+# follow-up pull request is needed after each base bump (#759, SA-10632).
+bf_pins() {
+  grep -qx 'UBI_MINIMAL_IMAGE=registry/ubi-minimal:latest@sha256:33' "$RF/work/tools.env" &&
+    grep -qx 'OTHER_IMAGE=x@sha256:ab' "$RF/work/tools.env" &&
+    grep -qx 'ARG BASE_TAG=latest@sha256:33' "$RF/work/scripts/templates/go/Containerfile"
+}
+expect_pass "base-fix-pr: ... the old digest moves in tools.env and the templates; other pins stay" bf_pins
+(cd "$RF/work" && git push -q -f origin auto/fix-base && git -C ../up commit -q --allow-empty -m "main again" && git checkout -q main && git pull -q) >/dev/null 2>&1
+expect_pass "base-fix-pr: the same bumps the next day are unchanged: no push" bf_says "$RFP" changed=false
+mkdir -p "$TMP/rescan-fix-empty"
+expect_pass "base-fix-pr: no base bump today is nothing to push" bf_says "$TMP/rescan-fix-empty" changed=false
+printf 'not a patch\n' >"$TMP/rescan-fix-bad.patch" && mkdir -p "$TMP/rescan-fix-bad" && mv "$TMP/rescan-fix-bad.patch" "$TMP/rescan-fix-bad/c.patch"
+expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" "c.patch" bf "$TMP/rescan-fix-bad"
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -3643,6 +3972,18 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
+  # The pull-request gates' own scripts: only their workflows run them.
+  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "the gates' scripts" && git tag gates
+  # h deploys a chart the factory builds (charts/hc); i waives the chart test.
+  mkdir -p images/h images/i charts/hc/chart
+  printf 'charts:\n  - name: hc\n    local: charts/hc/chart\n' >images/h/image.yaml
+  printf 'chartsWaiver:\n  reason: none yet\n' >images/i/image.yaml
+  echo x >charts/hc/chart/values.yaml && echo x >scripts/chart-test.sh && echo x >scripts/chart-deploy.sh
+  git add . && git commit -qm "an image with a chart" && git tag charts-img
+  for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
+  git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
+  echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3681,6 +4022,12 @@ expect_pass "pr-images: a pin the test library names lists those images too" pr_
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
 expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
   pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the pull-request gates' own scripts list nothing" \
+  pr_images tool-src gates '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: the chart test's scripts list only the images that declare charts" \
+  pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
+  pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -3690,7 +4037,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"
@@ -4247,6 +4594,26 @@ xp_not_owned() { xp >/dev/null 2>&1; ! grep -q 'delete' "$XP/log" && grep -q 'he
 expect_pass "crossplane_remove: without the claim, only its release is uninstalled" xp_not_owned
 expect_fail "crossplane_claim: refuses a cluster that already has Crossplane" "already installed" xp XP_CRD=1
 expect_fail "crossplane_claim: a cluster it cannot ask fails" "could not ask" xp XP_FORBIDDEN=1
+# xpkg-smoke-cleanup.sh (story X.2): while Crossplane still runs, the package
+# under test goes, then the dependencies the test installed and their runtime
+# configs, then the ImageConfig; only if this run's Crossplane is installed.
+xc() { : >"$XP/log"; env PATH="$XP/bin:$PATH" XLOG="$XP/log" TEST_NAMESPACE=ns TEST_NAME=provider-aws-s3 TEST_PACKAGE_TYPE=provider TEST_TIMEOUT=1 "$@" scripts/xpkg-smoke-cleanup.sh; }
+xc_line() { grep -n -- "$1" "$XP/log" | head -n 1 | cut -d: -f1; }
+xc_dependencies() {
+  xc XP_OWNED=1 >/dev/null 2>&1 || return 1
+  local pkg deps drcs mirror helm
+  pkg=$(xc_line '^kubectl delete provider.pkg.crossplane.io provider-aws-s3 ')
+  deps=$(xc_line '^kubectl delete providers.pkg.crossplane.io,functions.pkg.crossplane.io -l stakater.com/xpkg-smoke=dependency ')
+  drcs=$(xc_line '^kubectl delete deploymentruntimeconfigs.pkg.crossplane.io -l stakater.com/xpkg-smoke=dependency ')
+  mirror=$(xc_line '^kubectl delete imageconfigs.pkg.crossplane.io xpkg-smoke-mirror ')
+  helm=$(xc_line '^helm uninstall')
+  cat "$XP/log" # shown only if the case fails
+  [ -n "$pkg" ] && [ -n "$deps" ] && [ -n "$drcs" ] && [ -n "$mirror" ] && [ -n "$helm" ] &&
+    [ "$pkg" -lt "$deps" ] && [ "$deps" -lt "$drcs" ] && [ "$drcs" -lt "$mirror" ] && [ "$mirror" -lt "$helm" ]
+}
+expect_pass "xpkg-smoke-cleanup: the package, then its dependencies and their runtime configs, then the ImageConfig, before Crossplane goes" xc_dependencies
+xc_not_owned() { xc >/dev/null 2>&1; ! grep -qE 'xpkg-smoke-mirror|stakater.com/xpkg-smoke=dependency|provider-aws-s3' "$XP/log"; }
+expect_pass "xpkg-smoke-cleanup: without the claim, no dependency or ImageConfig is deleted" xc_not_owned
 labels_new_objects() {
   # The run itself fails (the new object stays in this stub); the label is
   # what is checked here.
@@ -5990,7 +6357,48 @@ sd_image listed 'staging:\n  visibility: public\n'
 sed -i.bak 's/TODO-PARTNER-CONNECT-COMPONENT-ID/0123456789abcdef01234567/' "$SD/images/listed/image.yaml" && rm -f "$SD/images/listed/image.yaml.bak"
 printf 'pub\nlisted\n' >"$SD/stacks/pair/images"
 printf '[{"name":"external-db","address":"registry.example/db","status":"Not assessed by our CVE gate","note":"n"}]\n' >"$SD/external.json"
-site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$1"; }
+# One chart the factory builds (ADR-012 rev 4, rule 21): charts/kv/chart.yaml,
+# the ledger, and charts/kv/chart/Chart.yaml, the wrapper. Image pub declares
+# it as a local chart (rule 23), so its chart test is the chart's test.
+mkdir -p "$SD/charts/kv/chart"
+cat >"$SD/charts/kv/chart.yaml" <<'LEDGER'
+kind: chart
+name: kv
+displayName: Stakater build of KV, as a chart
+summary: Upstream's KV chart with our image by approved digest
+upstream:
+  chart: kv
+  version: "2.0.0"
+  appVersion: "1.0.0"
+  license: BSD-3-Clause
+  repo: https://github.com/example/kv-helm
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+overrides:
+  - path: image.registry
+    value: ghcr.io
+    reason: our image is the default
+  - path: auth.enabled
+    value: true
+    reason: upstream ships no authentication
+images:
+  - name: pub
+    job: the datastore
+    reference: ghcr.io/stakater/ubi/pub@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    approved: true
+  - name: exporter
+    job: metrics
+    reference: null
+    approved: false
+    offByDefault: metrics.enabled
+    note: Not built
+LEDGER
+printf 'apiVersion: v2\nname: stakater-kv\ntype: application\nversion: 0.1.0\nappVersion: "1.0.0"\n' >"$SD/charts/kv/chart/Chart.yaml"
+sed -i.bak 's#^charts:#charts:\
+  - name: kv\
+    local: charts/kv/chart\
+    version: "0.1.0"\
+    helmTest: true#' "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
+site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/charts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$1"; }
 sdq() { jq -e "$1" "$SD/out/catalog.json" >/dev/null; } # sdq <jq filter that must be true>
 expect_pass "site-data: writes catalog.json" site_data "$SD/out"
 expect_pass "site-data: lists every image, public or private (ADR-002 rev 24)" sdq '[.images[].name] | sort == ["listed","priv","pub"]'
@@ -6058,6 +6466,27 @@ expect_fail "site-data: no image at all fails; an empty site is never published"
 mkdir -p "$SD/broken/images/bad" "$SD/broken/out" && printf 'kind: container\nname: [unclosed\n' >"$SD/broken/images/bad/image.yaml"
 expect_fail "site-data: a manifest that cannot be read fails, the image is not skipped" "bad" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/broken/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/broken/out"
+
+# The charts the factory builds (owner, 2026-12-23): each from its ledger and
+# its wrapper's Chart.yaml. Charts are private, as the packages are (ADR-002
+# rev 23): no address, no pull reference, whatever the ledger records.
+expect_pass "site-data: a chart is listed with its version, app version and the upstream chart it wraps" \
+  sdq '.charts == [.charts[0]] and (.charts[0] | .name == "kv" and .chart.name == "stakater-kv" and .chart.version == "0.1.0" and .chart.appVersion == "1.0.0"
+    and .upstream == {chart: "kv", version: "2.0.0", repo: "https://github.com/example/kv-helm", license: "BSD-3-Clause"}
+    and .summary == "Upstream'"'"'s KV chart with our image by approved digest" and .overrides == 2)'
+expect_pass "site-data: a chart names the images it runs, and which of them the catalogue holds" \
+  sdq '.charts[0].images == [{name: "pub", job: "the datastore", inCatalogue: true, offByDefault: null, note: null},
+    {name: "exporter", job: "metrics", inCatalogue: false, offByDefault: "metrics.enabled", note: "Not built"}]'
+expect_pass "site-data: a chart's test is the chart test of each image that declares it" \
+  sdq '.charts[0].tests == [{image: "pub", script: "scripts/chart-test.sh", helmTest: true}]'
+expect_pass "site-data: a chart is private and the data names no address or pull reference for it" \
+  bash -c "jq -e '.charts[0].visibility == \"private\" and (.charts[0] | has(\"repository\") | not)' '$SD/out/catalog.json' >/dev/null && ! jq -c '.charts' '$SD/out/catalog.json' | grep -qE 'ghcr\.io|oci://|sha256:'"
+mkdir -p "$SD/nocharts-out"
+expect_pass "site-data: with no chart directory the chart list is empty, not an error" \
+  bash -c "SITE_OFFLINE=1 SITE_IMAGES_DIR='$SD/images' SITE_STACKS_DIR='$SD/stacks' SITE_CHARTS_DIR='$SD/no-such-charts' SITE_EXTERNAL='$SD/external.json' scripts/site-data.sh '$SD/nocharts-out' && jq -e '.charts == []' '$SD/nocharts-out/catalog.json' >/dev/null"
+mkdir -p "$SD/badcharts/kv" "$SD/badcharts-out" && cp "$SD/charts/kv/chart.yaml" "$SD/badcharts/kv/"
+expect_fail "site-data: a chart without its wrapper's Chart.yaml fails, the chart is not skipped" "kv" \
+  env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/badcharts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/badcharts-out"
 
 # Test history (T.2 step 6): with a history checkout, the last run and the
 # runs of the last days are shown; a missing history is unknown, never passing.
@@ -6368,6 +6797,44 @@ printf 'const isPrivate = (image) => image.visibility !== "public";\n"Available 
 expect_fail "site: a pull reference that does not ask isPrivate() is caught" "repository" site_private_no_pull "$SX/private-pull.js"
 expect_pass "site: search covers the name, the summary and the tags" \
   bash -c "grep -qE 'i\.name\.toLowerCase\(\)\.includes\(q\).*i\.summary.*i\.tags' site/app.js"
+
+# The site is Stakater Hardened Artifacts, images and charts (owner,
+# 2026-12-23): every page's title and brand say so, and every page's header
+# has Charts after Images, linking the charts page.
+site_titled() {
+  local page
+  for page in site/index.html site/image.html site/daily.html site/charts.html; do
+    [ -f "$page" ] || { echo "no $page"; return 1; }
+    grep -qE '<title>([^<]+ · )?Stakater Hardened Artifacts</title>' "$page" || { echo "$page: title"; return 1; }
+    grep -q '<span>Stakater Hardened Artifacts</span>' "$page" || { echo "$page: brand"; return 1; }
+    grep -q 'images and Helm charts' "$page" || { echo "$page: description"; return 1; }
+  done
+  grep -q '" · Stakater Hardened Artifacts"' site/app.js || { echo "app.js: document.title"; return 1; }
+  ! grep -rn 'Stakater images' site/
+}
+expect_pass "site: every page is titled Stakater Hardened Artifacts, and none says Stakater images" site_titled
+site_nav_charts() { # [<page>...]: Images, then Charts linking charts.html, in each header
+  local page pages=("$@")
+  [ "$#" -gt 0 ] || pages=(site/index.html site/image.html site/daily.html site/charts.html)
+  for page in "${pages[@]}"; do
+    [ -f "$page" ] || { echo "no $page"; return 1; }
+    sed -n '/<header/,/<\/header>/p' "$page" | tr -d '\n' | grep -qE '>Images</a>[[:space:]]*<a [^>]*href="charts\.html"[^>]*>Charts</a>' ||
+      { echo "$page: no Charts after Images in the header"; return 1; }
+  done
+}
+expect_pass "site: every page's header has Charts after Images" site_nav_charts
+printf '<header><nav><a href="index.html">Images</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$SX/no-charts.html"
+expect_fail "site: a header without Charts is caught" "no Charts" site_nav_charts "$SX/no-charts.html"
+expect_pass "site: the charts page says when there is no chart, and make site copies it" \
+  bash -c "grep -q 'No charts published yet' site/app.js && make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/(\\*|charts)\\.html' && grep -q 'data-page=\"charts\"' site/charts.html"
+site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
+  local f=${1:-site/app.js}
+  sed -n '/^function renderCharts/,/^}/p' "$f" | grep -q 'PRIVATE_NOTE' || { echo "no renderCharts with the customer notice in $f"; return 1; }
+  ! sed -n '/^function renderCharts/,/^}/p' "$f" | grep -nE 'helm (pull|install)|oci://|ghcr\.io|\.repository'
+}
+expect_pass "site: the charts page gives no pull or install command (charts are private, owner 2026-12-23)" site_charts_no_pull
+printf 'function renderCharts(data) {\n  PRIVATE_NOTE;\n  "helm install x oci://ghcr.io/stakater/charts/x";\n}\n' >"$SX/charts-pull.js"
+expect_fail "site: a charts page with an install command is caught" "helm install" site_charts_no_pull "$SX/charts-pull.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
