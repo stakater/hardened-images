@@ -50,6 +50,7 @@ without_waivers() { # <rev> <dir>
 # Both of the same, parsed with one yq run, equal once notes is deleted: free
 # text about the image, never a label (SA-10730, DX.6). Fails if yq cannot run,
 # and then the image is listed: unknown means publish, never skip.
+# shellcheck source=scripts/lib.sh
 same_but_notes() { # <dir>
   { without_waivers "$BEFORE" "$1" && printf '\n---\n' && without_waivers "$AFTER" "$1"; } |
     (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
