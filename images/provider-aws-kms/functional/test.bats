@@ -110,13 +110,26 @@ condition() {
   kubectl -n "$NS" get "$1" -o json |
     jq -r --arg t "$2" '.status.conditions[]? | select(.type == $t) | "\(.status) \(.message // .reason // "")"'
 }
-# wait_ready <resource>: Synced, then Ready, or fail with what it says.
+# show_resource <resource> <name>: what a resource that did not get where it
+# should says, for the log: its conditions (or that it has none), its
+# annotations, its events, and the provider's log. Each with a deadline.
+show_resource() {
+  echo "--- $1: status" >&2
+  kubectl -n "$NS" get "$1" -o json --request-timeout=20s |
+    jq -r '(.status.conditions // [] | if length == 0 then "  no conditions: the provider has not reconciled it" else .[] | "  \(.type)=\(.status) \(.reason // ""): \(.message // "")" end),
+           (.metadata.annotations // {} | to_entries[] | "  annotation \(.key)=\(.value)")' >&2 || true
+  echo "--- $1: events" >&2
+  kubectl -n "$NS" get events --request-timeout=20s --field-selector "involvedObject.name=$2" -o json |
+    jq -r '.items[] | "  \(.type) \(.reason): \(.message)"' >&2 || true
+  echo "--- the provider's log" >&2
+  kubectl -n "$NS" logs -l pkg.crossplane.io/provider=provider-aws-kms --tail=60 --request-timeout=20s >&2 || true
+}
+# wait_ready <resource> <name>: Synced, then Ready, or fail with what it says.
 wait_ready() {
   local c
   for c in Synced Ready; do
     kubectl -n "$NS" wait "$1" --for="condition=$c" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
-      kubectl -n "$NS" get "$1" -o json | jq -r '.status.conditions[]? | "  \(.type)=\(.status): \(.message // .reason)"' >&2 || true
-      kubectl -n "$NS" logs -l pkg.crossplane.io/provider=provider-aws-kms --tail=15 >&2 || true
+      show_resource "$1" "$2"
       fail "$1 did not become $c within $((TIMEOUT * 2))s"
     }
   done
@@ -176,7 +189,7 @@ wait_ready() {
   # The provider reports it: Synced False, with Moto's refusal. A stand-in
   # reports nothing.
   kubectl -n "$NS" wait "$CONTROL" --for=condition=Synced=false --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
-    kubectl -n "$NS" logs -l pkg.crossplane.io/provider=provider-aws-kms --tail=15 >&2 || true
+    show_resource "$CONTROL" wrong-credentials
     fail "the provider did not report the Key under the wrong secret as failing within $((TIMEOUT * 2))s"
   }
   # Moto's refusal of a signature made with a wrong secret: ⚠️ the exact code
@@ -200,7 +213,7 @@ wait_ready() {
         providerConfigRef: { name: "functional", kind: "ProviderConfig" },
         forProvider: { region: "us-east-1", description: $d, deletionWindowInDays: 7 } } }' |
     kubectl apply -f - >/dev/null
-  wait_ready "$KEY"
+  wait_ready "$KEY" functional
 
   id=$(kubectl -n "$NS" get "$KEY" -o jsonpath='{.status.atProvider.keyId}')
   [ -n "$id" ] || fail "the Key reports no key ID (status.atProvider.keyId is empty)"
@@ -222,7 +235,7 @@ wait_ready() {
         providerConfigRef: { name: "functional", kind: "ProviderConfig" },
         forProvider: { region: "us-east-1", targetKeyIdRef: { name: "functional" } } } }' |
     kubectl apply -f - >/dev/null
-  wait_ready "$ALIAS"
+  wait_ready "$ALIAS" functional
 
   id=$(kubectl -n "$NS" get "$KEY" -o jsonpath='{.status.atProvider.keyId}')
   run alias_target "$ALIAS_NAME"
