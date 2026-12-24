@@ -18,7 +18,7 @@ report; do not scaffold.
 | Condition | How to check |
 |---|---|
 | (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog, and `registry.access.redhat.com/hi/<name>` first. An image licensed only as part of another Red Hat product does not count. If Red Hat ships one, the image is admitted only if the owner decided to build ours anyway (ADR-002 rev 22): record `admission.redHat` (`image`, `reason`, `owner`, `decided`) with the owner's words and date, from the ticket or the owner. Never decide it yourself |
-| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires. A licence choice upstream offers (one of them taken): `upstream.licenseChoice` (step 3) |
+| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires. An ask-first licence's sign-off, the owner's decision from the ticket or the owner, goes in `docs/licences/images/<name>.yaml` (`signoff`: `license`, `by`, `date`, `version`, `ticket`; from `scripts/templates/licence.yaml`), with what the image compiles in under other licences (`compiledIn`): rule 37 reads it there (story DX.6). Never write one the owner has not made, and never edit `docs/licences.yaml` or the two licence pages for one image A licence choice upstream offers (one of them taken): `upstream.licenseChoice` (step 3) |
 | (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 28). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
 | (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers`. If none does, the image is admitted only if the owner decided to admit it to the catalogue as a product of its own (ADR-002 rev 22): record `admission.catalogue` (`reason`, `owner`, `decided`) from the ticket or the owner, and leave `consumers` empty. Never decide it yourself |
 
@@ -98,7 +98,7 @@ In `image.yaml`:
   `upstream.licenseChoice` lists every licence offered (`offers`, each in
   `docs/licences.yaml`) and the file that offers them (`statedIn`, e.g.
   `LICENSE.txt`); rule 38, story Q.2. The licence taken still needs its
-  sign-off if it is ask-first (rule 37). Never declare a choice upstream does
+  sign-off if it is ask-first (rule 37), in `docs/licences/images/<name>.yaml`. Never declare a choice upstream does
   not state.
 - `upstream.image`: upstream's published image of the same version, as
   `<repository>:v{version}` (`{version}` stands for the pinned number), the

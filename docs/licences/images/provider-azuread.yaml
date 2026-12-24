@@ -1,0 +1,11 @@
+# provider-azuread: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (`LICENSE` at v2.5.0, read 2026-12-21), with HashiCorp's Terraform provider for Azure AD (compiled in from Upbound's copy, `upbound/terraform-provider-azuread` at `042c15e`, by upstream's `go.mod` replace; MPL-2.0, `LICENSE` at that commit), HashiCorp's plugin libraries and go-azure-sdk (MPL-2.0), compiled in, unchanged: the same case as provider-vault. Upstream's `NOTICE`, which names them, is shipped in `/licenses`.
+notes: |-
+  docs/licences.md, "Where we stand": provider-azuread (Crossplane), v2.5.0.
+
+  Status: Admitted on its own licence (SA-10348, SCO deploys it). ⚠️ The owner signed off provider-vault, whose Terraform provider is also MPL-2.0; whether that covers this one is for the owner to say in review.
