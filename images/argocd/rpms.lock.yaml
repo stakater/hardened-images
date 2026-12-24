@@ -1,5 +1,5 @@
 # Written by scripts/rpm-lock.sh from rpms.in.yaml; do not edit (ADR-003 decision 15).
-# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:cdad2bb34938366adda32bf0577b401825b78c0f07bcf2bbd3242b684320a5eb
+# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 # generator: rpm-lockfile-prototype v0.31.0
 ---
 lockfileVersion: 1
