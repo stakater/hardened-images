@@ -1,0 +1,29 @@
+# Values for the chart test of nats in nats-io/k8s (story T.3, rule 36).
+# Only what the test needs: one server, as the chart configures it by
+# default (clients on 4222, monitoring on 8222, no JetStream, no cluster),
+# under restricted pod security, and no image but the one under test. The
+# image itself is set by the chart test.
+
+# The config reloader (natsio/nats-server-config-reloader) and nats-box are
+# other images; the chart test allows only the image under test. nats-box is
+# also what the chart's helm test runs in, so that test is not run.
+reloader:
+  enabled: false
+natsBox:
+  enabled: false
+
+container:
+  merge:
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+
+podTemplate:
+  merge:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault

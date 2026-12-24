@@ -1,0 +1,22 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build stage only (nothing of it is shipped): the C toolchain, pkg-config,
+# and the headers of the two libraries Redis is built with, OpenSSL (TLS,
+# BUILD_TLS=yes) and zstd (replication compression, BUILD_COMPRESSION=yes),
+# as upstream's own image builds it. Their runtime libraries, openssl-libs and
+# libzstd, are in the base already, so the shipped image installs nothing.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - binutils
+  - diffutils
+  - pkgconf-pkg-config
+  - openssl-devel
+  - libzstd-devel
+arches: [x86_64]
