@@ -191,6 +191,10 @@ make verify
 
 It must pass. It rejects the scaffold until the TODOs are filled in.
 
+Do not add the image to `README.md`: it lists no image, and `make verify`
+fails if it gets a row (story DX.6). The catalogue site lists it from
+`images/<name>/`.
+
 ## 5. Open a PR and read the CI run
 
 The `images` workflow builds and checks the new image. Read each stage:
