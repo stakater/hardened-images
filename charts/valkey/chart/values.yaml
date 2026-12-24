@@ -1,0 +1,79 @@
+# Our overrides become this chart's DEFAULTS, because oc-mirror, Zarf and Hauler
+# read a chart's defaults and nothing else (ADR-012 rule 6). A values file kept
+# beside a chart is invisible to all three, which is why this is not one.
+#
+# Every value here is recorded with its reason in ../chart.yaml, and the two may
+# not disagree. Nothing upstream already gets right is repeated here: copying an
+# upstream default in would hide what we actually change when upstream bumps.
+#
+# The keys sit under the upstream chart's own name because the dependency takes
+# no alias (rule 2).
+valkey:
+  # Our image, by approved digest. tag carries "<tag>@<digest>" because
+  # upstream's helper prints "registry/repository:tag"; the digest is what
+  # resolves, and upstream's version label strips "@sha.*" from the tag.
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/valkey
+    tag: "9.2.2-2@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc"
+
+  # OpenShift's restricted-v2 assigns the UID, GID and fsGroup from the
+  # namespace's range and refuses a UID outside it, so the defaults must carry
+  # none (rule 10). Upstream sets 1000 for all three. Everything else in
+  # upstream's security context is already what we want and is left alone:
+  # readOnlyRootFilesystem, allowPrivilegeEscalation, capabilities.drop,
+  # runAsNonRoot and seccompProfile.
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+    # Upstream sets runAsNonRoot only on each CONTAINER, so once the three
+    # fields above are gone the pod-level context carries nothing, and any
+    # container added to the pod later inherits nothing. Restricted pod security
+    # then rejects the pod, no pod is ever created, and an install waits until it
+    # times out (seen in CI 2026-12-21: the chart test's own no-internet init
+    # container was the one rejected). At pod level it is also the right thing:
+    # it says "no container here may run as root" without naming a UID, which is
+    # exactly what OpenShift's restricted-v2 wants.
+    runAsNonRoot: true
+  securityContext:
+    runAsUser: null
+
+  # SA-10546 — the one override without which this chart quietly does less than
+  # it says. Our image loads the JSON and search modules through its CMD, and
+  # upstream's chart replaces the container's command and args, so the CMD is
+  # gone and the modules never load: FT.CREATE and JSON.SET fail at run time
+  # with a healthy pod and passing probes, and nothing in the render shows it.
+  # valkey.conf takes loadmodule, so no fork and no post-render patch is needed.
+  # JSON must come first: search indexes JSON documents.
+  #
+  # ⚠️ The search module is built as upstream builds it for x86_64 and needs an
+  # x86-64-v3 CPU (AVX2, Haswell or later). On older or some virtualised nodes,
+  # drop the second line. Whether search should be in the defaults at all is
+  # the owner's to decide (SA-10553).
+  extraConfig: |
+    loadmodule /usr/lib64/valkey/modules/libjson.so
+    loadmodule /usr/lib64/valkey/modules/libsearch.so
+
+  # Upstream ships auth.enabled: false, and its own values file calls that a
+  # security risk. Passwords come from a secret, never from a values file
+  # (CLAUDE.md: secrets by reference only). Create the secret before installing,
+  # with one key per username:
+  #
+  #   kubectl create secret generic <release>-valkey-users --from-literal=default=<password>
+  auth:
+    enabled: true
+    usersExistingSecret: "{{ .Release.Name }}-valkey-users"
+    aclUsers:
+      default:
+        permissions: "~* &* +@all"
+
+  # Off because their images are not built and have no approved digest, and rule
+  # 6 allows no silent fourth option: either the image is built, or the part that
+  # starts it is off in the defaults and recorded. Both are recorded in
+  # ../chart.yaml (SA-10549). Turning either on runs an image by tag from the
+  # internet, which the policy gate of rule 10 fails.
+  metrics:
+    enabled: false
+  haproxy:
+    enabled: false

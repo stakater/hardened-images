@@ -481,7 +481,7 @@ chart-unpinned-version|/^    version: 1.2.3$/d|version
 chart-remote-without-digest|/^    digest: sha256:/d|digest
 chart-digest-not-a-digest|s/^    digest: sha256:.*/    digest: latest/|digest
 chart-no-image-values|/^      repository: image.repository/d|image
-chart-no-source|/^    chart: oci/d|either chart
+chart-no-source|/^    chart: oci/d|exactly one
 chart-name-not-a-slug|s/^  - name: example/  - name: Not A Slug/|name
 chart-values-file-missing|s/^    helmTest: true/    values: charts\/nothing.values.yaml/|values
 chart-helm-test-not-boolean|s/^    helmTest: true/    helmTest: sometimes/|helmTest
@@ -496,6 +496,39 @@ dir=$(mutate chart-values-file image.yaml 's/^    helmTest: true/    values: cha
 expect_pass "check-image: a chart with its values file in the image's directory passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(mutate chart-duplicate image.yaml 's/^consumers: \[\]/consumers: []/') && printf '  - name: example\n    source: deploy/helm/other\n    version: 1.0.0\n    image:\n      reference: image\n' >>"$dir/image.yaml"
 expect_fail "check-image: two charts with one name fail rule 36" "rule 36:.*twice" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+
+# rule 36, the local form (SA-10572, ADR-012 revision 4 rule 23): a chart this
+# repository itself builds, under charts/<name>/chart. Without it the harness
+# cannot install a factory-published chart until it is published, so the first
+# publish of every chart would be the one it never tested. A local chart has no
+# published archive, so it takes no digest; its shape is checked here and its
+# existence by scripts/chart-deploy.sh, exactly as source: is.
+dir=$(mutate chart-local image.yaml 's#^    chart: oci://example.com/charts/example#    local: charts/example/chart#; /^    digest: sha256:/d')
+expect_pass "check-image: a chart this repository builds needs no digest (rule 36, local)" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+while IFS='|' read -r name expr pattern; do
+  [ -z "$name" ] && continue
+  dir=$(mutate "$name" image.yaml "$expr")
+  expect_fail "check-image: $name fails rule 36" "rule 36:.*$pattern" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+done <<'CASES'
+chart-local-and-chart|s#^    chart: oci://example.com/charts/example#    chart: oci://example.com/charts/example\n    local: charts/example/chart#|exactly one
+chart-local-and-source|s#^    chart: oci://example.com/charts/example#    source: deploy/helm/example\n    local: charts/example/chart#|exactly one
+chart-local-escapes|s#^    chart: oci://example.com/charts/example#    local: ../outside/chart#|local
+chart-local-absolute|s#^    chart: oci://example.com/charts/example#    local: /etc/chart#|local
+chart-local-with-digest|s#^    chart: oci://example.com/charts/example#    local: charts/example/chart#|digest
+CASES
+
+# rule 36, preInstall: a script run before the install, for what a chart's own
+# defaults need to exist first (charts/valkey's users secret). It exists so a
+# test can install the chart's real defaults instead of weakening them, so it
+# must be a file in the image directory, and executable.
+dir=$(mutate chart-preinstall image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
+expect_pass "check-image: a chart with an executable preInstall script passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-preinstall-missing image.yaml 's/^    helmTest: true/    preInstall: charts\/nothing.sh/')
+expect_fail "check-image: a preInstall script that is not in the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-preinstall-not-executable image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod -x "$dir/charts/pre.sh"
+expect_fail "check-image: a preInstall script that is not executable fails rule 36" "rule 36:.*executable" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-preinstall-escapes image.yaml 's/^    helmTest: true/    preInstall: ..\/..\/pre.sh/')
+expect_fail "check-image: a preInstall script outside the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
 # rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
 # OpenShift cluster does not give says so with test.openshiftWaiver, a reason
@@ -2133,6 +2166,12 @@ ct_has() { # <uid> <yq expression that must print true>
 expect_pass "chart-postrender: a pod template gets the no-internet label" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.metadata.labels."stakater.com/no-internet"] | .[0] == "true"'
 expect_pass "chart-postrender: and the no-internet init container, first" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.initContainers[0].name] | .[0] == "wait-for-no-internet"'
 expect_pass "chart-postrender: and the arbitrary UID in group 0 on kind" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext | ((.runAsUser == 1000680000) and (.runAsGroup == 0))] | .[0]'
+# fsGroup as well, and for the same reason OpenShift assigns one: a secret
+# volume is owned by root and charts mount it 0400, so without fsGroup the
+# kubelet never adds group read and a non-root pod cannot read its own
+# credentials. It starts, fails, and the install times out saying nothing.
+expect_pass "chart-postrender: and the fsGroup on kind, so a 0400 secret volume is readable" ct_has 1000680000 '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup == 1000680000] | .[0]'
+expect_pass "chart-postrender: on OpenShift (no UID given) no fsGroup is set either" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup == null] | .[0]'
 expect_pass "chart-postrender: on OpenShift (no UID given) the cluster's UID is left to it" ct_has '' '[select(.kind == "StatefulSet") | .spec.template.spec.securityContext.runAsUser == null] | .[0]'
 expect_pass "chart-postrender: a Service is left alone" ct_has 1000680000 '[select(.kind == "Service") | .metadata.labels == null] | .[0]'
 
@@ -2162,6 +2201,8 @@ dir=$(ct_image two 'charts:\n  - name: one\n    source: deploy/helm/one\n    ver
 expect_pass "chart-test: each chart runs the smoke test with the chart deploy step" ct_says "$dir" 'smoke example/ref:1 deploy=chart-deploy.sh cleanup=chart-cleanup.sh chart=one pod=ct-one-0'
 expect_pass "chart-test: ... the second chart too" ct_says "$dir" 'chart=two pod=$'
 expect_fail "chart-test: an unknown chart name is refused" "no chart named three" ct example/ref:1 "$dir" three
+dir=$(ct_image local-says 'charts:\n  - name: one\n    local: charts/one/chart\n    version: 0.1.0\n    image:\n      reference: image\n')
+expect_pass "chart-test: a local chart says it comes from this repository, not from the upstream source" ct_says "$dir" 'chart 0.1.0 from this repository, charts/one/chart'
 
 # chart-deploy.sh: the chart is the pinned one, or nothing is installed.
 cat >"$CHT/bin/helm" <<'STUB'
@@ -2227,6 +2268,59 @@ dir=$(ct_image source-version "charts:\n  - name: app\n    source: deploy/helm/a
 expect_fail "chart-deploy: a chart in the source at another version than declared is refused" "is version 9.9.9, image.yaml declares 1.0.0" ct_deploy "$dir" app
 dir=$(ct_image upgrade "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    upgradeFrom: 1.2.2\n    upgradeFromDigest: $good_digest\n    image:\n      repository: image.repository\n")
 expect_fail "chart-deploy: upgradeFrom without the previous release fails, and says why" "needs the previous published release" ct_deploy "$dir" app
+
+# chart-deploy.sh, the local form (SA-10572): a chart this repository builds.
+# There is no published archive to pin, so what must be verified is every
+# dependency it vendors, against the ledger beside the chart (ADR-012 rule 21).
+# CHART_LOCAL_ROOT points at a chart tree here, as TEST_SOURCE does for source:.
+ct_local() { # <case> <chart Chart.yaml body> <ledger body>
+  local d="$CHT/local-$1/charts/app"
+  mkdir -p "$d/chart"
+  printf '%b' "$2" >"$d/chart/Chart.yaml"
+  [ -z "$3" ] || printf '%b' "$3" >"$d/chart.yaml"
+  echo "$CHT/local-$1"
+}
+ct_deploy_local() { # <image dir> <chart name> <local root>
+  CHART_LOCAL_ROOT="$3" ct_deploy "$1" "$2"
+}
+dep_chart='apiVersion: v2\nname: app\nversion: 0.1.0\ndependencies:\n  - name: example\n    version: 1.2.3\n    repository: https://charts.example.com/\n'
+ledger_ok="kind: chart\nname: app\nupstream:\n  chart: example\n  version: \"1.2.3\"\n  sha256: \"${good_digest#sha256:}\"\n"
+dir=$(ct_image local "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    image:\n      repository: image.repository\n")
+root=$(ct_local ok "$dep_chart" "$ledger_ok")
+expect_pass "chart-deploy: a local chart installs, with its dependency verified against the ledger" ct_deploy_local "$dir" app "$root"
+# fetch() returns the chart's path on stdout, so anything else printed there is
+# captured with it and handed to helm as part of the chart argument. CI caught
+# this and this case did not, because the stub helm accepts any argument: assert
+# on what actually reached it ("invalid chart URL format", 2026-12-21).
+ct_chart_arg_clean() {
+  ! grep -q "dependency valkey\|ok   - dependency" "$CHT/args" &&
+    grep -qE '^/.*/new/chart$' "$CHT/args"
+}
+expect_pass "chart-deploy: helm gets the local chart's path alone, with no progress line mixed into it" ct_chart_arg_clean
+root=$(ct_local badsha "$dep_chart" "kind: chart\nname: app\nupstream:\n  chart: example\n  version: \"1.2.3\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n")
+expect_fail "chart-deploy: a local chart whose dependency does not match the ledger's pin is refused" "the ledger pins" ct_deploy_local "$dir" app "$root"
+root=$(ct_local unpinned "$dep_chart" "kind: chart\nname: app\nupstream:\n  chart: other\n  sha256: \"${good_digest#sha256:}\"\n")
+expect_fail "chart-deploy: a local chart with a dependency the ledger does not pin is refused" "the ledger does not pin" ct_deploy_local "$dir" app "$root"
+root=$(ct_local noledger "$dep_chart" '')
+expect_fail "chart-deploy: a local chart with dependencies and no ledger is refused" "no ledger" ct_deploy_local "$dir" app "$root"
+root=$(ct_local version 'apiVersion: v2\nname: app\nversion: 9.9.9\n' "$ledger_ok")
+expect_fail "chart-deploy: a local chart at another version than declared is refused" "is version 9.9.9, image.yaml declares 0.1.0" ct_deploy_local "$dir" app "$root"
+root=$(ct_local nodeps 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
+expect_pass "chart-deploy: a local chart with no dependencies needs no ledger" ct_deploy_local "$dir" app "$root"
+
+# preInstall: what a chart's own defaults need before it installs.
+dir=$(ct_image preinstall "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    preInstall: charts/pre.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the preInstall script, not here
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "made $CHART_RELEASE in $TEST_NAMESPACE" >"${CHT_PRE_RAN:?}"\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
+root=$(ct_local nodeps2 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
+ct_pre_ran() { # <image dir> <local root>: preInstall ran, and knew the release and namespace
+  rm -f "$CHT/pre.ran"
+  CHT_PRE_RAN="$CHT/pre.ran" ct_deploy_local "$1" app "$2" >/dev/null &&
+    grep -qx 'made ct-app in ns' "$CHT/pre.ran"
+}
+expect_pass "chart-deploy: preInstall runs before the install, with the release and namespace" ct_pre_ran "$dir" "$root"
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\nexit 3\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
+expect_fail "chart-deploy: a preInstall that fails stops the install, and says which script" "preInstall script charts/pre.sh failed" ct_deploy_local "$dir" app "$root"
 
 # ------------------------------------------------------------ check-vex.sh
 # NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
