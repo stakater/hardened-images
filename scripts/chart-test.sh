@@ -73,7 +73,7 @@ rc=0
 for name in $names; do
   [ -z "$ONLY" ] || [ "$name" = "$ONLY" ] || continue
   c=$(jq -c --arg n "$name" '.charts[] | select(.name == $n)' <<<"$JSON")
-  where=$(jq -r '.chart // ("the upstream source, " + .source)' <<<"$c")
+  where=$(jq -r 'if .chart then .chart elif .source then "the upstream source, " + .source else "this repository, " + .local end' <<<"$c")
   echo "--- chart test: $name, chart $(jq -r '.version' <<<"$c") from $where"
   pod=$(jq -r --arg r "ct-$name" '.testPod // "" | gsub("\\{release\\}"; $r)' <<<"$c")
   # A chart that takes a tag renders <name>:<tag>@<digest>: the smoke test
