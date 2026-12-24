@@ -127,7 +127,8 @@ render it in the browser.
   - `SITE_OFFLINE=1` skips every network source (releases empty, statuses
     "unknown"); the unit tests use it.
 - `site/index.html`, `site/image.html`, `site/app.js`, `site/style.css`: the
-  catalogue and one page per image (`image.html?name=<name>`), with a header
+  catalogue and one page per image (`image.html?name=<name>`) (and since
+  2026-12-23 `site/charts.html`, the charts: see the last extension), with a header
   (architecture, stream, size, last built, and a card with the scan result)
   and tabs: Overview, Container details, Tags, SBOM (searchable, with the SPDX
   files to download), Verify build, CVEs.
@@ -240,6 +241,39 @@ would empty.
   upstream project, the summary and the tags.
 - The daily page lists every image too.
 - No channel, private repository or customer address is named on the site.
+
+## Extension: Stakater Hardened Artifacts, images and charts (owner, 2026-12-23)
+
+The owner: the site becomes "Stakater Hardened Artifacts", because it will
+hold Helm charts as well as images; its description says both; and a
+top-level menu item "Charts" lists the charts the factory builds (ADR-012
+revision 4: `charts/<name>/`, its ledger `chart.yaml` and its wrapper
+`chart/Chart.yaml`; the first is Valkey, story C.2). The owner decided the
+same day that factory charts are private, as the packages are (ADR-002 rev 23).
+
+- Every page's `<title>` ends "Stakater Hardened Artifacts" (an image page:
+  "<name> · Stakater Hardened Artifacts"), and so does the brand in the
+  header. Every page's header has Images, Charts, Stacks, From Red Hat, Daily
+  tests; the image page's breadcrumb moves below the header.
+- `scripts/site-data.sh` adds `charts` to `catalog.json` (`SITE_CHARTS_DIR`,
+  default `charts/`): per chart its name, display name and summary, the
+  wrapper's name, version and app version, the upstream chart, version,
+  repository and licence, how many values it overrides, the images its ledger
+  names (whether the catalogue holds each, which are off by default and why),
+  and its tests: the chart test (`scripts/chart-test.sh`) of each image whose
+  `charts:` names it as `local: charts/<name>/chart` (ADR-012 rule 23). A
+  chart is `visibility: private`; no address, archive or digest of it is
+  carried (the ledger's image references are dropped), and the generation
+  stops if one is. No chart directory gives an empty list; a chart that
+  cannot be read, or has no wrapper, stops the generation.
+- `site/charts.html` lists them in the image list's style, each "Customers
+  only" with the same customer notice as a private image, and no pull or
+  install command. With none: "No charts published yet." No chart is called
+  certified.
+- Red first in `tests/run.sh`: the charts list from a fixture chart, the empty
+  list, a chart with no wrapper fails, no address in the charts data, every
+  page's title and brand, Charts after Images in every header, the empty
+  text, `make site` copies the page, and no install command on it.
 
 ## Human steps and outward-facing actions
 
