@@ -156,9 +156,23 @@ deviations:
 #     to add them: kopia mount (which needs /dev/fuse and privileges a
 #     restricted pod never has) cannot run. The SFTP backend is in the binary
 #     (Go's ssh), as upstream's; its external-ssh option has no ssh to run.
-#   None of these is a path check-parity.sh compares (it compares the
-#   entrypoint's program, /usr/local/bin, and files named like it), so none
-#   is recorded under parity.
+#   None of these is a path check-parity.sh compares, so none is recorded
+#   under parity. What it does compare and ours lacks is Ubuntu's own, below.
+parity:
+  - difference: /lib32
+    reason: >-
+      Ubuntu's link to its 32-bit library directory, part of upstream's base
+      (ubuntu:jammy), not of kopia. UBI has no 32-bit libraries, and kopia is
+      a static Go binary that needs none.
+  - difference: /libx32
+    reason: >-
+      Ubuntu's link to its x32 library directory, part of upstream's base
+      (ubuntu:jammy), not of kopia. UBI has none, and kopia needs none.
+  - difference: /usr/local/sbin/unminimize
+    reason: >-
+      Ubuntu's script that reinstalls what its minimal image leaves out (man
+      pages, docs), part of upstream's base, not of kopia. It runs apt, which
+      UBI does not have, and nothing kopia does calls it.
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--version"]
