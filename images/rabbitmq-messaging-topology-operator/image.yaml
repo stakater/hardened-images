@@ -1,0 +1,127 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10602. Admission (ADR-002 rule 1), checked 2026-12-23:
+#   (a) no Red Hat image of this project:
+#       registry.access.redhat.com/hi/rabbitmq-messaging-topology-operator
+#       answers 404, and the Red Hat Ecosystem Catalog (API, repository ~
+#       topology or rabbitmq.*operator, 36 repositories) lists none; its only
+#       RabbitMQ operator images are rabbitmq-cluster-rhel9-operator and its
+#       bundles under rhoso-operators/ (and rhoso-podified-beta/,
+#       rhosp-dev-preview/): Red Hat OpenStack Services on OpenShift's build of
+#       the other operator, licensed only as part of that product;
+#   (b) MPL-2.0: LICENSE.txt at v1.20.6 (the Mozilla Public License 2.0 text,
+#       no Exhibit B notice applied) and NOTICE.txt, and GitHub's licence for
+#       the repository. Ask-first: signed off by the owner on 2026-12-21
+#       (SA-10602; docs/licences.yaml signoffs). go.sum is committed; no
+#       vendor/ directory;
+#   (c) maintained: v1.20.6 released 2026-11-11 (the newest release), after
+#       v1.20.5 (2026-10-27) and v1.20.4 (2026-10-13); not archived;
+#   (d) by the owner's decision: admission.catalogue below.
+kind: container
+name: rabbitmq-messaging-topology-operator
+displayName: Stakater build of rabbitmq-messaging-topology-operator
+summary: "RabbitMQ Messaging Topology Operator, which manages queues, exchanges, bindings, users and other RabbitMQ objects from Kubernetes resources, rebuilt from source on Red Hat UBI"
+description: >-
+  The RabbitMQ Messaging Topology Kubernetes Operator manages the messaging topology of RabbitMQ brokers declaratively: queues, exchanges, bindings, virtual hosts, users, permissions, policies, federations and shovels kept in Kubernetes resources, on clusters the RabbitMQ Cluster Operator runs or on any broker it reaches through the broker's HTTP API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [rabbitmq, rabbitmq-messaging-topology-operator, messaging, amqp, operator]
+
+admission:
+  # ADR-002 rule 1 (d) by decision (revision 22): the owner's words and date,
+  # from SA-10602.
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/rabbitmq/messaging-topology-operator
+  # renovate: datasource=github-tags depName=rabbitmq/messaging-topology-operator
+  version: v1.20.6
+  commit: 2d678f92ca2fcb866eb82e3148163249327d8a92   # tag must point at this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # one its release manifest (messaging-topology-operator.yaml) deploys. Its
+  # tags are the bare number. docker.io/rabbitmqoperator/
+  # messaging-topology-operator:1.20.6 is the same digest (sha256:81a514ce…,
+  # 2026-12-23).
+  image: ghcr.io/rabbitmq/messaging-topology-operator:{version}
+  license: MPL-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/rabbitmq/messaging-topology-operator).
+  prefetch: '{"type": "gomod", "path": "."}'
+  extraSources:
+    # Not built, not shipped (compiledIn: false): the functional test's one
+    # input from it is the RabbitmqCluster CRD
+    # (config/crd/bases/rabbitmq.com_rabbitmqclusters.yaml). The operator
+    # watches RabbitmqCluster objects and will not start without that CRD
+    # (internal/controller/topology_controller.go, SetupWithManager), and
+    # the RabbitmqCluster API it compiles in is this version's: go.mod at
+    # v1.20.6 requires github.com/rabbitmq/cluster-operator/v2 v2.23.2.
+    # Fetched here so that a re-test, which has no build, has it too
+    # (scripts/retest-image.sh runs fetch-source.sh). Move it with go.mod.
+    - path: _sources/cluster-operator
+      repo: https://github.com/rabbitmq/cluster-operator
+      version: v2.23.2
+      commit: fec3016c0e35b80cbc1419d458b913d27fd1603a
+      compiledIn: false
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Vulnerabilities with a fix in golang.org/x/net, found by OSV against
+      go.mod at v1.20.6 before the first build (2026-12-23), not fixed in
+      v1.20.6, the newest release: the two net/http fixes mariadb-operator's
+      patch also carries (IDNA CPU use, ReverseProxy trailers). Made with
+      "go get golang.org/x/net@v0.64.0" with Go 1.27.5 (no "go mod tidy");
+      x/crypto v0.60.0 is what x/net v0.64.0 requires, and it also leaves
+      the range of GO-2026-5932 (x/crypto/openpgp). The operator builds with
+      it, and OSV reports neither module afterwards.
+    fixes: [CVE-2026-97044, CVE-2026-97047, GO-2026-5932]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+    upstreamPR: none yet   # opening one upstream is a human step
+
+# Differences from upstream's image (built from its Dockerfile on scratch),
+# on purpose: UBI minimal, USER 1001 in group 0 in place of 1001:1001. The
+# binary is at upstream's path, /manager, and is the entrypoint as upstream's.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  version:
+    none: >-
+      The operator has no version flag or command (cmd/main.go at the pinned
+      commit defines only the metrics, probe, leader-election, webhook and
+      metrics certificate, HTTP/2 and zap flags), and upstream's Dockerfile
+      and Makefile compile no version in.
+
+# Smoke test: smoke/deploy.sh installs the operator from upstream's own
+# manifests in the pinned source (config/crd, config/rbac, config/manager),
+# with this image, watching only the test namespace (OPERATOR_SCOPE_NAMESPACE)
+# with a Role in place of upstream's ClusterRole, and without its webhooks
+# (ENABLE_WEBHOOKS=false, which cmd/main.go reads, so no cert-manager and no
+# webhook certificate). It also installs the RabbitmqCluster CRD from the
+# extra source above (no cluster operator runs), and a RabbitMQ broker in the
+# namespace: Red Hat's hi/rabbitmq (RABBITMQ_IMAGE, tools.env) with its
+# management plugin, until the factory's own (story L.4, SA-10501).
+# functional/test.bats then points the operator at that broker through a
+# connection Secret (upstream's connectionSecret, for a broker no
+# RabbitmqCluster describes) and has it declare a queue and an exchange, then
+# delete them.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36.
+chartsWaiver:
+  reason: "No chart deploys rabbitmq-messaging-topology-operator yet: upstream publishes none (it installs from its release manifests, messaging-topology-operator.yaml and messaging-topology-operator-with-certmanager.yaml), and it is admitted to the catalogue with no product deploying it (SA-10602). Declare one here when a chart deploys it."
+  until: 2027-01-22
+
+# Staged to ghcr.io/stakater/ubi/rabbitmq-messaging-topology-operator, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
