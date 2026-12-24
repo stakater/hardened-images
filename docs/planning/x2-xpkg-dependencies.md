@@ -147,6 +147,33 @@ our Crossplane v2.5.0, by hand, and record the result here:
    `default` DeploymentRuntimeConfig — note the cost (it would also apply to
    any other package without a runtime config) before choosing it.
 
+**Result (2026-12-23, by hand on kind, upstream Crossplane v2.5.0 and
+upstream provider-upjet-aws v2.10.0 mirrored into a registry in the cluster
+behind an `ImageConfig`, `matchImages` prefix → `rewriteImage.prefix`):**
+
+1. ✅ A Provider the test installs itself, with `spec.package` the
+   dependency's own name (`<registry>/provider-family-aws:<tag>`, pulled
+   through the rewrite), satisfies the member's `dependsOn`: Crossplane
+   installed no second copy, and the Lock records the member's dependency as
+   that source. The fallback (3) is not needed.
+2. ✅ The dependency's `DeploymentRuntimeConfig` pod-image override holds;
+   the `ImageConfig` does not rewrite it.
+3. Found on the way: a package **without** a runtime config gets its pod
+   image rewritten to the registry in the cluster too, which the kind node
+   cannot pull (plain HTTP). So every package the test installs, the
+   dependency and the package under test (as today), has a runtime config
+   that pins its pod image to a reference the node can get: on kind, the
+   pinned image loaded onto the node by tag (`kind load`, as `smoke-kind.sh`
+   loads the image under test; it exports `SMOKE_KIND_CLUSTER`); elsewhere,
+   the pinned reference by digest, pulled by the node (question 1).
+
+As built: the dependency's package is named by its tag
+(`ghcr.io/stakater/ubi/<name>:<tag>`, the pin without its digest): the copy
+in the test's registry is re-saved by the engine, so its digest is not the
+pin's, and the lock matches the name, not the digest. Its content is the
+pin's. The cleanup also deletes what the test made of the packages' kinds
+first (`crossplane_delete_resources`), while every package still runs.
+
 ## Checks (red first)
 
 1. `tests/run.sh`, `xpkg-deps.sh`, on fixture `package.yaml` files:
