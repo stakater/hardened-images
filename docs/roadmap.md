@@ -94,6 +94,54 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
   a concurrency limit). A person sets it up.
 
+**Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
+*As an engineer adding or changing an image, I want my pull request to touch
+only `images/<name>/`, so that merging another image's pull request never
+makes mine conflict, go stale, or need its checks run again.*
+- **Why:** on 2026-12-23, after a few image pull requests merged, eight open
+  ones conflicted (#751, #772, #776, #782, #783, #611, #603, #610). On
+  2026-12-24 five more had to have main merged into them, and two of those
+  (#781, #777) conflicted in `README.md` and `tools.env`. Each merge from
+  main runs the pull request's checks again. A heavy image's run takes
+  100–190 minutes on the shared runners, so these conflicts cost more runner
+  time and calendar time than anything else in the admission flow. Two pull
+  requests once added the same pin, and main held it twice (#791).
+- **Where pull requests collide today** (16 admission pull requests, measured
+  2026-12-24): the image table in `README.md` (all 16), test-fixture pins in
+  `tools.env` that only that image uses (12), rows in `docs/licences.md` (4),
+  and the owner's sign-off, written in both `docs/licences-tldr.md` and
+  `docs/licences.yaml` (3).
+- **Proposal:**
+  1. The image table leaves `README.md`. The catalogue site already
+     generates the same list from `images/*/image.yaml` (`scripts/site-data.sh`),
+     so the README links to it and keeps a short summary that does not name
+     each image. A generated file that is committed would still conflict, so
+     nothing generated is committed.
+  2. Each image's licence facts and the owner's sign-off move to one file per
+     image, `docs/licences/images/<name>.yaml`, which rule 37 reads.
+     `docs/licences.md`, `docs/licences-tldr.md` and `docs/licences.yaml` keep
+     only the policy (CLAUDE.md: "policy, not a register"). A sign-off is
+     still its own file, so it stays a separate change a reviewer sees.
+  3. A test-fixture pin that only one image's tests use moves to
+     `images/<name>/test-pins.env`. A pin that several images use stays in
+     `tools.env`. Renovate and the scripts that run an image's tests read both.
+  4. Nothing generated is committed, since a generated file in the repository
+     would conflict in the same way.
+  5. `scripts/new-image.sh` and `/add-image` write only inside `images/<name>/`
+     (and a sign-off file when one is needed).
+- **Done when:** in `tests/run.sh`, two branches that each add a fixture
+  image to the same `main` merge in either order without a conflict, and
+  `new-image.sh` changes no file outside `images/<name>/`. `make verify` and
+  the site show the same images and licences as before the change.
+- **Not in scope:** `approved/images.yaml` (it already has one rolling pull
+  request, ADR-011) and the roadmap.
+- **The owner's answer (2026-12-24):** the README stops listing each image
+  and points to the catalogue site. The site lists private images without a
+  pull address (ADR-002 rev 24), so nothing new becomes public. ⚠️ Prior art
+  is not checked yet: Homebrew keeps one file per formula and has no
+  hand-kept central list. A reference goes in `docs/references.md` before
+  step 1 (ADR-002 rule 7).
+
 ## Phase 1 — walking skeleton: OpenCost
 
 **Story P.1 — a pull request builds OpenCost hermetically** 🔨 *(planning: [p1-opencost-pr-build](planning/p1-opencost-pr-build.md))*
