@@ -1,0 +1,7 @@
+# Upstream's chart is pinned and fetched, never committed (ADR-012 revision 1
+# rule 3, carried into revision 4): the pin and its SHA-256 are in
+# ../chart.yaml, one step fetches and verifies it, and everything after that
+# runs with the network off. Committing the archive would put an unreviewable
+# binary in git and stop Renovate bumping the pin.
+charts/
+Chart.lock
