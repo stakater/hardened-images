@@ -101,6 +101,11 @@ signoffs:
     by: Rasheed Amir (owner), SA-10461
     date: 2026-12-23
     version: 8.12.2
+  redis-8-4:
+    license: AGPL-3.0-only
+    by: Rasheed Amir (owner), SA-10541
+    date: 2026-12-23
+    version: 8.4.10
   mimir:
     license: AGPL-3.0-only
     by: Rasheed Amir (owner), SA-10467
