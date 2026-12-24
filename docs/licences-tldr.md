@@ -65,6 +65,7 @@ The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image
 | PostgreSQL, pgvector, pgaudit (built here, story D.2) | PostgreSQL | ⚠️ Approved by the owner, 2026-12-15 (SA-10362) |
 | OpenBao | MPL-2.0 | ⚠️ Approved by the owner, 2026-11-28 |
 | OpenBao's AWS KMS plugin (openbao-plugins) | MPL-2.0 | ⚠️ Same project and licence as OpenBao; added on the owner's decision, 2026-12-05 |
+| RabbitMQ Cluster Operator (rabbitmq/cluster-operator) | MPL-2.0 | ⚠️ Approved by the owner, 2026-12-21 (SA-10601) |
 | RabbitMQ Messaging Topology Operator (rabbitmq/messaging-topology-operator) | MPL-2.0 | ⚠️ Approved by the owner, 2026-12-21 (SA-10602) |
 | NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
 | NetBird dashboard | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-04 |

@@ -568,6 +568,7 @@ images:
       "sha256:a4ac3d52874bfb18f6ee692490e19b0328e31e41ae27ce2f9e342fc82fa8d795": ["9.2.2-1"]
       "sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc": ["9.2.2-2"]
       "sha256:a626cf0d1bf1b2b045bc547b02e9fd6ffeb5a8c6e26f199b2f7e8e8a7e4ab78e": ["9.2.2-3"]
+      "sha256:2e5023e10af7bdb38afdcc77f97ae1423af78ac6b73c044dc628d668d22cd981": ["9.2.2-4"]
   - name: function-extra-resources
     purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
     source: factory
@@ -906,6 +907,24 @@ images:
     repository: ghcr.io/stakater/ubi/nats
     dmap:
       "sha256:065c3baee193e122b34f95c66b0f9a8a754b5a90e0535487c3bc19c7308b6177": ["v2.15.4-1"]
+  - name: redis-8-12
+    purpose: "Redis 8.12, the server, rebuilt from source on UBI under AGPLv3"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-8-12
+    dmap:
+      "sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d": ["8.12.2-1"]
+  - name: velero
+    purpose: "Velero backup and restore for Kubernetes, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero
+    dmap:
+      "sha256:363f3c050a6b78d8b20d27caae42e1f5f260f0c75830d97734047cf5a626d44d": ["v1.19.0-1"]
+  - name: rabbitmq-cluster-operator
+    purpose: "RabbitMQ Cluster Operator, which runs RabbitMQ clusters on Kubernetes from RabbitmqCluster resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rabbitmq-cluster-operator
+    dmap:
+      "sha256:bb4b3626e1681d8d89f12ac69a9243e82f203b41bc5f90b2fe6e04acd41b5a91": ["v2.23.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

@@ -1,0 +1,29 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build stage (nothing of it is shipped): the C toolchain, autoconf and
+# automake (upstream's configure is not in git), pkg-config, and the headers
+# of the three libraries memcached is built with, as upstream's own image
+# builds it: libevent (its event loop), OpenSSL (TLS, --enable-tls) and Cyrus
+# SASL (--enable-sasl). Their runtime libraries, libevent, openssl-libs and
+# cyrus-sasl-lib, are in the base already.
+# Shipped image: cyrus-sasl-plain, the PLAIN mechanism SASL authentication
+# uses, as upstream's image installs libsasl2-modules for it.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - binutils
+  - diffutils
+  - autoconf
+  - automake
+  - pkgconf-pkg-config
+  - libevent-devel
+  - openssl-devel
+  - cyrus-sasl-devel
+  - cyrus-sasl-plain
+arches: [x86_64]
