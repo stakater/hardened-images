@@ -85,7 +85,7 @@ expect_pass "tool pins: every tools.env entry is tag@digest with a renovate comm
 tools_env_unique() { # [file]: fails naming each variable set twice
   local d
   d=$(grep -oE '^[A-Z0-9_]+=' "${1:-tools.env}" | sort | uniq -d)
-  [ -z "$d" ] || { echo "set twice in ${1:-tools.env}: $(echo $d)"; return 1; }
+  [ -z "$d" ] || { echo "set twice in ${1:-tools.env}: $(tr '\n' ' ' <<<"$d")"; return 1; }
 }
 expect_pass "tool pins: tools.env sets each name once" tools_env_unique
 printf 'A_IMAGE=x@sha256:00\nB_IMAGE=y@sha256:11\nA_IMAGE=x@sha256:00\n' >"$TMP/tools-dup.env"
