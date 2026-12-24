@@ -1,0 +1,22 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/kopia/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-24T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-45695"
+      },
+      "products": [
+        {
+          "@id": "pkg:golang/github.com/kopia/kopia@v0.0.0-20260615233849-72ec08fd8edb%2Bdirty"
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "The advisory affects kopia before 0.23.0, and this image is kopia v0.23.1, built from commit 72ec08fd8edb (the tag v0.23.1). The fix, c26c6a1b9734 (kopia/kopia#5354, 'restrict insecure unauthenticated server to loopback binds'), is an ancestor of both v0.23.0 and v0.23.1 (git merge-base, checked 2026-12-24). trivy reports it because the binary's main module carries Go's pseudo-version v0.0.0-20260615233849-72ec08fd8edb+dirty: the pipeline's checkout has no tags, and the dependency patch leaves the tree modified (Jira SA-10720). grype does not report it.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
