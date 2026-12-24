@@ -937,6 +937,12 @@ images:
     repository: ghcr.io/stakater/ubi/kopia
     dmap:
       "sha256:545a384c2685a6f52dc68357c11dc4d11dc303acbb6e9bb2cdba74b2163f3878": ["v0.23.1-1"]
+  - name: redis-8-4
+    purpose: "Redis 8.4, the server, rebuilt from source on UBI under AGPLv3"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-8-4
+    dmap:
+      "sha256:18b675da0ac3bb3450f41edbd69e9bd6a1b5cf30e072489e77e5acd3e650220e": ["8.4.10-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
