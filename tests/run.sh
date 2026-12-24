@@ -1210,6 +1210,15 @@ CASES
 dir=$(mutate_tool no-patches Containerfile 's/^/&/')
 rm -rf "$dir/patches"
 expect_fail "check-tool: a tool directory without patches" "no patches" scripts/check-tool.sh "$dir"
+# An assembled tool (the build runner, story DX.5): no patches/, ARG
+# TOOL_VERSION, and what it downloads is checked by checksum.
+expect_pass "check-tool: tools/build-runner (assembled, no patches) passes" scripts/check-tool.sh tools/build-runner
+mkdir -p "$TMP/tool-asm" && cp -R tools/build-runner "$TMP/tool-asm/" && sed -i.bak '/sha256sum -c/d' "$TMP/tool-asm/build-runner/Containerfile" && rm -f "$TMP/tool-asm/build-runner/Containerfile.bak"
+expect_fail "check-tool: an assembled tool that downloads without a checksum" "checks no checksum" scripts/check-tool.sh "$TMP/tool-asm/build-runner"
+mkdir -p "$TMP/tool-asm2" && cp -R tools/build-runner "$TMP/tool-asm2/" && sed -i.bak '/^ARG TOOL_VERSION=/d' "$TMP/tool-asm2/build-runner/Containerfile" && rm -f "$TMP/tool-asm2/build-runner/Containerfile.bak"
+expect_fail "check-tool: a tool with neither patches nor TOOL_VERSION" "no patches" scripts/check-tool.sh "$TMP/tool-asm2/build-runner"
+mkdir -p "$TMP/tool-asm3" && cp -R tools/build-runner "$TMP/tool-asm3/" && sed -i.bak 's#^FROM \(ghcr.io/actions/actions-runner:[^@]*\)@sha256:[a-f0-9]*#FROM \1#' "$TMP/tool-asm3/build-runner/Containerfile" && rm -f "$TMP/tool-asm3/build-runner/Containerfile.bak"
+expect_fail "check-tool: an assembled tool's base not pinned by digest" "not pinned by digest" scripts/check-tool.sh "$TMP/tool-asm3/build-runner"
 
 # ----------------------------------------------------------- new-image.sh
 # Runs in a copy of the repo with a stub git, so it never touches the network.
@@ -2853,6 +2862,7 @@ jobs_start_with_harden_runner() {
     /^  [A-Za-z0-9_-]+:/ { exempt = 0; job = $1; sub(/:$/, "", job) }
     /^ +steps:$/ && job == "analysis" && FILENAME ~ /(^|\/)scorecard\.yaml$/ { exempt = 1 }
     /^    runs-on:.*openshift-smoke/ { exempt = 1 }
+    /^    runs-on:[[:space:]]*hardened-images-build[[:space:]]*$/ { exempt = 1 }
     /^ +steps:$/ { want = 1; next }
     want && /^ *(#.*)?$/ { next }
     want {
@@ -2871,6 +2881,13 @@ expect_pass "workflows: a job on the OpenShift runner (openshift-smoke) is exemp
 sed 's/openshift-smoke/some-other-runner/' "$FIX/bad/workflows/self-hosted.yaml" >"$TMP/other-self-hosted.yaml"
 expect_fail "workflows: any other self-hosted runner still needs harden-runner first" "first step is not harden-runner" \
   jobs_start_with_harden_runner "$TMP/other-self-hosted.yaml"
+# The build runners (ADR-007 rev 7) are runner pods too: exempt, by their label.
+printf 'jobs:\n  a:\n    runs-on: hardened-images-build\n    steps:\n      - uses: stakater/actions/checkout@x\n' >"$TMP/build-runner-hr.yaml"
+expect_pass "workflows: a job on the build runners (hardened-images-build) is exempt from harden-runner" \
+  jobs_start_with_harden_runner "$TMP/build-runner-hr.yaml"
+sed 's/hardened-images-build/hardened-images-builder/' "$TMP/build-runner-hr.yaml" >"$TMP/build-runner-hr2.yaml"
+expect_fail "workflows: a label that only starts like the build runners' still needs harden-runner first" "first step is not harden-runner" \
+  jobs_start_with_harden_runner "$TMP/build-runner-hr2.yaml"
 mkdir -p "$TMP/sc"
 printf 'jobs:\n  analysis:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ossf/scorecard-action@x\n' >"$TMP/sc/scorecard.yaml"
 expect_pass "workflows: the Scorecard job (scorecard.yaml, analysis) is exempt from harden-runner" \
@@ -3948,6 +3965,8 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
   git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
   echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
+  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/timed.sh
+  git add . && git commit -qm "what the cluster's owners apply, the leftovers list, the pilot's timer" && git tag deploy
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3992,6 +4011,8 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt and the pilot's timer list nothing" \
+  pr_images chart-dir deploy '{"dirs":[],"stacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -5659,6 +5680,81 @@ expect_fail "openshift-runner RBAC: more than one binding is rejected" "exactly 
 expect_fail "openshift-runner RBAC: binding a group or another account is rejected" "someone other" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a binding to another role is rejected" "other than cluster-admin" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
 expect_fail "openshift-runner RBAC: a header without the decision is rejected" "ADR-007 rev 6" runner_rbac "$FIX/bad/openshift-runner-rbac.yaml"
+
+# ------------------------------------------------------------ build runners
+# ADR-007 rev 7 (story DX.5 step 3): the build runners are defined in the
+# organisation's runner configuration, outside this repository. What this
+# repository holds: the runner image (tools/build-runner), the pilot, and
+# .github/build-runners.yaml, the label and the one maximum its checks use.
+# The build runner image's kubectl is tools.env's (tools/build-runner).
+runner_kubectl_pinned() {
+  grep -qxF "FROM $(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-) AS kubectl" tools/build-runner/Containerfile
+}
+expect_pass "build runners: the runner image's kubectl is tools.env's KUBECTL_IMAGE" runner_kubectl_pinned
+# The one place maxRunners is set in this repository.
+BR_MAX=$(sed -n 's/^maxRunners:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' .github/build-runners.yaml)
+
+# "No secrets on our runners" (ADR-007 rev 7): a job on hardened-images-build
+# runs a pull request's code on our hardware, so it never has an id-token,
+# never reads a secrets.* value and never logs in to a registry. The label
+# appears only in a runs-on line, so a matrix cannot hide a job there; and
+# every matrix there runs at most maxRunners jobs at once.
+build_label_jobs() { # <workflow>...
+  awk -v max="$BR_MAX" '
+    function flush() {
+      if (job == "" || !ours) return
+      if (idt) { print FILENAME ": job " job " runs on hardened-images-build with id-token: write"; bad = 1 }
+      if (sec) { print FILENAME ": job " job " runs on hardened-images-build and reads a secret"; bad = 1 }
+      if (login) { print FILENAME ": job " job " runs on hardened-images-build and logs in to a registry"; bad = 1 }
+      if (matrix && (cap == "" || cap + 0 > max + 0)) { print FILENAME ": job " job " runs on hardened-images-build with max-parallel " (cap == "" ? "unset" : cap) " (at most maxRunners, " max ")"; bad = 1 }
+    }
+    FNR == 1 { flush(); job = ""; injobs = 0; toplevel_idt = 0 }
+    /^[[:space:]]*#/ { next }
+    /^permissions:/ { top = 1; next }
+    top && /^[^ ]/ { top = 0 }
+    top && /id-token:[[:space:]]*write/ { toplevel_idt = 1 }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^  [A-Za-z0-9_-]+:/ {
+      flush(); job = $1; sub(/:$/, "", job)
+      ours = 0; idt = toplevel_idt; sec = 0; login = 0; matrix = 0; cap = ""; next
+    }
+    injobs && job != "" {
+      if ($0 ~ /hardened-images-build([^-a-z]|$)/) {
+        if ($0 ~ /^    runs-on:/) ours = 1
+        else { print FILENAME ":" FNR ": the label hardened-images-build outside a runs-on line"; bad = 1 }
+      }
+      if ($0 ~ /id-token:[[:space:]]*write/) idt = 1
+      if ($0 ~ /secrets\./ || $0 ~ /secrets:[[:space:]]*inherit/) sec = 1
+      if ($0 ~ /(docker|podman|buildah|skopeo|oras|cosign) login|crane auth login|helm registry login|stakater\/actions\/docker-login@/) login = 1
+      if ($0 ~ /^[[:space:]]*max-parallel:/) cap = $2
+      if ($0 ~ /^[[:space:]]*matrix:/) matrix = 1
+    }
+    END { flush(); exit bad }' "$@"
+}
+expect_pass "build runners: maxRunners is set once, in .github/build-runners.yaml" test -n "$BR_MAX"
+expect_pass "build runners: the label in .github/build-runners.yaml is the one the checks look for" grep -qx 'label: hardened-images-build' .github/build-runners.yaml
+expect_pass "no secrets on our runners: no job on hardened-images-build has an id-token, a secret or a registry login, and no matrix there is wider than maxRunners" \
+  build_label_jobs "${WORKFLOW_FILES[@]}"
+expect_pass "no secrets on our runners: the pilot runs jobs on hardened-images-build" \
+  grep -qE '^    runs-on: hardened-images-build$' .github/workflows/runner-pilot.yaml
+expect_fail "no secrets on our runners: a job there with id-token: write is rejected" "id-token: write" build_label_jobs "$FIX/bad/workflows/build-runner.yaml"
+expect_fail "no secrets on our runners: a job there that reads a secret is rejected" "reads a secret" build_label_jobs "$FIX/bad/workflows/build-runner.yaml"
+expect_fail "no secrets on our runners: a job there that logs in to a registry is rejected" "logs in to a registry" build_label_jobs "$FIX/bad/workflows/build-runner.yaml"
+expect_fail "no secrets on our runners: a matrix there wider than maxRunners is rejected" "max-parallel 9" build_label_jobs "$FIX/bad/workflows/build-runner.yaml"
+expect_fail "no secrets on our runners: the label hidden in a matrix is rejected" "outside a runs-on line" build_label_jobs "$FIX/bad/workflows/build-runner.yaml"
+printf 'name: x\non:\n  workflow_dispatch:\npermissions:\n  contents: read\n  id-token: write\njobs:\n  a:\n    runs-on: hardened-images-build\n    steps:\n      - run: true\n' >"$TMP/br-top-idt.yaml"
+expect_fail "no secrets on our runners: an id-token granted at the top of the workflow is rejected" "id-token: write" build_label_jobs "$TMP/br-top-idt.yaml"
+printf 'name: x\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    permissions:\n      id-token: write\n    steps:\n      - run: echo "${{ secrets.X }}"\n' >"$TMP/br-github.yaml"
+expect_pass "no secrets on our runners: a job on GitHub's runners may still sign" build_label_jobs "$TMP/br-github.yaml"
+
+# scripts/timed.sh (the pilot's step timings): one table row per step, and
+# the step's own exit status.
+expect_pass "timed: a passing step is recorded as ok, with its time" \
+  bash -c "TIMED_OUT='$TMP/timed.md' scripts/timed.sh build -- true && grep -qE '^\| build \| [0-9]+ s \| ok \|$' '$TMP/timed.md'"
+expect_fail "timed: a failing step keeps its exit status" "" env TIMED_OUT="$TMP/timed2.md" scripts/timed.sh scan -- sh -c 'exit 3'
+expect_pass "timed: a failing step is recorded with its exit status" \
+  bash -c "TIMED_OUT='$TMP/timed3.md' scripts/timed.sh scan -- sh -c 'exit 3'; [ \$? = 3 ] && grep -qF '| scan |' '$TMP/timed3.md' && grep -qF 'failed (exit 3)' '$TMP/timed3.md'"
+expect_fail "timed: without -- and a command it refuses" "usage" scripts/timed.sh build true
 
 # test-result.sh (ADR-010 layer 8, story T.1 step 7): what was tested, as an
 # in-toto test-result predicate, from the logs the tests leave behind.

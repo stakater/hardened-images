@@ -1,0 +1,52 @@
+# The factory's build runner (ADR-007 rev 7, story DX.5 step 3): GitHub's
+# runner image for the Actions Runner Controller, by digest, plus what the
+# factory's scripts call on the runner itself rather than in a pinned tool
+# container: make, gawk, column, kind and kubectl. Everything else a job runs
+# comes out of the images tools.env pins, through Docker.
+# Built and signed by .github/workflows/tools.yaml; tools.env pins the result
+# by digest (BUILD_RUNNER_IMAGE), and the organisation's runner configuration
+# (outside this repository) runs it. Why a runner image of our own: the
+# organisation's runners use the controller's default runner image, which has
+# none of make, gawk, column, kind or kubectl (docs/planning/dx5-runners-openshift.md).
+# Not a patched upstream (ADR-003 decision 12's other kind of tool): no
+# patches/, and TOOL_VERSION names the release, GitHub's runner version.
+#
+# What upstream's image already has (actions/runner images/Dockerfile, read
+# 2026-12-24, docs/references.md section 34): bash, coreutils, curl, git, jq,
+# sudo, tar, unzip, the Docker CLI and buildx, user runner (1001) in group
+# docker (123).
+ARG TOOL_VERSION=2.339.1
+
+# kubectl from the image tools.env pins (KUBECTL_IMAGE): the same binary the
+# OpenShift runner gets (scripts/lib.sh, pinned_kubectl). tests/run.sh checks
+# the two pins agree.
+FROM registry.k8s.io/kubectl:v1.33.6@sha256:a81517ce1b0fc55ccee233b69412ecf7718d55824e018bebd7f221fb36758909 AS kubectl
+
+FROM ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
+
+# kind: its release binary, checked against the checksum kind publishes with
+# that release (kind-linux-amd64.sha256sum, read 2026-12-24).
+ARG KIND_VERSION=v0.33.0
+ARG KIND_SHA256=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+
+USER root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# make, gawk (the scripts' awk is POSIX, and GitHub's hosted runners have
+# gawk), column (bsdextrautils): from Ubuntu's archive, the version of the
+# day. ⚠️ Not pinned: the runner image is the job's environment, not a shipped
+# artifact; a pin is a story of its own if the pilot shows drift matters.
+# hadolint ignore=DL3008
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends make gawk bsdextrautils && \
+    rm -rf /var/lib/apt/lists/* && \
+    curl -fsSL -o /usr/local/bin/kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64" && \
+    echo "${KIND_SHA256}  /usr/local/bin/kind" | sha256sum -c - && \
+    chmod 0755 /usr/local/bin/kind
+COPY --from=kubectl /bin/kubectl /usr/local/bin/kubectl
+
+# Self-test: every tool the jobs call on the runner answers.
+RUN --network=none bash --version >/dev/null && git --version && jq --version && make --version >/dev/null && \
+    gawk --version >/dev/null && command -v column >/dev/null && docker --version && \
+    kind version && kubectl version --client && test -x /home/runner/run.sh
+
+USER runner

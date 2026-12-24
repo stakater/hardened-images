@@ -17,3 +17,8 @@
 ^apirequestcount\.apiserver\.openshift\.io/  # OpenShift counts requests per API, and adds one for each API a test first uses
 ^rangeallocation\.security\.internal\.openshift\.io/  # OpenShift allocates each new project a UID range here, and frees it later
 ^(oauthaccesstoken|useroauthaccesstoken|oauthauthorizetoken)\.oauth\.openshift\.io/  # people logging in to the cluster, not a test
+# ADR-007 rev 7 (story DX.5): the build runners' namespace, applied by the
+# runners' owners (the organisation's runner configuration, outside this
+# repository), which may happen while a test runs.
+# No test makes or touches it, and smoke-sweep.sh never deletes it.
+^namespace/hardened-images-build-runners$  # the build runners' own namespace (docs/planning/dx5-runners-openshift.md), the runner configuration's, not a test's

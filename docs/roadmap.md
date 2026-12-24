@@ -97,7 +97,15 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   were ruled out because they are billed per minute. ADR-007 revision 7 comes
   first; then a pilot, then the move. Planning:
   [dx5-runners-openshift](planning/dx5-runners-openshift.md); Jira SA-10627.
-  A person sets up the nodes and the runner set.
+  A person sets up the nodes and the runner set. *In progress:* steps 1 and 2
+  are in the repository, as far as they belong here: the runner image
+  `tools/build-runner`, the label and maximum `.github/build-runners.yaml`,
+  and the hand-started pilot `runner-pilot.yaml`, checked by `tests/run.sh`
+  ("no secrets on our runners"). The runners themselves go in the
+  organisation's runner configuration, outside this repository (owner,
+  2026-12-24); the planning doc lists what it must provide. The pilot has not
+  run yet: it needs the nodes, the runner definition and the published runner
+  image.
 
 **Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
 *As an engineer adding or changing an image, I want my pull request to touch
