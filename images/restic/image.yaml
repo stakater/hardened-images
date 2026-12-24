@@ -1,0 +1,113 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23 (Jira SA-10612):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/restic
+#       answers 404 (tags/list, 2026-12-23). The Ecosystem Catalog's restic
+#       repositories are Red Hat's helpers inside other products (OADP's and
+#       MTC's velero-restic-restore-helper, ACM's volsync-mover-restic), each
+#       requires_terms, licensed only with that product; the rest are another
+#       vendor's (kubedb/*-restic-plugin);
+#   (b) BSD-2-Clause (LICENSE at v0.20.0);
+#   (c) maintained: v0.20.0 released 2026-11-19, upstream's latest (v0.19.1
+#       2026-07-05, v0.19.0 2026-06-09); the repository is not archived;
+#   (d) by the owner's decision (ADR-002 revision 22), below.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: restic
+displayName: Stakater build of restic
+summary: "restic backup program rebuilt from source on Red Hat UBI"
+description: >-
+  restic is a fast, secure and efficient backup program: it backs up files to encrypted, deduplicated repositories on local disk, S3 and other object stores, SFTP and REST servers, and restores them. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [restic, backup, restore, s3, encryption, deduplication]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10612 (its description, 2026-12-21).
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/restic/restic
+  # renovate: datasource=github-tags depName=restic/restic
+  version: v0.20.0
+  commit: 9c88ff768f10c192dc6a87619a65a16374080e33   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh),
+  # tagged without the v.
+  image: docker.io/restic/restic:{version}
+  license: BSD-2-Clause
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream commits no
+  # vendor/ directory.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.62.0, compiled into the binary, has two fixable
+      vulnerabilities, fixed in v0.64.0 (OSV, queried 2026-12-23 before the
+      first build; GitHub rates both high); the same ones blackbox-exporter
+      and pushgateway carry patches for. Not fixed in v0.20.0, upstream's
+      latest release. go get (Go 1.27.5) also raised golang.org/x/crypto,
+      x/sys, x/term and x/text, which x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+      - golang.org/x/sys v0.49.0 -> v0.50.0
+      - golang.org/x/term v0.47.0 -> v0.48.0
+      - golang.org/x/text v0.43.0 -> v0.44.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image (docker.io/restic/restic), on purpose:
+#   - UBI minimal in place of Alpine, and USER 1001 in place of root.
+#   - The same binary path, /usr/bin/restic, and the same entrypoint,
+#     upstream's /entrypoint.sh (it runs restic under nice, and under ionice
+#     when IONICE_CLASS is set), with the same IONICE_PRIORITY and NICE.
+#   - The binary is built as upstream's release build builds it
+#     (helpers/build-release-binaries): the same build tags
+#     (selfupdate,disable_grpc_modules), no cgo, -s -w, and the version as
+#     main.version.
+#   - Of the packages upstream's image adds, UBI minimal has ca-certificates,
+#     tzdata and nice (coreutils). It has no ionice (util-linux), jq, ssh
+#     (openssh-client) or fusermount (fuse), and the build has no network to
+#     add them: setting IONICE_CLASS fails, the SFTP backend has no ssh to
+#     run, and restic mount (which needs /dev/fuse and privileges a restricted
+#     pod never has) cannot run. None of these is a path check-parity.sh
+#     compares, so none is recorded under parity.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version"]
+  # "restic 0.20.0 compiled with go1.27.5 on linux/amd64" (ADR-010, rule 22).
+  version:
+    command: ["version"]
+  # A password file that does not exist must be refused, with a message
+  # (rule 23).
+  badConfig:
+    command: ["--repo", "/tmp/no-such-repository", "--password-file", "/no/such/password-file", "snapshots"]
+    message: "/no/such/password-file"
+
+# Smoke test: restic serves nothing, so smoke/deploy.sh runs it as a pod that
+# waits, under restricted pod security, next to our own SeaweedFS
+# (SEAWEEDFS_IMAGE in tools.env) serving S3 in the namespace. The pod is Ready
+# only once restic has initialised a repository there. functional/test.sh
+# then backs up files, restores them and compares them, with controls.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no Helm chart deploys restic yet; upstream publishes none.
+chartsWaiver:
+  reason: "No chart deploys restic yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10612). Declare one here when a chart deploys it."
+  until: 2027-01-21
+
+# Staged to ghcr.io/stakater/ubi/restic, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []

@@ -89,7 +89,7 @@ test:
 # with this image, watching only the test namespace (OPERATOR_SCOPE_NAMESPACE)
 # with a Role in place of upstream's ClusterRole, and without its webhook
 # (ENABLE_WEBHOOKS=false, so no cert-manager). functional/test.bats then has
-# it run a RabbitMQ broker (RABBITMQ_IMAGE, test-pins.env: Red Hat's hi/rabbitmq
+# it run a RabbitMQ broker (RABBITMQ_IMAGE, tools.env: Red Hat's hi/rabbitmq
 # until the factory's own, story L.4, SA-10501), publish a message to a
 # queue and consume it, and report a cluster with a broken spec as failed.
 

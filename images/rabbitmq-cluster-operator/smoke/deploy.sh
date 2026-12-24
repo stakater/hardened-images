@@ -32,7 +32,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
-RABBITMQ=${RABBITMQ_IMAGE:?RABBITMQ_IMAGE must be set (test-pins.env)}
+RABBITMQ=${RABBITMQ_IMAGE:?RABBITMQ_IMAGE must be set (tools.env)}
 CONFIG="${TEST_SOURCE:?TEST_SOURCE must point at the pinned upstream source}/config"
 
 die() {
