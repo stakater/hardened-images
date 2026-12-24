@@ -931,6 +931,12 @@ images:
     repository: ghcr.io/stakater/ubi/memcached
     dmap:
       "sha256:d8553830c5bde36a677ef81f85ba77835b851433fed68eff15152eda4c6ece27": ["1.6.47-1"]
+  - name: kopia
+    purpose: "kopia backup program rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kopia
+    dmap:
+      "sha256:545a384c2685a6f52dc68357c11dc4d11dc303acbb6e9bb2cdba74b2163f3878": ["v0.23.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
