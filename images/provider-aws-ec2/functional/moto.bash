@@ -74,12 +74,15 @@ moto_start() {
     { apiVersion: "v1", kind: "Pod",
       metadata: { name: "moto", labels: { "stakater.com/functional": "moto" } },
       spec: {
-        automountServiceAccountToken: false,
+        # No service links: the Service "moto" would put MOTO_PORT=tcp://<IP>:<port>
+        # in the environment, which Moto reads as its port and dies on (CI, 2026-12-24).
+        automountServiceAccountToken: false, enableServiceLinks: false,
         securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
           + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
         containers: [ {
           name: "moto", image: $image, args: [ "-p", ($port | tostring) ],
-          env: [ { name: "INITIAL_NO_AUTH_ACTION_COUNT", value: "3" }, { name: "HOME", value: "/tmp" } ],
+          env: [ { name: "INITIAL_NO_AUTH_ACTION_COUNT", value: "3" }, { name: "MOTO_PORT", value: ($port | tostring) },
+                 { name: "HOME", value: "/tmp" } ],
           ports: [ { containerPort: $port } ],
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
           readinessProbe: { tcpSocket: { port: $port }, periodSeconds: 2 },
