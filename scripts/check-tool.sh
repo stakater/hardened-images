@@ -40,7 +40,7 @@ if grep -qE '^ARG TOOL_VERSION=[^[:space:]]+' "$CF" && [ ! -e "$DIR/patches" ]; 
 else
   [ "${#patches[@]}" -gt 0 ] || err "no patches in $DIR/patches: without one, use upstream's image in tools.env, or assemble a tool (ARG TOOL_VERSION, no patches/)"
 fi
-for p in "${patches[@]}"; do
+for p in ${patches[@]+"${patches[@]}"}; do
   grep -Eq '^Forwarded: https://' "$p" || err "$p: needs 'Forwarded: <URL of the upstream pull request>' (DEP-3)"
   grep -Eq '^Bug-Stakater: https://github\.com/stakater/hardened-images/issues/[0-9]+$' "$p" ||
     err "$p: needs 'Bug-Stakater: <URL of the issue that drops it>'"
