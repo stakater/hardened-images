@@ -89,6 +89,7 @@ images:
       "sha256:8751dc6c8ad48acbd22930cd633cb9cf98ca21d753619775e2a97e3ba42d1ab3": ["v0.33.6-11"]
       "sha256:12d1a16f9a7b4e51d8e628617b2c927495106ee69355e2f20cf39c781a6b0797": ["v0.33.6-12"]
       "sha256:5534f21b729105f13233f89def45af17e5beaf43d877188f1e5f118fe9fb9125": ["v0.33.6-13"]
+      "sha256:40a28df01c9144a3a2dd202dd3e26654c74ef3ec38640cd3631237672fd32930": ["v0.33.6-14"]
   - name: kcp-operator
     purpose: Deploys and runs kcp from RootShard and Shard resources.
     source: factory
@@ -113,6 +114,7 @@ images:
       "sha256:4592a528039d6c9290fc11db038f7fdb535ab1da61b8449aae95be2444e6d1b0": ["v0.39.2-12"]
       "sha256:2cd66c70ac07f325654c8710129846c9c450e244a13bf1de4429250505036b9c": ["v0.39.2-13"]
       "sha256:45f6f5180ed108365aa5b68447c099ef9a02d4ca2613c27cf3accd55248c439d": ["v0.39.2-14"]
+      "sha256:11d668198d51bf44f59efa99717b5e3473cc456ba5eeb8135e64d36bd9700236": ["v0.39.2-15"]
   - name: etcd-wrapper
     purpose: The etcd member etcd-druid runs. Started by etcd-druid, not by a chart.
     source: factory
@@ -124,6 +126,7 @@ images:
       "sha256:d37508425cd9a33a77633387b48933202e369076b747025c8ddc191fa94dc8a0": ["v0.8.4-12"]
       "sha256:113090a131517262f635ea9d98e2559bb62da82e041fa0d33d8ecb5176d2f851": ["v0.8.4-13"]
       "sha256:77be69c9226718365ab68cd2f211d5ed3ae48cf80bdecf88263d6c069ca213c7": ["v0.8.4-14"]
+      "sha256:01017145b0da1e1852690d767dc3d34e538932752b5a0a133c0b7fc7a1a688e4": ["v0.8.4-15"]
   - name: etcd-backup-restore
     purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
     source: factory
@@ -135,6 +138,7 @@ images:
       "sha256:918415727dfa2ccfc54c453301c006cd757b00c65af2cd69a184675c20af2d7d": ["v0.45.3-12"]
       "sha256:34a765367c9b7c03fba3d154d2969cd07bc46ee90adddcd6d9b8cf325aa43c3a": ["v0.45.3-13"]
       "sha256:ce49755e9916e5f95a7a7e78acdb0a4e0e4593d6f68b455868998e4a7526d811": ["v0.45.3-14"]
+      "sha256:20381fdf95b8a5bc90fd1b357a80426a0809aa6349e043cc448a54e09effb817": ["v0.45.3-15"]
   - name: cloudnative-pg
     purpose: PostgreSQL operator that runs SCO's databases. Also the init container of every PostgreSQL pod it starts.
     source: factory
@@ -269,6 +273,7 @@ images:
       "sha256:bf6b680a095d99a32b38f6811c2461afdf69758a449a9f12f71aba4091260e0f": ["v2.20.0-10"]
       "sha256:02321d25e30f2f8bbdafb8b1f21156b32593611b631962bfb49d62175bbffcbb": ["v2.20.0-11"]
       "sha256:5042f6e997115e3ea627a0bf62f2ecddf5c6925d752e12d328f95febe4264d61": ["v2.20.0-12"]
+      "sha256:aabc9ee6762f492a8a3a6aec483b8d60eb5777c8930fd63f7582a9eb2677e5b9": ["v2.20.0-13"]
   - name: prometheus
     purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
     source: factory
@@ -562,6 +567,7 @@ images:
       "sha256:4946eeacb49a1bc619bc1dc7c8b1357f3e142bcc9e4ae0a3cbd4f9c201944bcd": ["9.2.1-2"]
       "sha256:a4ac3d52874bfb18f6ee692490e19b0328e31e41ae27ce2f9e342fc82fa8d795": ["9.2.2-1"]
       "sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc": ["9.2.2-2"]
+      "sha256:a626cf0d1bf1b2b045bc547b02e9fd6ffeb5a8c6e26f199b2f7e8e8a7e4ab78e": ["9.2.2-3"]
   - name: function-extra-resources
     purpose: "Crossplane function-extra-resources rebuilt from source on Red Hat UBI"
     source: factory
@@ -888,6 +894,18 @@ images:
     repository: ghcr.io/stakater/ubi/rclone
     dmap:
       "sha256:7063e457101a9b81e25d10807289bac1368584a6d92f5e027e278f63d9158f3d": ["v1.76.1-1"]
+  - name: provider-azuread
+    purpose: "Crossplane provider-azuread rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-azuread
+    dmap:
+      "sha256:81be92c435e4e0bbf4eb0aa93e123cce28fa2fa4db45bf197faf8d3943a9d9fb": ["v2.5.0-1"]
+  - name: nats
+    purpose: "NATS messaging server rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/nats
+    dmap:
+      "sha256:065c3baee193e122b34f95c66b0f9a8a754b5a90e0535487c3bc19c7308b6177": ["v2.15.4-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
