@@ -1,0 +1,154 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: entrypoint as upstream's ([\"/bin/kopia\"])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: cmd as upstream's ([])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: user 1001, the factory's rule (upstream 0)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: /lib32 differs from upstream's (upstream has it, ours has no such file), recorded: Ubuntu's link to its 32-bit library directory, part of upstream's base (ubuntu:jammy), not of kopia. UBI has no 32-bit libraries, and kopia is a static Go binar"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: /libx32 differs from upstream's (upstream has it, ours has no such file), recorded: Ubuntu's link to its x32 library directory, part of upstream's base (ubuntu:jammy), not of kopia. UBI has none, and kopia needs none."
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: /usr/local/sbin/unminimize differs from upstream's (upstream has it, ours has no such file), recorded: Ubuntu's script that reinstalls what its minimal image leaves out (man pages, docs), part of upstream's base, not of kopia. It runs apt, which UBI does not have"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--version)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports the pinned version (0.23.1) for '--version'"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: given a configuration that cannot work, it exits non-zero and says why ('--config-file=/no/such/repository.config snapshot list')"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-kopia-1798144697 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kopia serves a repository on a local SeaweedFS over S3, over TLS with its web UI (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: repository create makes an encrypted repository in a SeaweedFS bucket over S3"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot create of a directory makes a snapshot the repository lists"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot restore gives back every file with the same content, and verify reads every file back"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a second snapshot after a change; the first still restores the old content, and diff names the change"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a client takes a snapshot through the repository server, over TLS, as a repository user"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the server serves the web UI built here, logged in"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the wrong repository password is refused and lists nothing"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the server refuses no login, a wrong login, and a repository user's wrong password"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: restoring a snapshot ID that does not exist fails and writes nothing"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
