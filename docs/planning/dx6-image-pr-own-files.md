@@ -81,7 +81,7 @@ so the runners are not taken while those land.
   release (`scripts/changed-images.sh`). Moving ~80 rows into `description`
   would rebuild and republish ~80 images. So step 1 deletes the rows and
   carries their text in its pull request only; where that text goes is the
-  owner's decision (Jira, filed with step 1).
+  owner's decision (SA-10730).
 - Other README sections that name single images as examples stay: examples
   do not go stale the way a list does.
 
