@@ -296,6 +296,15 @@ Needing the owner, in short: **openbao** (MPL-2.0 chart: confirm), **vault**
 **cp-schema-registry** (Confluent Community License; chart not readable),
 **aws-iam-webhook** (chart not identified).
 
+**Charts the factory writes itself** (ADR-012 revision 6, rule 41). Such a
+chart is ours, contains none of the software's source, and carries its own
+`LICENSE` in the packaged chart. The software it deploys is checked as an
+image, and its licence obligations travel with the image, not the chart.
+
+| Chart | Where | Chart's licence | Decided by | Application's licence |
+|---|---|---|---|---|
+| redis (name subject to the trademark check, ADR-012 rule 48) | `charts/redis/` in this repository (story C.3; not written yet) | Apache-2.0 | The owner, 2026-12-24 | Redis 8, AGPL-3.0-only of the three it offers, signed off by the owner (SA-10461); see "When upstream offers a choice of licences" above |
+
 ## How to check an upstream
 
 1. Read `LICENSE` (or `COPYING`) **at the tag you pin**, not on the default
