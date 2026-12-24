@@ -7704,8 +7704,18 @@ readme_lists_no_image() {
   }
 }
 mkdir -p "$TMP/dx6/images/foo" "$TMP/dx6/images/bar"
-printf '# x\n\n| Image | Upstream |\n|---|---|\n| `foo` | a/foo |\n' >"$TMP/dx6/README-row.md"
-printf '# x\n\nSee the catalogue site; `foo` is an example.\n' >"$TMP/dx6/README-none.md"
+cat >"$TMP/dx6/README-row.md" <<'EOF'
+# x
+
+| Image | Upstream |
+|---|---|
+| `foo` | a/foo |
+EOF
+cat >"$TMP/dx6/README-none.md" <<'EOF'
+# x
+
+See the catalogue site; `foo` is an example.
+EOF
 expect_fail "README image list: a row for an image fails, naming it" "foo" \
   readme_lists_no_image "$TMP/dx6/README-row.md" "$TMP/dx6/images"
 expect_pass "README image list: an image named in prose passes" \
