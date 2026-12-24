@@ -25,7 +25,7 @@ defaults:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30 # make verify takes 7-13 min; 15 timed out on main when runners were busy (2026-12-22)
     permissions:
       contents: read
       statuses: write # a dispatched run reports on its commit, below

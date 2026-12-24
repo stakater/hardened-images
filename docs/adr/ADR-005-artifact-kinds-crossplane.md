@@ -1,6 +1,6 @@
 # ADR-005: Artifact kinds: container and Crossplane xpkg (SCO wrappers)
 
-- **Status:** Proposed (container implemented; xpkg being built, story X.1). Edited 2026-11-25 during review, 2026-11-27 after a spike and 2026-11-29 after a second and a third spike, before first acceptance.
+- **Status:** Proposed (container implemented; xpkg being built, story X.1). Edited 2026-11-25 during review, 2026-11-27 after a spike and 2026-11-29 after a second and a third spike, and 2026-12-23 (story X.2: rule 4 now also says the smoke test takes the same path; the decision is unchanged), before first acceptance.
 - **References:** Crossplane package model and its package specification (`contributing/specifications/xpkg.md`), `crossplane xpkg build --embed-runtime-image`, official extension release workflow, `ImageConfig`, `DeploymentRuntimeConfig`; Upbound UXP as prior art for a vendor Crossplane distribution (see `docs/references.md` §6)
 
 ## Context
@@ -25,7 +25,7 @@ Wrapper rules for `xpkg`:
 1. **Same upstream commit** for the runtime image and `package/` (one `upstream.commit`).
 2. Package name `stakater/<provider>`, e.g. `stakater/provider-kubernetes`. Keep upstream CRD API groups unchanged: forking API groups is a permanent incompatibility.
 3. **Dependencies in `crossplane.yaml`** (e.g. family providers depending on `provider-family-*`) are rewritten to our package names in the same PR. CI fails on any remaining upstream registry reference.
-4. **Air gap:** customers mirror our packages and set an `ImageConfig` with `matchImages` (prefix) + `rewriteImage.prefix` to their mirror. This requires Crossplane ≥ 1.20. Use `ImageConfig` signature verification against our cosign identity.
+4. **Air gap:** customers mirror our packages and set an `ImageConfig` with `matchImages` (prefix) + `rewriteImage.prefix` to their mirror. This requires Crossplane ≥ 1.20. Use `ImageConfig` signature verification against our cosign identity. The smoke test resolves a package's dependencies the same way: each is our published build, pinned in `tools.env`, pushed to the test's own registry, and found there through an `ImageConfig` (`scripts/xpkg-smoke.sh`, story X.2, `docs/planning/x2-xpkg-dependencies.md`).
 5. **Runtime overrides** (non-root UID for OpenShift SCC, resources) go in a `DeploymentRuntimeConfig` that SCO ships, not in patches to upstream.
 6. **Admission is per provider** (ADR-002 rule 1), never per family. A family is admitted one member at a time, each because SCO deploys it.
 
