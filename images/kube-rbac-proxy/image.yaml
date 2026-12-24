@@ -85,3 +85,6 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  SCO's metrics sidecar of group-sync-operator, in place of Red Hat's, which
+  needs a login.

@@ -136,3 +136,9 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. Upstream's chart (vmware-tanzu/helm-charts, velero) also needs an object-store plugin of ours (SA-10609) before it can run with no image of upstream's."
   until: 2027-01-18
+notes: >-
+  Formerly vmware-tanzu/velero; at upstream's paths; SCO backs up with it
+  (SA-10608, SA-10571). Tested with upstream's velero-plugin-for-aws (a
+  fixture until SA-10609) and our SeaweedFS as S3: a backup of a ConfigMap and
+  a Secret completes and is in the bucket, a restore brings them back after
+  deletion; control: a restore from a missing backup fails validation.

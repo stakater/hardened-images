@@ -124,3 +124,7 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Last release 2024-05-10 (exception to rule 1(c), owner 2026-12-13); old Go
+  modules bumped by a dependency patch. Consumer ⚠️ assumed SCO, owner to
+  confirm.

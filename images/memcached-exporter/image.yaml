@@ -105,3 +105,7 @@ consumers: []
 chartsWaiver:
   reason: "No Stakater product deploys it with a chart yet (admitted to the catalogue, SA-10466); its chart, prometheus-community's prometheus-memcached-exporter, is declared in its own pull request under story T.3."
   until: 2027-01-18
+notes: >-
+  Tested against Red Hat's `hi/memcached` (a fixture): up, its version,
+  counters that move when a key is stored and read, `/scrape` of a given
+  address; (control) an address with no memcached is reported down. SA-10466.

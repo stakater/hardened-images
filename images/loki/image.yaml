@@ -127,3 +127,7 @@ chartsWaiver:
 # add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
 # No product deploys it yet: admitted to the catalogue by decision (above).
 consumers: []
+notes: >-
+  Tested as a single process with filesystem storage: pushing log lines and
+  querying back by label, a line filter, a count, label values, and what it
+  stored after a restart and after being killed. SA-10464.

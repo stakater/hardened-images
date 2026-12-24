@@ -149,3 +149,8 @@ parity:
 chartsWaiver:
   reason: "No chart deploys it yet: a Redis Helm chart, built by the factory and tested in depth, follows as its own story (owner, SA-10461, 2026-12-23)."
   until: 2027-01-22
+notes: >-
+  Story Q.2; SA-10461. Tested storing and reading values with a password,
+  refusing a missing and a wrong one, what it stored after a restart and after
+  being killed (append-only file), a replica following it, and vector
+  similarity search.
