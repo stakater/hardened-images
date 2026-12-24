@@ -7687,6 +7687,31 @@ expect_pass "check-public: a Jira key and a generic description pass" scripts/ch
 expect_fail "check-public: a private repository by name fails, with the file" "leak/b.yaml" scripts/check-public.sh "$pub/leak"
 expect_pass "check-public: this repository names no private repository" scripts/check-public.sh
 
+# ------------------------------------------------------ README image list
+# The README lists no image (story DX.6 step 1, SA-10697): every admission
+# added a row to one table, so every merge made the other open admissions
+# conflict. The catalogue site and images/<name>/image.yaml are the list.
+# readme_lists_no_image <readme> <images dir>: no line starts "| `<name>`".
+readme_lists_no_image() {
+  local d n found=''
+  for d in "$2"/*/; do
+    n=$(basename "$d")
+    if grep -qE "^\| \`$n\`" "$1"; then found+=" $n"; fi
+  done
+  [ -z "$found" ] || {
+    echo "$1 lists images in a table:$found (DX.6: link the catalogue site instead)"
+    return 1
+  }
+}
+mkdir -p "$TMP/dx6/images/foo" "$TMP/dx6/images/bar"
+printf '# x\n\n| Image | Upstream |\n|---|---|\n| `foo` | a/foo |\n' >"$TMP/dx6/README-row.md"
+printf '# x\n\nSee the catalogue site; `foo` is an example.\n' >"$TMP/dx6/README-none.md"
+expect_fail "README image list: a row for an image fails, naming it" "foo" \
+  readme_lists_no_image "$TMP/dx6/README-row.md" "$TMP/dx6/images"
+expect_pass "README image list: an image named in prose passes" \
+  readme_lists_no_image "$TMP/dx6/README-none.md" "$TMP/dx6/images"
+expect_pass "README image list: README.md lists no image" readme_lists_no_image README.md images
+
 
 # ------------------------------------------------------- daily-report.sh
 # One Slack message a day on the re-test (story N.2, SA-10129). Self-contained:
