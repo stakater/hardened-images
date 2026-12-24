@@ -877,6 +877,9 @@ EOF2
 # repository (and tag, and registry), or reference for a full image
 # reference. upgradeFrom (a remote chart's earlier version, pinned by
 # upgradeFromDigest) and testPod (the pod the functional test talks to) are
+# optional. A chart is named one of three ways: chart (a published oci:// or
+# https:// chart, pinned by digest), source (a path inside the pinned upstream
+# source) or local (a chart this repository builds, SA-10572) - exactly one.
 # optional. Until an
 # image declares its charts, chartsWaiver: a reason, and a date at most 30
 # days ahead on which this rule fails (like rule 21). NOW overrides the time.
@@ -910,10 +913,13 @@ else
     ([.[] | .name // ""] | group_by(.)[] | select(length > 1) | "the chart name \(.[0]) is declared twice"),
     (.[] | (.name // "") as $n |
       (if ($n | test("^[a-z0-9][a-z0-9-]*$") | not) then "a chart needs a name, a lowercase slug, got \"\($n)\"" else empty end),
-      (if (.chart != null) == (.source != null) then "\($n): give either chart (oci:// or https://) or source (a path in the pinned upstream source)" else empty end),
+      ((([.chart, .source, .local] | map(select(. != null)) | length)) as $forms |
+       if $forms != 1 then "\($n): give exactly one of chart (oci:// or https://), source (a path in the pinned upstream source) or local (a chart directory in this repository)" else empty end),
       (if .chart != null and ((.chart | test("^(oci|https)://\\S+$")) | not) then "\($n): chart must be an oci:// or https:// address, got \(.chart)" else empty end),
       (if (.chart // "" | startswith("https://")) and ((.repoChart // "") == "") then "\($n): an https:// chart repository needs repoChart, the chart name in it" else empty end),
       (if .source != null and (((.source | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.source | split("/") | index("..")) != null)) then "\($n): source must be a relative path inside the upstream source, got \(.source)" else empty end),
+      (if .local != null and (((.local | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.local | split("/") | index("..")) != null)) then "\($n): local must be a relative path inside this repository, with no .., got \(.local)" else empty end),
+      (if .local != null and .digest != null then "\($n): a local chart is the one in this commit and has no published archive, so it takes no digest" else empty end),
       (if (.version // "" | tostring) == "" then "\($n): version, the chart version, is required" else empty end),
       (if .chart != null and ((.digest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): a remote chart is pinned by digest (sha256:<64 hex>), got \(.digest // "nothing")" else empty end),
       (if (.image | type) != "object" then "\($n): image names the values paths that set the image under test (repository and tag, or reference)"
@@ -921,15 +927,22 @@ else
        elif (.image.tag != null and (.image.tag | path_ok | not)) then "\($n): image.tag must be a values path, got \(.image.tag)"
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
+      (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
       (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
       (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
-      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to ({release} is the release name)" else empty end))')
-  while IFS=$'\t' read -r cname cvalues; do
-    [ -n "$cvalues" ] || continue
-    case "$cvalues" in /* | *..*) err 36 "$cname: values must be a file in the image's directory, got $cvalues"; continue ;; esac
-    [ -f "$DIR/$cvalues" ] || err 36 "$cname: the values file $cvalues is not in $DIR"
-  done < <(printf '%s' "$charts" | jq -r '.[] | select(.values != null) | [.name // "?", .values] | @tsv')
+      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to, or a label selector matching it ({release} is the release name)" else empty end))')
+  while IFS=$'\t' read -r cname cfield cpath; do
+    [ -n "$cpath" ] || continue
+    case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
+    [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
+    # A preInstall script is executed, so it must be executable.
+    if [ "$cfield" = preInstall ] && [ ! -x "$DIR/$cpath" ]; then
+      err 36 "$cname: the preInstall script $cpath is not executable"
+    fi
+  done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
+    (if .values != null then [$n, "values", .values] | @tsv else empty end),
+    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end)')
 fi
 
 # rule 37: the licence policy is data (story Q.1, gate 6). upstream.license is
