@@ -6094,7 +6094,48 @@ sd_image listed 'staging:\n  visibility: public\n'
 sed -i.bak 's/TODO-PARTNER-CONNECT-COMPONENT-ID/0123456789abcdef01234567/' "$SD/images/listed/image.yaml" && rm -f "$SD/images/listed/image.yaml.bak"
 printf 'pub\nlisted\n' >"$SD/stacks/pair/images"
 printf '[{"name":"external-db","address":"registry.example/db","status":"Not assessed by our CVE gate","note":"n"}]\n' >"$SD/external.json"
-site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$1"; }
+# One chart the factory builds (ADR-012 rev 4, rule 21): charts/kv/chart.yaml,
+# the ledger, and charts/kv/chart/Chart.yaml, the wrapper. Image pub declares
+# it as a local chart (rule 23), so its chart test is the chart's test.
+mkdir -p "$SD/charts/kv/chart"
+cat >"$SD/charts/kv/chart.yaml" <<'LEDGER'
+kind: chart
+name: kv
+displayName: Stakater build of KV, as a chart
+summary: Upstream's KV chart with our image by approved digest
+upstream:
+  chart: kv
+  version: "2.0.0"
+  appVersion: "1.0.0"
+  license: BSD-3-Clause
+  repo: https://github.com/example/kv-helm
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+overrides:
+  - path: image.registry
+    value: ghcr.io
+    reason: our image is the default
+  - path: auth.enabled
+    value: true
+    reason: upstream ships no authentication
+images:
+  - name: pub
+    job: the datastore
+    reference: ghcr.io/stakater/ubi/pub@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    approved: true
+  - name: exporter
+    job: metrics
+    reference: null
+    approved: false
+    offByDefault: metrics.enabled
+    note: Not built
+LEDGER
+printf 'apiVersion: v2\nname: stakater-kv\ntype: application\nversion: 0.1.0\nappVersion: "1.0.0"\n' >"$SD/charts/kv/chart/Chart.yaml"
+sed -i.bak 's#^charts:#charts:\
+  - name: kv\
+    local: charts/kv/chart\
+    version: "0.1.0"\
+    helmTest: true#' "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
+site_data() { SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/charts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$1"; }
 sdq() { jq -e "$1" "$SD/out/catalog.json" >/dev/null; } # sdq <jq filter that must be true>
 expect_pass "site-data: writes catalog.json" site_data "$SD/out"
 expect_pass "site-data: lists every image, public or private (ADR-002 rev 24)" sdq '[.images[].name] | sort == ["listed","priv","pub"]'
@@ -6162,6 +6203,27 @@ expect_fail "site-data: no image at all fails; an empty site is never published"
 mkdir -p "$SD/broken/images/bad" "$SD/broken/out" && printf 'kind: container\nname: [unclosed\n' >"$SD/broken/images/bad/image.yaml"
 expect_fail "site-data: a manifest that cannot be read fails, the image is not skipped" "bad" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/broken/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/broken/out"
+
+# The charts the factory builds (owner, 2026-12-23): each from its ledger and
+# its wrapper's Chart.yaml. Charts are private, as the packages are (ADR-002
+# rev 23): no address, no pull reference, whatever the ledger records.
+expect_pass "site-data: a chart is listed with its version, app version and the upstream chart it wraps" \
+  sdq '.charts == [.charts[0]] and (.charts[0] | .name == "kv" and .chart.name == "stakater-kv" and .chart.version == "0.1.0" and .chart.appVersion == "1.0.0"
+    and .upstream == {chart: "kv", version: "2.0.0", repo: "https://github.com/example/kv-helm", license: "BSD-3-Clause"}
+    and .summary == "Upstream'"'"'s KV chart with our image by approved digest" and .overrides == 2)'
+expect_pass "site-data: a chart names the images it runs, and which of them the catalogue holds" \
+  sdq '.charts[0].images == [{name: "pub", job: "the datastore", inCatalogue: true, offByDefault: null, note: null},
+    {name: "exporter", job: "metrics", inCatalogue: false, offByDefault: "metrics.enabled", note: "Not built"}]'
+expect_pass "site-data: a chart's test is the chart test of each image that declares it" \
+  sdq '.charts[0].tests == [{image: "pub", script: "scripts/chart-test.sh", helmTest: true}]'
+expect_pass "site-data: a chart is private and the data names no address or pull reference for it" \
+  bash -c "jq -e '.charts[0].visibility == \"private\" and (.charts[0] | has(\"repository\") | not)' '$SD/out/catalog.json' >/dev/null && ! jq -c '.charts' '$SD/out/catalog.json' | grep -qE 'ghcr\.io|oci://|sha256:'"
+mkdir -p "$SD/nocharts-out"
+expect_pass "site-data: with no chart directory the chart list is empty, not an error" \
+  bash -c "SITE_OFFLINE=1 SITE_IMAGES_DIR='$SD/images' SITE_STACKS_DIR='$SD/stacks' SITE_CHARTS_DIR='$SD/no-such-charts' SITE_EXTERNAL='$SD/external.json' scripts/site-data.sh '$SD/nocharts-out' && jq -e '.charts == []' '$SD/nocharts-out/catalog.json' >/dev/null"
+mkdir -p "$SD/badcharts/kv" "$SD/badcharts-out" && cp "$SD/charts/kv/chart.yaml" "$SD/badcharts/kv/"
+expect_fail "site-data: a chart without its wrapper's Chart.yaml fails, the chart is not skipped" "kv" \
+  env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/badcharts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/badcharts-out"
 
 # Test history (T.2 step 6): with a history checkout, the last run and the
 # runs of the last days are shown; a missing history is unknown, never passing.
@@ -6472,6 +6534,44 @@ printf 'const isPrivate = (image) => image.visibility !== "public";\n"Available 
 expect_fail "site: a pull reference that does not ask isPrivate() is caught" "repository" site_private_no_pull "$SX/private-pull.js"
 expect_pass "site: search covers the name, the summary and the tags" \
   bash -c "grep -qE 'i\.name\.toLowerCase\(\)\.includes\(q\).*i\.summary.*i\.tags' site/app.js"
+
+# The site is Stakater Hardened Artifacts, images and charts (owner,
+# 2026-12-23): every page's title and brand say so, and every page's header
+# has Charts after Images, linking the charts page.
+site_titled() {
+  local page
+  for page in site/index.html site/image.html site/daily.html site/charts.html; do
+    [ -f "$page" ] || { echo "no $page"; return 1; }
+    grep -qE '<title>([^<]+ · )?Stakater Hardened Artifacts</title>' "$page" || { echo "$page: title"; return 1; }
+    grep -q '<span>Stakater Hardened Artifacts</span>' "$page" || { echo "$page: brand"; return 1; }
+    grep -q 'images and Helm charts' "$page" || { echo "$page: description"; return 1; }
+  done
+  grep -q '" · Stakater Hardened Artifacts"' site/app.js || { echo "app.js: document.title"; return 1; }
+  ! grep -rn 'Stakater images' site/
+}
+expect_pass "site: every page is titled Stakater Hardened Artifacts, and none says Stakater images" site_titled
+site_nav_charts() { # [<page>...]: Images, then Charts linking charts.html, in each header
+  local page pages=("$@")
+  [ "$#" -gt 0 ] || pages=(site/index.html site/image.html site/daily.html site/charts.html)
+  for page in "${pages[@]}"; do
+    [ -f "$page" ] || { echo "no $page"; return 1; }
+    sed -n '/<header/,/<\/header>/p' "$page" | tr -d '\n' | grep -qE '>Images</a>[[:space:]]*<a [^>]*href="charts\.html"[^>]*>Charts</a>' ||
+      { echo "$page: no Charts after Images in the header"; return 1; }
+  done
+}
+expect_pass "site: every page's header has Charts after Images" site_nav_charts
+printf '<header><nav><a href="index.html">Images</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$SX/no-charts.html"
+expect_fail "site: a header without Charts is caught" "no Charts" site_nav_charts "$SX/no-charts.html"
+expect_pass "site: the charts page says when there is no chart, and make site copies it" \
+  bash -c "grep -q 'No charts published yet' site/app.js && grep -q 'site/charts.html' Makefile && grep -q 'data-page=\"charts\"' site/charts.html"
+site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
+  local f=${1:-site/app.js}
+  sed -n '/^function renderCharts/,/^}/p' "$f" | grep -q 'PRIVATE_NOTE' || { echo "no renderCharts with the customer notice in $f"; return 1; }
+  ! sed -n '/^function renderCharts/,/^}/p' "$f" | grep -nE 'helm (pull|install)|oci://|ghcr\.io|\.repository'
+}
+expect_pass "site: the charts page gives no pull or install command (charts are private, owner 2026-12-23)" site_charts_no_pull
+printf 'function renderCharts(data) {\n  PRIVATE_NOTE;\n  "helm install x oci://ghcr.io/stakater/charts/x";\n}\n' >"$SX/charts-pull.js"
+expect_fail "site: a charts page with an install command is caught" "helm install" site_charts_no_pull "$SX/charts-pull.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
