@@ -967,6 +967,12 @@ images:
     repository: ghcr.io/stakater/ubi/velero-plugin-for-aws
     dmap:
       "sha256:8a772cc1d0b130bec35e20bda2b24c13bf8a364e00559a200689cd5ffc83be57": ["v1.15.0-1"]
+  - name: velero-plugin-for-gcp
+    purpose: "Velero's object-store and snapshot plugin for Google Cloud Storage and Compute Engine disks, rebuilt from source on Red Hat UBI, for an init container to copy"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero-plugin-for-gcp
+    dmap:
+      "sha256:f6fc7c4603d521dbd5c25cae07228277d3b876da2a6568738b479148f8645bf8": ["v1.15.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
