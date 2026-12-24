@@ -289,8 +289,9 @@ expect_fail "check-image: a sign-off without a date fails rule 37" "rule 37:.*da
   env LICENCE_POLICY="$(lic_policy no-date)" LICENCE_SIGNOFFS="$(lic_signoffs no-date "$(grep -v date <<<"$SIGNOFF")")" scripts/check-image.sh "$dir"
 expect_fail "check-image: a sign-off left in docs/licences.yaml (signoffs) fails and says where it moved" \
   "signoffs.*docs/licences/images/" \
-  env LICENCE_POLICY="$(lic_policy old-place "$(printf 'signoffs:\n  image-good:\n'; sed 's/^/  /' <<<"$SIGNOFF")")" \
-  LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$FIX/image-good"
+  env LICENCE_POLICY="$(lic_policy old-place "signoffs:
+  image-good:
+  ${SIGNOFF//$'\n'/$'\n'  }")" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$FIX/image-good"
 expect_fail "check-image: a policy it cannot read fails, never passes" "licences" \
   env LICENCE_POLICY="$TMP/no-such-licences.yaml" scripts/check-image.sh "$FIX/image-good"
 expect_pass "licences.yaml: holds only the policy, no sign-offs (they are in docs/licences/images/)" \
