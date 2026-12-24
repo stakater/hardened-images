@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798100383,
+  "image": "kcp",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kcp@sha256:40a28df01c9144a3a2dd202dd3e26654c74ef3ec38640cd3631237672fd32930",
+  "tag": "v0.33.6-14",
+  "commit": "ea86ded3cb161da59bda3628cd959a8b5b5a60b3",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51521104878"
+}

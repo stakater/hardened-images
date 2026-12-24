@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798094811,
+  "image": "ratelimit",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/ratelimit@sha256:55ec59ce717f5774c6669145df9ccd1c1d97baca9e2c0003255ce24de322f2b7",
+  "tag": "v1.4.0_git20261215.1a27121-3",
+  "commit": "ea86ded3cb161da59bda3628cd959a8b5b5a60b3",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51521104878"
+}
