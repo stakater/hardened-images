@@ -72,6 +72,7 @@ The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image
 | Grafana Loki (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10464) |
 | Grafana Tempo (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10465) |
 | Redis 8.12 (built here) | AGPL-3.0 (the AGPLv3 option of RSALv2, SSPLv1 or AGPLv3) | ⚠️ Approved by the owner, 2026-12-23 (SA-10461) |
+| Redis 8.2 (built here) | AGPL-3.0 (the AGPLv3 option of RSALv2, SSPLv1 or AGPLv3) | ⚠️ Approved by the owner, 2026-12-23 (SA-10542) |
 | NetBird client | BSD-3-Clause | ✅ Fine |
 | Compiled into the Valkey modules: ICU 76.1 (valkey-search) | Unicode-3.0 (the ICU licence) | ✅ Fine: permissive, added to the group by the owner, 2026-12-09 |
 | Compiled into the Valkey modules: zlib (valkey-search, through gRPC) | Zlib | ✅ Fine: permissive, added by the owner, 2026-12-09 |
