@@ -110,7 +110,7 @@ weed_shell() { # <command>
 }
 bucket() {
   weed_shell "s3.bucket.create -name kopia" >/dev/null || true
-  weed_shell "s3.bucket.list" | grep -qw kopia
+  grep -qw kopia <<<"$(weed_shell "s3.bucket.list")"
 }
 eventually "$TIMEOUT" bucket || {
   echo "deploy: could not make the bucket kopia in SeaweedFS: $(weed_shell s3.bucket.list | tail -3)" >&2
