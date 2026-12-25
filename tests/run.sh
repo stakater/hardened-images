@@ -6941,13 +6941,26 @@ expect_fail "scanner-db: SCANNER_DB_ON_MISSING takes fail or download only" "mus
 expect_fail "scanner-db: check without a pulled snapshot fails" "run scripts/scanner-db.sh pull" \
   bash -c "rm -rf '$SDB/out'; mkdir -p '$SDB/out'; $(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' check"
 # build, with the scanners played by the stub: what scanner-db.yaml runs.
+# grype as the image's root user makes its schema directory (6/) mode 0700,
+# so the runner's own user cannot read what it downloaded (the first run on
+# main, 2026-12-25, run 51846894101: "a scanner wrote no database"); the stub
+# plays that with mode 000. As the runner's user it needs a writable TMPDIR:
+# the image's /tmp is root's ("unable to create listing temp file").
 cat >"$SDB/build-engine" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SDB_LOG"
 mount() { for a in "$@"; do case "$a" in *:"$MP") echo "${a%:"$MP"}" ;; esac; done; }
+me="--user $(id -u):$(id -g)"
 case " $* " in
   *" --download-db-only "*) [ -n "${SDB_NO_TRIVY:-}" ] && exit 0; d=$(MP=/cache mount "$@"); mkdir -p "$d/db"; echo t >"$d/db/trivy.db"; echo '{"UpdatedAt":"TB"}' >"$d/db/metadata.json" ;;
-  *" db update "*) d=$(MP=/db mount "$@"); mkdir -p "$d/6"; echo g >"$d/6/vulnerability.db"; echo now >"$d/6/last_update_check" ;;
+  *" db update "*)
+    d=$(MP=/db mount "$@")
+    case " $* " in
+      *" $me "*) case " $* " in *" -e TMPDIR="*) ;; *) echo "unable to create listing temp file: open /tmp/grype-db-listing1: permission denied" >&2; exit 1 ;; esac ;;
+    esac
+    mkdir -p "$d/6"; echo g >"$d/6/vulnerability.db"; echo now >"$d/6/last_update_check"
+    case " $* " in *" $me "*) ;; *) chmod 000 "$d/6" ;; esac
+    ;;
   *" db status "*) echo '{"schemaVersion":"v6","built":"GB"}' ;;
   *) exit 1 ;;
 esac
@@ -6955,6 +6968,7 @@ STUB
 chmod +x "$SDB/build-engine"
 sdb_build() { # [VAR=value...]: scanner-db.sh build with no repository
   rm -f "$SDB/log"
+  [ ! -d "$SDB/build" ] || chmod -R u+rwx "$SDB/build"
   env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build"
 }
 sdb_build_ok() {
@@ -6969,6 +6983,9 @@ sdb_build_ok() {
     [ ! -e "$SDB/unpacked/grype/6/last_update_check" ] || { find "$SDB/unpacked"; cat "$SDB/unpacked/scanner-db.json"; return 1; }
 }
 expect_pass "scanner-db: build packs both databases and their build times, under a tag of its UTC time" sdb_build_ok
+expect_pass "scanner-db: build runs the scanners as the runner's user, with a TMPDIR of its own, so it can read what they wrote" \
+  bash -c "$(declare -f sdb_build); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb_build >/dev/null 2>&1 &&
+    [ \$(grep -E ' --download-db-only | db update$' '$SDB/log' | grep -c -- '--user $(id -u):$(id -g)') = 2 ] && [ ! -e '$SDB/build/tmp' ]"
 expect_fail "scanner-db: build with a database missing fails and pushes nothing" "wrote no database" sdb_build SDB_NO_TRIVY=1
 expect_pass "scanner-db: build with a database missing does not reach crane" bash -c "$(declare -f sdb_build); SDB='$SDB' SDB_NOW=$SDB_NOW; ! sdb_build SDB_NO_TRIVY=1 >/dev/null 2>&1; ! grep -q crane '$SDB/log'"
 
