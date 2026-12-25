@@ -82,7 +82,7 @@ test:
 
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
 # security and require /metrics. It serves with or without a memcached;
-# functional/test.sh starts one (MEMCACHED_IMAGE, tools.env) at the address
+# functional/test.sh starts one (MEMCACHED_IMAGE, test-pins.env) at the address
 # given here, and checks the statistics it reads from it.
 smoke:
   port: 9150
@@ -105,3 +105,7 @@ consumers: []
 chartsWaiver:
   reason: "No Stakater product deploys it with a chart yet (admitted to the catalogue, SA-10466); its chart, prometheus-community's prometheus-memcached-exporter, is declared in its own pull request under story T.3."
   until: 2027-01-18
+notes: >-
+  Tested against Red Hat's `hi/memcached` (a fixture): up, its version,
+  counters that move when a key is stored and read, `/scrape` of a given
+  address; (control) an address with no memcached is reported down. SA-10466.

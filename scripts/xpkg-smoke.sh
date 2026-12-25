@@ -16,13 +16,18 @@
 #      in tools.env: pushed to the same registry, found there through one
 #      ImageConfig (xpkg-smoke-mirror, ghcr.io/stakater/ubi/ -> the registry:
 #      the customer's air-gap path, ADR-005 rule 4), and installed by the test
-#      under its own name, so the package's dependsOn is already satisfied;
+#      under its own name, so the package's dependsOn is already satisfied.
+#      The package under test is then named under ghcr.io/stakater/ubi/ as
+#      well, and pulled through the same ImageConfig: Crossplane lets a member
+#      of a provider family use the family's kinds (its ProviderConfig) only
+#      when both packages are in one registry and org (SA-10741);
 #   4. asks Crossplane to install that package, with a DeploymentRuntimeConfig
 #      that runs it as restricted pod security and OpenShift require: an
 #      arbitrary UID in group 0, a read-only root filesystem, no capabilities.
 #      A dependency gets a runtime config of its own, as restricted.
-# Passes when Crossplane reports the package Installed and Healthy, and its
-# pod runs the image under test and has not restarted.
+# Passes when Crossplane reports the package Installed and Healthy, its pod
+# runs the image under test and has not restarted, and, with a provider
+# dependency, its service account may use that dependency's kinds.
 #
 # The pod's image is set to TEST_IMAGE, which is already on the node, because
 # the node cannot pull from a registry inside the cluster. It is the same
@@ -46,6 +51,8 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 NAME=${TEST_NAME:?TEST_NAME must be set}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$(dirname "$0")/../images/$NAME"
 TYPE=${TEST_PACKAGE_TYPE:?TEST_PACKAGE_TYPE must be set}
 VERSION=${TEST_PACKAGE_VERSION:?TEST_PACKAGE_VERSION must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
@@ -177,6 +184,18 @@ dependency_manifests() {
     done <<<"$deps"
   } | as_list
 }
+# package_path: where the package under test is in the test's registry. With
+# a dependency, at the path the ImageConfig rewrites ghcr.io/stakater/ubi/
+# to, and package_ref names it under ghcr.io/stakater/ubi/: Crossplane's RBAC
+# manager lets a member of a provider family use the family's kinds (the
+# ProviderConfig) only when both packages are named in the same registry and
+# org (roles.OrgDiffer, Crossplane v2.5.0). Named by the registry's IP, the
+# member was refused them, failed before it set any condition, and never
+# reconciled a resource (SA-10741). Without a dependency there is no
+# ImageConfig, and the package is named by the registry's IP.
+package_path() { if [ -n "$deps" ]; then echo "stakater/ubi/$NAME:$VERSION"; else echo "stakater/$NAME:$VERSION"; fi; }
+# package_ref <registry address>: the name Crossplane installs it by.
+package_ref() { if [ -n "$deps" ]; then echo "ghcr.io/$(package_path)"; else echo "$1:5000/$(package_path)"; fi; }
 # package_manifests <package reference>: the package under test.
 package_manifests() {
   {
@@ -188,7 +207,7 @@ package_manifests() {
 if [ -n "$RENDER" ]; then
   ip=${XPKG_SMOKE_REGISTRY_IP:?XPKG_SMOKE_RENDER needs XPKG_SMOKE_REGISTRY_IP}
   dependency_manifests "$ip"
-  package_manifests "$ip:5000/stakater/$NAME:$VERSION"
+  package_manifests "$(package_ref "$ip")"
   exit 0
 fi
 
@@ -261,7 +280,7 @@ push() {
   "$ENGINE" rm -f "$push_cid" >/dev/null 2>&1 || true
   push_cid=""
 }
-push "$work/image.tar" "stakater/$NAME:$VERSION"
+push "$work/image.tar" "$(package_path)"
 # Each dependency: our published build, by its pin (CI is logged in to GHCR),
 # into the registry under the name the ImageConfig rewrites to, and on kind
 # onto the node as well, by tag, as smoke-kind.sh loads the image under test.
@@ -283,10 +302,11 @@ kill "$pf_pid" >/dev/null 2>&1 || true
 wait "$pf_pid" 2>/dev/null || true
 pf_pid=""
 # Crossplane speaks plain HTTP only to a registry named by a private address,
-# so the package is named by the Service's cluster IP, not its DNS name.
+# so the package is named by the Service's cluster IP, not its DNS name (or,
+# with a dependency, rewritten to it by the ImageConfig).
 ip=$(kubectl -n "$NS" get service xpkg-smoke-registry -o jsonpath='{.spec.clusterIP}')
-package="$ip:5000/stakater/$NAME:$VERSION"
-echo "ok   - the image under test is in the cluster's registry as $package"
+package=$(package_ref "$ip")
+echo "ok   - the image under test is in the cluster's registry as $ip:5000/$(package_path), installed as $package"
 
 # 3. Its dependencies, installed and healthy first.
 if [ -n "$deps" ]; then
@@ -340,3 +360,51 @@ restarts=$(printf '%s' "$pod" | jq -r '[.items[0].status.containerStatuses[]?.re
   exit 1
 }
 echo "ok   - its pod runs the image under test (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+
+# A member of a provider family must be allowed the kinds of the provider it
+# depends on (its ProviderConfig): Crossplane's RBAC manager grants them, or
+# the member fails, silently, before it sets any condition on a resource
+# (SA-10741). Asked as the package's service account, for one kind of each
+# provider dependency, given the RBAC manager a moment to catch up.
+if [ "$TYPE" = provider ] && [ -n "$deps" ]; then
+  sa=$(printf '%s' "$pod" | jq -r '.items[0].spec.serviceAccountName // ""')
+  [ -n "$sa" ] || {
+    echo "xpkg-smoke: the package's pod names no service account" >&2
+    exit 1
+  }
+  while read -r dname dpin dkind; do
+    [ -n "$dname" ] && [ "$dkind" = provider ] || continue
+    dcrd=$(kubectl get crd -o json | jq -r --arg name "${dname##*/}" '[.items[]
+      | select(any(.metadata.ownerReferences[]?; .kind == "ProviderRevision" and (.name | startswith($name + "-"))))
+      | .metadata.name] | sort | .[0] // ""')
+    [ -n "$dcrd" ] || {
+      echo "xpkg-smoke: the dependency ${dname##*/} installed no CRD of its own to check" >&2
+      exit 1
+    }
+    allowed=""
+    deadline=$(($(date +%s) + TIMEOUT))
+    while :; do
+      ans=$(kubectl auth can-i get "$dcrd" -n "$NS" --as="system:serviceaccount:$NS:$sa" 2>"$work/can-i.log" || true)
+      [ "$ans" != yes ] || break
+      case "$ans" in
+        no*) ;;
+        *)
+          echo "xpkg-smoke: could not ask whether $sa may get $dcrd (kubectl auth can-i --as)" >&2
+          cat "$work/can-i.log" >&2
+          exit 1
+          ;;
+      esac
+      [ "$(date +%s)" -lt "$deadline" ] || {
+        allowed=no
+        break
+      }
+      sleep 3
+    done
+    [ -z "$allowed" ] || {
+      echo "xpkg-smoke: the package's service account $sa may not get $dcrd of its dependency ${dname##*/} ($dpin) after ${TIMEOUT}s: Crossplane did not grant it the family's kinds (both packages must be named in one registry and org)" >&2
+      kubectl get providerrevisions -o json | jq -r '.items[] | "  \(.metadata.name): \(.spec.package), family \(.metadata.labels["pkg.crossplane.io/provider-family"] // "none")"' >&2 || true
+      exit 1
+    }
+    echo "ok   - its service account may use its dependency's kinds ($dcrd of ${dname##*/})"
+  done <<<"$deps"
+fi

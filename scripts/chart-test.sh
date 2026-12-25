@@ -26,6 +26,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 REF=${1:?usage: chart-test.sh <image-ref> images/<name> [<chart name>]}
 DIR=${2:?usage: chart-test.sh <image-ref> images/<name> [<chart name>]}
 DIR=${DIR%/}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 ONLY=${3:-}
 SMOKE_TEST=${SMOKE_TEST:-$ROOT/scripts/smoke-test.sh}
 

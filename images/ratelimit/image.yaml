@@ -125,3 +125,8 @@ consumers: []
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  With upstream's configuration checker and gRPC client; no release since
+  2020; snapshot version `v1.4.0_git20261215.1a27121` (ADR-002 rev 25);
+  SA-10463. Tested counting and refusing requests over HTTP and gRPC, next to
+  our Valkey.

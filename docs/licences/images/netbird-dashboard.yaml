@@ -1,0 +1,18 @@
+# netbird-dashboard: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-12-04
+  version: v2.100.0
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  AGPL-3.0 (⚠️ the repository does not say "only" or "or later"; recorded as `AGPL-3.0-only`, the narrower reading). Bundles npm packages under their own, mostly permissive, licences; the image carries their texts.
+notes: |-
+  docs/licences.md, "Where we stand": NetBird dashboard.
+
+  Status: Approved by the owner on 2026-12-04, when he asked for the build. To be optional where a product installs it at a customer's.
+
+  docs/licences-tldr.md, "Who said yes to what": NetBird dashboard; AGPL-3.0: ⚠️ Approved by the owner, 2026-12-04.

@@ -43,7 +43,7 @@ build:
 #     plugin injects into every PostgreSQL pod, also carries Barman Cloud, a
 #     Python program. It is NOT built here: the factory has no pip fetcher
 #     yet (roadmap, "Python images"). The functional test uses upstream's
-#     sidecar image as a fixture (BARMAN_CLOUD_SIDECAR_IMAGE in tools.env).
+#     sidecar image as a fixture (BARMAN_CLOUD_SIDECAR_IMAGE in test-pins.env).
 # Differences from upstream's plugin image, on purpose:
 #   - UBI minimal in place of UBI micro, and USER 1001 in place of 65532.
 #   - Upstream compiles no version in with flags (go build -a -o manager);
@@ -102,3 +102,6 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  (Go) tested backing up and restoring a database on our CloudNativePG. Not
+  built: its sidecar image (Python), from upstream until story Y.1.

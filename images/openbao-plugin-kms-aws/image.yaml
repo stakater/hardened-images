@@ -132,3 +132,6 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  From release -2 its copy overwrites (`cp -f`), so a restarted init container
+  no longer fails on the read-only copy it left (SA-10000); for SA-9920.

@@ -1,0 +1,109 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23 (Jira SA-10615):
+#   (a) no Red Hat image we may ship: the Ecosystem Catalog's matches
+#       (openshift4/openshift5 ose-csi-snapshot-controller*,
+#       ose-csi-external-snapshotter*, odf4/odf5 odf-external-snapshotter-*)
+#       all need a login (requires_terms true: licensed as part of OpenShift
+#       or ODF); the one that does not, openshift3/snapshot-controller, is
+#       Deprecated. hi/csi-snapshotter and hi/snapshot-controller answer 404;
+#   (b) Apache-2.0 (LICENSE at v8.7.1); no NOTICE;
+#   (c) maintained: v8.7.1 released 2026-11-23, upstream's latest (v8.7.0
+#       2026-10-13, v8.6.0 2026-05-28);
+#   (d) SCO's SeaweedFS CSI driver, which runs the CSI sidecars; see SA-10315
+#       and SA-10303. SCO must pull every image without a Red Hat login, and
+#       Red Hat's ose-csi-* images need one (the ticket, 2026-12-21).
+# Upstream commits go.sum (ADR-003). csi-snapshot-controller and
+# csi-snapshotter are built from the same pin (with csi-snapshotter, Jira SA-10616).
+kind: container
+name: csi-snapshot-controller
+displayName: Stakater build of the Kubernetes CSI snapshot controller
+summary: "Kubernetes CSI snapshot controller rebuilt from source on Red Hat UBI"
+description: >-
+  The Kubernetes CSI snapshot controller watches VolumeSnapshot and VolumeSnapshotContent objects in every namespace, binds each snapshot to its content and creates the content of a dynamically provisioned snapshot. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [csi, snapshot, volumesnapshot, storage, kubernetes, controller]
+
+upstream:
+  repo: https://github.com/kubernetes-csi/external-snapshotter
+  # renovate: datasource=github-tags depName=kubernetes-csi/external-snapshotter
+  version: v8.7.1
+  commit: 9aea5b81a82aa262567bb4345c1caf2510d026dc   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: registry.k8s.io/sig-storage/snapshot-controller:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. The root module
+  # builds cmd/snapshot-controller; its client module is a local replace (./client).
+  prefetch: '{"type": "gomod", "path": "."}'
+  # Upstream's vendor/ holds the versions the dependency patch replaces
+  # (ADR-003 §7): it is dropped and Hermeto fetches the modules.
+  dropVendor: true
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.62.0, compiled into the binary, has two fixable
+      vulnerabilities, fixed in v0.64.0 (OSV, queried 2026-12-23 before the
+      first build); the same ones the gate reported HIGH in other images'
+      first builds. Not fixed in v8.7.1, upstream's latest release. Made with
+      go get only (Go 1.27.5), which also raised the golang.org/x modules
+      x/net v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+      - golang.org/x/sync v0.24.0 -> v0.25.0
+      - golang.org/x/sys v0.49.0 -> v0.50.0
+      - golang.org/x/term v0.47.0 -> v0.48.0
+      - golang.org/x/text v0.43.0 -> v0.44.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image, on purpose: UBI minimal in place of
+# distroless static, and USER 1001 in place of root (the factory's rule).
+# The binary's path, /snapshot-controller, and the entrypoint are upstream's. The version
+# compiled in is the release tag, not git describe's v8.7.1-0-g<commit>.
+test:
+  # OpenShift runs its own snapshot controller for the whole cluster, and one
+  # cannot be scoped to a namespace: ours would act on every tenant's
+  # snapshots beside it, with CRDs the cluster already has (rule 2). SA-10679.
+  openshiftWaiver:
+    reason: "OpenShift runs its own CSI snapshot controller for the whole cluster and serves the snapshot CRDs; a second controller cannot be scoped to the test namespace, so the shared cluster cannot run ours beside it (SA-10679)"
+    until: 2027-01-22
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--version"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+
+# Smoke test: the snapshot controller and the csi-snapshotter sidecar only
+# work together, beside a CSI driver. images/csi-snapshot-controller/smoke/
+# deploy.sh (shared by the two images) installs the snapshot CRDs from the
+# pinned upstream source where the cluster serves none, upstream's RBAC from
+# the same source, and a CSI driver pod: the CSI hostpath driver, upstream's
+# external-provisioner and a csi-snapshotter sidecar; and the snapshot
+# controller. This image is the one under test; its peer is upstream's image,
+# by digest (its test-pins.env), until a stack runs our two together
+# (SA-10678). Every pod under restricted pod security, with no route to the
+# internet.
+# functional/test.sh then proves a snapshot is taken and deleted.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/csi-snapshot-controller, private. Never public: customers get it
+# from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO's SeaweedFS CSI driver (SA-10615, 2026-12-21)
+
+# Story T.3, rule 36: upstream publishes no Helm chart; the chart that deploys
+# it (SCO's SeaweedFS CSI deployment) is declared in its own pull request, in
+# the rollout order of docs/planning/t3-images-in-their-charts.md.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18

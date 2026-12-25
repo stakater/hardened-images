@@ -1,0 +1,11 @@
+# operaton: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (LICENSE at v2.2.3, read 2026-12-20; its start scripts from operaton/operaton-docker Apache-2.0, wait-for-it and tini MIT). ⚠️ The libraries its distribution bundles are not read yet: the build writes their list (`LICENSE_BOOK.md`, shipped in `/licenses`). The trivy licence scan of the source (2026-12-20) found nothing on the "never" list. Its assembly (`distro/run/assembly/assembly.xml`) puts `h2` (MPL-2.0 or EPL-1.0) in `configuration/userlib`, "ask first" as for Keycloak if the image is made public.
+notes: |-
+  docs/licences.md, "Where we stand": operaton.
+
+  Status: Admitted on its own licence (SA-10470); the bundled ones to be read from the first build's `LICENSE_BOOK.md` before anyone makes it public.

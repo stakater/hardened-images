@@ -1,0 +1,125 @@
+# Stakater build of Redis 7.2, the server (Jira SA-10543). Redis from its
+# pinned commit, with what it vendors in deps/, on UBI 9 minimal, with the
+# network off: scripts/build-image.sh fetches the source, Hermeto prefetches
+# the build stage's UBI packages of rpms.lock.yaml.
+#
+# Built as upstream's image (docker.io/library/redis, its debian/Dockerfile)
+# builds it: make in src/ with TLS, jemalloc with the page sizes it gives for
+# amd64, installed to /usr/local/bin. Differences are listed in image.yaml.
+# The build of images/redis-7-2 (SA-10542), less what 7.2 lacks: no
+# fast_float (so no C++ compiler), no vector sets, and its licence is
+# BSD-3-Clause in COPYING, not Redis 8's LICENSE.txt.
+
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## build stage (not shipped) ##########
+# On the runtime base itself, so the programs link against the very
+# libraries they run with (openssl-libs is in the base).
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS build
+ARG UPSTREAM_VERSION=7.2.17
+ARG UPSTREAM_COMMIT=83937c51afb53e1c69661c8e1533e0e19b896fe1
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      gcc make binutils diffutils pkgconf-pkg-config openssl-devel && \
+    microdnf clean all
+COPY src/ /src/
+WORKDIR /src
+# The build fails unless the source is the pinned version, the server has TLS
+# built in (not as a module), and every program resolves in this image.
+# linenoise carries its licence in a source file's header comment only.
+RUN grep -qF "#define REDIS_VERSION \"${UPSTREAM_VERSION}\"" src/version.h && \
+    make -C src -j"$(nproc)" BUILD_TLS=yes USE_SYSTEMD=no \
+      JEMALLOC_CONFIGURE_OPTS="--with-lg-page=12 --with-lg-hugepage=21" all >/dev/null && \
+    make -C src install PREFIX=/usr/local >/dev/null && \
+    /usr/local/bin/redis-server --version | grep -qF "v=${UPSTREAM_VERSION} " && \
+    /usr/local/bin/redis-cli --version | grep -qF "redis-cli ${UPSTREAM_VERSION}" && \
+    grep -q "^BUILD_TLS=yes$" src/.make-settings && \
+    mkdir -p /licenses/redis/deps/linenoise && \
+    cp COPYING /licenses/redis/ && \
+    for f in jemalloc/COPYING fpconv/LICENSE.txt hiredis/COPYING \
+             hdr_histogram/COPYING.txt hdr_histogram/LICENSE.txt lua/COPYRIGHT; do \
+      mkdir -p "/licenses/redis/deps/$(dirname "${f}")" && cp "deps/${f}" "/licenses/redis/deps/${f}"; \
+    done && \
+    sed -n '/Copyright (c) 2010-2016, Salvatore/,/\*\//p' deps/linenoise/linenoise.c >/licenses/redis/deps/linenoise/LICENSE && \
+    grep -q "Redistribution and use" /licenses/redis/deps/linenoise/LICENSE && \
+    printf '%s\n' \
+      "This image is Redis 7.2, under the BSD 3-Clause License (BSD-3-Clause, COPYING);" \
+      "the code in deps/ is under its own licences." \
+      "It was built by Stakater from the upstream source, unmodified." \
+      "" \
+      "Source: https://github.com/redis/redis at commit ${UPSTREAM_COMMIT} (tag ${UPSTREAM_VERSION})" \
+      "How it was built: https://github.com/stakater/hardened-images/tree/main/images/redis-7-2" \
+      >/licenses/SOURCE
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=redis/redis
+ARG UPSTREAM_VERSION=7.2.17
+ARG UPSTREAM_COMMIT=83937c51afb53e1c69661c8e1533e0e19b896fe1
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/redis-7-2" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Redis 7.2, the server, rebuilt from source on UBI" \
+      description="Redis 7.2, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, under its BSD 3-Clause licence: redis-server with TLS, redis-cli, redis-benchmark and redis-sentinel, in /usr/local/bin as in upstream's image. Runs as UID 1001 in group 0, with its data in /data; protected mode stays on, as Redis itself defaults, so set a password or bind for clients from other pods." \
+      io.k8s.display-name="Stakater build of Redis 7.2" \
+      io.k8s.description="Redis 7.2, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, under its BSD 3-Clause licence: redis-server with TLS, redis-cli, redis-benchmark and redis-sentinel, in /usr/local/bin as in upstream's image. Runs as UID 1001 in group 0, with its data in /data; protected mode stays on, as Redis itself defaults, so set a password or bind for clients from other pods." \
+      io.openshift.tags="redis,database,cache,key-value,in-memory" \
+      org.opencontainers.image.title="Stakater build of Redis 7.2" \
+      org.opencontainers.image.description="Redis 7.2, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, under its BSD 3-Clause licence: redis-server with TLS, redis-cli, redis-benchmark and redis-sentinel, in /usr/local/bin as in upstream's image. Runs as UID 1001 in group 0, with its data in /data; protected mode stays on, as Redis itself defaults, so set a password or bind for clients from other pods." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/redis-7-2" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/redis-7-2" \
+      com.stakater.upstream.repo="https://github.com/redis/redis" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+COPY --from=build /usr/local/bin/ /usr/local/bin/
+COPY --from=build /licenses/ /licenses/
+
+# /data: the working directory, as upstream's, where Redis writes its RDB and
+# AOF files; group 0 may write it, so an arbitrary UID in group 0 can. Every
+# program resolves in this image (the loader lists none "not found").
+RUN mkdir /data && chown 1001:0 /data && chmod 0775 /data && \
+    missing="" && \
+    for f in /usr/local/bin/redis-server /usr/local/bin/redis-cli /usr/local/bin/redis-benchmark; do \
+      if out=$(/lib64/ld-linux-x86-64.so.2 --list "${f}" 2>&1 | grep "not found"); then missing="${missing}${f}: ${out} "; fi; \
+    done && \
+    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; }
+
+WORKDIR /data
+USER 1001
+EXPOSE 6379
+CMD ["redis-server"]
