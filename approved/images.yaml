@@ -973,6 +973,18 @@ images:
     repository: ghcr.io/stakater/ubi/velero-plugin-for-gcp
     dmap:
       "sha256:f6fc7c4603d521dbd5c25cae07228277d3b876da2a6568738b479148f8645bf8": ["v1.15.0-1"]
+  - name: csi-snapshot-controller
+    purpose: "Kubernetes CSI snapshot controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/csi-snapshot-controller
+    dmap:
+      "sha256:8415a91bc0c4bb6095494aad335e99e7f9c0d68ae567af9dd313bfbc9d8954a3": ["v8.7.1-1"]
+  - name: csi-snapshotter
+    purpose: "Kubernetes CSI external-snapshotter sidecar rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/csi-snapshotter
+    dmap:
+      "sha256:bf4d1877e175ccad0d98a0eb17d9fcf40634d6162ebd0e672787acc429608ef8": ["v8.7.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
