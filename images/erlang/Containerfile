@@ -40,7 +40,7 @@ ENV ERL_TOP=/src
 # The build fails unless the source is the pinned version, the installed
 # release says that version, crypto runs on UBI's OpenSSL 3 and ssl offers
 # TLS 1.3, and no installed .beam is a file of the committed bootstrap
-# compiler (ADR-003 decision 19 (a); hashed before make, which writes a
+# compiler (ADR-003 decision 20 (a); hashed before make, which writes a
 # second bootstrap set into bootstrap/ itself).
 RUN [ "$(cat OTP_VERSION)" = "${UPSTREAM_VERSION}" ] && \
     find bootstrap -name '*.beam' -type f -exec sha256sum {} + | awk '{print $1}' | sort -u >/tmp/bootstrap.sums && \

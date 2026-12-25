@@ -60,7 +60,7 @@ build:
   # compiler, kernel, stdlib) builds the compiler that compiles every shipped
   # module; it is used and not shipped, as the Go and Rust toolchains are.
   # The owner accepted it on 2026-12-25 (SA-10501, SA-10827; ADR-003
-  # decision 19 (a)). The build fails if any installed .beam is identical to
+  # decision 20 (a)). The build fails if any installed .beam is identical to
   # a committed bootstrap file (hashed before make: the build writes a second
   # bootstrap set into bootstrap/ itself; step 0 found 0 of 641 identical).
   # ⚠️ What the CVE gate sees: the UBI packages from the RPM database. OTP
