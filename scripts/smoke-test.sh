@@ -885,6 +885,9 @@ if [ -d "$DIR/functional" ]; then
     # StatefulSets switch to OnDelete for the same reason: a rolling update
     # of several pods stops at the first stand-in and leaves the others on
     # the image under test (charts/redis's replicas, story C.3 step 3).
+    # No resourceVersion: the replace is unconditional, so a workload whose
+    # status moved since it was read (pods that just failed over) is not
+    # refused with Conflict (#838, run 51793517489).
     replaced=$(kubectl -n "$NS" get pods,deployments,statefulsets,daemonsets -o json | jq --arg ref "$REF" --arg mutant "$MUTANT" '
       def uses: [ (.spec.template.spec // .spec) | (.containers // [])[], (.initContainers // [])[] | .image ] | index($ref);
       def swap: (.spec.template.spec // .spec) |= ((.containers, .initContainers) |= (if . == null then null else map(if .image == $ref then .image = $mutant else . end) end));
@@ -893,7 +896,8 @@ if [ -d "$DIR/functional" ]; then
           | select(.kind != "Pod" or ((.metadata.ownerReferences // []) | length) == 0)
           | swap
           | if .kind == "Deployment" then .spec.strategy = { type: "Recreate" } else . end
-          | if .kind == "StatefulSet" then .spec.updateStrategy = { type: "OnDelete" } else . end ] }')
+          | if .kind == "StatefulSet" then .spec.updateStrategy = { type: "OnDelete" } else . end
+          | del(.metadata.resourceVersion) ] }')
     [ "$(jq '.items | length' <<<"$replaced")" -gt 0 ] ||
       fail "mutation: nothing in the namespace runs the image under test, so it cannot be replaced (does the deploy script use TEST_IMAGE?)"
     kubectl -n "$NS" replace -f - <<<"$replaced" >/dev/null || fail "mutation: could not replace the image under test"
