@@ -6967,9 +6967,13 @@ esac
 STUB
 chmod +x "$SDB/build-engine"
 sdb_build() { # [VAR=value...]: scanner-db.sh build with no repository
+  local rc=0
   rm -f "$SDB/log"
+  env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build" || rc=$?
+  # What the stub's "root" left unreadable must not outlive the case (the
+  # test directory is removed at the end).
   [ ! -d "$SDB/build" ] || chmod -R u+rwx "$SDB/build"
-  env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build"
+  return "$rc"
 }
 sdb_build_ok() {
   local out tag
