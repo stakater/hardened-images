@@ -118,3 +118,9 @@ chartsWaiver:
 # Staged to ghcr.io/stakater/ubi/mariadb-operator, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []
+notes: >-
+  One Go binary (`cmd/controller`, also the agent, init and backup commands);
+  SA-10533. Tested with upstream's chart, namespaced, running Docker's
+  official MariaDB 12.3.3 by digest (factory MariaDB is SA-10534): a MariaDB
+  becomes Ready, a Database, User and Grant appear, the user signs in over the
+  Service; a User for a missing MariaDB is never Ready.

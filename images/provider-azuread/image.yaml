@@ -150,3 +150,10 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a Helm chart of its own; its charts, if any, are declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Terraform provider for Azure AD (Upbound's copy), HashiCorp plugin libraries
+  and go-azure-sdk (MPL-2.0) compiled in unchanged; SCO deploys it (SA-10348);
+  no Terraform program in the image. Tested against a stub of Microsoft's
+  login, metadata and Graph endpoints, never Microsoft: a group created and
+  deleted; a wrong client secret makes nothing; the conversion webhook turns a
+  v1beta1 Group into v1beta2.
