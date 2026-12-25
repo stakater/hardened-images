@@ -84,10 +84,10 @@ test:
       The version is compiled in (internal/version) and reported to Crossplane, but no flag prints it (tried --version, version, -v on 2026-12-21: each is refused).
 
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
-# published image) under restricted pod security. ⚠️ Crossplane must first
-# resolve its dependency, our provider-family-aws, which is not built yet
-# (SA-10341), and the smoke test does not install a package's dependencies
-# yet (SA-10594): until both, the smoke test fails at "Installed".
+# published image) under restricted pod security. Its package depends on
+# provider-family-aws, so the smoke test first installs our published one,
+# pinned as PROVIDER_FAMILY_AWS_IMAGE in tools.env (story X.2,
+# scripts/xpkg-deps.sh); a bump of that pin re-tests this image (SA-10695).
 # functional/test.sh then runs our own SeaweedFS (SEAWEEDFS_IMAGE in
 # tools.env) in the namespace as the S3 endpoint, points a ProviderConfig at
 # it, and has the provider create a bucket in it and delete it again; a

@@ -5,7 +5,9 @@
 crossplane.io        # Crossplane (scripts/xpkg-smoke.sh)
 s3.aws.upbound.io    # the provider's own, cluster-scoped kinds
 s3.aws.m.upbound.io  # the provider's own, namespaced kinds
-# Not yet: aws.upbound.io and aws.m.upbound.io, the ProviderConfig kinds of
-# its dependency provider-family-aws, which the smoke test does not install
-# yet. Listing them would also, as their subgroups, refuse a cluster with any
-# other family member's CRDs.
+# The ProviderConfig kinds of its dependency provider-family-aws, which the
+# smoke test installs first (story X.2). As subgroups, these also cover the
+# two above, and every other family member's groups: a cluster that has any
+# member installed is refused, as for provider-family-aws itself.
+aws.upbound.io
+aws.m.upbound.io
