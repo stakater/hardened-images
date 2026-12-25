@@ -77,7 +77,7 @@ check-tools: ## patched pipeline tools under tools/<name>/ (scripts/check-tool.s
 	@rc=0; for d in $(TOOL_DIRS); do scripts/check-tool.sh "$$d" || rc=1; done; exit $$rc
 
 test: ## tests for the scripts, and a self-test that every check can fail
-	ENGINE=$(ENGINE) tests/run.sh
+	ENGINE=$(ENGINE) TEST_TIMES=1 tests/run.sh
 
 # ---------------------------------------------------------------- one image
 # The same steps CI runs (.github/workflows/build-certify.yaml). Needs network

@@ -169,6 +169,32 @@ exit 0
 STUB
   chmod +x "$SANDBOX/bin/git"
 }
+# has <path under the sandbox> <pattern>
+has() { grep -q -- "$2" "$SANDBOX/$1"; }
+# workflow_jobs <file>: one line per job, |-separated: name, runs-on line,
+# if line, permissions, uses a secret (yes|no), concurrency group, queue.
+workflow_jobs() {
+  awk '
+    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp, queue }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^[^ #]/ { flush(); job = ""; injobs = 0 }
+    injobs && /^  [A-Za-z0-9_-]+:/ {
+      flush(); job = $1; sub(/:$/, "", job)
+      runs = cond = perm = grp = queue = ""; sec = "no"; inperm = 0; next
+    }
+    injobs && job != "" {
+      if (inperm && $0 ~ /^      [a-z-]+:/) { perm = perm " " $1 $2; next }
+      inperm = 0
+      if ($0 ~ /^    runs-on:/) runs = $0
+      if ($0 ~ /^    if:/) cond = $0
+      if ($0 ~ /^    permissions:/) { inperm = 1; perm = "permissions:"; next }
+      if ($0 ~ /^      group:/) grp = $2
+      if ($0 ~ /^      queue:/) queue = $2
+      if ($0 ~ /secrets\./) sec = "yes"
+    }
+    END { flush() }
+  ' "$1"
+}
 
 # -------------------------------------------------- one name, one function
 # Every helper in this file shares one namespace: a function defined a second
@@ -1644,7 +1670,6 @@ expect_fail "check-tool: a tool directory without patches" "no patches" scripts/
 # Runs in a copy of the repo with a stub git, so it never touches the network.
 make_sandbox
 new_image() { (cd "$SANDBOX" && PATH="$SANDBOX/bin:$PATH" scripts/new-image.sh "$@"); }
-has() { grep -q -- "$2" "$SANDBOX/$1"; }
 
 expect_pass "new-image: scaffolds an annotated tag" new_image annotated example/annotated v1.0.0
 expect_pass "new-image: annotated tag pins the dereferenced commit" \
@@ -3440,30 +3465,6 @@ expect_fail "workflows: the Scorecard job's actions must still be pinned by SHA"
 # job waiting for the cluster cancels the one already waiting, so a daily
 # re-test of one job per image, or a publish of several images, would lose
 # runs (story P.2f).
-# workflow_jobs <file>: one line per job, |-separated: name, runs-on line,
-# if line, permissions, uses a secret (yes|no), concurrency group, queue.
-workflow_jobs() {
-  awk '
-    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp, queue }
-    /^jobs:/ { injobs = 1; next }
-    injobs && /^[^ #]/ { flush(); job = ""; injobs = 0 }
-    injobs && /^  [A-Za-z0-9_-]+:/ {
-      flush(); job = $1; sub(/:$/, "", job)
-      runs = cond = perm = grp = queue = ""; sec = "no"; inperm = 0; next
-    }
-    injobs && job != "" {
-      if (inperm && $0 ~ /^      [a-z-]+:/) { perm = perm " " $1 $2; next }
-      inperm = 0
-      if ($0 ~ /^    runs-on:/) runs = $0
-      if ($0 ~ /^    if:/) cond = $0
-      if ($0 ~ /^    permissions:/) { inperm = 1; perm = "permissions:"; next }
-      if ($0 ~ /^      group:/) grp = $2
-      if ($0 ~ /^      queue:/) queue = $2
-      if ($0 ~ /secrets\./) sec = "yes"
-    }
-    END { flush() }
-  ' "$1"
-}
 self_hosted_rules() {
   local f bad=0 triggers job runs cond perm sec grp queue
   for f in "$@"; do
