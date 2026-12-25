@@ -161,7 +161,7 @@ makes mine conflict, go stale, or need its checks run again.*
   `new-image.sh` changes nothing outside `images/<name>/` and
   `docs/licences/images/`; its controls show two pins appended to
   `tools.env` conflict and a scaffold that writes the README is refused
-  (steps 4 and 5, #PR). Prior art: `docs/references.md` §33, with its
+  (steps 4 and 5, #825). Prior art: `docs/references.md` §33, with its
   ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
 
 ## Phase 1 — walking skeleton: OpenCost

@@ -232,7 +232,7 @@ lists once.
 - SA-10697 closed with the pull requests listed.
 
 **Status (2026-12-25): done.** Steps 1–5 merged or open in #808, #817,
-#821 and #PR (steps 4 and 5), after the story and plan (#802). Check 4 is
+#821 and #825 (steps 4 and 5), after the story and plan (#802). Check 4 is
 the "admissions" cases of `tests/run.sh`: two admissions from the same
 commit merge in both orders with no conflict, and `new-image.sh` writes
 only `images/<name>/`; it was shown red by running it with the pre-DX.6
