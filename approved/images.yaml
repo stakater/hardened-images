@@ -1046,6 +1046,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-kms
     dmap:
       "sha256:773df9ba24cb18088ad0a9bb0edd436bdfb2a56cba4a5a818fe9814e73065827": ["v2.10.0-1"]
+  - name: provider-aws-iam
+    purpose: "Crossplane provider-aws-iam rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-iam
+    dmap:
+      "sha256:bae5c2dc6a614a3ddc9461f6bd85b82e63217e6cc0a41719ecf8f11bc36ebfb8": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
