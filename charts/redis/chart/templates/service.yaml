@@ -1,4 +1,5 @@
 {{- include "redis.validate" . -}}
+{{- if ne .Values.architecture "sentinel" }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -26,6 +27,8 @@ spec:
     statefulset.kubernetes.io/pod-name: {{ include "redis.fullname" . }}-0
     {{- end }}
 ---
+{{- end }}
+{{- /* sentinel: no master Service (R7); clients ask the Sentinel Service. */}}
 # The StatefulSet's governing Service: a stable DNS name per pod.
 apiVersion: v1
 kind: Service
@@ -44,7 +47,7 @@ spec:
   selector:
     {{- include "redis.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: server
-{{- if include "redis.replicated" . }}
+{{- if eq .Values.architecture "replication" }}
 ---
 # Reads from any pod, master or replica. A replica may lag the master by up
 # to min-replicas-max-lag seconds, and refuses writes (READONLY).

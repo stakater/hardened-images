@@ -1,0 +1,31 @@
+#!/bin/sh
+# A stand-in for redis-cli in the script unit tests (charts/redis/tests/scripts):
+# a fake set of servers under $STUB_DIR, one directory per host:port, one file
+# per command (its words joined by _). A host:port with no directory does not
+# answer, as a pod that is not there; one with no file for the command
+# answers an error. A file <command>.sh is run instead of printed (to change
+# a server's state, e.g. a failover). Every call is logged to $STUB_DIR/log,
+# with the user and whether a password came by REDISCLI_AUTH, never its value.
+host=127.0.0.1 port=6379 user=-
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h) host=$2; shift 2 ;;
+    -p) port=$2; shift 2 ;;
+    -t) shift 2 ;;
+    --user) user=$2; shift 2 ;;
+    --no-auth-warning | --raw) shift ;;
+    *) break ;;
+  esac
+done
+auth=no
+[ -z "${REDISCLI_AUTH:-}" ] || auth=yes
+echo "$host:$port user=$user auth=$auth $*" >>"$STUB_DIR/log"
+d="$STUB_DIR/$host:$port"
+key=$(printf '%s' "$*" | tr ' ' '_')
+if [ ! -d "$d" ]; then
+  echo "Could not connect to Redis at $host:$port: Name or service not known" >&2
+  exit 1
+fi
+if [ -f "$d/$key.sh" ]; then exec sh "$d/$key.sh"; fi
+if [ -f "$d/$key" ]; then cat "$d/$key"; exit 0; fi
+echo "ERR stub: no reply for $*"

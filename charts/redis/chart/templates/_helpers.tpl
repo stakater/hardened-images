@@ -59,7 +59,15 @@ image.allowTagOnly and no digest, for an image under test that has none.
 {{/* What the chart refuses, checked by every template that renders a workload. */}}
 {{- define "redis.validate" -}}
 {{- if not .Values.architecture -}}
-{{- fail "architecture is required: set architecture: standalone or replication. Sentinel, the default to come, is not in this version yet, so the chart does not choose for you" -}}
+{{- fail "architecture is required: sentinel (the default), replication or standalone" -}}
+{{- end -}}
+{{- if eq .Values.architecture "sentinel" -}}
+{{- if lt (int .Values.sentinel.replicas) 3 -}}
+{{- fail (printf "sentinel.replicas is %d: Sentinel needs at least three, in independent failure domains, so that a majority survives the loss of one (Redis's Sentinel docs)" (int .Values.sentinel.replicas)) -}}
+{{- end -}}
+{{- if gt (int .Values.sentinel.quorum) (int .Values.sentinel.replicas) -}}
+{{- fail (printf "sentinel.quorum (%d) is more than sentinel.replicas (%d): no failover could ever start" (int .Values.sentinel.quorum) (int .Values.sentinel.replicas)) -}}
+{{- end -}}
 {{- end -}}
 {{- if include "redis.replicated" . -}}
 {{- if and (not .Values.persistence.enabled) (not .Values.persistence.acknowledgeDataLoss) -}}
@@ -88,6 +96,7 @@ image.allowTagOnly and no digest, for an image under test that has none.
 {{- define "redis.users" -}}
 {{- $u := list "admin" "app" "probe" -}}
 {{- if include "redis.replicated" . -}}{{- $u = append $u "replication" -}}{{- end -}}
+{{- if eq .Values.architecture "sentinel" -}}{{- $u = append $u "sentinel" -}}{{- end -}}
 {{- join " " $u -}}
 {{- end -}}
 
@@ -95,6 +104,54 @@ image.allowTagOnly and no digest, for an image under test that has none.
 {{- define "redis.podHost" -}}
 {{- $f := include "redis.fullname" .root -}}
 {{- printf "%s-%v.%s-headless.%s.svc.%s" $f .ordinal $f .root.Release.Namespace .root.Values.clusterDomain -}}
+{{- end -}}
+
+{{/* Every Redis pod's stable name, space separated, ordinal 0 first. */}}
+{{- define "redis.redisHosts" -}}
+{{- $root := . -}}
+{{- $h := list -}}
+{{- range $i := until (int (include "redis.podCount" .)) -}}{{- $h = append $h (include "redis.podHost" (dict "root" $root "ordinal" $i)) -}}{{- end -}}
+{{- join " " $h -}}
+{{- end -}}
+
+{{/* Every Sentinel's stable name, space separated. */}}
+{{- define "redis.sentinelHosts" -}}
+{{- $f := include "redis.fullname" . -}}
+{{- $root := . -}}
+{{- $h := list -}}
+{{- range $i := until (int .Values.sentinel.replicas) -}}{{- $h = append $h (printf "%s-sentinel-%d.%s-sentinel-headless.%s.svc.%s" $f $i $f $root.Release.Namespace $root.Values.clusterDomain) -}}{{- end -}}
+{{- join " " $h -}}
+{{- end -}}
+
+{{/* The environment the Sentinel scripts share (bootstrap, preStop, sentinel-config). */}}
+{{- define "redis.sentinelEnv" -}}
+- name: REDIS_HOSTS
+  value: {{ include "redis.redisHosts" . | quote }}
+- name: SENTINEL_HOSTS
+  value: {{ include "redis.sentinelHosts" . | quote }}
+- name: MASTER_SET
+  value: {{ .Values.sentinel.masterSet | quote }}
+- name: REDIS_PORT
+  value: "6379"
+- name: SENTINEL_PORT
+  value: {{ .Values.sentinel.port | quote }}
+- name: AUTH_ENABLED
+  value: {{ .Values.auth.enabled | quote }}
+- name: USERS_DIR
+  value: /etc/redis/users
+{{- end -}}
+
+{{/* Sentinel's own users (R9): no password here, files/sentinel.sh adds each hash. */}}
+{{- define "redis.sentinelUsers" -}}
+{{- if .Values.auth.enabled }}
+user default off resetpass resetchannels -@all
+user admin on allchannels +@all
+user sentinel on allchannels +@all
+user app on resetchannels -@all +auth +client|getname +client|id +client|setname +command +hello +ping +role +sentinel|get-master-addr-by-name +sentinel|master +sentinel|myid +sentinel|replicas +sentinel|sentinels +sentinel|masters
+user probe on resetchannels -@all +ping +info
+{{- else }}
+user default on nopass allchannels +@all
+{{- end }}
 {{- end -}}
 
 {{/* The security context of every container (R10). */}}
@@ -133,14 +190,17 @@ redis.conf: |
   maxmemory-policy {{ .Values.config.maxmemoryPolicy }}
   logfile ""
   {{- if include "redis.replicated" . }}
-  # Replicas (plan C.3 step 3): read-only, and a master with fewer than
-  # min-replicas-to-write replicas in reach refuses writes (R8). Who follows
-  # whom is in the included file, written per pod by files/replication.sh.
+  # Replicas (plan C.3 steps 3 and 4): read-only, and a master with fewer
+  # than min-replicas-to-write replicas in reach refuses writes (R8).
   replica-read-only yes
   min-replicas-to-write {{ .Values.replication.minReplicasToWrite }}
   min-replicas-max-lag {{ .Values.replication.minReplicasMaxLag }}
+  {{- end }}
+  {{- if eq .Values.architecture "replication" }}
+  # Who follows whom: the included file, written per pod by files/replication.sh.
   include /etc/redis/acl/replication.conf
   {{- end }}
+  {{- /* sentinel: files/bootstrap.sh writes this pod's lines after these (R5). */}}
   {{- with .Values.config.extra }}
   {{- . | nindent 2 }}
   {{- end }}
@@ -153,7 +213,14 @@ users.acl.in: |
   {{- if include "redis.replicated" . }}
   user replication on resetkeys resetchannels -@all +psync +replconf +ping
   {{- end }}
+  {{- if eq .Values.architecture "sentinel" }}
+  user sentinel on resetchannels &__sentinel__:hello +multi +slaveof +ping +exec +subscribe +config|rewrite +role +publish +info +client|setname +client|kill +script|kill
+  {{- end }}
   {{- else }}
   user default on nopass ~* &* +@all
   {{- end }}
+{{- if eq .Values.architecture "sentinel" }}
+sentinel-users.acl.in: |
+  {{- include "redis.sentinelUsers" . | trim | nindent 2 }}
+{{- end }}
 {{- end -}}

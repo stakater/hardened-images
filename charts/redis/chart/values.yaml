@@ -6,18 +6,21 @@ global:
   # A mirror in front of every image's registry (an air-gapped cluster's).
   imageRegistry: ""
 
-# architecture: which Redis to run. REQUIRED for now:
-#   standalone   one Redis pod, its data on a PersistentVolumeClaim;
+# architecture: which Redis to run.
+#   sentinel     (the default) a master and replication.replicas replicas,
+#                and sentinel.replicas Sentinels that fail over to a replica
+#                when the master is lost. Clients ask the Sentinel Service
+#                <fullname>-sentinel for the master (Sentinel-aware
+#                clients); there is no master Service. Needs as many
+#                schedulable nodes as Sentinels for the spread to hold.
 #   replication  a master (ordinal 0) and replication.replicas read-only
 #                replicas. No failover: if the master is down, writes wait
 #                for it. The client Service is the master, <fullname>-read
 #                any pod.
-# sentinel and cluster follow; sentinel then becomes the default. Until then
-# an unset architecture is refused, so that no install silently gets a
-# topology that is about to change under it.
-# architecture: standalone
+#   standalone   one Redis pod, its data on a PersistentVolumeClaim.
+architecture: sentinel
 
-# architecture: replication only.
+# architecture: replication and sentinel.
 replication:
   # Replicas besides the master.
   replicas: 2
@@ -26,6 +29,49 @@ replication:
   # acknowledged by a master that has lost every replica. 0 turns it off.
   minReplicasToWrite: 1
   minReplicasMaxLag: 10
+
+# architecture: sentinel only.
+sentinel:
+  # At least three, each on its own node (a hard spread); quorum is how many
+  # must agree the master is down before a failover starts. The failover
+  # itself always needs a majority of all Sentinels.
+  replicas: 3
+  quorum: 2
+  # The name clients ask for: SENTINEL get-master-addr-by-name <masterSet>.
+  masterSet: mymaster
+  port: 26379
+  # The master is down after this long without an answer; a failover then
+  # takes a few seconds. Writes since the last replication may be lost
+  # (Sentinel's own caveat): the master refuses writes with no replica in
+  # reach (replication.minReplicasToWrite), which bounds that window.
+  downAfterMilliseconds: 10000
+  failoverTimeout: 30000
+  parallelSyncs: 1
+  # A Redis pod at start (files/bootstrap.sh): how long it waits for a
+  # Sentinel to answer, then for a peer that is master (any ordinal but 0
+  # then stops and is started again; it never promotes itself).
+  # Caveat: after a full stop of every pod with no Sentinel state to go by
+  # (the Sentinels' volumes lost too), pod 0 becomes primary even if another
+  # pod had newer data, so writes pod 0 never received are lost.
+  bootstrap:
+    sentinelWaitSeconds: 30
+    peerWaitSeconds: 120
+  persistence:
+    # sentinel.conf: the master, epochs and peers Sentinel learnt. Off, a
+    # Sentinel that restarts learns them again from the others.
+    enabled: true
+    size: 100Mi
+    storageClass: ""
+  podDisruptionBudget:
+    maxUnavailable: 1
+  # Empty: one per node, hard, and spread over zones when it can.
+  topologySpreadConstraints: []
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
 
 # The cluster's DNS domain, for each pod's stable name.
 clusterDomain: cluster.local

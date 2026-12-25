@@ -4,10 +4,14 @@ suite: refused values
 templates:
   - templates/statefulset.yaml
 tests:
-  - it: refuses an unset architecture (sentinel, the default to come, does not exist yet)
+  - it: defaults to sentinel (the owner's default, plan C.3 open question 3)
     asserts:
-      - failedTemplate:
-          errorPattern: "architecture is required"
+      - notFailedTemplate: {}
+  - it: refuses an empty architecture
+    set:
+      architecture: ""
+    asserts:
+      - failedTemplate: {}
   - it: refuses an architecture this version does not have
     set:
       architecture: cluster
@@ -90,3 +94,22 @@ tests:
       replication.replicas: 0
     asserts:
       - failedTemplate: {}
+  - it: refuses fewer than three Sentinels (a majority must survive one loss)
+    set:
+      sentinel.replicas: 2
+      sentinel.quorum: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: "sentinel.replicas"
+  - it: refuses a quorum above the number of Sentinels (no failover could ever start)
+    set:
+      sentinel.quorum: 4
+    asserts:
+      - failedTemplate:
+          errorPattern: "sentinel.quorum"
+  - it: refuses persistence off under Sentinel too, unless acknowledged
+    set:
+      persistence.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistence.acknowledgeDataLoss"

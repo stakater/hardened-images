@@ -13,7 +13,10 @@ spec:
   # replication: ordinal 0 the master, then replication.replicas replicas.
   replicas: {{ include "redis.podCount" . }}
   serviceName: {{ $fullname }}-headless
-  podManagementPolicy: OrderedReady
+  # sentinel: every pod at once. Each decides its role itself (R5) and a
+  # pod waiting in order for ordinal 0 could wait for a master Sentinel
+  # moved elsewhere.
+  podManagementPolicy: {{ ternary "Parallel" "OrderedReady" (eq .Values.architecture "sentinel") }}
   updateStrategy:
     type: RollingUpdate
   {{- if .Values.persistence.enabled }}
@@ -87,7 +90,53 @@ spec:
               mountPath: /etc/redis/users
               readOnly: true
             {{- end }}
-        {{- if include "redis.replicated" . }}
+        {{- if eq .Values.architecture "sentinel" }}
+        # Master or replica, and of whom, from the Sentinels and the peers
+        # (files/bootstrap.sh, R5): written with redis.conf into memory.
+        - name: bootstrap
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/bootstrap.sh]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_HOST
+              value: "$(POD_NAME).{{ $fullname }}-headless.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}"
+            {{- include "redis.sentinelEnv" . | nindent 12 }}
+            - name: BASE_CONF
+              value: /etc/redis/conf/redis.conf
+            - name: OUT_CONF
+              value: /etc/redis/run/redis.conf
+            - name: SENTINEL_WAIT
+              value: {{ .Values.sentinel.bootstrap.sentinelWaitSeconds | quote }}
+            - name: PEER_WAIT
+              value: {{ .Values.sentinel.bootstrap.peerWaitSeconds | quote }}
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: run
+              mountPath: /etc/redis/run
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+        {{- end }}
+        {{- if eq .Values.architecture "replication" }}
         # Who this pod follows, from its name: ordinal 0 is the master, every
         # other one a replica of it as the replication user (files/replication.sh).
         - name: replication
@@ -134,7 +183,7 @@ spec:
           image: {{ $image }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [redis-server]
-          args: [/etc/redis/conf/redis.conf]
+          args: [{{ ternary "/etc/redis/run/redis.conf" "/etc/redis/conf/redis.conf" (eq .Values.architecture "sentinel") }}]
           ports:
             - name: redis
               containerPort: 6379
@@ -151,6 +200,18 @@ spec:
                   name: {{ include "redis.usersSecret" . }}
                   key: probe
             {{- end }}
+            {{- if eq .Values.architecture "sentinel" }}
+            {{- include "redis.sentinelEnv" . | nindent 12 }}
+            - name: PRESTOP_TIMEOUT
+              value: {{ sub (int .Values.terminationGracePeriodSeconds) 5 | quote }}
+            {{- end }}
+          {{- if eq .Values.architecture "sentinel" }}
+          # A master hands over to a replica before it stops (R13).
+          lifecycle:
+            preStop:
+              exec:
+                command: [sh, /etc/redis/scripts/prestop.sh]
+          {{- end }}
           startupProbe:
             exec:
               command: [sh, /etc/redis/scripts/probe.sh, alive]
@@ -180,6 +241,10 @@ spec:
               readOnly: true
             - name: acl
               mountPath: /etc/redis/acl
+            {{- if eq .Values.architecture "sentinel" }}
+            - name: run
+              mountPath: /etc/redis/run
+            {{- end }}
             {{- if .Values.auth.enabled }}
             # For a person or a test working inside the pod (redis-cli --user
             # admin, the password read from here); Redis itself reads only the ACL file.
@@ -198,6 +263,12 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        {{- if eq .Values.architecture "sentinel" }}
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- end }}
         {{- if .Values.auth.enabled }}
         - name: users
           secret:

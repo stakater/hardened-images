@@ -12,9 +12,46 @@
       }
     },
     "architecture": {
-      "description": "Which Redis to run: standalone, or replication (a master and read-only replicas, no failover). Required until sentinel, the default to come, exists",
+      "description": "Which Redis to run: sentinel (the default: a master, replicas and Sentinels that fail over), replication (a master and read-only replicas, no failover) or standalone",
       "type": "string",
-      "enum": ["standalone", "replication"]
+      "enum": ["sentinel", "replication", "standalone"]
+    },
+    "sentinel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1, "description": "Sentinels; at least three are required" },
+        "quorum": { "type": "integer", "minimum": 1 },
+        "masterSet": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "downAfterMilliseconds": { "type": "integer", "minimum": 100 },
+        "failoverTimeout": { "type": "integer", "minimum": 1000 },
+        "parallelSyncs": { "type": "integer", "minimum": 1 },
+        "bootstrap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sentinelWaitSeconds": { "type": "integer", "minimum": 0 },
+            "peerWaitSeconds": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "size": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E)?$" },
+            "storageClass": { "type": "string" }
+          }
+        },
+        "podDisruptionBudget": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "maxUnavailable": { "type": "integer", "minimum": 1 } }
+        },
+        "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
+        "resources": { "type": "object" }
+      }
     },
     "replication": {
       "type": "object",
@@ -62,7 +99,7 @@
         "acknowledgeNoAuth": { "type": "boolean", "description": "Required to turn authentication off" },
         "existingSecret": {
           "type": "string",
-          "description": "A Secret with the keys admin, app and probe (and replication with replicas). Required when the chart is rendered without a cluster (helm template, Argo CD)",
+          "description": "A Secret with the keys admin, app and probe (and replication with replicas, sentinel with Sentinel). Required when the chart is rendered without a cluster (helm template, Argo CD)",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         }
       }
@@ -162,7 +199,7 @@
       "properties": { "maxUnavailable": { "type": "integer", "minimum": 1 } }
     },
     "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
-    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1 },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 10 },
     "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
     "podLabels": { "type": "object", "additionalProperties": { "type": "string" } },
     "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },

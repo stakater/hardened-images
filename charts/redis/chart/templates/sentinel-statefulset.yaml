@@ -1,0 +1,222 @@
+{{- include "redis.validate" . -}}
+{{- if eq .Values.architecture "sentinel" }}
+{{- $image := include "redis.image" . -}}
+{{- $fullname := include "redis.fullname" . -}}
+# R4: Sentinel is its own StatefulSet, not a sidecar of the data it votes
+# about, three by default, spread over nodes, with its own small volume for
+# sentinel.conf, which Sentinel rewrites and which must outlive a restart.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-sentinel
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sentinel
+spec:
+  replicas: {{ .Values.sentinel.replicas }}
+  serviceName: {{ $fullname }}-sentinel-headless
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  {{- if .Values.sentinel.persistence.enabled }}
+  persistentVolumeClaimRetentionPolicy:
+    {{- toYaml .Values.persistence.retentionPolicy | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "redis.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: sentinel
+  template:
+    metadata:
+      labels:
+        {{- include "redis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: sentinel
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "redis.configData" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "redis.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "redis.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        # sentinel.conf on the volume: chosen the first time, kept after,
+        # its settings and credentials written again (files/sentinel.sh).
+        - name: sentinel-config
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/sentinel.sh]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_HOST
+              value: "$(POD_NAME).{{ $fullname }}-sentinel-headless.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}"
+            {{- include "redis.sentinelEnv" . | nindent 12 }}
+            - name: CONF
+              value: /data/sentinel.conf
+            - name: QUORUM
+              value: {{ .Values.sentinel.quorum | quote }}
+            - name: DOWN_AFTER
+              value: {{ .Values.sentinel.downAfterMilliseconds | quote }}
+            - name: FAILOVER_TIMEOUT
+              value: {{ .Values.sentinel.failoverTimeout | quote }}
+            - name: PARALLEL_SYNCS
+              value: {{ .Values.sentinel.parallelSyncs | quote }}
+            - name: ACL_RULES
+              value: /etc/redis/conf/sentinel-users.acl.in
+            - name: ACL_SCRIPT
+              value: /etc/redis/scripts/acl.sh
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: sentinel-data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+      containers:
+        - name: sentinel
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [redis-sentinel, /data/sentinel.conf]
+          ports:
+            - name: sentinel
+              containerPort: {{ .Values.sentinel.port }}
+              protocol: TCP
+          env:
+            - name: REDISCLI_HISTFILE
+              value: /dev/null
+            - name: REDIS_PORT
+              value: {{ .Values.sentinel.port | quote }}
+            {{- if .Values.auth.enabled }}
+            - name: REDIS_PROBE_USER
+              value: probe
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "redis.usersSecret" . }}
+                  key: probe
+            {{- end }}
+          startupProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, alive]
+            {{- toYaml .Values.probes.startup | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, alive]
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, ready]
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.sentinel.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: sentinel-data
+              mountPath: /data
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            {{- if .Values.auth.enabled }}
+            # For a person or a test working inside the pod; Sentinel reads
+            # only sentinel.conf.
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}
+        - name: scripts
+          configMap:
+            name: {{ $fullname }}-scripts
+        {{- if .Values.auth.enabled }}
+        - name: users
+          secret:
+            secretName: {{ include "redis.usersSecret" . }}
+        {{- end }}
+        {{- if not .Values.sentinel.persistence.enabled }}
+        - name: sentinel-data
+          emptyDir: {}
+        {{- end }}
+      topologySpreadConstraints:
+        {{- if .Values.sentinel.topologySpreadConstraints }}
+        {{- toYaml .Values.sentinel.topologySpreadConstraints | nindent 8 }}
+        {{- else }}
+        # One Sentinel per node, hard (a node holding two could take the
+        # majority with it); and per zone, when the cluster labels zones.
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              {{- include "redis.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: sentinel
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "redis.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: sentinel
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.sentinel.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: sentinel-data
+        labels:
+          {{- include "redis.selectorLabels" . | nindent 10 }}
+          app.kubernetes.io/component: sentinel
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.sentinel.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.sentinel.persistence.size }}
+  {{- end }}
+{{- end }}
