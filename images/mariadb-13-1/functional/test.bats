@@ -59,10 +59,15 @@ setup() {
 }
 
 # sql: as root over the server pod's socket. remote: as root from the client
-# pod, over TCP to the server pod's address.
+# pod, over TCP to the server pod's address, over TLS with the server's
+# certificate verified. The password goes as an option, not in MYSQL_PWD: the
+# client keeps --ssl-verify-server-cert (on by default since 11.4) only when
+# it is given a password (include/sslopt-vars.h reads opt_password, never
+# MYSQL_PWD); with MYSQL_PWD it turns the check off and says so on stderr.
+# A throwaway password, in a throwaway pod.
 sql() { mariadb_in "$NS" "$POD" "$PW" "$@"; }
 remote() {
-  kubectl -n "$NS" exec "$CLIENT" -- env MYSQL_PWD="$PW" mariadb -h "$IP" -P 3306 -uroot -N -B -e "$1" ${2:+"$2"}
+  kubectl -n "$NS" exec "$CLIENT" -- mariadb -h "$IP" -P 3306 -uroot --password="$PW" --ssl-verify-server-cert -N -B -e "$1" ${2:+"$2"}
 }
 in_pod() { kubectl -n "$NS" exec "$POD" -c mariadb -- bash -c "$1"; }
 
