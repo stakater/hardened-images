@@ -5,7 +5,8 @@
 # Used by the publish workflow so a merge publishes only the images it touched.
 # An all-zero <before> (first push of a branch) lists every image. Images that
 # no longer exist at <after> are left out. So is an image whose only changes
-# are its tests (functional/, smoke/): the pull request built it and ran the
+# are its tests (functional/, smoke/, and test-pins.env, the pins of its test
+# fixtures, story DX.6): the pull request built it and ran the
 # new tests, and the daily re-test runs them on the published release, so a
 # merge need not publish a new release of the same software (T.2, owner's
 # decision 2026-12-03).
@@ -23,7 +24,7 @@ if [[ "$BEFORE" =~ ^0+$ ]]; then
   files=$(git ls-tree -r --name-only "$AFTER" -- images/)
 else
   files=$(git diff --name-only "$BEFORE" "$AFTER" -- images/ |
-    { grep -Ev '^images/[^/]+/(functional|smoke)/' || true; })
+    { grep -Ev '^images/[^/]+/((functional|smoke)/|test-pins\.env$)' || true; })
 fi
 
 # image.yaml at <rev> without comments, blank lines, the test waivers

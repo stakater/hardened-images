@@ -9,7 +9,7 @@
 # Cluster creates nothing, and the standby is checked to be a standby.
 #
 # The Pooler cases: the operator starts PgBouncer for a Pooler, from an image
-# it is given: our own published build (PGBOUNCER_IMAGE in tools.env; ADR-012
+# it is given: our own published build (PGBOUNCER_IMAGE in test-pins.env; ADR-012
 # rule 19). They fail when that
 # image is not a PgBouncer the operator can run: its pod never becomes ready.
 # Controls: PgBouncer has no pool for the app user before a client came
@@ -21,7 +21,7 @@ setup_file() {
   export IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export PG=${POSTGRESQL_IMAGE:?POSTGRESQL_IMAGE must be set (tools.env)}
-  export PGBOUNCER=${PGBOUNCER_IMAGE:?PGBOUNCER_IMAGE must be set (tools.env)}
+  export PGBOUNCER=${PGBOUNCER_IMAGE:?PGBOUNCER_IMAGE must be set (test-pins.env)}
   # A name per run: the smoke test runs this file again in the same namespace,
   # where the last run's Deployment and Service may still be going away.
   POOLER=pooler-$(date +%s)
@@ -37,7 +37,17 @@ setup() {
 
 instances() { kubectl -n "$NS" get pods -l cnpg.io/cluster=pg,cnpg.io/podRole=instance -o name 2>/dev/null | sed 's#^pod/##'; }
 field() { kubectl -n "$NS" get clusters.postgresql.cnpg.io pg -o jsonpath="$1" 2>/dev/null || true; }
-sql() { kubectl -n "$NS" exec "$1" -c postgres -- psql -X -d app -tAc "$2" 2>/dev/null; }
+# One statement in an instance's pod. Every step has a deadline, and its errors
+# are kept, not thrown away: kubectl exec has none of its own, and on OpenShift
+# a stopped re-test (run 50738201685, issue #590) passed the first run and
+# then sat silent until the run's time limit; an exec into a PostgreSQL pod
+# that had just started sat silent for ten minutes the day before
+# (plugin-barman-cloud, issue #546). A hung exec is stopped and, inside
+# eventually, asked again.
+sql() {
+  bounded 60 kubectl -n "$NS" exec "$1" -c postgres -- \
+    psql -X -tAc "$2" "dbname=app connect_timeout=10 options='-c statement_timeout=30s'"
+}
 healthy() { [ "$(field '{.status.phase}')/$(field '{.status.readyInstances}')" = "Cluster in healthy state/2" ]; }
 primary() { field '{.status.currentPrimary}'; }
 standby() { instances | grep -vx "$(primary)" | head -n 1; }
@@ -77,13 +87,13 @@ app_password() { kubectl -n "$NS" get secret pg-app -o json | jq -r '.data.passw
 # password. From the primary's pod, because it has psql. The password is in
 # the connection string: a hardened image need not have env(1).
 through_pooler() { # <password> <sql>
-  kubectl -n "$NS" exec "$(primary)" -c postgres -- \
+  bounded 60 kubectl -n "$NS" exec "$(primary)" -c postgres -- \
     psql -X "host=$POOLER port=5432 dbname=app user=app password=$1 connect_timeout=10" -tAc "$2" 2>&1
 }
 # PgBouncer's own count of its pools, as the operator's exporter in the
 # Pooler's pod reports it: the lines for database app, user app.
 app_pool() {
-  kubectl get --raw "/api/v1/namespaces/$NS/pods/$(pooler_pods | head -n 1):9127/proxy/metrics" |
+  kubectl get --request-timeout=30s --raw "/api/v1/namespaces/$NS/pods/$(pooler_pods | head -n 1):9127/proxy/metrics" |
     grep '^cnpg_pgbouncer_pools_' | grep 'database="app"' | grep 'user="app"'
 }
 
@@ -124,7 +134,9 @@ app_pool() {
   old=$(primary) new=$(standby)
   kubectl -n "$NS" delete pod "$old" --wait=false
   eventually "$TIMEOUT" is_primary "$new"
-  eventually "$TIMEOUT" sql "$new" 'insert into functional values (2)'
+  # Asked again until it takes it, so written to be taken once: an attempt
+  # stopped by its deadline may still have committed.
+  eventually "$TIMEOUT" sql "$new" 'insert into functional select 2 where not exists (select from functional where x = 2)'
   eventually $((TIMEOUT * 4)) healthy
   run rw_target
   assert_output "$new"
@@ -136,7 +148,7 @@ app_pool() {
   eventually $((TIMEOUT * 2)) pooler_ready
   run kubectl -n "$NS" get pod "$(pooler_pods | head -n 1)" -o jsonpath='{.spec.containers[?(@.name=="pgbouncer")].image}'
   assert_output "$PGBOUNCER"
-  run kubectl get --raw "/api/v1/namespaces/$NS/pods/$(pooler_pods | head -n 1):9127/proxy/metrics"
+  run kubectl get --request-timeout=30s --raw "/api/v1/namespaces/$NS/pods/$(pooler_pods | head -n 1):9127/proxy/metrics"
   assert_success
   assert_output --partial cnpg_pgbouncer_
   run app_pool

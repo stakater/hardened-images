@@ -73,6 +73,7 @@ jobs:
     if: ${{ needs.changed.outputs.dirs != '[]' }}
     strategy:
       fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
         dir: ${{ fromJSON(needs.changed.outputs.dirs) }}
     # One image's publishes, one at a time, queued: the release number is

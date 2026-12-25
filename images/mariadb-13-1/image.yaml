@@ -15,8 +15,8 @@
 #       ours all the same;
 #   (b) GPL-2.0-only (COPYING at mariadb-13.1.2, read 2026-12-20: GPL
 #       version 2; the source headers say "version 2 of the License"),
-#       ask-first, signed off by the owner on 2026-12-20 (docs/licences.yaml
-#       signoffs.mariadb-13-1). Also compiled in: Connector/C (LGPL-2.1-or-later),
+#       ask-first, signed off by the owner on 2026-12-20 (docs/licences/images/
+#       mariadb-13-1.yaml, signoff). Also compiled in: Connector/C (LGPL-2.1-or-later),
 #       wsrep-lib and wsrep-API (GPL-2.0), {fmt} (MIT), pwgen (GPL-2.0);
 #       shipped unchanged: upstream's container scripts (mariadb-docker,
 #       GPL-2.0). None is in licences.yaml's never group;

@@ -81,6 +81,29 @@ eventually() {
   done
 }
 
+# bounded <seconds> <command...>: run an external command (not a shell
+# function: its children would outlive the kill), and stop it with SIGTERM if
+# it is still running after <seconds>. Exits with the command's status, 143
+# when it was stopped, and says so on stderr. kubectl exec has no deadline of
+# its own: on OpenShift one exec into a freshly restored PostgreSQL pod sat
+# silent for ten minutes and then returned nothing (plugin-barman-cloud,
+# run 50587894848, issue #546), longer than the wait it was part of.
+bounded() {
+  local secs=$1 pid watcher rc=0
+  shift
+  "$@" &
+  pid=$!
+  # The watcher writes nowhere: a sleep left holding the caller's stdout
+  # would keep $(...) waiting for the full <seconds>.
+  (sleep "$secs" && kill "$pid") >/dev/null 2>&1 &
+  watcher=$!
+  wait "$pid" || rc=$?
+  kill "$watcher" >/dev/null 2>&1 || true
+  wait "$watcher" 2>/dev/null || true
+  [ "$rc" -ne 143 ] || echo "bounded: stopped after ${secs}s: $*" >&2
+  return "$rc"
+}
+
 # turn_relay <namespace> <name> <TURN server host:port> <username> <password> <peer ip:port> <UID or empty>
 # Send UDP packets for a few seconds to a peer through a TURN server, from a
 # pod in the namespace, with mediactl (MEDIACTL_IMAGE, tools.env), and succeed
@@ -162,6 +185,23 @@ valkey_cli() {
   local ns=$1 pod=$2
   shift 2
   kubectl -n "$ns" exec "$pod" -c valkey -- valkey-cli "$@"
+}
+
+# valkey_cli_auth <namespace> <pod> <args...>
+# As valkey_cli, for a Valkey whose ACL authentication is on: the hardened
+# chart's defaults (charts/valkey, story C.2). The password is taken from the
+# environment the chart already gives the container (VALKEY_PROBE_PASSWORD, from
+# the users secret by secretKeyRef) and exported inside the pod as VALKEYCLI_AUTH,
+# which is what valkey-cli reads. It is therefore never an argument, never in
+# this process, and never in a log - the same reason the chart's own probes do it
+# this way (CLAUDE.md: never read, echo or inline a secret's value).
+valkey_cli_auth() {
+  local ns=$1 pod=$2
+  shift 2
+  # shellcheck disable=SC2016 # expanded by the pod's shell, not this one: the
+  # password must never become an argument here
+  kubectl -n "$ns" exec "$pod" -c valkey -- sh -c \
+    'VALKEYCLI_AUTH="${VALKEY_PROBE_PASSWORD:-}"; export VALKEYCLI_AUTH; exec valkey-cli "$@"' valkey-cli "$@"
 }
 
 # postgres_pod <namespace> <pod> <label> <image>

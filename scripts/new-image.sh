@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Scaffold a new certified UBI rebuild (kind: container):
-#   scripts/new-image.sh <name> <github-owner/repo> <tag> [go|rust]
+#   scripts/new-image.sh <name> <github-owner/repo> <tag | commit> [go|rust]
 # <name> must be a lowercase slug (letters, digits, hyphens). The language
 # (default go) picks scripts/templates/<language>/: its Containerfile, and its
 # build.yaml, the build: block of image.yaml (ADR-003 decision 13 for rust).
 # Resolves the tag to its commit (ADR-003) so image.yaml is pinned from day one.
+# Given a full commit instead (an upstream with no release, ADR-002 rev 16 and
+# 25), it clones upstream and names the commit by its snapshot name,
+# v<base>_git<UTC date>.<hash> (scripts/snapshot-version.sh). UPSTREAM_GIT_URL
+# overrides where upstream is read from (the tests use a local repository).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
-NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag}; LANG_=${4:-go}
+NAME=${1:?name}; REPO=${2:?owner/repo}; VERSION=${3:?tag or commit}; LANG_=${4:-go}
+URL=${UPSTREAM_GIT_URL:-https://github.com/${REPO}}
 TEMPLATES="$(dirname "$0")/templates/${LANG_}"
 [[ "$LANG_" =~ ^[a-z]+$ ]] && [ -f "$TEMPLATES/Containerfile" ] && [ -f "$TEMPLATES/build.yaml" ] ||
   { echo "no template for language '$LANG_' (scripts/templates/<language>/Containerfile and build.yaml)"; exit 1; }
@@ -15,10 +20,22 @@ TEMPLATES="$(dirname "$0")/templates/${LANG_}"
 DIR="images/${NAME}"
 [ -e "$DIR" ] && { echo "$DIR exists"; exit 1; }
 
-# Annotated tags: prefer the dereferenced commit (^{}); lightweight tags: the tag itself
-COMMIT=$(git ls-remote "https://github.com/${REPO}" "refs/tags/${VERSION}^{}" | cut -f1)
-[ -n "$COMMIT" ] || COMMIT=$(git ls-remote "https://github.com/${REPO}" "refs/tags/${VERSION}" | cut -f1)
-[ -n "$COMMIT" ] || { echo "tag ${VERSION} not found in ${REPO}"; exit 1; }
+RENOVATE="datasource=github-tags depName=${REPO}"
+if [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]]; then
+  # An untagged commit: its snapshot name, from a full clone (history and tags).
+  COMMIT=$VERSION
+  CLONE=$(mktemp -d)
+  trap 'rm -rf "$CLONE"' EXIT
+  git clone -q --filter=blob:none --no-checkout "$URL" "$CLONE" || { echo "could not clone ${URL}"; exit 1; }
+  VERSION=$("$(dirname "$0")/snapshot-version.sh" "$CLONE" "$COMMIT") || { echo "commit ${COMMIT} not found in ${REPO}"; exit 1; }
+  # Renovate cannot derive a snapshot name, and leaves it alone (renovate.json).
+  RENOVATE="datasource=git-refs depName=https://github.com/${REPO}"
+else
+  # Annotated tags: prefer the dereferenced commit (^{}); lightweight tags: the tag itself
+  COMMIT=$(git ls-remote "$URL" "refs/tags/${VERSION}^{}" | cut -f1)
+  [ -n "$COMMIT" ] || COMMIT=$(git ls-remote "$URL" "refs/tags/${VERSION}" | cut -f1)
+  [ -n "$COMMIT" ] || { echo "tag ${VERSION} not found in ${REPO}"; exit 1; }
+fi
 
 mkdir -p "$DIR"
 
@@ -32,13 +49,13 @@ description: >-
 tags: []   # TODO catalog search terms, lowercase slugs (ADR-009)
 upstream:
   repo: https://github.com/${REPO}
-  # renovate: datasource=github-tags depName=${REPO}
+  # renovate: ${RENOVATE}
   version: ${VERSION}
   commit: ${COMMIT}
   # TODO upstream's published image of this version, with {version} for the
   # number in its tag (scripts/check-parity.sh compares ours with it), or noImage: <why none>
   image: TODO
-  license: TODO   # ADR-002 rule 1: Apache-2.0/MIT/BSD, else legal sign-off
+  license: TODO   # ADR-002 rule 1: docs/licences.yaml; ask-first needs the owner's sign-off in docs/licences/images/${NAME}.yaml (rule 37)
 $(cat "$TEMPLATES/build.yaml")
 test:
   command: []   # TODO arguments that make the image start and exit 0, e.g. ["--help"]
@@ -65,4 +82,5 @@ sed -e "s#__NAME__#${NAME}#g" -e "s#__REPO__#${REPO}#g" \
 echo "Scaffolded $DIR (${VERSION} @ ${COMMIT})."
 echo "Now fill in every TODO in $DIR/image.yaml and $DIR/Containerfile:"
 echo "  licence, tags, test.command, smoke (port and path), the toolchain tag (GO_TAG or RUST_TAG, as upstream builds), main package or binary and build flags, labels, /licenses files, build.prefetch."
+echo "An ask-first licence (docs/licences.yaml): the owner's sign-off goes in docs/licences/images/${NAME}.yaml, from scripts/templates/licence.yaml (rule 37, story DX.6)."
 echo "Then run: make verify"

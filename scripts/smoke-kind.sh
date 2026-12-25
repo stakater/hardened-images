@@ -29,6 +29,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 REF=${1:?usage: smoke-kind.sh <local-image-ref> images/<name>}
 DIR=${2:?usage: smoke-kind.sh <local-image-ref> images/<name>}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 CLUSTER=${SMOKE_CLUSTER:-certified-images-smoke}
 
 for tool in kind kubectl; do
@@ -60,6 +62,9 @@ if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
   "$ROOT/scripts/platform-info.sh" --kind "$KIND_NODE_IMAGE" >"$SMOKE_PLATFORM_OUT"
 fi
 kind load docker-image "$REF" --name "$CLUSTER" >&2
+# scripts/xpkg-smoke.sh loads a Crossplane package's dependencies onto the
+# same node (story X.2).
+export SMOKE_KIND_CLUSTER="$CLUSTER"
 # The cluster is deleted next, so a leftover is reported, not failed; on a
 # long-lived cluster (level 2) it fails the run.
 rc=0

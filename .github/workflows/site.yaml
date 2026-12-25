@@ -3,10 +3,10 @@
 #
 # The site is generated, never edited: scripts/site-data.sh reads this
 # checkout, the registry, GitHub's attestations and Red Hat's catalogue, and
-# static pages render the result. It lists only images declared public.
+# static pages render the result. It lists every image, public or private (ADR-002 rev 24).
 #
 # Pull requests build it and keep the result as an artifact; nothing is
-# deployed. On main it is rebuilt when a stack or the site changes, after
+# deployed. On main it is rebuilt when a stack, a chart (charts/) or the site changes, after
 # every publish run (so after every image change), every day after the re-scan and after the re-test, and by hand.
 name: site
 
@@ -14,6 +14,7 @@ on:
   pull_request:
     paths:
       - site/**
+      - charts/**
       - scripts/site-data.sh
       - .github/workflows/site.yaml
   # Not on a push that changes images/: such a push also starts publish, and
@@ -24,6 +25,7 @@ on:
     branches: [main]
     paths:
       - stacks/**
+      - charts/**
       - site/**
       - scripts/site-data.sh
       - .github/workflows/site.yaml

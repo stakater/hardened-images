@@ -46,6 +46,106 @@ changed.*
   any other file tests everything, as before. `images.yaml` uses it on pull
   requests and tests everything otherwise. Each rule has a case in
   `tests/run.sh`.
+- **Narrower, 2026-12-21 (SA-10599):** the pull-request gates' own scripts list
+  nothing; the chart test's scripts list the images that declare `charts:`;
+  `charts/<name>/` lists the images that name it.
+
+**Story DX.4 — a change to a test script re-tests the published images, without rebuilding them** 👍 *(raised by the owner 2026-12-21, on #586: "why so many checks on this chart hardening?"; approved by the owner 2026-12-21: "approve DX.4"; Jira SA-10600; planning: [dx4-pr-retests-published](planning/dx4-pr-retests-published.md))*
+*As the factory team, I want a pull request that changes only how images are
+tested to run that test against the images we already published, so that a
+change to `smoke-test.sh` does not rebuild 69 images it cannot have changed.*
+- **Why:** `smoke-test.sh` runs for every image, so `pr-images.sh` rightly
+  lists every image for a change to it. But every listed image is rebuilt from
+  source first, and a test script cannot change what a build produces. #586's
+  change to it (a `testPod` label selector that only Valkey's chart uses)
+  rebuilt all 69 images and 7 stacks.
+- **Proposal:** split the scripts into those that make an image and those that
+  only test one (`smoke-test.sh`, `smoke-kind.sh`, `test-image.sh`,
+  `check-labels.sh`, `check-hygiene.sh`, `check-parity.sh`, `check-package.sh`,
+  `xpkg-smoke.sh`, the chart test's). A pull request whose shared changes are
+  all of the second kind runs them against each image's newest published
+  digest, as `retest-image.sh` already does every day. Images whose own files
+  changed are still built. `tests/run.sh` keeps the split true, as it does for
+  `STATIC_SCRIPTS`.
+- **Open questions:** an image with no published release yet (built, as
+  today); a stack (its images are published too); whether the evidence of such
+  a run is enough for gate 1's sweep.
+
+**Story DX.5 — the factory never takes more than its share of the organisation's runners** 👍 *(raised and approved by the owner 2026-12-22: "hardened-images can't take up all runners; we should limit and then we should be smartly using the runners"; Jira: see the pull request)*
+*As every Stakater team, I want this repository's CI to leave runners for
+everyone else, so that one day's re-scan does not stop the organisation's CI.*
+- **Why:** on 2026-12-22 the daily re-scan prepared a base bump for all 68
+  images and started `images` on each fix branch by hand. A manual start
+  compared against all zeros, so each built every image: 68 runs made 7,714
+  jobs and held all 20 of the organisation's runners for hours; other
+  repositories' CI waited. The owner cancelled them (108 runs) and the
+  `rescan` workflow is disabled until the rest of this story lands.
+- **Done (step 1):** `scripts/ci-base.sh`: a run started by hand or by the
+  re-scan on a branch compares against where it leaves `main` (everything only
+  on `main`, or with the input `all`). Every matrix runs at most 6 jobs at once
+  (`max-parallel`, stacks 3), and `tests/run.sh` fails on a matrix without a cap.
+- **Done (step 2):** the re-scan pushes a fix branch, and starts its checks,
+  only when its fix changed (`fix-unchanged.sh`, by patch-id). Every base-only
+  fix (`fix-kind.sh`) goes on one rolling branch and pull request,
+  `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
+  per-image pull requests it replaces and starts `verify` and `images` once.
+  Then `rescan` is enabled again (by a person, after the merge).
+- **Step 3 (planned):** a hard cap for the whole repository, on runners of its
+  own: ephemeral runner pods on the OpenShift test cluster, on nodes of their
+  own, with a privileged SCC and no RBAC (owner, 2026-12-24: "use the
+  OpenShift test cluster, privileged SCC is fine"). GitHub's larger runners
+  were ruled out because they are billed per minute. ADR-007 revision 7 comes
+  first; then a pilot, then the move. Planning:
+  [dx5-runners-openshift](planning/dx5-runners-openshift.md); Jira SA-10627.
+  A person sets up the nodes and the runner set.
+
+**Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
+*As an engineer adding or changing an image, I want my pull request to touch
+only `images/<name>/`, so that merging another image's pull request never
+makes mine conflict, go stale, or need its checks run again.*
+- **Why:** on 2026-12-23, after a few image pull requests merged, eight open
+  ones conflicted (#751, #772, #776, #782, #783, #611, #603, #610). On
+  2026-12-24 five more had to have main merged into them, and two of those
+  (#781, #777) conflicted in `README.md` and `tools.env`. Each merge from
+  main runs the pull request's checks again. A heavy image's run takes
+  100–190 minutes on the shared runners, so these conflicts cost more runner
+  time and calendar time than anything else in the admission flow. Two pull
+  requests once added the same pin, and main held it twice (#791).
+- **Where pull requests collide today** (16 admission pull requests, measured
+  2026-12-24): the image table in `README.md` (all 16), test-fixture pins in
+  `tools.env` that only that image uses (12), rows in `docs/licences.md` (4),
+  and the owner's sign-off, written in both `docs/licences-tldr.md` and
+  `docs/licences.yaml` (3).
+- **Proposal:**
+  1. The image table leaves `README.md`. The catalogue site already
+     generates the same list from `images/*/image.yaml` (`scripts/site-data.sh`),
+     so the README links to it and keeps a short summary that does not name
+     each image. A generated file that is committed would still conflict, so
+     nothing generated is committed.
+  2. Each image's licence facts and the owner's sign-off move to one file per
+     image, `docs/licences/images/<name>.yaml`, which rule 37 reads.
+     `docs/licences.md`, `docs/licences-tldr.md` and `docs/licences.yaml` keep
+     only the policy (CLAUDE.md: "policy, not a register"). A sign-off is
+     still its own file, so it stays a separate change a reviewer sees.
+  3. A test-fixture pin that only one image's tests use moves to
+     `images/<name>/test-pins.env`. A pin that several images use stays in
+     `tools.env`. Renovate and the scripts that run an image's tests read both.
+  4. Nothing generated is committed, since a generated file in the repository
+     would conflict in the same way.
+  5. `scripts/new-image.sh` and `/add-image` write only inside `images/<name>/`
+     (and a sign-off file when one is needed).
+- **Done when:** in `tests/run.sh`, two branches that each add a fixture
+  image to the same `main` merge in either order without a conflict, and
+  `new-image.sh` changes no file outside `images/<name>/`. `make verify` and
+  the site show the same images and licences as before the change.
+- **Not in scope:** `approved/images.yaml` (it already has one rolling pull
+  request, ADR-011) and the roadmap.
+- **The owner's answer (2026-12-24):** the README stops listing each image
+  and points to the catalogue site. The site lists private images without a
+  pull address (ADR-002 rev 24), so nothing new becomes public. ⚠️ Prior art
+  is not checked yet: Homebrew keeps one file per formula and has no
+  hand-kept central list. A reference goes in `docs/references.md` before
+  step 1 (ADR-002 rule 7).
 
 ## Phase 1 — walking skeleton: OpenCost
 
@@ -421,8 +521,10 @@ built, so that a person only has to review it.*
 Stakater's products use, with a detailed page for each, so that I can find the
 release to use, see what it was put through, and check it myself.*
 - **Done:** a static site on GitHub Pages, generated from this repository, the
-  registry, GitHub's attestations and Red Hat's catalogue; it lists exactly the
-  images declared public, by GHCR digest; it says "certified" only where Red
+  registry, GitHub's attestations and Red Hat's catalogue; it lists every
+  image, public or private (ADR-002 rev 24, owner 2026-12-21, Jira SA-10504:
+  a private one with its evidence and no pull address; until then exactly the
+  images declared public), a public one by GHCR digest; it says "certified" only where Red
   Hat lists the image; it is rebuilt after every publish and every day.
 - **Extension (approved by the owner 2026-12-13, Jira SA-10290):** each
   release tag links to what changed in it against the previous release:
@@ -481,6 +583,31 @@ cluster is our build and not upstream's.*
 - **Open:** ⚠️ Red Hat has not said whether it accepts these as operands of a
   certified operator (ADR-005 question 2).
 
+
+**Story X.2 — a package's smoke test installs its dependencies** 🔨 *(raised 2026-12-21 while admitting provider-aws-s3, SA-10347; approved by the owner 2026-12-23: "approve SA-10594"; Jira SA-10594; planning: [x2-xpkg-dependencies](planning/x2-xpkg-dependencies.md))*
+*As the factory team, I want the smoke test of a Crossplane package that
+depends on another package to install that dependency too, so that the AWS
+provider family's members can be tested and admitted.*
+- **Why:** every member of crossplane-contrib/provider-upjet-aws but the
+  family's own provider declares `dependsOn: provider-family-aws` (its five
+  ProviderConfig CRDs). Our build rewrites that to our own package (ADR-005
+  rule 3), but `scripts/xpkg-smoke.sh` pushes only the package under test to
+  the in-cluster registry, the factory's packages are private (ADR-002 rev
+  23), and the provider pod has no route to the internet. So each member's
+  smoke test stops at "Installed" (#606).
+- **Suggested shape (the planning doc decides):** as in a customer's air gap
+  (ADR-005 rule 4), push each dependency too, our published build pinned by
+  digest in `tools.env` (as `functional-helper-function.sh` does for
+  functions), and give Crossplane an ImageConfig whose rewriteImage maps
+  `ghcr.io/stakater/ubi/` to that registry. Alternative: a stack that builds
+  the family provider and the member from one checkout.
+- **Order:** provider-family-aws (merged, #610) first, then this story, then
+  the six members (SA-10347 s3, SA-10342 ec2, SA-10343 iam, SA-10344 kms,
+  SA-10345 organizations, SA-10346 route53).
+- **In progress, 2026-12-23:** the spike (step 0) passed on kind; the
+  implementation (`scripts/xpkg-deps.sh`, `xpkg-smoke.sh`, the cleanup, the
+  pin `PROVIDER_FAMILY_AWS_IMAGE`) is in review. Done when #606 passes its
+  smoke and functional tests with the dependency installed.
 **Story T.1 — the factory proves each image works** 🔨 *(asked for by the owner 2026-11-29; planning: [t1-proven-images](planning/t1-proven-images.md); decision: ADR-010)*
 *As anyone deciding whether to use an image, I want the factory itself to show
 the image does its job, so that I do not have to take "it starts" on trust or
@@ -694,7 +821,7 @@ without a Red Hat login.*
 **Story DS.4 — Red Hat lists the images from our own registry** 📝 *(raised by the owner 2026-12-20: "change the way we publish on RH from redhat registry to self hosted registry"; after DS.3, from the distribution channel until DS.1; Jira SA-10505; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
 *As the owner, I want Red Hat to list the certified images from Stakater's registry instead of hosting copies, so that one copy, under our control, serves customers and Red Hat alike.*
 
-**Story R.1 — release notes for every image release** 📝 *(raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
+**Story R.1 — release notes for every image release** 👍 *(approved by the owner 2026-12-21, with R.2: "add details in the release notes ... so, our release notes are spot on!"; raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was
 made and what changed in it, so that I do not have to diff SBOMs and git logs.*
@@ -713,6 +840,19 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Done:** every publish writes the note, attaches it to the image as a
   signed attestation, opens a GitHub Release for the tag, and the catalogue
   site shows it per release.
+
+**Story R.2 — readable versions, and what breaks, for upstreams that ship from main** 🔨 *(in progress from 2026-12-21: step 1, the snapshot name `v<base>_git<YYYYMMDD>[_<n>].<hash>` and its checks (ADR-002 rev 25); the four images move in a follow-up; approved by the owner 2026-12-21: "we should do the way others have done it and not re-invent anything new; as this is common! but we need to get away from this 0.0.0 etc. which gives nothing! if they say release from main and keep going forward then we can follow that approach"; raised from ratelimit, SA-10463; Jira SA-10570; planning: [r2-readable-versions-and-changes](planning/r2-readable-versions-and-changes.md), with R.1)*
+*As a customer choosing between two builds of an upstream that does not tag releases, I want a version that says what it is built from and when, and a note that says whether anything I depend on breaks, so that I can upgrade without reading upstream's git log.*
+- **Why:** four images build an upstream that does not release: ratelimit (upstream's README: "For every main commit, an image is pushed to Dockerhub. There is currently no versioning (post v1.4.0) and tags are based on commit sha", read 2026-12-21), patch-operator, rbac-permissions-operator and nfs-server-provisioner. Their tags are Go pseudo-versions such as `v0.0.0-20261215000003-1a27121a9a93-1` (ADR-002 rev 16, 20), which say nothing a buyer can use. More will come.
+- **Not chosen: inventing semver.** A machine-picked major/minor/patch is a compatibility promise the factory cannot prove for a service (what breaks is its protocol, CRDs, flags, environment, config and metrics, not its Go API), and a made-up 1.5.0 collides with upstream's own if it ever tags one. Versions stay derived, never chosen (ADR-002 rev 16).
+- **Copy, don't invent: a snapshot version, as distributions name them.** The form is `<last upstream release>` + `git<commit date>` + `<short commit>`, so it reads as "after 1.4.0, from main on 2026-12-15" and sorts after that release and by date. OCI tags cannot hold `+` (the distribution spec's tag pattern `[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}`, read 2026-12-21), so the separator must change. ⚠️ Step 0 confirms the convention from the distributions' own packaging guidelines before choosing (Debian's `+git` / `~git` snapshot form and Fedora's snapshot versioning guidelines; the Debian Policy Manual does not cover snapshots, and the Debian wiki pages returned 404 on 2026-12-21), and checks that `latest-release.sh` and `next-release.sh` sort it. An upstream with no release at all keeps a dated form with no release number. ADR-002 revision for the naming rule.
+- **What breaks, decided by checks, narrated after:** on every bump of such an image (and later of every image), compare what customers depend on between the old and the new pinned source, with existing tools: CRDs (served versions removed, fields removed or retyped, validation tightened: kubernetes-sigs' CRD compatibility checker ⚠️ to confirm its name and maturity), gRPC/protobuf (`buf breaking`), REST (OpenAPI diff), Go library APIs (`gorelease`), plus the image's own interface: entrypoint, flags, environment variables, ports, metrics names. Each finding is breaking, feature or fix; a model may phrase the note, never decide it (deterministic first, LLM advisory second).
+- **What it produces, per release** (owner, 2026-12-21: "automated detection of 'breaking' and then add details in the release notes and if required we can add little ai action as well which looks through those breaking changes and provides human readable or machine readable breaking details"):
+  - a **machine-readable** list of changes (`changes.json`: each finding's kind, breaking / feature / fix, the check that found it, the file and the old and new value), signed and attached to the image with the other attestations, and read by the site;
+  - the **human release note** of story R.1, built from it;
+  - an **optional AI step**: given the deterministic findings and the diff they point at, a model writes a plain-language explanation and a migration hint per breaking change, in the note and as structured fields. It runs behind the same OpenAI-compatible provider interface as the advisory reviewer (`scripts/advisory-review.sh`), adds no finding the checks did not make, and never changes a finding's kind; its text is marked as model-written. Without a key it is skipped, and the note still has every finding.
+- **Where it shows:** the release notes of story R.1 and the catalogue site, per release; the bump pull request (SA-10472, which moves such pins forward) waits for a person when anything is breaking.
+- **Done:** step 0's convention chosen and recorded (ADR-002 revision); ratelimit and the other three rebuilt under it, old tags kept (rule 3); the compatibility checks run on a bump, red first on a CRD field removal and a proto field removal; their findings on the site.
 
 **Story Y.1 — Python images: the barman-cloud sidecar of plugin-barman-cloud** 📝 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own)*
 *As SCO, which backs its PostgreSQL databases up with the Barman Cloud plugin,
@@ -841,6 +981,32 @@ mirror, so that showback works without internet access.*
 - **Open questions for the owner** (ADR-012, "Open questions"): (answered 2026-12-15: PgBouncer is built here, `images/pgbouncer`, SA-10382); which PostgreSQL SCO ships; what moves a wrapper's default when an image is republished; how the product's CI gets the factory's checks; the chart licences that need sign-off. And three for Red Hat, to be recorded with their answer.
 - **Done:** for cert-manager and CloudNativePG, the product's wrapper names only approved digests in its default render (the solver, PostgreSQL and PgBouncer included), carries its image list and its ledger, has an install and upgrade test with no route to the internet in its CI, and its pull request is merged there; in the factory, `cert-manager-acmesolver` is published and approved, and the Pooler cases have a passing kind run and a passing OpenShift run in the test history.
 
+**Story C.2 — a hardened chart we publish ourselves, for a service no product deploys** 🔨 *(raised and approved by the owner on 2026-12-20, in progress since 2026-12-21; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 4, proposed; commercial decision on the sales side, ADR-S004, kept private; Jira: epic SA-10535, with SA-10544 to SA-10553. Nothing is built)*
+
+*As a customer buying Stakater's hardened images for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
+
+- **Why this is not story C.1.** C.1 hardens the wrapper charts a product already ships, and ADR-012 revision 2 settled that the factory publishes none of its own. Revision 2's decision 4 left one door open, for "an upstream chart that no product repository wraps, or if Stakater ever offers hardened charts outside a product". Valkey is both at once, so revision 4 re-opens revision 1's archived `kind: chart` design for that third case, and changes nothing about C.1.
+- **Cheaper than revision 1 priced it:** story T.3 already installs an image's chart with no route to the internet, on kind and on OpenShift, with an upgrade and a do-nothing control (`scripts/chart-test.sh`). The chart this story publishes becomes the entry in `images/valkey`'s `charts:`, so the factory tests exactly what it ships. Only two checks are still unwritten: the image list checked both ways, and the offline policy gate.
+- **First chart: Valkey**, over `valkey-io/valkey-helm` 1.1.1 (BSD-3-Clause, appVersion 9.2.2 — the version `images/valkey` builds), pinned by version and archive SHA-256. Not Redis 8: no image is built, it needs a licence sign-off and legal (SA-10427), and no healthy upstream chart exists to wrap, which would make it the undecided third case as well.
+- **Findings from rendering it on 2026-12-20** (each a ticket): the chart replaces the container's command, so our JSON and search modules silently do not load — a healthy pod with no modules, invisible in the render (SA-10546); ten fixed UID, GID and fsGroup lines that `restricted-v2` refuses, now verified removable from a wrapper on Helm 3.15.2 and unverified on Helm 4 (SA-10547, SA-9540); `auth.enabled: false` upstream, which a chart sold as hardened may not keep (SA-10548); two images in the full render that the factory does not build, HAProxy and redis_exporter, both by tag (SA-10549); and the search module's need for an AVX2 CPU (SA-10553).
+- **The proof that makes it sellable:** a customer's own use of the datastore as a contract test against the chart in every build of the image (T.3 decision 3), so a release cannot break them silently (SA-10552).
+- **State, 2026-12-21:** `charts/valkey/` is built — the ledger (`chart.yaml`) and the wrapper (`chart/`), with upstream pinned by version and archive SHA-256 and our image as the chart's default by approved digest. Verified by rendering: no fixed UID, GID or fsGroup anywhere, `runAsNonRoot` kept, both modules loaded in the right order, no password in the render, and the render **identical** to upstream's with the same values (rule 2). `helm lint` clean; `scripts/approved.sh check` passes on the digest as the render spells it. Not built: the two checks of SA-10550, and publishing.
+- **State, 2026-12-22: the chart installs and does its job on a cluster.** From the `images/valkey` job on commit 933f45d, in order: `preInstall` prepared the users secret; the dependency matched the ledger's pin; the chart installed with the image under test **under restricted pod security with no route to the internet**; every pod Ready; a pod running the image under test; the chart's own `helm test` passed; the `testPod` selector resolved to the chart's pod (`ct-valkey-864d5dcfdf-ps2bf`); and **against that pod** `MODULE LIST`, `JSON.SET`/`JSON.GET`/`JSON.ARRAPPEND`, `FT.SEARCH` over hashes and `FT.SEARCH` over JSON documents all passed — which is the assertion SA-10546 exists for. Two controls make it non-vacuous: the same image started **without** its default command knows neither `JSON.SET` nor `FT.CREATE`, and with the image replaced by one that does nothing the functional test **fails**. The run left the cluster as it found it. ⚠️ **kind only.** A PR job runs no OpenShift leg, so nothing here may be said of OpenShift (ADR-010): the claim is "passes the chart test on kind under restricted pod security with no route to the internet", and no more.
+- **Cost, recorded because it should inform the next chart:** seven of my own bugs, each found by a cluster run of roughly 75 minutes — recursion in a test helper, a broken pipe under `pipefail`, a progress line on a function's stdout return channel, pod-level `runAsNonRoot` missing once the UID fields are nulled, the harness not emulating OpenShift's `fsGroup` on kind, a kubectl jsonpath filter that skips absent fields, and a wrong announcement string. Three were in shared harness code, not in the chart. The unit tests stub out what they check, so they caught none of them; the diagnostics added at commit 6533b5f are what ended the loop, and they should have come first.
+- **Open:** where a factory-published chart is published and under what visibility, now that packages are private (ADR-012 open question 9); whether this is a product line or two charts (question 10); and whether Valkey's operator is in the offering too (question 11).
+
+**Story C.3 — a Redis chart written by the factory, on our own Redis image, proven at every level** 🔨 *(approved by the owner on 2026-12-23: "we need to build Redis! some customers want Redis and that's it! all approved and get it built! i want redis helm chart which is battle tested and which works perfectly and has tons of automated tests on different levels so, its becomes the most well known helm chart for redis in the market and it will be for our hardened image! you should look into existing implementations; find their short comings; and then build on top the best possible helm chart which works perfectly"; published private, the same as the packages (owner, 2026-12-23, ADR-012 revision 5, PR #790); decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 6 (proposed: the third case, rules 35 to 48); planning: [c3-redis-chart](planning/c3-redis-chart.md); prior art: `docs/references.md` §32; Jira: epic SA-10535; the image: SA-10461; the exporter: SA-10696. Nothing is built)*
+
+*As a customer buying Stakater's hardened images who wants Redis itself, not Valkey, I want a Redis chart that installs our Redis image by digest, runs under OpenShift's `restricted-v2` and Kubernetes' `restricted` with no route to the internet, fails over without split brain, keeps acknowledged writes within a bound it states, and carries the test evidence for all of it, so that I am not left choosing between a chart that pulls `:latest`, one with authentication off, and one that nobody has ever failed over in public.*
+
+- **Why this is not story C.2.** C.2 wraps an upstream chart (`valkey-io/valkey-helm`), ADR-012's second case. Redis has no official chart for Redis Open Source, and none of the community charts is good enough to wrap (research of 2026-12-23, summarised in the plan): Bitnami's free chart now defaults to `:latest` images, its public tests were deleted on 2025-10-01 and its Sentinel runs as a sidecar, the design behind most of its failover bugs; `redis-ha` ships authentication off and has one maintainer; CloudPirates' chart is 0.x, with one maintainer and an open "fully stopped Cluster never comes up again" bug. So the chart is **written here, from scratch**: ADR-012's third case, which revision 4 left undecided and names Redis 8 as its first instance. Revision 6 decides it.
+- **What makes it the best chart, each traced to a shortcoming found:** only factory images, by digest (no `kubectl`, `busybox` or `os-shell`); Sentinel as its own StatefulSet with hostnames, not IPs; a bootstrap that cannot elect two masters; Cluster that survives a full stop; authentication on by default with ACL users per job; no fixed UID; NetworkPolicy on; durability guards that refuse persistence off with replicas; failover before a master restarts; non-empty alert rules; backup and restore. The tests are the larger half: none of the seven charts studied tests failover, durability, upgrade or OpenShift in public CI.
+- **Topologies, in this order:** standalone, primary/replica, Sentinel (the HA most users want), then Redis Cluster. HAProxy for Sentinel-unaware clients, metrics, TLS, and backup are their own steps.
+- **Images:** Redis server and Sentinel from one factory image (SA-10461, `ghcr.io/stakater/ubi/redis-8-12`, the name to be confirmed by that pull request); the exporter and HAProxy are factory images not yet built (SA-10696, filed with the plan, and SA-10618); no `kubectl`, `busybox` or root init image is used.
+- **Done:** every topology installs from the chart's defaults on kind under `restricted` with no route to the internet, passes its `helm test` and its functional test, and fails them with the image replaced by one that does nothing, in the pull request's pipeline; the nightly suite's failover, partition, durability and upgrade scenarios pass, with lost acknowledged writes measured and within the bound the chart documents; it passes on OpenShift under `restricted-v2` in a publishing run; it is published private and signed with its test results; ADR-012 revision 6 is accepted.
+- **In progress (step 1):** ADR-012 revision 6, the survey as `docs/references.md` §32, and the chart's licence row in `docs/licences.md`. Docs only; revision 6 is accepted when its pull request merges, before step 2 merges.
+- **Answered by the owner on 2026-12-24:** the chart's licence is Apache-2.0; the name is checked against Redis Ltd's trademark policy before step 11 publishes (`stakater-redis` if `redis` is not allowed); the default topology is Sentinel; the first release follows step 5.
+
 **Story U.1 — UBI packages installed into an image from a lockfile, with the network off** 👍 *(approved by the owner 2026-12-12; Jira SA-10277; decision: ADR-003 rev 12, decision 15; planning: [u1-rpm-prefetch](planning/u1-rpm-prefetch.md); prior art: `docs/references.md` §27)*
 *As the factory team, I want an image to install UBI packages from a lockfile
 that Hermeto prefetches, with the network off in the build, so that an image
@@ -952,6 +1118,13 @@ clusters from images we patch, and never pulls Redis.*
   8. **An independent reviewer**, advisory: an automated review on every pull request by a separate agent that sees the diff and not the author's reasoning. It comments; it never gates.
 - **Reference:** the "linter-first" principle (planning meeting, 2026-12-08); OpenSSF Scorecard's branch-protection and code-review checks (the repository already runs Scorecard); ShellCheck's guidance on `set -e` pitfalls.
 - **Done:** gates 1–4, 6 and 7 block on pull requests, each shown failing on the incident that motivated it (the ko-path check, the tag-with-digest guard, a script with no trap, a stale checkout, an unrecorded sign-off); gate 8 comments on pull requests; `docs/method.md` and `CLAUDE.md` describe them.
+
+**Story Q.2 — a licence choice upstream offers** 🔨 *(approved by the owner 2026-12-21: "approve the Redis licence story"; Jira SA-10506 and SA-10507, found while working SA-10461 (Redis 8); planning: [q2-licence-choice](planning/q2-licence-choice.md))*
+*As the owner, I want the licence gate to accept an upstream that offers several licences when we take one we may use, so that Redis 8 (RSALv2, SSPLv1 or AGPLv3; we take AGPLv3) can be built, without letting any other 'never' licence through.*
+- **Why:** Q.1's source gate fails on any 'never' licence anywhere in the source. Redis 8.12.2's `LICENSE.txt` holds the SSPL text as one of three choices, so trivy finds `SSPL-1.0` there and every Redis 8 build stops at the fetch, whatever the owner signed off. Removing the text from the source is not an allowed deviation (ADR-002 rule 2), and the gate may not be weakened. Redis also compiles in Boost-licensed code (`deps/fpconv`, BSL-1.0), which `docs/licences.yaml` did not classify.
+- **Shape:** `upstream.licenseChoice` in `image.yaml`: `offers` (every licence upstream offers, each in `docs/licences.yaml`) and `statedIn` (the source file that offers the choice). Check-image rule 38: `upstream.license` is one of the offers, at least two offers, `statedIn` a relative path; rule 37 still applies to the licence taken (an ask-first one needs its sign-off). `check-source-licence.sh`: the licence taken must be found in `statedIn`; a 'never' finding is set aside, and named, only when it is one of the offers and found in `statedIn`; every other 'never' finding still fails. `BSL-1.0: allowed` and `LicenseRef-RSALv2: never` in `docs/licences.yaml`, with the reasons in `docs/licences.md`.
+- **Not doing:** adding Redis itself (SA-10461 does); a general "ignore this finding" list (a choice is set aside only in the file that states it).
+- **Done:** red-first cases in `tests/run.sh` (an offered 'never' licence in `statedIn` passes; in another file, or not offered, it fails; the licence taken not among the offers fails; the licence taken still needs its sign-off; BSL-1.0 passes); the gate passes on Redis 8.12.2's real source with the declaration and fails without it; `docs/licences.md`, `/add-image` and `CLAUDE.md` describe it.
 
 ## Backlog (one line each, all 📝 Draft)
 

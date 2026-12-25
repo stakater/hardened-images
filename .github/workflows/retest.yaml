@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.dirs) }}
     permissions:
@@ -117,6 +118,7 @@ jobs:
           DIGEST: ${{ steps.test.outputs.digest }}
           TAG: ${{ steps.test.outputs.tag }}
           RESULT: ${{ steps.test.outputs.result }}
+          CAUSE: ${{ steps.test.outputs.cause }}
           STARTED: ${{ steps.start.outputs.at }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -124,7 +126,7 @@ jobs:
           exit_status=1
           [ "$RESULT" != passed ] || exit_status=0
           RECORD_TRIGGER=retest RECORD_REF="${REF%:*}@$DIGEST" RECORD_TAG="$TAG" RECORD_URL="$RUN_URL" \
-            RECORD_COMMIT="$GITHUB_SHA" RECORD_STARTED="$STARTED" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" \
+            RECORD_COMMIT="$GITHUB_SHA" RECORD_STARTED="$STARTED" RECORD_EXIT="$exit_status" RECORD_RUN="$RUN_ID" RECORD_INFRA_CAUSE="$CAUSE" \
             scripts/test-record.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" "$RUNNER_TEMP/records"
 
       - name: Keep the record for the record job

@@ -26,21 +26,24 @@ tags: [ratelimit, rate-limiting, envoy, envoyproxy, gateway, redis, valkey, kube
 upstream:
   repo: https://github.com/envoyproxy/ratelimit
   # No release since 2020: a commit of the default branch (main), named by
-  # its Go pseudo-version (ADR-002 rev 16 and 20). Upstream's own build names
-  # a commit only by its short hash (Makefile: git rev-parse --short=8), not a
-  # version rev 18 can check, and upstream has no chart, so there is no
-  # appVersion either. fetch-source.sh checks the time and that main has the
-  # commit. Renovate leaves it alone; a newer commit is a change by hand
-  # (keeping it current: Jira SA-10472).
+  # its snapshot name v<base>_git<UTC date>.<first 7 of the commit> (ADR-002
+  # rev 25, story R.2), from scripts/snapshot-version.sh: base 1.4.0, the
+  # newest release tag before the commit. It was named by its Go
+  # pseudo-version until 2026-12-21 (rev 16; that release's tag stays).
+  # Upstream's own build names a commit only by its short hash (Makefile: git
+  # rev-parse --short=8). fetch-source.sh checks the base, the date and the
+  # hash against the source, and that main has the commit. Renovate leaves it
+  # alone; a newer commit is a change by hand (keeping it current: Jira
+  # SA-10472).
   # renovate: datasource=git-refs depName=https://github.com/envoyproxy/ratelimit
-  version: v0.0.0-20261215000003-1a27121a9a93
+  version: v1.4.0_git20261215.1a27121
   commit: 1a27121a9a93837d71cb564dc55911c322afdccf
   # Upstream's published image of this commit is docker.io/envoyproxy/ratelimit:1a27121a
   # (pushed 2026-12-15, index sha256:2eaa3f1e1d01f22352fc058624a6e98637f708e8bd6d53d6ef74a857afe8d6c2).
   noImage: >-
     upstream tags its image by the first 8 characters of the commit
     (envoyproxy/ratelimit:1a27121a), which upstream.image cannot name: its
-    tag must contain {version}, here a Go pseudo-version (Jira SA-10510).
+    tag must contain {version}, here a snapshot name (Jira SA-10510).
     Compared by hand on 2026-12-20 instead: see "Differences from upstream's
     image" below.
   license: Apache-2.0

@@ -23,7 +23,7 @@ setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export PG=${POSTGRESQL_IMAGE:?POSTGRESQL_IMAGE must be set (tools.env)}
-  export SIDECAR=${BARMAN_CLOUD_SIDECAR_IMAGE:?BARMAN_CLOUD_SIDECAR_IMAGE must be set (tools.env)}
+  export SIDECAR=${BARMAN_CLOUD_SIDECAR_IMAGE:?BARMAN_CLOUD_SIDECAR_IMAGE must be set (test-pins.env)}
   VERSION=${TEST_PACKAGE_VERSION:?TEST_PACKAGE_VERSION must be set (the upstream version)}
   export VERSION=${VERSION#v}
   run_id=$(date +%s)
@@ -61,7 +61,15 @@ field() { kubectl -n "$NS" get clusters.postgresql.cnpg.io "$1" -o jsonpath="$2"
 primary() { field "$1" '{.status.currentPrimary}'; }
 healthy() { [ "$(field "$1" '{.status.phase}')/$(field "$1" '{.status.readyInstances}')" = "Cluster in healthy state/1" ]; }
 archiving() { [ "$(field "$1" '{.status.conditions[?(@.type=="ContinuousArchiving")].status}')" = True ]; }
-sql() { kubectl -n "$NS" exec "$(primary "$1")" -c postgres -- psql -X -d app -tAc "$2" 2>/dev/null; }
+# One query on a cluster's primary. Each step has a deadline, and its errors
+# are kept: on OpenShift (run 50587894848, issue #546) one exec into the
+# restored primary sat silent for ten minutes, then gave nothing, and the
+# error, thrown away here, was all that could have said why.
+sql() {
+  bounded 60 kubectl -n "$NS" exec "$(primary "$1")" -c postgres -- \
+    psql -X -tAc "$2" "dbname=app connect_timeout=10 options='-c statement_timeout=30s'"
+}
+restored() { sql "$DST" 'select count(*) from functional' >/dev/null 2>&1; }
 backup_phase() { kubectl -n "$NS" get backups.postgresql.cnpg.io "$BACKUP" -o jsonpath='{.status.phase}' 2>/dev/null || true; }
 backup_completed() { [ "$(backup_phase)" = completed ]; }
 # Red Hat's image runs PostgreSQL as user 999, not the 26 the operator assumes.
@@ -141,6 +149,14 @@ archived() { # <WAL file name>: the primary reports it archived (names of one ti
     bootstrap: { recovery: { source: "origin" } },
     externalClusters: [ { name: "origin", plugin: { name: $p, parameters: { barmanObjectName: "store", serverName: $src } } } ] }')"
   eventually $((TIMEOUT * 5)) healthy "$DST"
+  # Healthy once is not settled: the first primary is made while the Cluster
+  # has no current primary yet, so the plugin gives it its sidecar for the
+  # restore; once it has one, the sidecar is no longer wanted and the operator
+  # replaces the pod (upstream's lifecycle.go, shouldInjectBarmanSidecar; the
+  # UpgradingInstance event of run 50587894848). Ask until the restored
+  # database answers, for a bounded time; the rows it answers with decide.
+  # Nothing writes to this cluster, so waiting cannot make a lost row appear.
+  eventually $((TIMEOUT * 2)) restored || true
   run sql "$DST" 'select string_agg(x::text, $$,$$ order by x) from functional'
   assert_output "1,2,3,4"
 }

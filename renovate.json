@@ -23,8 +23,8 @@
     },
     {
       "customType": "regex",
-      "description": "Tool images in tools.env: the only place a tool is pinned",
-      "managerFilePatterns": ["/^tools\\.env$/"],
+      "description": "Tool images in tools.env: the only place a shared tool is pinned; and the test-fixture pins only one image's or stack's tests use, in its test-pins.env (story DX.6)",
+      "managerFilePatterns": ["/^tools\\.env$/", "/^(images|stacks)/[^/]+/test-pins\\.env$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+_IMAGE=\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
@@ -119,9 +119,9 @@
       "automerge": false
     },
     {
-      "description": "An upstream with no release is pinned by Go pseudo-version, by its own build version, or by its chart's appVersion (ADR-002 rev 16, 18, 20). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
+      "description": "An upstream with no release is pinned by its snapshot name, or (until it moves) by Go pseudo-version, its own build version, or its chart's appVersion (ADR-002 rev 25, 16, 18, 20). Renovate cannot derive a new one, so moving to a newer commit is a change made by hand",
       "matchManagers": ["custom.regex"],
-      "matchCurrentValue": "/^(v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}|v[0-9]+(\\.[0-9]+)+-g[0-9a-f]{7,12})$/",
+      "matchCurrentValue": "/^(v0\\.0\\.0-[0-9]{14}-[0-9a-f]{12}|v[0-9]+(\\.[0-9]+)+-g[0-9a-f]{7,12}|v[0-9]+(\\.[0-9]+)*_git[0-9]{8}(_[0-9]+)?\\.[0-9a-f]{7})$/",
       "enabled": false
     },
     {
@@ -161,10 +161,23 @@
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
+      "description": "mariadb-operator/mariadb-operator tags the app (26.10.2) and its charts (mariadb-operator-26.10.2, mariadb-operator-crds-26.10.2, mariadb-cluster-26.10.2, helm-chart-*, olm-*). images/mariadb-operator follows only the bare app tags (SA-10533)",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["mariadb-operator/mariadb-operator"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
       "description": "kubernetes-sigs/external-dns tags both the app (v0.24.0) and its chart (external-dns-helm-chart-1.24.0). images/external-dns follows only the app tags",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["kubernetes-sigs/external-dns"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "One image per Redis release line (SA-10541): images/redis-8-4 follows only 8.4.x patch releases (not 8.12, nor upstream's 8.4-rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-4/**"],
+      "allowedVersions": "/^8\\.4\\.[0-9]+$/"
     },
     {
       "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",

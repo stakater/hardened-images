@@ -83,9 +83,12 @@ elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")
   ! printf '%s' "$JSON" | jq -e '(.build.downloads // []) | length > 0' >/dev/null; then
   err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4), unless each download is a recorded exception in build.downloads (rule 33)"
 elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
-  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null; then
-  # Story L.2: '[]' is for an image whose every input is a pinned source.
-  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources: with neither, the build has no dependencies at all"
+  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null &&
+  [ ! -f "$DIR/rpms.lock.yaml" ]; then
+  # Story L.2: '[]' is for an image whose every input is a pinned source:
+  # extra sources, or UBI packages from its lock, which prefetch.sh hands
+  # Hermeto's rpm fetcher (ADR-003 decision 15; Redis's deps/, SA-10700).
+  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources or an rpms.lock.yaml: with neither, the build has no dependencies at all"
 fi
 
 # rule 7 is retired: it checked the field that named per-image secrets. No
@@ -736,7 +739,10 @@ fi
 # since the root>-g<short commit>, rev 18); fetch-source.sh checks the time or
 # the count, and that the commit is on the default branch. Or (rev 20) by the
 # version of what upstream packages, v<appVersion>-g<short commit>, read from
-# the Chart.yaml that upstream.versionFrom names; fetch-source.sh reads it. Only that is visible offline: a stale tag is caught at
+# the Chart.yaml that upstream.versionFrom names; fetch-source.sh reads it.
+# Or (rev 25, story R.2, the form untagged pins move to) by a snapshot name,
+# v<base>_git<YYYYMMDD>[_<n>].<first 7 of the commit>; fetch-source.sh checks
+# the base, the date and n against the source. Only that is visible offline: a stale tag is caught at
 # admission and on every bump (add-image skill), not here.
 exception=$(printf '%s' "$JSON" | jq -c '.admission.exception // empty')
 version_from=$(get .upstream.versionFrom)
@@ -752,6 +758,27 @@ if [ -n "$version_from" ]; then
   fi
   [ -n "$exception" ] ||
     err 28 "upstream.version $version names an untagged commit, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
+elif [[ "$version" == *_git* ]]; then
+  # A snapshot name (ADR-002 rev 25): untagged, so it needs the exception.
+  if [[ "$version" =~ ^v([0-9]+(\.[0-9]+)*)_git([0-9]{8})(_([0-9]+))?\.([0-9a-f]{7})$ ]]; then
+    s_base=${BASH_REMATCH[1]}
+    s_date=${BASH_REMATCH[3]}
+    s_seq=${BASH_REMATCH[5]}
+    s_hash=${BASH_REMATCH[6]}
+    [ "$s_hash" = "${commit:0:7}" ] ||
+      err 28 "upstream.version $version names commit $s_hash, but upstream.commit is ${commit:0:7}…"
+    [[ "$s_date" =~ ^[0-9]{4}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$ ]] ||
+      err 28 "upstream.version $version: the date $s_date is not a date (yyyymmdd, UTC)"
+    [ -z "$s_seq" ] || [[ "$s_seq" =~ ^[1-9][0-9]*$ ]] ||
+      err 28 "upstream.version $version: the same-day count _$s_seq must be 1 or more"
+    if [[ "$s_base" =~ ^0(\.0)*$ ]] && [ "$s_base" != 0.0.0 ]; then
+      err 28 "upstream.version $version: no base release is written 0.0.0 (v${s_base}_git sorts after a later v0.1.0)"
+    fi
+  else
+    err 28 "upstream.version $version is not a snapshot name, v<base>_git<YYYYMMDD>[_<n>].<first 7 of the commit>"
+  fi
+  [ -n "$exception" ] ||
+    err 28 "upstream.version $version is a snapshot of an untagged commit: upstream has no release to build from, which fails ADR-002 rule 1(c). Set admission.exception (reason, owner, decided, review), or do not admit it"
 elif [[ "$version" =~ ^v0\.0\.0-([0-9]{14})-([0-9a-f]{12})$ ]]; then
   p_time=${BASH_REMATCH[1]}
   p_hash=${BASH_REMATCH[2]}
@@ -850,6 +877,9 @@ EOF2
 # repository (and tag, and registry), or reference for a full image
 # reference. upgradeFrom (a remote chart's earlier version, pinned by
 # upgradeFromDigest) and testPod (the pod the functional test talks to) are
+# optional. A chart is named one of three ways: chart (a published oci:// or
+# https:// chart, pinned by digest), source (a path inside the pinned upstream
+# source) or local (a chart this repository builds, SA-10572) - exactly one.
 # optional. Until an
 # image declares its charts, chartsWaiver: a reason, and a date at most 30
 # days ahead on which this rule fails (like rule 21). NOW overrides the time.
@@ -883,10 +913,13 @@ else
     ([.[] | .name // ""] | group_by(.)[] | select(length > 1) | "the chart name \(.[0]) is declared twice"),
     (.[] | (.name // "") as $n |
       (if ($n | test("^[a-z0-9][a-z0-9-]*$") | not) then "a chart needs a name, a lowercase slug, got \"\($n)\"" else empty end),
-      (if (.chart != null) == (.source != null) then "\($n): give either chart (oci:// or https://) or source (a path in the pinned upstream source)" else empty end),
+      ((([.chart, .source, .local] | map(select(. != null)) | length)) as $forms |
+       if $forms != 1 then "\($n): give exactly one of chart (oci:// or https://), source (a path in the pinned upstream source) or local (a chart directory in this repository)" else empty end),
       (if .chart != null and ((.chart | test("^(oci|https)://\\S+$")) | not) then "\($n): chart must be an oci:// or https:// address, got \(.chart)" else empty end),
       (if (.chart // "" | startswith("https://")) and ((.repoChart // "") == "") then "\($n): an https:// chart repository needs repoChart, the chart name in it" else empty end),
       (if .source != null and (((.source | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.source | split("/") | index("..")) != null)) then "\($n): source must be a relative path inside the upstream source, got \(.source)" else empty end),
+      (if .local != null and (((.local | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.local | split("/") | index("..")) != null)) then "\($n): local must be a relative path inside this repository, with no .., got \(.local)" else empty end),
+      (if .local != null and .digest != null then "\($n): a local chart is the one in this commit and has no published archive, so it takes no digest" else empty end),
       (if (.version // "" | tostring) == "" then "\($n): version, the chart version, is required" else empty end),
       (if .chart != null and ((.digest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): a remote chart is pinned by digest (sha256:<64 hex>), got \(.digest // "nothing")" else empty end),
       (if (.image | type) != "object" then "\($n): image names the values paths that set the image under test (repository and tag, or reference)"
@@ -894,45 +927,92 @@ else
        elif (.image.tag != null and (.image.tag | path_ok | not)) then "\($n): image.tag must be a values path, got \(.image.tag)"
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
+      (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
       (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
       (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
-      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to ({release} is the release name)" else empty end))')
-  while IFS=$'\t' read -r cname cvalues; do
-    [ -n "$cvalues" ] || continue
-    case "$cvalues" in /* | *..*) err 36 "$cname: values must be a file in the image's directory, got $cvalues"; continue ;; esac
-    [ -f "$DIR/$cvalues" ] || err 36 "$cname: the values file $cvalues is not in $DIR"
-  done < <(printf '%s' "$charts" | jq -r '.[] | select(.values != null) | [.name // "?", .values] | @tsv')
+      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to, or a label selector matching it ({release} is the release name)" else empty end))')
+  while IFS=$'\t' read -r cname cfield cpath; do
+    [ -n "$cpath" ] || continue
+    case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
+    [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
+    # A preInstall script is executed, so it must be executable.
+    if [ "$cfield" = preInstall ] && [ ! -x "$DIR/$cpath" ]; then
+      err 36 "$cname: the preInstall script $cpath is not executable"
+    fi
+  done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
+    (if .values != null then [$n, "values", .values] | @tsv else empty end),
+    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end)')
 fi
 
 # rule 37: the licence policy is data (story Q.1, gate 6). upstream.license is
 # in docs/licences.yaml; a 'never' licence fails; an 'ask-first' licence needs
 # the owner's sign-off for this image, for this licence, with who, when and the
 # version read. A policy that cannot be read fails, never passes.
+# The sign-off is in the image's own file, docs/licences/images/<name>.yaml,
+# under signoff (story DX.6, SA-10697: one file per image, so two admissions
+# never edit the same file). docs/licences.yaml holds only the policy: a
+# signoffs key left there fails, so no sign-off is read from the old place.
+# LICENCE_SIGNOFFS=<dir> reads the sign-offs from another directory (tests).
 POLICY_FILE=${LICENCE_POLICY:-$(dirname "$0")/../docs/licences.yaml}
+SIGNOFF_DIR=${LICENCE_SIGNOFFS:-$(dirname "$0")/../docs/licences/images}
 POLICY=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$POLICY_FILE") || {
   echo "$DIR: could not read the licence policy $POLICY_FILE (docs/licences.yaml)" >&2
   exit 1
 }
 pget() { printf '%s' "$POLICY" | jq -r "$1 // \"\""; }
+[ "$(printf '%s' "$POLICY" | jq 'has("signoffs")')" = "false" ] ||
+  err 37 "docs/licences.yaml has signoffs: each image's sign-off moved to docs/licences/images/<name>.yaml, under signoff (story DX.6); move it there"
 group=$(pget ".licences[\"$license\"]")
 case "$group" in
   allowed) ;;
   never) err 37 "upstream.license '$license' is 'never' in docs/licences.yaml: not admitted" ;;
   ask-first)
-    so=".signoffs[\"$name\"]"
-    if [ -z "$(pget "$so")" ]; then
-      err 37 "upstream.license '$license' is 'ask-first': docs/licences.yaml needs the owner's sign-off for $name (signoffs.$name)"
+    sofile="$SIGNOFF_DIR/$name.yaml"
+    SIGNOFF='{}'
+    if [ -f "$sofile" ]; then
+      SIGNOFF=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.signoff // {}' <"$sofile") || {
+        echo "$DIR: could not read the sign-off file $sofile" >&2
+        exit 1
+      }
+    fi
+    sget() { printf '%s' "$SIGNOFF" | jq -r "$1 // \"\""; }
+    if [ "$(printf '%s' "$SIGNOFF" | jq 'type == "object" and length > 0')" != "true" ]; then
+      err 37 "upstream.license '$license' is 'ask-first': it needs the owner's sign-off for $name in docs/licences/images/$name.yaml (signoff: license, by, date, version)"
     else
-      [ "$(pget "$so.license")" = "$license" ] ||
-        err 37 "the sign-off for $name is for '$(pget "$so.license")', not upstream.license '$license': a changed licence needs a new sign-off"
-      [ -n "$(pget "$so.by")" ] || err 37 "the sign-off for $name must say who signed off (by)"
-      [[ "$(pget "$so.date")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 37 "the sign-off for $name must have a date (YYYY-MM-DD)"
-      [ -n "$(pget "$so.version")" ] || err 37 "the sign-off for $name must name the upstream version the licence was read at (version)"
+      [ "$(sget .license)" = "$license" ] ||
+        err 37 "the sign-off for $name is for '$(sget .license)', not upstream.license '$license': a changed licence needs a new sign-off"
+      [ -n "$(sget .by)" ] || err 37 "the sign-off for $name must say who signed off (by)"
+      [[ "$(sget .date)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 37 "the sign-off for $name must have a date (YYYY-MM-DD)"
+      [ -n "$(sget .version)" ] || err 37 "the sign-off for $name must name the upstream version the licence was read at (version)"
     fi
     ;;
   *) err 37 "upstream.license '$license' is not in docs/licences.yaml: add it to its group (allowed, ask-first or never), with the reason in docs/licences.md" ;;
 esac
+
+# rule 38: a licence choice upstream offers (story Q.2, SA-10506). Some
+# upstreams offer several licences, the user's choice (Redis 8: RSALv2, SSPLv1
+# or AGPLv3). upstream.licenseChoice.offers lists every licence offered, each
+# in docs/licences.yaml; upstream.license is the one we take, and rule 37
+# applies to it as to any other. statedIn is the file of the source that offers
+# the choice: check-source-licence.sh sets aside an offered 'never' licence
+# found there, and only there.
+if [ "$(get '.upstream | has("licenseChoice")')" = "true" ]; then
+  if [ "$(get '.upstream.licenseChoice.offers | type')" != "array" ] || [ "$(get '.upstream.licenseChoice.offers | length')" -lt 2 ]; then
+    err 38 "upstream.licenseChoice.offers must list at least two licences upstream offers, the user's choice"
+  else
+    [ "$(printf '%s' "$JSON" | jq --arg l "$license" 'any(.upstream.licenseChoice.offers[]; . == $l)')" = "true" ] ||
+      err 38 "upstream.license '$license' must be one of upstream.licenseChoice.offers ($(get '.upstream.licenseChoice.offers | join(", ")')): the licence taken is one upstream offers"
+    while IFS= read -r offer; do
+      [ -n "$(pget ".licences[\"$offer\"]")" ] ||
+        err 38 "upstream.licenseChoice offers '$offer', which is not in docs/licences.yaml: add it to its group, with the reason in docs/licences.md"
+    done < <(get '.upstream.licenseChoice.offers[]')
+  fi
+  stated=$(get .upstream.licenseChoice.statedIn)
+  case "$stated" in
+    "" | /* | ../* | */../* | *..) err 38 "upstream.licenseChoice.statedIn must name the file of the source that offers the choice, relative to the source (e.g. LICENSE.txt), got '$stated'" ;;
+  esac
+fi
 
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

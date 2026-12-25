@@ -159,6 +159,8 @@ fi
 REF=${1:?usage: smoke-test.sh [--render] <image-ref> images/<name>}
 DIR=${2:?usage: smoke-test.sh [--render] <image-ref> images/<name>}
 DIR=${DIR%/}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 NAME=$(basename "$DIR")
 RUN_AS_USER=${SMOKE_RUN_AS_USER-1000680000}
 TIMEOUT=${SMOKE_TIMEOUT:-120}
@@ -388,8 +390,13 @@ crd_guard() {
   local have
   crd_groups >"$STATE/groups"
   [ -s "$STATE/groups" ] || return 0
+  # Each with what the listing says of who made it (issue #429): a person
+  # decides from this, without access to the cluster.
   have=$(crds_in "$STATE/groups" <"$STATE/before" | cut -f2 |
-    jq -r 'select(.metadata.labels["stakater.com/smoke-run"] == null) | .metadata.name' | paste -sd' ' -)
+    jq -r 'select(.metadata.labels["stakater.com/smoke-run"] == null)
+      | def kv: to_entries | map("\(.key)=\(.value)") | join(", ");
+      "\(.metadata.name) (created \(.metadata.creationTimestamp // "unknown"); labels: \(.metadata.labels // {} | kv | if . == "" then "none" else . end); annotations: \(.metadata.annotations // {} | keys | join(", ") | if . == "" then "none" else . end))"' |
+    paste -sd' ' -)
   [ -z "$have" ] || fail "this cluster already has $have, which $NAME's test installs (smoke/crd-groups.txt), and no earlier run of ours made it: a test never installs a CRD the cluster already has, and deleting it would delete every object of its kind (ADR-007 rev 6, rule 2). $NAME cannot be tested on this cluster and stays waived here (test.openshiftWaiver)"
   # One of ours that the sweep could not remove: installing over a CRD that
   # is being deleted tests nothing, and the software under test writes it
@@ -520,8 +527,24 @@ cleanup() {
 }
 trap cleanup EXIT
 # Stopped from outside (a time limit, scripts/lib.sh run_with_limit; story
-# P.2f): say where it stood, then the EXIT trap cleans up as usual.
-trap 'dump; exit 143' TERM
+# P.2f): say where it stood, then the EXIT trap cleans up as usual. A run whose
+# output goes to a file (the functional test's second run, the do-nothing
+# controls) runs in a subshell, so that the file is that process's and not
+# this shell's: a trap runs in the function it interrupts, with that
+# function's redirections, and a stop during the second run once sent its
+# dump into the second run's file, which the cleanup then deleted. It said
+# nothing at all (cloudnative-pg on OpenShift, run 50738201685, issue #590).
+# The stop shows how far that run got, then the dump.
+run_log="" run_what=""
+stopped() {
+  if [ -n "$run_log" ] && [ -s "$run_log" ]; then
+    echo "--- stopped during $run_what; its output so far:" >&2
+    sed 's/^/       /' "$run_log" >&2
+  fi
+  dump
+  exit 143
+}
+trap stopped TERM
 
 # What the namespace holds: pods, events, logs. For a failure, and a stop.
 dump() {
@@ -746,6 +769,27 @@ if [ -d "$DIR/functional" ]; then
   echo "--- functional test: $ftest"
   test_pod=smoke
   [ "$custom" = false ] || test_pod="${SMOKE_TEST_POD:-}"
+  # A chart whose workload is a Deployment has no predictable pod name, so
+  # testPod may be a label selector instead of a name: anything containing '='.
+  # It can only be resolved here, after the deploy step has run (chart-test.sh
+  # substitutes {release} before the install, so it cannot resolve one itself).
+  # Fails closed: a selector that matches no pod is a failure, not an empty
+  # TEST_POD that would make the functional test start a pod of its own and
+  # quietly test the image instead of the chart.
+  case "$test_pod" in
+    *=*)
+      selector=$test_pod
+      # -o name, not a jsonpath filter on deletionTimestamp: kubectl's jsonpath
+      # does not match an item whose filtered field is ABSENT, and a pod that is
+      # not being deleted has no deletionTimestamp at all - so the filter
+      # excluded every healthy pod and matched nothing (seen 2026-12-21, with a
+      # Running pod sitting right there in the diagnostics).
+      test_pod=$(kubectl -n "$NS" get pod -l "$selector" -o name 2>/dev/null | head -n1)
+      test_pod=${test_pod#pod/}
+      [ -n "$test_pod" ] || fail "testPod selector '$selector' matches no pod in $NS"
+      echo "ok   - testPod selector '$selector' resolved to $test_pod"
+      ;;
+  esac
   if TEST_POD="$test_pod" test_env "$ftest"; then
     echo "ok   - functional test passed"
   else
@@ -757,10 +801,12 @@ if [ -d "$DIR/functional" ]; then
   # leftover ("already exists"). Kubernetes e2e tests must be re-runnable for
   # the same reason. Its output is kept out of the evidence: the cases were
   # counted once.
-  if ! TEST_POD="$test_pod" test_env "$ftest" >"$EXTRAS/rerun.log" 2>&1; then
-    sed 's/^/       /' "$EXTRAS/rerun.log" >&2
+  run_log="$STATE/rerun.log" run_what="the functional test's second run"
+  if ! (TEST_POD="$test_pod" test_env "$ftest") >"$run_log" 2>&1; then
+    sed 's/^/       /' "$run_log" >&2
     fail "functional test does not pass a second time on the same image: it depends on a clean namespace, so the mutation check below could not tell a do-nothing image from its own leftovers"
   fi
+  run_log=""
   echo "ok   - the functional test passes a second time on the same image (it does not depend on a clean namespace)"
 fi
 
@@ -861,9 +907,11 @@ if [ -d "$DIR/functional" ]; then
       while IFS= read -r p; do kubectl -n "$NS" delete pod "$p" --wait=false >/dev/null 2>&1 || true; done
     wait_until_replaced
   fi
-  if TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest" >/dev/null 2>&1; then
+  run_log="$STATE/mutation.log" run_what="the functional test with the image replaced by one that does nothing"
+  if (TEST_POD="$test_pod" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$ftest") >"$run_log" 2>&1; then
     fail "mutation: the functional test passes even when the image does nothing (replaced by $MUTANT): it does not test the image"
   fi
+  run_log=""
   echo "ok   - control: with the image replaced by one that does nothing, the functional test fails"
   MUTANT=""
 fi
@@ -887,9 +935,11 @@ if [ -f "$DIR/functional/upgrade.bats" ]; then
       fail "upgrade test failed: this build does not take over from the previous release ($SMOKE_PREVIOUS_IMAGE) with its data"
     fi
     MUTANT=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
-    if TEST_PREVIOUS_IMAGE="$SMOKE_PREVIOUS_IMAGE" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$BATS_RUN" "$DIR/functional/upgrade.bats" >/dev/null 2>&1; then
+    run_log="$STATE/upgrade-mutation.log" run_what="the upgrade test to an image that does nothing"
+    if (TEST_PREVIOUS_IMAGE="$SMOKE_PREVIOUS_IMAGE" TEST_TIMEOUT="${SMOKE_MUTATION_TIMEOUT:-20}" test_env "$BATS_RUN" "$DIR/functional/upgrade.bats") >"$run_log" 2>&1; then
       fail "upgrade mutation: the upgrade test passes even when the new image does nothing (upgrading to $MUTANT): it does not test the upgrade"
     fi
+    run_log=""
     echo "ok   - control: upgrading to an image that does nothing fails the upgrade test"
     MUTANT=""
   fi

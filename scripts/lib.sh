@@ -18,6 +18,21 @@ while IFS='=' read -r _key _value; do
 done <"$_lib_root/tools.env"
 unset _lib_root _key _value
 
+# load_image_pins <images/<name> or stacks/<name>>: export the test-fixture
+# pins in its test-pins.env, the way tools.env is loaded above: a variable
+# already set wins. A pin only one image's or stack's tests use lives there,
+# not in tools.env, so an admission edits only its own directory (story DX.6,
+# SA-10697). No file: nothing to load. Every script that runs one image's or
+# stack's tests calls it (tests/run.sh checks that).
+load_image_pins() {
+  local f="${1%/}/test-pins.env" k v
+  [ -f "$f" ] || return 0
+  while IFS='=' read -r k v; do
+    case "$k" in '' | \#*) continue ;; esac
+    [ -n "${!k:-}" ] || export "$k=$v"
+  done <"$f"
+}
+
 # crane <args...>: run crane from its pinned image, with the registry
 # credentials of the current container-engine login if there is one
 # (~/.docker/config.json, or the file named by REGISTRY_AUTH_FILE).
@@ -76,6 +91,20 @@ run_with_limit() {
 pinned_kubectl() { pinned_binary "$KUBECTL_IMAGE" /bin/kubectl "$1"; }
 # pinned_helm <dir>: the same for helm, from HELM_IMAGE (tools.env).
 pinned_helm() { pinned_binary "$HELM_IMAGE" /usr/bin/helm "$1"; }
+# chart_tagged_ref <ref>: the reference with a tag. A digest-only one
+# (name@sha256:...) gets "latest" before its digest; the digest still decides
+# what is pulled. A chart that takes the image as repository and tag renders
+# <name>:<tag>@<digest>, never name@digest, so the chart test sets, looks for
+# and replaces this exact string (story T.3; issue #542: on OpenShift the
+# published image is tested by digest alone, and no pod matched it).
+chart_tagged_ref() {
+  local ref=$1 name digest=""
+  name=${ref%%@*}
+  [ "$name" = "$ref" ] || digest="@${ref#*@}"
+  case "${name##*/}" in *:*) ;; *) name="$name:latest" ;; esac
+  printf '%s%s\n' "$name" "$digest"
+}
+
 pinned_binary() { # <image> <path in it> <dir>
   local cid
   cid=$("$ENGINE" create "$1") || return 1

@@ -18,7 +18,7 @@ report; do not scaffold.
 | Condition | How to check |
 |---|---|
 | (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog, and `registry.access.redhat.com/hi/<name>` first. An image licensed only as part of another Red Hat product does not count. If Red Hat ships one, the image is admitted only if the owner decided to build ours anyway (ADR-002 rev 22): record `admission.redHat` (`image`, `reason`, `owner`, `decided`) with the owner's words and date, from the ticket or the owner. Never decide it yourself |
-| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires |
+| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires. An ask-first licence's sign-off, the owner's decision from the ticket or the owner, goes in `docs/licences/images/<name>.yaml` (`signoff`: `license`, `by`, `date`, `version`, `ticket`; from `scripts/templates/licence.yaml`), with what the image compiles in under other licences (`compiledIn`): rule 37 reads it there (story DX.6). Never write one the owner has not made, and never edit `docs/licences.yaml` or the two licence pages for one image A licence choice upstream offers (one of them taken): `upstream.licenseChoice` (step 3) |
 | (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 28). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
 | (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers`. If none does, the image is admitted only if the owner decided to admit it to the catalogue as a product of its own (ADR-002 rev 22): record `admission.catalogue` (`reason`, `owner`, `decided`) from the ticket or the owner, and leave `consumers` empty. Never decide it yourself |
 
@@ -62,24 +62,30 @@ It resolves the tag to its commit and writes `images/<name>/image.yaml` and
 `images/<name>/Containerfile` from `scripts/templates/go/`.
 
 An upstream with no release (ADR-002 rev 16), or none recent enough to build
-from (rev 19, with the reason in `admission.exception`): scaffold with any existing tag
-or a placeholder, then set `upstream.version` and both `ARG UPSTREAM_VERSION`
-to the commit's Go pseudo-version and `upstream.commit` to the commit:
+from (rev 19, with the reason in `admission.exception`): pin a commit of the
+default branch and give `new-image.sh` the full commit instead of a tag:
 
 ```
-git -C <clone> fetch origin <default branch> && c=$(git -C <clone> rev-parse FETCH_HEAD)
-echo "v0.0.0-$(TZ=UTC git -C <clone> log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$c")-${c:0:12}"
+c=$(git ls-remote https://github.com/<owner/repo> HEAD | cut -f1)
+scripts/new-image.sh <name> <owner/repo> "$c" [go|rust]
 ```
 
-A pseudo-version makes a tag nobody can read, so use it last (rev 20). First
-choice: the version upstream's own build computes (rev 18,
-`rbac-permissions-operator`). Second: the appVersion of upstream's chart at the
-commit, `upstream.version: v<appVersion>-g<first 7 of the commit>` with
-`upstream.versionFrom: <path>/Chart.yaml` (`nfs-server-provisioner`).
+It names the commit by its **snapshot name** (rev 25),
+`v<base>_git<YYYYMMDD>.<first 7 of the commit>`, e.g.
+`v1.4.0_git20261215.1a27121`: the newest release tag that is an ancestor of the
+commit (`0.0.0` if none is), the commit's committer date in UTC, and the
+commit (`scripts/snapshot-version.sh <full clone> <commit>`). Do not write it
+by hand, and do not use the older forms (pseudo-version, build version,
+appVersion) for a new pin: they stay only on images not yet moved. If the
+image already has a release from the same UTC day, the new pin takes the
+day's count, `v<base>_git<YYYYMMDD>_<n>.<hash>`
+(`scripts/snapshot-version.sh --seq`), so that it sorts after it.
+`fetch-source.sh` checks every part, and that the commit is on the default
+branch; rule 28 still needs `admission.exception`.
 
-Use `datasource=git-refs depName=<repo URL>` in the renovate comment; Renovate
-leaves all three forms alone (`renovate.json`), so a newer commit is a change
-made by hand.
+The renovate comment is `datasource=git-refs depName=<repo URL>` (new-image.sh
+writes it); Renovate leaves every untagged form alone (`renovate.json`), so a
+newer commit is a change made by hand.
 
 ## 3. Fill in every TODO
 
@@ -87,7 +93,13 @@ Look at upstream's own Dockerfile and `go.mod` at the pinned tag to answer these
 
 In `image.yaml`:
 - `summary`, `description`.
-- `upstream.license`: the SPDX identifier.
+- `upstream.license`: the SPDX identifier. If upstream offers a choice of
+  licences (Redis 8: RSALv2, SSPLv1 or AGPLv3), it is the one we take, and
+  `upstream.licenseChoice` lists every licence offered (`offers`, each in
+  `docs/licences.yaml`) and the file that offers them (`statedIn`, e.g.
+  `LICENSE.txt`); rule 38, story Q.2. The licence taken still needs its
+  sign-off if it is ask-first (rule 37), in `docs/licences/images/<name>.yaml`. Never declare a choice upstream does
+  not state.
 - `upstream.image`: upstream's published image of the same version, as
   `<repository>:v{version}` (`{version}` stands for the pinned number), the
   one upstream's chart deploys by default; or `upstream.noImage: <why>` if
@@ -146,7 +158,11 @@ In `image.yaml`:
   happen when it should not). Show it fails once by running it where the image
   is not present, and say so in the PR. Cover the image's main jobs, not one.
   If what it does needs something to talk to (a server, a second function),
-  run one in the namespace, pinned in `tools.env`. Only if the test truly
+  run one in the namespace, pinned in the image's own
+  `images/<name>/test-pins.env` (the format of `tools.env`: a
+  `# renovate:` comment, then `NAME_IMAGE=<repo>:<tag>@sha256:<digest>`; the
+  test scripts load it, story DX.6). Only a pin another image's tests
+  already use stays in, or moves to, `tools.env`. Only if the test truly
   cannot be written yet, set `test.functionalWaiver` in `image.yaml` with a
   reason and an `until` date at most 30 days ahead. See
   `images/kubectl/functional/test.sh`.
@@ -178,6 +194,10 @@ make verify
 ```
 
 It must pass. It rejects the scaffold until the TODOs are filled in.
+
+Do not add the image to `README.md`: it lists no image, and `make verify`
+fails if it gets a row (story DX.6). The catalogue site lists it from
+`images/<name>/`.
 
 ## 5. Open a PR and read the CI run
 

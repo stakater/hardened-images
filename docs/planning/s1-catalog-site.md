@@ -20,6 +20,12 @@ each release was put through, what was not checked, and commands to re-check it.
 - ADR-002 rev 12 (added with this story): a public image's GHCR address may be
   given to customers by digest; "certified" only if Red Hat lists it.
 - ADR-002, visibility: an image not declared public must not appear.
+  **Replaced by ADR-002 rev 24 (owner, 2026-12-21, Jira SA-10504):** every
+  image is listed, public or private, browsable and searchable, with its
+  evidence; a private image carries `visibility: private` and no address
+  (`repository: null`), and its page says it is available to customers
+  through Stakater, with credentials, instead of a pull command. See
+  "Extension: private images" below.
 - CLAUDE.md invariant 8, "Claims match evidence": every statement on the site
   comes from the repository, the registry, GitHub's attestation service or
   Red Hat's catalogue at generation time. Where a source cannot be read, the
@@ -43,7 +49,7 @@ No server and no build toolchain. A script writes one JSON file; static pages
 render it in the browser.
 
 - `scripts/site-data.sh <out-dir>` writes `<out-dir>/catalog.json`:
-  - per image declared public: name, display name, summary, description, tags,
+  - per image (every one since ADR-002 rev 24): visibility, name, display name, summary, description, tags,
     upstream repository, version and commit, licence, deviations
     (reason, fixes, bumps, upstream PR), base image and digest, toolchain, the
     kind of smoke test, the functional test's own description, the stacks it
@@ -121,7 +127,8 @@ render it in the browser.
   - `SITE_OFFLINE=1` skips every network source (releases empty, statuses
     "unknown"); the unit tests use it.
 - `site/index.html`, `site/image.html`, `site/app.js`, `site/style.css`: the
-  catalogue and one page per image (`image.html?name=<name>`), with a header
+  catalogue and one page per image (`image.html?name=<name>`) (and since
+  2026-12-23 `site/charts.html`, the charts: see the last extension), with a header
   (architecture, stream, size, last built, and a card with the scan result)
   and tabs: Overview, Container details, Tags, SBOM (searchable, with the SPDX
   files to download), Verify build, CVEs.
@@ -138,8 +145,11 @@ render it in the browser.
 
 `tests/run.sh`, unit level, with `SITE_OFFLINE=1` and fixture image directories:
 
-- the output is valid JSON with one entry per public image;
-- an image not declared public is **absent**;
+- the output is valid JSON with one entry per image, public or private;
+- a private image is listed with `visibility: private` and no address, and
+  no data the page reads names `ghcr.io/stakater/ubi` for it (ADR-002 rev 24;
+  until then: absent);
+- no image at all fails: an empty site is never published;
 - upstream pin, licence and deviations are carried over exactly;
 - an image with the placeholder component ID has Red Hat status
   "not submitted"; with a real ID and no network, "unknown", not "certified";
@@ -211,6 +221,60 @@ an unsigned release says no verified provenance; a revision missing from the
 history, or no revision label, is "unknown", never "no change"; the oldest
 listed release has nothing to compare with.
 
+## Extension: private images (ADR-002 rev 24, owner 2026-12-21, Jira SA-10504)
+
+The owner: "list private images on the site as a catalogue; eventually all
+images will be private but they should be browsable and searchable!" Every
+factory image goes private (ADR-002 rev 23), so a site of public images only
+would empty.
+
+- `scripts/site-data.sh` lists every image and adds `visibility` (`public`, or
+  `private` for anything not declared public). It reads a private image's
+  releases, signatures, SBOMs and scan with the site workflow's GHCR login
+  (`packages: read`). A private image's `repository` is null; its recorded
+  test runs keep the digest, not the address; and the generation stops if a
+  private image's data still names its address.
+- The pages: a private image's row says "Customers only"; its page shows
+  "Available to customers through Stakater. Credentials are required" and the
+  digest instead of the pull command; the verify and scan commands use
+  `$IMAGE`, the address a customer was given. Search covers the name, the
+  upstream project, the summary and the tags.
+- The daily page lists every image too.
+- No channel, private repository or customer address is named on the site.
+
+## Extension: Stakater Hardened Artifacts, images and charts (owner, 2026-12-23)
+
+The owner: the site becomes "Stakater Hardened Artifacts", because it will
+hold Helm charts as well as images; its description says both; and a
+top-level menu item "Charts" lists the charts the factory builds (ADR-012
+revision 4: `charts/<name>/`, its ledger `chart.yaml` and its wrapper
+`chart/Chart.yaml`; the first is Valkey, story C.2). The owner decided the
+same day that factory charts are private, as the packages are (ADR-002 rev 23).
+
+- Every page's `<title>` ends "Stakater Hardened Artifacts" (an image page:
+  "<name> · Stakater Hardened Artifacts"), and so does the brand in the
+  header. Every page's header has Images, Charts, Stacks, From Red Hat, Daily
+  tests; the image page's breadcrumb moves below the header.
+- `scripts/site-data.sh` adds `charts` to `catalog.json` (`SITE_CHARTS_DIR`,
+  default `charts/`): per chart its name, display name and summary, the
+  wrapper's name, version and app version, the upstream chart, version,
+  repository and licence, how many values it overrides, the images its ledger
+  names (whether the catalogue holds each, which are off by default and why),
+  and its tests: the chart test (`scripts/chart-test.sh`) of each image whose
+  `charts:` names it as `local: charts/<name>/chart` (ADR-012 rule 23). A
+  chart is `visibility: private`; no address, archive or digest of it is
+  carried (the ledger's image references are dropped), and the generation
+  stops if one is. No chart directory gives an empty list; a chart that
+  cannot be read, or has no wrapper, stops the generation.
+- `site/charts.html` lists them in the image list's style, each "Customers
+  only" with the same customer notice as a private image, and no pull or
+  install command. With none: "No charts published yet." No chart is called
+  certified.
+- Red first in `tests/run.sh`: the charts list from a fixture chart, the empty
+  list, a chart with no wrapper fails, no address in the charts data, every
+  page's title and brand, Charts after Images in every header, the empty
+  text, `make site` copies the page, and no install command on it.
+
 ## Human steps and outward-facing actions
 
 - GitHub Pages must be enabled for the repository with "GitHub Actions" as the
@@ -226,7 +290,7 @@ listed release has nothing to compare with.
 
 ## Done means
 
-The site is live on GitHub Pages; it lists exactly the images declared public;
+The site is live on GitHub Pages; it lists every image (until ADR-002 rev 24: exactly the images declared public);
 each image page shows its GHCR address by digest, releases with their digests
 and whether provenance verifies, deviations, checks, what was not checked, and
 verify commands; the unit checks are in `make verify`; ADR-002 rev 12, the

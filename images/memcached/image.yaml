@@ -1,0 +1,130 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10469: memcached, the server, rebuilt from source on UBI 9 minimal.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-24:
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/memcached (its tags/list answered 200 on
+#       2026-12-24, newest version tag 1.6.41), and the owner builds ours all
+#       the same;
+#   (b) BSD-3-Clause: LICENSE (the same text as COPYING) at 1.6.47, read
+#       2026-12-24; GitHub's licence API says BSD-3-Clause. The code it
+#       carries in its own tree is BSD-3-Clause too: LICENSE.bipbuffer,
+#       LICENSE.itoa_ljust and vendor/mcmc/LICENSE (read 2026-12-24);
+#   (c) maintained: 1.6.47 is the newest version tag, its commit of
+#       2026-12-12 (memcached tags its versions; it makes no GitHub releases);
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# No lockfile is needed: memcached links only UBI libraries (libevent,
+# OpenSSL, Cyrus SASL), locked in rpms.lock.yaml (ADR-003 decision 15).
+#
+# What it ships: /usr/local/bin/memcached, configured as upstream's image
+# (docker.io/library/memcached, its debian/Dockerfile) configures it, with
+# external storage (extstore, on by default), SASL authentication with its
+# plain password database, and TLS; but without the proxy (see build).
+kind: container
+name: memcached
+displayName: Stakater build of memcached
+summary: "memcached, the in-memory key-value cache, rebuilt from source on Red Hat UBI"
+description: >-
+  memcached keeps keys and values in memory for clients that ask for them by key, over its text and binary protocols on port 11211. Rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with external storage (extstore), SASL authentication and TLS, in /usr/local/bin as in upstream's image; the proxy, which upstream marks experimental, is not included. Runs as UID 1001 in group 0 and writes nothing to its root filesystem; give extstore a writable volume for its file.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [memcached, cache, key-value, in-memory]
+
+upstream:
+  repo: https://github.com/memcached/memcached
+  # renovate: datasource=github-tags depName=memcached/memcached
+  version: 1.6.47
+  commit: 0f8c174c68401f93142aaf6bc3ce9decd1bb84dd   # annotated tag 598c96b6; must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/library/memcached:{version}
+  license: BSD-3-Clause
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10469 (comment of 2026-12-21).
+  redHat:
+    image: registry.access.redhat.com/hi/memcached
+    reason: "The owner builds our own memcached although Red Hat ships one (2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image; Red Hat's is behind upstream (1.6.41 vs 1.6.47)"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10469 (comment of 2026-12-19): "catalog is a product itself! and
+  # it won't be just part of SCO, MTO, etc."
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-19); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-19
+
+build:
+  # Nothing for a typed package-manager fetcher: memcached's only
+  # dependencies are UBI packages, from rpms.lock.yaml (libevent-devel,
+  # openssl-devel and cyrus-sasl-devel in the build stage, cyrus-sasl-plain
+  # in the shipped image). Upstream's configure is not in git, so the build
+  # stage makes it with UBI's autoconf and automake.
+  # Not built: the proxy (--enable-proxy, which upstream's image enables and
+  # its configure calls experimental). It needs Lua from a second repository,
+  # memcached/memcached-vendor, whose pinned Lua is 5.4.3, with known
+  # vulnerabilities fixed in later 5.4 releases; SA-10716.
+  # ⚠️ The CVE gate does not see memcached itself: no scanner reads a
+  # package list out of a C binary, and the main source has no sources-SBOM
+  # entry yet (SA-10719; as redis-8-12, SA-10699).
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/memcached, Debian), on
+# purpose:
+#   - UBI 9 minimal; configure is made from configure.ac with autoconf and
+#     automake (upstream's image builds from the release tarball, which
+#     carries one), and m4/version.m4 is written with the pinned version, as
+#     upstream's version.pl writes it from git describe;
+#   - no proxy (see build);
+#   - upstream's image runs memcached's own test suite in its build; this one
+#     does not (it needs Perl modules UBI does not ship). The functional test
+#     runs what the image does instead.
+
+test:
+  # Start-up test: no entrypoint, as upstream's command (see parity).
+  command: ["memcached", "-V"]
+  version:
+    entrypoint: memcached
+    command: ["-V"]
+
+# Smoke test: smoke/deploy.sh runs the image as one pod with its default
+# command under restricted pod security and asks it for its version over
+# its text protocol.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/memcached, private. Never public: customers
+# get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      None: upstream's docker-entrypoint.sh is a script of another
+      repository (docker-library/memcached) that puts memcached in front of
+      arguments that start with an option. Its command, memcached, is kept,
+      so a pod spec that passes 'memcached ...' as args or as its command
+      runs the same here. Arguments that start with an option ('-m 64'
+      alone) must name memcached here.
+  - difference: /usr/local/bin/docker-entrypoint.sh
+    reason: >-
+      See entrypoint.
+  - difference: /entrypoint.sh
+    reason: >-
+      Upstream's link to docker-entrypoint.sh, kept there for older pod
+      specs; see entrypoint.
+
+# Story T.3, rule 36. No chart deploys this image yet: upstream publishes no
+# Helm chart, and the common community chart is built for another vendor's
+# image layout. A chart for it follows as its own story.
+chartsWaiver:
+  reason: "No chart deploys it yet: upstream publishes no Helm chart, and the common community chart expects another vendor's image layout; a chart the factory tests follows as its own story (SA-10717)."
+  until: 2027-01-23
