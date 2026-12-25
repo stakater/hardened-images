@@ -1034,6 +1034,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-ec2
     dmap:
       "sha256:c6d567ac6f7c8427ef135dd49fb3b41bd28d25a17ec457aa6d171adafdfa1d02": ["v2.10.0-1"]
+  - name: mariadb-10-11
+    purpose: "MariaDB server 10.11, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-10-11
+    dmap:
+      "sha256:b226c4c34cf408d8ca2a269ae6076c4de6b57c4be99944cbf8769da62a0651b0": ["10.11.20-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
