@@ -102,11 +102,23 @@ test:
     message: "can't open file '/no/such/script.py'"
 
 # Smoke test: the standard library's own HTTP server, serving a directory of
-# the image, under restricted pod security.
+# the image, under restricted pod security. It is PID 1 in its container, and
+# Linux gives PID 1 no default action for SIGTERM: a Python program run that
+# way stops when asked only if it handles SIGTERM itself (upstream's image is
+# the same; the first CI run, without a handler, was killed after 30 seconds).
+# So the server runs as a program written for a container would: with a
+# handler that exits.
 smoke:
   port: 8080
   path: /
-  args: ["python3", "-m", "http.server", "8080", "--bind", "0.0.0.0", "--directory", "/usr/local/lib/python3.15/json"]
+  args:
+    - python3
+    - -c
+    - >-
+      import runpy, signal, sys;
+      signal.signal(signal.SIGTERM, lambda *_: sys.exit(0));
+      sys.argv = ["http.server", "8080", "--bind", "0.0.0.0", "--directory", "/usr/local/lib/python3.15/json"];
+      runpy.run_module("http.server", run_name="__main__")
 
 redhat:
   # Partner Connect container component (fill after creating the component:
@@ -130,5 +142,6 @@ notes: >-
   each compressor round-trips); pip reports its version; venv makes an
   environment with pip in it, offline, on a writable volume; (controls) a
   script that raises exits 1 with its traceback, and importing a module that
-  does not exist fails. One image follows the newest line: a new minor
+  does not exist fails. As PID 1, a Python program stops on SIGTERM only if it
+  handles it (the smoke test's server does). One image follows the newest line: a new minor
   release (3.16) is a bump of this image.
