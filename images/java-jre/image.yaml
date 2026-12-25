@@ -15,7 +15,7 @@
 #       jdk-25.0.5.1-ga, read 2026-12-25: "The GNU General Public License
 #       (GPL) Version 2, June 1991" and its "CLASSPATH" EXCEPTION TO THE
 #       GPL; ADDITIONAL_LICENSE_INFO and ASSEMBLY_EXCEPTION), ask-first,
-#       signed off by the owner on 2026-12-21 (Jira SA-10605's description;
+#       signed off by the owner on 2026-12-25 ("sign off JDK and JRE", Jira SA-10605;
 #       docs/licences/images/java-jre.yaml, signoff). OpenJDK carries
 #       third-party code under its own licences (its legal/ directory,
 #       shipped in /licenses/openjdk/legal); none is in licences.yaml's
