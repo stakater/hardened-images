@@ -82,7 +82,8 @@ the one built here, by checksum, not upstream's prebuilt one),
 security, with two controls).
 
 The factory's own scripts are tested the same way: `tests/run.sh` breaks
-every rule once and checks that it fails (`make verify`, 476 checks).
+every rule once and checks that it fails (`make verify`, about 1,700 cases,
+section by section in parallel: `tests/sections.sh`).
 
 ## Two tiers (ADR-010 decision 10, chosen 2026-12-03)
 

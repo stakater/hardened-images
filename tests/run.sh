@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Tests for the factory's own checks and scripts (story DX.2).
 # Plain bash, no framework. Run from anywhere: tests/run.sh
+#   tests/run.sh --list         the sections, numbered
+#   tests/run.sh <section>...   only those (a name after the dashes, or a number)
+# Each section (from a line `# ----- <name>` to the next) runs as its own bash
+# process, in parallel, TEST_JOBS at once (SA-10754, tests/sections.sh): a
+# section may use only what this prelude defines and what it defines itself.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="${TESTS_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$ROOT" || exit 1
+[ -n "${TESTS_SECTION:-}" ] || TESTS_ROOT="$ROOT" exec bash tests/sections.sh tests/run.sh "$@"
 FIX="tests/fixtures"
-TMP="$ROOT/tests/.tmp"
+TMP="${TESTS_TMP:?set by tests/sections.sh}"
 # The scripts that decide what is built or published refuse a checkout behind
 # origin/main outside CI (scripts/freshness-lib.sh, story Q.1 gate 4). The
 # throwaway repositories these tests make have no origin, so the guard is off
@@ -26,6 +32,16 @@ ko() {
   fail=$((fail + 1))
   echo "FAIL - $1"
   [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/       /'
+}
+# A command this file's own shell cannot find is a helper from another
+# section, or a typo: either way the case it is in proves nothing (an
+# expect_fail with no pattern would pass). tests/sections.sh fails the run on
+# any, naming each. Scripts the cases run are other processes, untouched.
+# Bash 4 and later; bash 3.2 has no such hook, and says only "not found".
+command_not_found_handle() {
+  printf '%s\n' "$1" >>"$TMP.not-found"
+  echo "tests/run.sh: $1: command not found" >&2
+  return 127
 }
 
 # expect_pass <name> <cmd...>: the command must exit 0
@@ -48,6 +64,136 @@ $out"
   else
     ok "$name"
   fi
+}
+
+# Shared by several sections: a section sees only this prelude and itself.
+# mutate <case-name> <file> <sed-expression>: copy the good fixture and break it
+mutate() {
+  local dir="$TMP/$1/image-good"
+  mkdir -p "$dir"
+  cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$dir/"
+  cp -R "$FIX/image-good/functional" "$dir/"
+  sed -i.bak -e "$3" "$dir/$2" && rm -f "$dir/$2.bak"
+  echo "$dir"
+}
+PROFILE_OK='{"runAsUser": 0, "capabilities": ["CHOWN", "DAC_READ_SEARCH"], "reason": "opens files by handle", "decided": "2026-12-15"}'
+NA='"vulnerability":{"name":"CVE-0000-00001"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","impact_statement":"not reachable","x-stakater-owner":"a@stakater.com"'
+THIS='"products":[{"@id":"pkg:oci/image-good?tag=v1.2.3-1"}]'
+CID=0123456789abcdef01234567
+# A stub engine that stands in for crane: STUB_OUT is what it prints, STUB_RC
+# its exit status.
+STUB_ENGINE="$TMP/stub-engine"
+cat >"$STUB_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$STUB_OUT"
+exit "${STUB_RC:-0}"
+STUB
+chmod +x "$STUB_ENGINE"
+WORKFLOW_FILES=(.github/workflows/*.yaml)
+# D1, D2: two different digests.
+D1=sha256:1111111111111111111111111111111111111111111111111111111111111111
+D2=sha256:2222222222222222222222222222222222222222222222222222222222222222
+# job_block <workflow> <job>: the text of one job of a workflow.
+job_block() { awk -v j="  $2:" '$0 == j { on = 1; next } on && /^  [a-z]/ { exit } on' "$1"; }
+# in_order <text> <fixed string>...: each string is in the text, on a later
+# line than the one before it.
+in_order() {
+  local text=$1 at=0 n
+  shift
+  local s
+  for s in "$@"; do
+    n=$(grep -nF -- "$s" <<<"$text" | head -n1 | cut -d: -f1)
+    [ -n "$n" ] && [ "$n" -gt "$at" ] || {
+      echo "not found after line $at: $s"
+      return 1
+    }
+    at=$n
+  done
+}
+no_engine() { ENGINE=false "$@"; } # a container engine that cannot run yq
+test_pins_files() { # [root]: every test-pins.env
+  ls "${1:-.}"/images/*/test-pins.env "${1:-.}"/stacks/*/test-pins.env 2>/dev/null || true
+}
+# RULE_NOW, VEX_NOW: "today" is 2026-12-01T00:00:00Z, so expiry cases do not rot.
+RULE_NOW=1796083200
+VEX_NOW=1796083200
+# vex_image <case> <statements-json>: the good fixture plus a VEX file
+vex_image() {
+  local dir="$TMP/vex/$1/image-good"
+  mkdir -p "$dir"
+  cp "$FIX/image-good/image.yaml" "$dir/"
+  [ -z "$2" ] || cat >"$dir/vex.openvex.json" <<JSON
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/image-good/vex",
+  "author": "tests",
+  "timestamp": "2026-11-25T00:00:00Z",
+  "version": 1,
+  "statements": [$2]
+}
+JSON
+  echo "$dir"
+}
+RPM_BASE_D=sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+rpm_image() { # <case-name>: the good fixture with a lock, its input and an install
+  local dir
+  dir=$(mutate "$1" Containerfile "s#^ARG BASE_TAG=.*#ARG BASE_TAG=latest@$RPM_BASE_D#")
+  cp "$FIX/rpm/rpms.in.yaml" "$FIX/rpm/rpms.lock.yaml" "$dir/"
+  sed -i.bak -e 's#^USER 1001#RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw microdnf install -y --nodocs --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d jq \&\& microdnf clean all\
+USER 1001#' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
+  echo "$dir"
+}
+rpm_sed() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; } # <file> <sed expression>
+# make_sandbox: a copy of the repo (new-image.sh's) at $SANDBOX, with a stub
+# git, so new-image.sh never touches the network.
+SANDBOX="$TMP/sandbox"
+make_sandbox() {
+  mkdir -p "$SANDBOX/scripts" "$SANDBOX/images" "$SANDBOX/bin"
+  cp scripts/new-image.sh scripts/check-image.sh scripts/lib.sh "$SANDBOX/scripts/"
+  cp tools.env "$SANDBOX/"
+  # No existing image is copied in: the scaffold must come from the template,
+  # not from whichever image happens to exist.
+  cp -R scripts/templates "$SANDBOX/scripts/"
+  cat >"$SANDBOX/bin/git" <<'STUB'
+#!/usr/bin/env bash
+# Stub for `git ls-remote <url> <ref>`.
+#   v1.0.0 is an annotated tag: the ^{} ref gives the commit.
+#   v2.0.0 is a lightweight tag: only the plain ref exists.
+[ "$1" = "ls-remote" ] || exit 1
+case "$3" in
+  'refs/tags/v1.0.0^{}') printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t%s\n' "$3" ;;
+  'refs/tags/v1.0.0') printf '1111111111111111111111111111111111111111\t%s\n' "$3" ;;
+  'refs/tags/v2.0.0') printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t%s\n' "$3" ;;
+esac
+exit 0
+STUB
+  chmod +x "$SANDBOX/bin/git"
+}
+# has <path under the sandbox> <pattern>
+has() { grep -q -- "$2" "$SANDBOX/$1"; }
+# workflow_jobs <file>: one line per job, |-separated: name, runs-on line,
+# if line, permissions, uses a secret (yes|no), concurrency group, queue.
+workflow_jobs() {
+  awk '
+    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp, queue }
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^[^ #]/ { flush(); job = ""; injobs = 0 }
+    injobs && /^  [A-Za-z0-9_-]+:/ {
+      flush(); job = $1; sub(/:$/, "", job)
+      runs = cond = perm = grp = queue = ""; sec = "no"; inperm = 0; next
+    }
+    injobs && job != "" {
+      if (inperm && $0 ~ /^      [a-z-]+:/) { perm = perm " " $1 $2; next }
+      inperm = 0
+      if ($0 ~ /^    runs-on:/) runs = $0
+      if ($0 ~ /^    if:/) cond = $0
+      if ($0 ~ /^    permissions:/) { inperm = 1; perm = "permissions:"; next }
+      if ($0 ~ /^      group:/) grp = $2
+      if ($0 ~ /^      queue:/) queue = $2
+      if ($0 ~ /secrets\./) sec = "yes"
+    }
+    END { flush() }
+  ' "$1"
 }
 
 # -------------------------------------------------- one name, one function
@@ -155,9 +301,6 @@ expect_fail "tool pins: a name set twice fails, naming it" "A_IMAGE" tools_env_u
 # images/<name>/test-pins.env or stacks/<name>/test-pins.env (story DX.6,
 # check 3), so an admission does not edit tools.env. The same shape as
 # tools.env; Renovate keeps both current.
-test_pins_files() { # [root]: every test-pins.env
-  ls "${1:-.}"/images/*/test-pins.env "${1:-.}"/stacks/*/test-pins.env 2>/dev/null || true
-}
 test_pins_shape() {
   local f rc=0
   for f in $(test_pins_files); do tools_env_shape "$f" || { echo "in $f"; rc=1; }; done
@@ -468,15 +611,6 @@ expect_fail "go vet rejects a wrong format verb" "format %d" \
 # --------------------------------------------------------- check-image.sh
 expect_pass "check-image: good fixture passes" scripts/check-image.sh "$FIX/image-good"
 
-# mutate <case-name> <file> <sed-expression>: copy the good fixture and break it
-mutate() {
-  local dir="$TMP/$1/image-good"
-  mkdir -p "$dir"
-  cp "$FIX/image-good/image.yaml" "$FIX/image-good/Containerfile" "$dir/"
-  cp -R "$FIX/image-good/functional" "$dir/"
-  sed -i.bak -e "$3" "$dir/$2" && rm -f "$dir/$2.bak"
-  echo "$dir"
-}
 
 # name | file | sed expression | rule the error must name
 while IFS='|' read -r name file expr rule; do
@@ -523,6 +657,7 @@ licence-not-in-policy|image.yaml|s/license: Apache-2.0/license: WTFPL/|37
 licence-never|image.yaml|s/license: Apache-2.0/license: BUSL-1.1/|37
 licence-ask-first-no-signoff|image.yaml|s/license: Apache-2.0/license: AGPL-3.0-only/|37
 CASES
+# -------------------------------------- check-image.sh: licences (rule 37)
 # rule 37 (story Q.1, gate 6): the licence policy is data, docs/licences.yaml.
 # An ask-first licence passes only with the owner's sign-off for this image,
 # in the image's own file docs/licences/images/<name>.yaml (story DX.6: one
@@ -693,6 +828,7 @@ expect_pass "build-image.sh checks the source's licences after the fetch, before
 dir=$(mutate upstream-no-image image.yaml 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-image: no upstream image, with the reason, passes rule 35" scripts/check-image.sh "$dir"
 
+# ----------------------------- check-image.sh: rules 26, 2, 12, 39, 21, 36
 # rule 26 (ADR-004 rev 4): a Red Hat hardened image is a runtime base only for
 # the image that is that product (hi/<name>), from Red Hat's registry, by digest.
 dir=$(mutate base-hardened-image-of-this-product Containerfile 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#')
@@ -748,7 +884,7 @@ expect_fail "check-image: empty notes fail rule 39" "rule 39:.*notes" scripts/ch
 # rule 21 (ADR-010, story T.1): no image without a functional test. An image
 # that has none yet says so with a waiver that names a reason and runs out
 # within 30 days. "Today" is 2026-12-01 here.
-RULE_NOW=1796083200
+# RULE_NOW (the prelude's) is that day.
 no_test() { # <case-name> <yaml to append>: the good fixture without its functional test
   local dir
   dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
@@ -861,6 +997,7 @@ expect_fail "check-image: a preInstall script that is not executable fails rule 
 dir=$(mutate chart-preinstall-escapes image.yaml 's/^    helmTest: true/    preInstall: ..\/..\/pre.sh/')
 expect_fail "check-image: a preInstall script outside the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# --------------------- check-image.sh: rule 25 (OpenShift) and the re-test
 # rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
 # OpenShift cluster does not give says so with test.openshiftWaiver, a reason
 # and a date at most 30 days ahead. The daily OpenShift re-test then does not
@@ -1023,6 +1160,7 @@ expect_fail "check-image: an OpenShift waiver whose date has passed fails rule 2
 dir=$(os_waived os-too-far later 2027-03-01)
 expect_fail "check-image: an OpenShift waiver more than 30 days ahead fails rule 25" "rule 25:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# ------------------------- check-image.sh: rules 28, 22, 23, 19, 25 (Rust)
 # rule 28 (ADR-002 rev 16): an upstream with no release in the last 6 months
 # is admitted only by an exception in image.yaml (reason, owner, decided, and
 # a review date at most 6 months ahead). An upstream with no release at all is
@@ -1207,19 +1345,10 @@ expect_fail "check-image: a Rust image built without cargo-auditable fails rule 
 dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
 expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
 
+# ------------------------------------------ check-image.sh: rules 27 to 32
 # rule 27 (story U.1, ADR-003 decision 15): UBI packages from a lockfile,
 # installed from the prefetched repositories only, with signature checks on.
 # The lock records the base it was resolved against; it must be this base.
-RPM_BASE_D=sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
-rpm_image() { # <case-name>: the good fixture with a lock, its input and an install
-  local dir
-  dir=$(mutate "$1" Containerfile "s#^ARG BASE_TAG=.*#ARG BASE_TAG=latest@$RPM_BASE_D#")
-  cp "$FIX/rpm/rpms.in.yaml" "$FIX/rpm/rpms.lock.yaml" "$dir/"
-  sed -i.bak -e 's#^USER 1001#RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw microdnf install -y --nodocs --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d jq \&\& microdnf clean all\
-USER 1001#' "$dir/Containerfile" && rm -f "$dir/Containerfile.bak"
-  echo "$dir"
-}
-rpm_sed() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; } # <file> <sed expression>
 dir=$(rpm_image rpm-good)
 expect_pass "check-image: an image with a UBI lock, its input and an install from the prefetched repositories passes rule 27" scripts/check-image.sh "$dir"
 dir=$(rpm_image rpm-no-input) && rm "$dir/rpms.in.yaml"
@@ -1269,7 +1398,6 @@ profile_image() { # <case> <profile as JSON> [no-deploy]
   fi
   echo "$dir"
 }
-PROFILE_OK='{"runAsUser": 0, "capabilities": ["CHOWN", "DAC_READ_SEARCH"], "reason": "opens files by handle", "decided": "2026-12-15"}'
 dir=$(profile_image profile-good "$PROFILE_OK")
 expect_pass "check-image: a declared security profile passes rule 31" scripts/check-image.sh "$dir"
 while IFS='~' read -r name profile pattern; do
@@ -1383,6 +1511,7 @@ expect_fail "check-image: the shipped stage reading the generic artifacts fails 
 dir=$(gen_image gen-tools-no-lock) && rm "$dir/artifacts.lock.yaml"
 expect_fail "check-image: build.buildTools without artifacts.lock.yaml fails rule 29" "rule 29:.*artifacts.lock.yaml" scripts/check-image.sh "$dir"
 
+# ------------------------------------- check-image.sh: Crossplane packages
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
 PKG="$TMP/pkg" && mkdir -p "$PKG"
@@ -1545,29 +1674,8 @@ expect_fail "check-tool: a tool directory without patches" "no patches" scripts/
 
 # ----------------------------------------------------------- new-image.sh
 # Runs in a copy of the repo with a stub git, so it never touches the network.
-SANDBOX="$TMP/sandbox"
-mkdir -p "$SANDBOX/scripts" "$SANDBOX/images" "$SANDBOX/bin"
-cp scripts/new-image.sh scripts/check-image.sh scripts/lib.sh "$SANDBOX/scripts/"
-cp tools.env "$SANDBOX/"
-# No existing image is copied in: the scaffold must come from the template,
-# not from whichever image happens to exist.
-cp -R scripts/templates "$SANDBOX/scripts/"
-cat >"$SANDBOX/bin/git" <<'STUB'
-#!/usr/bin/env bash
-# Stub for `git ls-remote <url> <ref>`.
-#   v1.0.0 is an annotated tag: the ^{} ref gives the commit.
-#   v2.0.0 is a lightweight tag: only the plain ref exists.
-[ "$1" = "ls-remote" ] || exit 1
-case "$3" in
-  'refs/tags/v1.0.0^{}') printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t%s\n' "$3" ;;
-  'refs/tags/v1.0.0') printf '1111111111111111111111111111111111111111\t%s\n' "$3" ;;
-  'refs/tags/v2.0.0') printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\t%s\n' "$3" ;;
-esac
-exit 0
-STUB
-chmod +x "$SANDBOX/bin/git"
+make_sandbox
 new_image() { (cd "$SANDBOX" && PATH="$SANDBOX/bin:$PATH" scripts/new-image.sh "$@"); }
-has() { grep -q -- "$2" "$SANDBOX/$1"; }
 
 expect_pass "new-image: scaffolds an annotated tag" new_image annotated example/annotated v1.0.0
 expect_pass "new-image: annotated tag pins the dereferenced commit" \
@@ -1577,7 +1685,7 @@ expect_pass "new-image: Containerfile carries the same commit" \
 expect_pass "new-image: no template placeholder is left behind" \
   bash -c "! grep -rn '__[A-Z]*__' '$SANDBOX/images/annotated'"
 expect_pass "new-image: the scaffolded Containerfile passes hadolint" \
-  make -s lint-containerfiles CONTAINERFILES="tests/.tmp/sandbox/images/annotated/Containerfile"
+  make -s lint-containerfiles CONTAINERFILES="${SANDBOX#"$ROOT"/}/images/annotated/Containerfile"
 expect_pass "new-image: scaffolds a lightweight tag" new_image light example/light v2.0.0
 expect_pass "new-image: lightweight tag pins the tag's own commit" \
   has images/light/image.yaml "commit: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -1593,7 +1701,7 @@ expect_pass "new-image: a Rust scaffold prefetches the main source with cargo" \
 expect_pass "new-image: a Rust scaffold builds with cargo-auditable" \
   has images/rusty/Containerfile "cargo auditable build"
 expect_pass "new-image: the Rust scaffold's Containerfile passes hadolint" \
-  make -s lint-containerfiles CONTAINERFILES="tests/.tmp/sandbox/images/rusty/Containerfile"
+  make -s lint-containerfiles CONTAINERFILES="${SANDBOX#"$ROOT"/}/images/rusty/Containerfile"
 expect_fail "new-image: refuses a language it has no template for" "no template" new_image cobol example/annotated v1.0.0 cobol
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
@@ -1620,6 +1728,7 @@ done
 # (README.md, tools.env, the licence pages and policy), so a scaffold that
 # wrote one again would be seen. new-image.sh runs with the stub git of the
 # sandbox above (only ls-remote); the merges run with the real git.
+make_sandbox
 ADM="$TMP/admissions"
 mkdir -p "$ADM/scripts" "$ADM/images" "$ADM/docs/licences/images"
 cp scripts/new-image.sh "$ADM/scripts/"
@@ -2050,6 +2159,7 @@ expect_fail "snapshot-version: a shallow clone cannot show the ancestors, so it 
   scripts/snapshot-version.sh "$TMP/snap-shallow" "$S3"
 # new-image.sh given a commit instead of a tag scaffolds the commit's snapshot
 # name (the /add-image skill's untagged path), with real git on a local upstream.
+make_sandbox
 cp scripts/snapshot-version.sh "$SANDBOX/scripts/"
 s3short=$(printf '%s' "$S3" | cut -c1-7)
 expect_pass "new-image: a commit is scaffolded under its snapshot name" \
@@ -2171,6 +2281,7 @@ printf 'build:\n  extraSources:\n    - path: _sources/parent\n      repo: file:/
 expect_fail "fetch-source: without submoduleOf, an extra source on an existing path still fails" "already exists" \
   scripts/fetch-source.sh "$d" "$TMP/fs/sub-undeclared/src"
 
+# ------------------ fetch-source.sh: prefetch.sh, and image.yaml's sources
 # prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
 # not run. It writes an empty dependency SBOM and environment, so the steps
 # after it find theirs, and still removes .git. A stub engine answers the
@@ -2845,29 +2956,8 @@ mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\nexit 3\n' >"$dir/charts/p
 expect_fail "chart-deploy: a preInstall that fails stops the install, and says which script" "preInstall script charts/pre.sh failed" ct_deploy_local "$dir" app "$root"
 
 # ------------------------------------------------------------ check-vex.sh
-# NOW pins "today" to 2026-12-01T00:00:00Z so the expiry cases do not rot.
-VEX_NOW=1796083200
-
-# vex_image <case> <statements-json>: the good fixture plus a VEX file
-vex_image() {
-  local dir="$TMP/vex/$1/image-good"
-  mkdir -p "$dir"
-  cp "$FIX/image-good/image.yaml" "$dir/"
-  [ -z "$2" ] || cat >"$dir/vex.openvex.json" <<JSON
-{
-  "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "https://github.com/stakater/hardened-images/images/image-good/vex",
-  "author": "tests",
-  "timestamp": "2026-11-25T00:00:00Z",
-  "version": 1,
-  "statements": [$2]
-}
-JSON
-  echo "$dir"
-}
-NA='"vulnerability":{"name":"CVE-0000-00001"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","impact_statement":"not reachable","x-stakater-owner":"a@stakater.com"'
+# VEX_NOW (the prelude's) pins "today", and vex_image makes the fixture.
 UI='"vulnerability":{"name":"CVE-0000-00002"},"status":"under_investigation","x-stakater-owner":"a@stakater.com"'
-THIS='"products":[{"@id":"pkg:oci/image-good?tag=v1.2.3-1"}]'
 OTHER='"products":[{"@id":"pkg:oci/image-good?tag=v1.2.2-4"}]'
 
 expect_pass "check-vex: no VEX file passes" \
@@ -2971,7 +3061,6 @@ cat >"$RH_LOG/docker.stdin"
 exit "${STUB_DOCKER_RC:-0}"
 STUB
 chmod +x "$RH/bin/curl" "$RH/bin/docker"
-CID=0123456789abcdef01234567
 rh() { # runs a script with the stubs first on PATH and a fresh log dir
   rm -rf "$RH/log" && mkdir -p "$RH/log"
   RH_LOG="$RH/log" ENGINE=docker PATH="$RH/bin:$PATH" "$@"
@@ -3147,16 +3236,9 @@ expect_fail "preflight-submit: refuses to run without the API key" "PFLT_PYXIS_A
 expect_fail "preflight-submit: refuses a malformed component ID" "component" submit tok "$PASSED" "$SREF" not-an-id
 
 # ------------------------------------------------------------ list-tags.sh
-# A stub engine stands in for crane. STUB_OUT is what it prints, STUB_RC its
-# exit status. Getting this wrong reuses a release number, so only an explicit
-# "this repository does not exist" may count as "no tags".
-STUB_ENGINE="$TMP/stub-engine"
-cat >"$STUB_ENGINE" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$STUB_OUT"
-exit "${STUB_RC:-0}"
-STUB
-chmod +x "$STUB_ENGINE"
+# The stub engine of the prelude stands in for crane. Getting this wrong
+# reuses a release number, so only an explicit "this repository does not
+# exist" may count as "no tags".
 # list_tags <rc> <engine output>: runs list-tags.sh against the stub
 list_tags() {
   STUB_RC=$1 STUB_OUT=$2 ENGINE="$STUB_ENGINE" REGISTRY_AUTH_FILE=/nonexistent \
@@ -3227,7 +3309,6 @@ expect_pass "workflows: every workflow with run steps sets shell: bash (pipefail
 # Hardened Actions (Jira SA-9816, docs/hardened-actions.md). Each rule runs on
 # the real workflows and on a broken one, so it is shown to fail. Arguments:
 # workflow files.
-WORKFLOW_FILES=(.github/workflows/*.yaml)
 # SA-9819: a read-only token unless a job asks for more. A reusable workflow
 # (only workflow_call) leaves it out: its caller's grant is the ceiling.
 workflows_declare_permissions() {
@@ -3391,30 +3472,6 @@ expect_fail "workflows: the Scorecard job's actions must still be pinned by SHA"
 # job waiting for the cluster cancels the one already waiting, so a daily
 # re-test of one job per image, or a publish of several images, would lose
 # runs (story P.2f).
-# workflow_jobs <file>: one line per job, |-separated: name, runs-on line,
-# if line, permissions, uses a secret (yes|no), concurrency group, queue.
-workflow_jobs() {
-  awk '
-    function flush() { if (job != "") printf "%s|%s|%s|%s|%s|%s|%s\n", job, runs, cond, perm, sec, grp, queue }
-    /^jobs:/ { injobs = 1; next }
-    injobs && /^[^ #]/ { flush(); job = ""; injobs = 0 }
-    injobs && /^  [A-Za-z0-9_-]+:/ {
-      flush(); job = $1; sub(/:$/, "", job)
-      runs = cond = perm = grp = queue = ""; sec = "no"; inperm = 0; next
-    }
-    injobs && job != "" {
-      if (inperm && $0 ~ /^      [a-z-]+:/) { perm = perm " " $1 $2; next }
-      inperm = 0
-      if ($0 ~ /^    runs-on:/) runs = $0
-      if ($0 ~ /^    if:/) cond = $0
-      if ($0 ~ /^    permissions:/) { inperm = 1; perm = "permissions:"; next }
-      if ($0 ~ /^      group:/) grp = $2
-      if ($0 ~ /^      queue:/) queue = $2
-      if ($0 ~ /secrets\./) sec = "yes"
-    }
-    END { flush() }
-  ' "$1"
-}
 self_hosted_rules() {
   local f bad=0 triggers job runs cond perm sec grp queue
   for f in "$@"; do
@@ -3598,9 +3655,7 @@ expect_fail "assert-visibility: a repository outside ghcr.io is refused" "ghcr.i
 
 # ------------------------------------------------------------ copy-image.sh
 # The stub prints STUB_OUT for every call; copy-image reads the destination
-# digest from it after the copy. D1/D2 are two different digests.
-D1=sha256:1111111111111111111111111111111111111111111111111111111111111111
-D2=sha256:2222222222222222222222222222222222222222222222222222222222222222
+# digest from it after the copy. D1/D2 (the prelude's) are two different digests.
 copy_image() { # <rc> <engine output> <src-ref>
   STUB_RC=$1 STUB_OUT=$2 ENGINE="$STUB_ENGINE" REGISTRY_AUTH_FILE=/nonexistent \
     scripts/copy-image.sh "$3" dst.example/repo v1.2.3-1
@@ -3688,23 +3743,6 @@ expect_pass "promote-image: an existing tag whose digest cannot be read is refus
   promote_refuses 'could not read the digest' 'v1.2.3-1' 'connection refused' STUB_DIGEST_RC=1
 expect_pass "promote-image: an existing tag whose digest is not a digest is refused" \
   promote_refuses 'Refusing to overwrite' 'v1.2.3-1' ''
-# job_block <workflow> <job>: the text of one job of a workflow.
-job_block() { awk -v j="  $2:" '$0 == j { on = 1; next } on && /^  [a-z]/ { exit } on' "$1"; }
-# in_order <text> <fixed string>...: each string is in the text, on a later
-# line than the one before it.
-in_order() {
-  local text=$1 at=0 n
-  shift
-  local s
-  for s in "$@"; do
-    n=$(grep -nF -- "$s" <<<"$text" | head -n1 | cut -d: -f1)
-    [ -n "$n" ] && [ "$n" -gt "$at" ] || {
-      echo "not found after line $at: $s"
-      return 1
-    }
-    at=$n
-  done
-}
 # shellcheck disable=SC2016 # literal text of the workflows
 copy_by_digest_in_workflow() { # the Red Hat stage copies by digest, signs, attests, and only then tags and submits
   local job
@@ -4155,7 +4193,6 @@ expect_pass "changed-images: adding notes lists nothing" parity_change "$UPI" "$
 expect_pass "changed-images: changing notes lists nothing" parity_change "$UPI${NOTE}redhat: {}\n" "${UPI}notes: one line now\nredhat: {}\n" '[]'
 expect_pass "changed-images: notes and a waiver together list nothing" parity_change "$UPI" "$UPI$NOTE$CHW" '[]'
 expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
-no_engine() { ENGINE=false "$@"; } # a container engine that cannot run yq
 expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
 # A value of upstream.noImage (or upstream.image) over several lines, as
 # ratelimit's: compared parsed, with the key deleted by its path, not its
@@ -8760,6 +8797,97 @@ ds_none() {
 }
 expect_pass "site-data daily: without a history it is unknown, with no days" ds_none
 
-echo
-echo "$pass passed, $fail failed"
-[ "$fail" -eq 0 ]
+# ---------------------------------------------- tests/sections.sh (SA-10754)
+# The sections of this file run in parallel, each its own process. The runner
+# is tried on small files of the same shape: a prelude, then sections.
+SX="$TMP/sections"
+mkdir -p "$SX"
+cat >"$SX/prelude" <<'PRELUDE'
+#!/usr/bin/env bash
+set -uo pipefail
+ROOT="${TESTS_ROOT:?}"
+cd "$ROOT" || exit 1
+TMP="${TESTS_TMP:?}"
+rm -rf "$TMP" && mkdir -p "$TMP"
+pass=0
+fail=0
+ok() { pass=$((pass + 1)); echo "ok   - $1"; }
+ko() { fail=$((fail + 1)); echo "FAIL - $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/       /'; }
+expect_pass() { local name=$1 out; shift; if out=$("$@" 2>&1); then ok "$name"; else ko "$name" "$out"; fi; }
+expect_fail() { local name=$1 out; shift 2; if out=$("$@" 2>&1); then ko "$name" "expected failure, but it passed"; else ok "$name"; fi; }
+command_not_found_handle() { printf '%s\n' "$1" >>"$TMP.not-found"; echo "$1: command not found" >&2; return 127; }
+PRELUDE
+sx_file() { # <name> <section text>...: the prelude, then one section per argument, s1, s2, ...
+  local f="$SX/$1.sh" i=0 s
+  shift
+  cp "$SX/prelude" "$f"
+  for s in "$@"; do
+    i=$((i + 1))
+    printf '# ---------- s%s\n%s\n' "$i" "$s" >>"$f"
+  done
+  echo "$f"
+}
+sx_run() { # <file> [args]: the runner, with a root of its own (never this checkout's tests/.tmp)
+  rm -rf "$SX/root" && mkdir -p "$SX/root"
+  TESTS_ROOT="$SX/root" TEST_JOBS=${SX_JOBS:-3} TEST_TIMES='' bash tests/sections.sh "$@"
+}
+sx_is() { # <expected output> <runner args...>: the run passes and prints exactly this
+  local want=$1 got
+  shift
+  got=$(sx_run "$@" 2>&1) || { printf 'it failed:\n%s\n' "$got"; return 1; }
+  [ "$got" = "$want" ] || { printf 'expected:\n%s\ngot:\n%s\n' "$want" "$got"; return 1; }
+}
+sx_fails() { # <expected output> <runner args...>: the run fails and prints exactly this
+  local want=$1 got
+  shift
+  ! got=$(sx_run "$@" 2>&1) || { printf 'it passed:\n%s\n' "$got"; return 1; }
+  [ "$got" = "$want" ] || { printf 'expected:\n%s\ngot:\n%s\n' "$want" "$got"; return 1; }
+}
+# shellcheck disable=SC2016 # a section's text, expanded by its own shell
+SX_OK=$(sx_file ok 'sleep 1; expect_pass "a1" true
+helper() { true; }
+expect_pass "a2" helper' 'expect_pass "b1" true' 'x=1
+expect_pass "c1" test "$x" = 1')
+expect_pass "sections: every case runs once, in file order though the first section is the slowest, then one count line" \
+  sx_is "$(printf 'ok   - a1\nok   - a2\nok   - b1\nok   - c1\n\n4 passed, 0 failed')" "$SX_OK"
+sx_jobs1() { SX_JOBS=1 sx_is "$@"; }
+expect_pass "sections: one at a time (TEST_JOBS=1) gives the same" \
+  sx_jobs1 "$(printf 'ok   - a1\nok   - a2\nok   - b1\nok   - c1\n\n4 passed, 0 failed')" "$SX_OK"
+SX_KO=$(sx_file ko 'expect_pass "a1" true' 'expect_pass "b1" sh -c "echo the reason it failed; false"
+expect_pass "b2" true' 'expect_pass "c1" true')
+expect_pass "sections: a failing case in one section fails the whole run, with its message, and every other case still runs" \
+  sx_fails "$(printf 'ok   - a1\nFAIL - b1\n       the reason it failed\nok   - b2\nok   - c1\n\n3 passed, 1 failed')" "$SX_KO"
+# shellcheck disable=SC2016 # a section's text, expanded by its own shell
+SX_STOP=$(sx_file stop 'expect_pass "a1" true' 'echo "$UNSET_IN_THIS_SECTION"
+expect_pass "b1" true')
+expect_fail "sections: a section that stops before its last line fails the run, naming it" \
+  "FAIL - section 's2' stopped before its last line \(exit 1\)" sx_run "$SX_STOP"
+# shellcheck disable=SC2016 # a section's text, expanded by its own shell
+SX_VAR=$(sx_file var 'SHARED=1
+expect_pass "a1" true' 'expect_pass "b1" test "${SHARED:-}" = 1')
+expect_fail "sections: a variable set in one section is not seen in the next" "FAIL - b1" sx_run "$SX_VAR"
+# shellcheck disable=SC2016 # a section's text, expanded by its own shell
+SX_CD=$(sx_file cd 'cd "$TMP" || exit 1
+expect_pass "a1" true' 'expect_pass "b1" test "$PWD" = "$ROOT"')
+expect_pass "sections: each section starts in the root, whatever the one above it did" sx_run "$SX_CD"
+SX_FN=$(sx_file fn 'helper() { echo from a; }
+expect_pass "a1" helper' 'expect_fail "b1" "" helper')
+if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+  expect_fail "sections: a helper from another section fails the run, named, even under an expect_fail with no pattern" \
+    "FAIL - section 's2' calls what it does not define: helper" sx_run "$SX_FN"
+else
+  ok "sections: a helper from another section fails the run: not run here, bash $BASH_VERSION has no command_not_found_handle (CI runs it, on bash 5)"
+fi
+{
+  cat "$SX/prelude"
+  echo 'expect_pass "in the prelude" true'
+  printf '# ---------- s1\nexpect_pass "a1" true\n'
+} >"$SX/pre.sh"
+expect_fail "sections: a case in the prelude fails the run: it would run once in every section" \
+  "the prelude runs 1 case" sx_run "$SX/pre.sh"
+expect_pass "sections: one section alone, by its name" sx_is "$(printf 'ok   - b1\n\n1 passed, 0 failed')" "$SX_OK" s2
+expect_pass "sections: or by its number" sx_is "$(printf 'ok   - c1\n\n1 passed, 0 failed')" "$SX_OK" 3
+expect_fail "sections: an unknown section is refused, never an empty green run" "no section 'nope'" sx_run "$SX_OK" nope
+expect_pass "sections: --list numbers the sections" sx_is "$(printf '  1 s1\n  2 s2\n  3 s3')" "$SX_OK" --list
+sx_jobs0() { SX_JOBS=0 sx_run "$SX_OK"; }
+expect_fail "sections: TEST_JOBS must be a positive number" "TEST_JOBS must be a positive number" sx_jobs0
