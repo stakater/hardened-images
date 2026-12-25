@@ -77,10 +77,12 @@ test:
   version:
     command: ["--version"]
   # A web configuration file that does not exist: it exits 1 and says so
-  # (exporter-toolkit, as for the other Prometheus exporters). A missing
-  # --config.my-cnf is not an error: upstream loads it loosely.
+  # (exporter-toolkit, as for the other Prometheus exporters). The user is
+  # given, because without one it stops earlier, on its MySQL settings ("no
+  # user specified in section or parent", the first CI run, 2026-12-25); a
+  # missing --config.my-cnf alone is not an error (upstream loads it loosely).
   badConfig:
-    command: ["--web.config.file=/no/such/web-config.yml"]
+    command: ["--mysqld.username=exporter", "--web.config.file=/no/such/web-config.yml"]
     message: "no such file or directory"
 
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
