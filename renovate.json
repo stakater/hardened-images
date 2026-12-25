@@ -189,6 +189,13 @@
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
+      "description": "One image per Redis release line (SA-10542): images/redis-8-2 follows only 8.2.x patch releases (not a newer line, nor upstream's 8.2-rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-2/**"],
+      "allowedVersions": "/^8\\.2\\.[0-9]+$/"
+    },
+    {
       "description": "One image per Redis release line (SA-10541): images/redis-8-4 follows only 8.4.x patch releases (not 8.12, nor upstream's 8.4-rc and -int tags); a newer line is its own image",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["redis/redis"],
@@ -222,6 +229,13 @@
       "matchPackageNames": ["nodejs/node"],
       "matchFileNames": ["images/nodejs-26/**"],
       "allowedVersions": "/^v26\\.[0-9]+\\.[0-9]+$/"
+    },
+    {
+      "description": "One image per Python release line (SA-10806, owner 2026-12-25): images/python-3-15 follows only v3.15.x releases (not 3.16, nor upstream's alpha, beta and rc tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["python/cpython"],
+      "matchFileNames": ["images/python-3-15/**"],
+      "allowedVersions": "/^v3\\.15\\.[0-9]+$/"
     },
     {
       "description": "openjdk/jdk25u tags each GA build jdk-<version>-ga (and each build jdk-<version>+<n>). images/java-jdk and images/java-jre keep the bare version in upstream.version (25.0.5.1: four parts, so loose versioning) and the GA tag in upstream.tag (SA-10807); only GA tags are read, as their version, and both images move in one pull request (one depName). A bump must move upstream.tag by hand: fetch-source.sh fails until it does",
