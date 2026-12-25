@@ -182,6 +182,13 @@
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
+      "description": "One image per Redis release line (SA-10542): images/redis-8-2 follows only 8.2.x patch releases (not a newer line, nor upstream's 8.2-rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-2/**"],
+      "allowedVersions": "/^8\\.2\\.[0-9]+$/"
+    },
+    {
       "description": "One image per Redis release line (SA-10541): images/redis-8-4 follows only 8.4.x patch releases (not 8.12, nor upstream's 8.4-rc and -int tags); a newer line is its own image",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["redis/redis"],
