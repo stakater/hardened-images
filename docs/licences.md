@@ -28,7 +28,7 @@ is recorded in the image's own file, `docs/licences/images/<name>.yaml` (`signof
 
 | | Licences | For the factory |
 |---|---|---|
-| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost) | Admitted without sign-off. Keep the notices |
+| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost), PSF-2.0 and Python-2.0 (Python) | Admitted without sign-off. Keep the notices |
 | **Ask first** | MPL-2.0, PostgreSQL License, LGPL, GPL, AGPL | Needs sign-off. Usable, with duties that grow from left to right |
 | **Do not use** | BUSL (Business Source License; not Boost's BSL-1.0), SSPL, RSAL, Elastic License, "Commons Clause", anything "source-available", no licence at all | Not admitted. These forbid what the factory does |
 
@@ -81,6 +81,24 @@ What the factory does with every image, and what each licence has to permit:
   machine-executable object code". It is OSI-approved and permissive. Redis
   8.12.2 compiles it in (`deps/fpconv`); keep its licence file in `/licenses`
   anyway.
+- **PSF-2.0 and Python-2.0, the Python licences** (allowed; the owner's
+  decision on SA-10607, 2026-12-21: "classify PSF-2.0: allowed in
+  docs/licences.yaml (it is permissive)"). CPython's `LICENSE` at v3.15.3
+  (github.com/python/cpython, read 2026-12-25) says "Python software and
+  documentation are licensed under the Python Software Foundation License
+  Version 2". Its clause 2 grants "a nonexclusive, royalty-free, world-wide
+  license to reproduce, analyze, test, perform and/or display publicly,
+  prepare derivative works, distribute, and otherwise use Python alone or in
+  any derivative version, provided, however, that PSF's License Agreement and
+  PSF's notice of copyright ... are retained"; clause 3 asks a derivative work
+  to "include ... a brief summary of the changes made to Python" (we make
+  none: dependency-only deviations would be listed in `image.yaml`); clause 7
+  grants no use of PSF trademarks. The same file carries the licences of the
+  versions before it (BeOpen, CNRI, CWI), all permissive, and SPDX names that
+  whole text `Python-2.0`; the pinned trivy (0.76.2) reports it so, which is
+  why the Python image declares `Python-2.0`. ⚠️ The owner's decision named
+  PSF-2.0; that it covers `Python-2.0`, the same file under SPDX's name for
+  it, is read from the decision, not stated in it: confirm in review.
 
 ## Ask first: licences with conditions
 

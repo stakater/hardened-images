@@ -1,0 +1,45 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build stage (nothing of it is shipped): the C toolchain, pkg-config, and the
+# headers of the libraries CPython's extension modules are built with: OpenSSL
+# (ssl, hashlib), libffi (ctypes), zlib, bzip2, xz (lzma), zstd
+# (compression.zstd), SQLite (sqlite3), ncurses (curses), libedit (readline;
+# UBI has no readline-devel), expat (pyexpat, instead of CPython's own copy)
+# and libuuid (uuid).
+# Shipped image: the runtime libraries of the same, where the base lacks one.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - binutils
+  - diffutils
+  - findutils
+  - pkgconf-pkg-config
+  - openssl-devel
+  - libffi-devel
+  - zlib-devel
+  - bzip2-devel
+  - xz-devel
+  - libzstd-devel
+  - sqlite-devel
+  - ncurses-devel
+  - libedit-devel
+  - expat-devel
+  - libuuid-devel
+  - openssl-libs
+  - libffi
+  - zlib
+  - bzip2-libs
+  - xz-libs
+  - libzstd
+  - sqlite-libs
+  - ncurses-libs
+  - libedit
+  - expat
+  - libuuid
+arches: [x86_64]
