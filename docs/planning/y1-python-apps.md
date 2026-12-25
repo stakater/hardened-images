@@ -397,8 +397,8 @@ Each is written and seen to fail before the change that makes it pass.
   Hermeto has typed fetchers for some (⚠️ not read); each would be its own
   story. pip requirements files are the one input in Y.1.
 - **`scripts/fix-python-deps.sh`**, the re-scan's automatic fix for a
-  Python dependency (V.2's analogue of `fix-go-deps.sh`): a follow-up story,
-  filed as a ticket under the factory epic when step 6 merges; until then a
+  Python dependency (V.2's analogue of `fix-go-deps.sh`): a follow-up, Jira
+  SA-10795 (with the Renovate rule below); until then a
   Python CVE fix is a re-lock by `fix-cve` by hand (decision 5).
 - **Other architectures** (ADR-002 rule 8: `x86_64`).
 - **A Renovate rule for `build.python.requires`**: follow-up with the
