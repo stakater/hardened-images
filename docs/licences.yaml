@@ -25,6 +25,8 @@ licences:
   CC0-1.0: allowed
   OFL-1.1: allowed
   BSL-1.0: allowed
+  MIT-0: allowed
+  PSF-2.0: allowed
   MPL-2.0: ask-first
   PostgreSQL: ask-first
   LGPL-2.1-only: ask-first

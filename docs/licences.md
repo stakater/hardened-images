@@ -28,7 +28,7 @@ is recorded in the image's own file, `docs/licences/images/<name>.yaml` (`signof
 
 | | Licences | For the factory |
 |---|---|---|
-| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost) | Admitted without sign-off. Keep the notices |
+| **Go ahead** | Apache-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost), PSF-2.0 | Admitted without sign-off. Keep the notices |
 | **Ask first** | MPL-2.0, PostgreSQL License, LGPL, GPL, AGPL | Needs sign-off. Usable, with duties that grow from left to right |
 | **Do not use** | BUSL (Business Source License; not Boost's BSL-1.0), SSPL, RSAL, Elastic License, "Commons Clause", anything "source-available", no licence at all | Not admitted. These forbid what the factory does |
 
@@ -68,6 +68,16 @@ What the factory does with every image, and what each licence has to permit:
 - **Apache-2.0 also grants patent rights**, and withdraws them from anyone who
   sues over patents in the software. MIT and BSD say nothing about patents.
 - Every image we build today is Apache-2.0.
+- **MIT-0 and PSF-2.0** (allowed; added 2026-12-25 for the barman-cloud
+  sidecar's Python packages, story Y.1, SA-10332, ⚠️ for the owner to confirm
+  in that pull request's review). MIT-0, "MIT No Attribution", is MIT without
+  its one condition: cffi 2.1.1's `LICENSE` grants the same rights "to deal in
+  the Software without restriction" and asks for no notice. PSF-2.0, the
+  Python Software Foundation License, typing_extensions 4.16.0's `LICENSE`
+  (read 2026-12-25): "a nonexclusive, royalty-free, world-wide license to
+  reproduce, analyze, test, perform and/or display publicly, prepare
+  derivative works, distribute, and otherwise use", provided "PSF's License
+  Agreement and PSF's notice of copyright" are retained. Both are permissive.
 - **BSL-1.0, the Boost Software License** (allowed; owner's approval of story
   Q.2, 2026-12-21, SA-10507). Not to be confused with BUSL, the Business Source
   License, which is never. Its text at boost.org/LICENSE_1_0.txt (read
