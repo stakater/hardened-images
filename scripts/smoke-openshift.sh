@@ -35,6 +35,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 REF=${1:?usage: smoke-openshift.sh <image-ref> images/<name>}
 DIR=${2:?usage: smoke-openshift.sh <image-ref> images/<name>}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 SMOKE_TEST=${SMOKE_TEST:-$ROOT/scripts/smoke-test.sh}
 CHART_TEST=${CHART_TEST:-$ROOT/scripts/chart-test.sh}
 PLATFORM_INFO=${PLATFORM_INFO:-$ROOT/scripts/platform-info.sh}

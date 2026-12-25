@@ -18,7 +18,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
-UPSTREAM=${PUSHGATEWAY_IMAGE:?PUSHGATEWAY_IMAGE must be set (tools.env)}
+UPSTREAM=${PUSHGATEWAY_IMAGE:?PUSHGATEWAY_IMAGE must be set (test-pins.env)}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
 init=${TEST_NO_INTERNET_INIT:-}

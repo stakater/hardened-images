@@ -9,7 +9,7 @@
 # Cluster creates nothing, and the standby is checked to be a standby.
 #
 # The Pooler cases: the operator starts PgBouncer for a Pooler, from an image
-# it is given: our own published build (PGBOUNCER_IMAGE in tools.env; ADR-012
+# it is given: our own published build (PGBOUNCER_IMAGE in test-pins.env; ADR-012
 # rule 19). They fail when that
 # image is not a PgBouncer the operator can run: its pod never becomes ready.
 # Controls: PgBouncer has no pool for the app user before a client came
@@ -21,7 +21,7 @@ setup_file() {
   export IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export PG=${POSTGRESQL_IMAGE:?POSTGRESQL_IMAGE must be set (tools.env)}
-  export PGBOUNCER=${PGBOUNCER_IMAGE:?PGBOUNCER_IMAGE must be set (tools.env)}
+  export PGBOUNCER=${PGBOUNCER_IMAGE:?PGBOUNCER_IMAGE must be set (test-pins.env)}
   # A name per run: the smoke test runs this file again in the same namespace,
   # where the last run's Deployment and Service may still be going away.
   POOLER=pooler-$(date +%s)
