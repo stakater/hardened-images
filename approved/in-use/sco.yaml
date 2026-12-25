@@ -132,7 +132,7 @@ images:
     decision: keep; on the list at this digest
     tracking: SA-9185
 
-  # ------------------------------------- third-party components (29)
+  # ------------------------------------- third-party components (31)
   - reference: xpkg.crossplane.io/crossplane/crossplane:v2.4.3
     usedBy: crossplane-operator chart
     group: factory
