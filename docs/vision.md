@@ -4,6 +4,13 @@
 > agreed. Stories in `docs/roadmap.md` are checked against this page, so it
 > needs a human decision before any story is approved.
 
+## The name
+
+The product is **Stakater Hardened Artifacts**, Hardened Artifacts for short
+(owner, 2026-12-25). The name is the product's only: the repository is still
+`hardened-images`, and the GHCR paths, the catalogue site's address and the
+scripts keep their names.
+
 ## The problem
 
 Stakater products deploy upstream OSS (OpenCost, Dex, Crossplane providers)
