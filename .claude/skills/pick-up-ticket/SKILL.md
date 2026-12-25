@@ -94,6 +94,10 @@ factory cannot build yet): write nothing. Comment the evidence on the ticket, ad
 - `make verify` passes, and you have seen its output.
 - `scripts/pr-images.sh` lists what the pull request will build. It should be
   the image you added, and nothing else.
+- An admission changes only `images/<name>/` and, for an ask-first licence,
+  `docs/licences/images/<name>.yaml` (`git diff --name-only origin/main...`):
+  no shared file (`tools.env` only to move a pin another image already uses),
+  so it never conflicts with another admission (story DX.6).
 
 ## 7. Open the pull request
 

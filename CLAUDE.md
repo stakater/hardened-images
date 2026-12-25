@@ -278,7 +278,7 @@ approved/in-use/<product>.yaml what a product runs today: each image's group, de
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
 scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry)
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
-scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
+scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ (licence.yaml: a sign-off file); writes nothing outside it, so two admissions never conflict (story DX.6, tests/run.sh "admissions")
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so

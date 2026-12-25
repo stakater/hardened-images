@@ -99,7 +99,7 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   [dx5-runners-openshift](planning/dx5-runners-openshift.md); Jira SA-10627.
   A person sets up the nodes and the runner set.
 
-**Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
+**Story DX.6 — an image's pull request changes only that image's files** ✅ *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md); done 2026-12-25)*
 *As an engineer adding or changing an image, I want my pull request to touch
 only `images/<name>/`, so that merging another image's pull request never
 makes mine conflict, go stale, or need its checks run again.*
@@ -146,6 +146,23 @@ makes mine conflict, go stale, or need its checks run again.*
   is not checked yet: Homebrew keeps one file per formula and has no
   hand-kept central list. A reference goes in `docs/references.md` before
   step 1 (ADR-002 rule 7).
+- **Done (2026-12-25), in five pull requests:** the story and plan (#802);
+  the README lists no image and points to the catalogue site (#808); each
+  image's licence facts and the owner's sign-off in
+  `docs/licences/images/<name>.yaml`, which rule 37 reads, and
+  `docs/licences.yaml` keeps only the policy (#817); a test-fixture pin only
+  one image's tests use in its `images/<name>/test-pins.env`, loaded by
+  `lib.sh` `load_image_pins` and kept current by Renovate, with a name set in
+  one place only: 22 pins left `tools.env` (#821); `new-image.sh`, the
+  templates and the `/add-image` and `/pick-up-ticket` skills write nothing
+  shared, and `tests/run.sh` ("admissions") proves it: two admissions from
+  the same commit, each with a fixture pin and one with an ask-first
+  sign-off, merge into each other in both orders with no conflict, and
+  `new-image.sh` changes nothing outside `images/<name>/` and
+  `docs/licences/images/`; its controls show two pins appended to
+  `tools.env` conflict and a scaffold that writes the README is refused
+  (steps 4 and 5, #PR). Prior art: `docs/references.md` §33, with its
+  ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
 
 ## Phase 1 — walking skeleton: OpenCost
 

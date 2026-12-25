@@ -230,3 +230,22 @@ lists once.
 - Prior art checked and recorded in `docs/references.md`, or the ⚠️ under Prior
   art kept, saying what is unchecked.
 - SA-10697 closed with the pull requests listed.
+
+**Status (2026-12-25): done.** Steps 1–5 merged or open in #808, #817,
+#821 and #PR (steps 4 and 5), after the story and plan (#802). Check 4 is
+the "admissions" cases of `tests/run.sh`: two admissions from the same
+commit merge in both orders with no conflict, and `new-image.sh` writes
+only `images/<name>/`; it was shown red by running it with the pre-DX.6
+admission (the pin appended to `tools.env`, the sign-off in
+`docs/licences.yaml`): "CONFLICT (content): Merge conflict in tools.env".
+**Found while doing steps 4 and 5:** by then step 2 had already moved the
+skills' sign-off instruction and step 3 the `tools.env` line of
+`/add-image`, and `new-image.sh` had never written outside
+`images/<name>/`; so step 4 only makes that explicit (the scaffold's
+comment and output, and each skill's check of what an admission changes).
+The manual comparison of the site with the old README table was left to
+the reviewer of #808 and is not re-checked here. ADR-010's sentence that a
+test's second image is "pinned in `tools.env` like any tool" predates
+`test-pins.env`; an ADR is changed only by a revision, so it is its own
+ticket (SA-10766).
+
