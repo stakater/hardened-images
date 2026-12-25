@@ -3892,7 +3892,7 @@ expect_pass "changed-images: a change to an image's test pins only (test-pins.en
 # 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
 CW="$TMP/changed-waivers"
 mkdir -p "$CW/scripts" "$CW/images/a"
-cp scripts/changed-images.sh scripts/freshness-lib.sh "$CW/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/freshness-lib.sh scripts/lib.sh "$CW/scripts/" 2>/dev/null && cp tools.env "$CW/"
 (
   cd "$CW" || exit 1
   git init -q -b main .
@@ -3975,6 +3975,15 @@ expect_pass "changed-images: notes and a waiver together list nothing" parity_ch
 expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
 no_engine() { ENGINE=false "$@"; } # a container engine that cannot run yq
 expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
+# A value of upstream.noImage (or upstream.image) over several lines, as
+# ratelimit's: compared parsed, with the key deleted by its path, not its
+# lines stripped (SA-10767: the stripped text was not YAML, so a notes-only
+# change republished ratelimit).
+UPN='upstream:\n  version: v1\n  noImage: >-\n    upstream tags its image by\n    commit: not a {version}\n  license: MIT\n'
+expect_pass "changed-images: notes next to a noImage over several lines list nothing" parity_change "$UPN" "$UPN$NOTE" '[]'
+expect_pass "changed-images: changing a noImage over several lines lists nothing" parity_change "$UPN" "${UPN/commit:/the commit:}" '[]'
+expect_pass "changed-images: a version bump next to a noImage over several lines lists the image" parity_change "$UPN$NOTE" "${UPN/v1/v2}$NOTE" '["images/a"]'
+expect_pass "changed-images: a noImage over several lines when yq cannot run lists the image" no_engine parity_change "$UPN" "$UPN$NOTE" '["images/a"]'
 
 # --------------------------------------------------- freshness-lib.sh
 # A decision from a stale checkout is not CI's (story Q.1, gate 4): on
