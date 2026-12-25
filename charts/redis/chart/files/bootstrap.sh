@@ -12,7 +12,9 @@
 #      same master M decides: this pod is master if M is this pod, else a
 #      replica of M.
 #   2. Otherwise, a peer that answers ROLE with master is followed.
-#   3. Otherwise ordinal 0 is master. No other pod can start first: a
+#   3. Otherwise ordinal 0 is master (owner, 2026-12-25: "accept ordinal 0
+#      for the Redis chart"; with no Sentinel state, writes ordinal 0 never
+#      received are lost). No other pod can start first: a
 #      replica never starts before it knows a master, and in a full stop with
 #      no Sentinel state every pod waits here, so ordinal 0 is the one that
 #      may. Every other ordinal retries 2 until PEER_WAIT seconds have passed,

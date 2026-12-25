@@ -308,6 +308,14 @@ Sentinel → Cluster.
   master after failover ([OT #1403](https://github.com/OT-CONTAINER-KIT/redis-operator/issues/1403)).
   ⚠️ Our own design (no reference implements it correctly); the e2e suite is its
   evidence.
+
+  **Owner's decision, 2026-12-25: "accept ordinal 0 for the Redis chart".**
+  The branch "ordinal 0 with no data, or the reachable member with the
+  highest replication offset" is built as "ordinal 0" (step 4, as built
+  below). Caveat, stated in the chart's docs: after a full stop of every pod
+  with no Sentinel state to go by, pod 0 becomes primary even if another pod
+  had newer data, so writes pod 0 never received are lost. A later step may
+  choose the pod with the highest offset from its data on disk.
 - **R6. Cluster mode by hostname.** `cluster-announce-hostname` set to the pod's
   headless-DNS name, `cluster-preferred-endpoint-type hostname`, `nodes.conf` on
   the PVC; the cluster is created once by a post-install hook Job

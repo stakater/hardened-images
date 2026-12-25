@@ -50,6 +50,9 @@ sentinel:
   # A Redis pod at start (files/bootstrap.sh): how long it waits for a
   # Sentinel to answer, then for a peer that is master (any ordinal but 0
   # then stops and is started again; it never promotes itself).
+  # Caveat: after a full stop of every pod with no Sentinel state to go by
+  # (the Sentinels' volumes lost too), pod 0 becomes primary even if another
+  # pod had newer data, so writes pod 0 never received are lost.
   bootstrap:
     sentinelWaitSeconds: 30
     peerWaitSeconds: 120

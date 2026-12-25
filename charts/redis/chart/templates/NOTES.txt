@@ -1,5 +1,6 @@
 {{- if eq .Values.architecture "sentinel" }}
 Redis with Sentinel: {{ add1 (int .Values.replication.replicas) }} Redis pods and {{ .Values.sentinel.replicas }} Sentinels. There is no master Service: a Sentinel-aware client asks {{ include "redis.fullname" . }}-sentinel.{{ .Release.Namespace }}.svc:{{ .Values.sentinel.port }} for the master of "{{ .Values.sentinel.masterSet }}" (SENTINEL get-master-addr-by-name {{ .Values.sentinel.masterSet }}) and connects to the name it returns{{ if .Values.auth.enabled }}, authenticating to Sentinel and to Redis as the same user (app){{ end }}.
+After a full stop of every Redis pod with no Sentinel state to go by, pod 0 becomes primary even if another pod had newer data: writes pod 0 never received are then lost.
 Writes acknowledged just before a failover may be lost (Sentinel does not guarantee them); the master refuses writes with fewer than {{ .Values.replication.minReplicasToWrite }} replica(s) in reach, and WAIT makes a write wait for its replicas.
 {{- else }}
 Redis ({{ .Values.architecture }}) is at {{ include "redis.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}.
