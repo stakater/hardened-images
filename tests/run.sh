@@ -8829,7 +8829,7 @@ sx_file() { # <name> <section text>...: the prelude, then one section per argume
 }
 sx_run() { # <file> [args]: the runner, with a root of its own (never this checkout's tests/.tmp)
   rm -rf "$SX/root" && mkdir -p "$SX/root"
-  TESTS_ROOT="$SX/root" TEST_JOBS=${SX_JOBS:-3} TEST_TIMES= bash tests/sections.sh "$@"
+  TESTS_ROOT="$SX/root" TEST_JOBS=${SX_JOBS:-3} TEST_TIMES='' bash tests/sections.sh "$@"
 }
 sx_is() { # <expected output> <runner args...>: the run passes and prints exactly this
   local want=$1 got
