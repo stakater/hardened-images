@@ -39,9 +39,23 @@ COPY sources.spdx.json /usr/share/gate-zlib/sources.spdx.json
 CF
   "$ENGINE" build -q --build-arg "BASE=$UBI_MINIMAL_IMAGE" -f "$dir/build/Containerfile" -t "$ref" "$dir/build" >&2
   echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SCAN/hermeto-output/bom.json"
+  rm -rf "$SCAN/evidence" # this case's reports only, never the last case's
   "$ROOT/scripts/scan-image.sh" "$ref" "$dir/img" "$SCAN" >"$dir/scan.log" 2>&1 || gate_rc=$?
   rm -rf "$dir/evidence" && cp -R "$SCAN/evidence" "$dir/evidence"
   "$ENGINE" rmi -f "$ref" >/dev/null 2>&1 || true
+}
+
+# packages <evidence dir>: the packages the scanners' reports name, one line,
+# comma-separated: trivy's table (its Library column) and grype's (NAME).
+packages() {
+  {
+    if [ -f "$1/trivy.txt" ]; then
+      awk -F'│' 'NF > 3 && $3 ~ /(CVE|GHSA)-/ { gsub(/^ +| +$/, "", $2); if ($2 != "") print $2 }' "$1/trivy.txt"
+    fi
+    for f in "$1/grype.txt" "$1/grype-sources.txt"; do
+      if [ -f "$f" ]; then awk '$0 ~ /(CVE|GHSA)-[0-9]/ && $1 != "NAME" { print $1 }' "$f"; fi
+    done
+  } | sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
 gate vulnerable 's/x/x/'
@@ -60,7 +74,10 @@ echo "       grype on the list: $(grep -Eo 'CVE-[0-9]+-[0-9]+ +[A-Za-z]+' "$OUT/
 gate fixed 's/v1\.3/v1.4/; s/@1\.3/@1.4/; s/zlib:1\.3:/zlib:1.4:/; s/09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851/99623ef7097352da7993ba614161fd6a311e046e/'
 if [ "$gate_rc" != 0 ]; then
   tail -n 30 "$OUT/fixed/scan.log" >&2
-  echo "FAIL - zlib v1.4 failed the gate: the control is not clean, so the first case proves nothing" >&2
+  pkgs=$(packages "$OUT/fixed/evidence")
+  [ -n "$pkgs" ] || pkgs="no package named in the scanners' reports (see the log above)"
+  echo "FAIL - zlib v1.4 failed the gate: the control is not clean, so the first case proves nothing. In the control: $pkgs" >&2
+  echo "       The control is UBI minimal ($UBI_MINIMAL_IMAGE) and the zlib v1.4 list. A finding in a UBI package most often means this branch pins UBI minimal older than main does: merge main, or move UBI_MINIMAL_IMAGE in tools.env (SA-10710)" >&2
   exit 1
 fi
 echo "ok   - zlib v1.4 in the compiled-in sources passes the gate"
