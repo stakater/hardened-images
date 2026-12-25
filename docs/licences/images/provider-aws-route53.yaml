@@ -1,0 +1,10 @@
+# provider-aws-route53: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Written on 2026-12-25 in the form of its siblings'
+# (provider-aws-iam, provider-aws-kms).
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (LICENSE at v2.10.0, 829a84d3, read 2026-12-25 through GitHub's licence API, the same tag as provider-aws-s3; `cmd/provider/route53` carries SPDX Apache-2.0 headers, read 2026-12-25), with MPL-2.0 Terraform components compiled in, unchanged, as its NOTICE says: terraform-provider-aws, which go.mod replaces with Upbound's fork, and HashiCorp's plugin libraries. `/licenses` has LICENSE and NOTICE.
+notes: |-
+  docs/licences.md, "Where we stand": provider-aws-route53 (Crossplane, provider-upjet-aws family).
+
+  Status: Admitted on its own licence, like provider-keycloak (SA-10346).
