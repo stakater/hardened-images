@@ -1,0 +1,18 @@
+# grafana: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). The owner's decision of 2026-12-21 on Jira SA-10334: "build
+# ours, and licence sign-off AGPL-3.0" for Grafana.
+signoff:
+  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-12-21
+  version: v13.1.13
+  ticket: SA-10334
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  AGPL-3.0-only, the project's default (`LICENSE` and `LICENSING.md` at v13.1.13, read 2026-12-25). Apache-2.0: `packages/grafana-data`, `-e2e-selectors`, `-runtime` and `-ui`, `packaging/`, `kinds/`, `pkg/kinds`, `pkg/kindsys`, `pkg/registry/schemas`, `grafana-mixin/`, the Tempo data source's front end, the TraceView components and two icon sets; `public/vendor/` keeps its upstream licences. The server (`pkg/cmd/grafana`) and the web UI, both AGPL-3.0-only, take the Apache-2.0 parts in; the web UI bundles npm packages under their own (permissive) licences, as `yarn.lock` names them. The image carries `LICENSE`, `LICENSING.md`, `NOTICE.md`, the Apache-2.0 text (`LICENSE_APACHE2`), and where the source of its exact build is (`/licenses/SOURCE`): upstream at the pinned commit, unchanged.
+notes: |-
+  docs/licences.md, "Where we stand": Grafana (`grafana`), v13.1.13.
+
+  Status: Approved by the owner on 2026-12-21 (SA-10334), with his decision to build ours although Red Hat ships `hi/grafana`. SCO deploys it (the Grafana its grafana-operator runs). Line 13.1.x by the owner's decision of 2026-12-25 (SA-10334).
+
+  docs/licences-tldr.md, "Who said yes to what": Grafana (built here); AGPL-3.0: ⚠️ Approved by the owner, 2026-12-21 (SA-10334).
