@@ -109,6 +109,15 @@ so the runners are not taken while those land.
   to the directory and to the catalogue site.
 - A sign-off is still its own file, so the reviewer sees it as a separate
   change, and rule 37 still fails without it.
+- **Found while doing step 2 (2026-12-24):** only rule 37 reads the
+  sign-offs. Rule 38 and `scripts/check-source-licence.sh` read only the
+  policy groups, so they keep reading `docs/licences.yaml` unchanged. Five
+  `image.yaml` files (loki, mimir, tempo, redis-8-12,
+  rabbitmq-cluster-operator) name the old place in a comment; changing
+  them would rebuild those images, so step 3, which runs every image once
+  anyway, updates them. The rows of the two pages that were not about one
+  image ("the ten images built here", "every other image", PostgreSQL from
+  Red Hat) became one sentence on each page.
 
 **Step 3: test-fixture pins live with the image that uses them.**
 - New optional file `images/<name>/test-pins.env`, in the same format as

@@ -252,35 +252,68 @@ licence-never|image.yaml|s/license: Apache-2.0/license: BUSL-1.1/|37
 licence-ask-first-no-signoff|image.yaml|s/license: Apache-2.0/license: AGPL-3.0-only/|37
 CASES
 # rule 37 (story Q.1, gate 6): the licence policy is data, docs/licences.yaml.
-# An ask-first licence passes only with the owner's sign-off for this image.
-lic_policy() { # <case-name> <sign-off lines for image-good, or empty>: a policy file
+# An ask-first licence passes only with the owner's sign-off for this image,
+# in the image's own file docs/licences/images/<name>.yaml (story DX.6: one
+# file per image, so two admissions never edit the same file).
+# LICENCE_SIGNOFFS=<dir> reads the sign-offs from another directory (tests).
+lic_policy() { # <case-name> [extra lines]: a policy file
   local f="$TMP/$1.licences.yaml"
-  { printf 'licences:\n  Apache-2.0: allowed\n  AGPL-3.0-only: ask-first\n  BUSL-1.1: never\nsignoffs:\n'
-    [ -z "$2" ] || printf '  image-good:\n%s\n' "$2"; } >"$f"
+  { printf 'licences:\n  Apache-2.0: allowed\n  AGPL-3.0-only: ask-first\n  BUSL-1.1: never\n'
+    [ -z "${2:-}" ] || printf '%s\n' "$2"; } >"$f"
   echo "$f"
 }
-SIGNOFF='    license: AGPL-3.0-only
-    by: Rasheed Amir (owner)
-    date: 2026-11-28
-    version: v1.2.3'
+lic_signoffs() { # <case-name> <sign-off lines for image-good, or empty>: a sign-off directory
+  local d="$TMP/$1.signoffs"
+  mkdir -p "$d"
+  [ -z "$2" ] || printf 'signoff:\n%s\n' "$2" >"$d/image-good.yaml"
+  echo "$d"
+}
+SIGNOFF='  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-11-28
+  version: v1.2.3'
+SIGNED="$(lic_signoffs signed "$SIGNOFF")"
 dir=$(mutate licence-ask-first-signed image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')
 expect_pass "check-image: an ask-first licence with the owner's sign-off passes rule 37" \
-  env LICENCE_POLICY="$(lic_policy signed "$SIGNOFF")" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$(lic_policy signed)" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
+expect_fail "check-image: an ask-first licence with no sign-off file fails rule 37, naming the file" \
+  "rule 37:.*docs/licences/images/image-good.yaml" \
+  env LICENCE_POLICY="$(lic_policy unsigned)" LICENCE_SIGNOFFS="$(lic_signoffs unsigned "")" scripts/check-image.sh "$dir"
+mkdir -p "$TMP/notes-only.signoffs"
+printf 'notes: |\n  compiled in: nothing\n' >"$TMP/notes-only.signoffs/image-good.yaml"
+expect_fail "check-image: a licence file with notes but no signoff fails rule 37" "rule 37:.*sign-off" \
+  env LICENCE_POLICY="$(lic_policy notes-only)" LICENCE_SIGNOFFS="$TMP/notes-only.signoffs" scripts/check-image.sh "$dir"
 expect_fail "check-image: a sign-off for another licence fails rule 37" "rule 37:.*MPL-2.0" \
-  env LICENCE_POLICY="$(lic_policy other-licence "${SIGNOFF/AGPL-3.0-only/MPL-2.0}")" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$(lic_policy other-licence)" LICENCE_SIGNOFFS="$(lic_signoffs other-licence "${SIGNOFF/AGPL-3.0-only/MPL-2.0}")" scripts/check-image.sh "$dir"
 expect_fail "check-image: a sign-off without a date fails rule 37" "rule 37:.*date" \
-  env LICENCE_POLICY="$(lic_policy no-date "$(grep -v date <<<"$SIGNOFF")")" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$(lic_policy no-date)" LICENCE_SIGNOFFS="$(lic_signoffs no-date "$(grep -v date <<<"$SIGNOFF")")" scripts/check-image.sh "$dir"
+expect_fail "check-image: a sign-off left in docs/licences.yaml (signoffs) fails and says where it moved" \
+  "signoffs.*docs/licences/images/" \
+  env LICENCE_POLICY="$(lic_policy old-place "signoffs:
+  image-good:
+  ${SIGNOFF//$'\n'/$'\n'  }")" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$FIX/image-good"
 expect_fail "check-image: a policy it cannot read fails, never passes" "licences" \
   env LICENCE_POLICY="$TMP/no-such-licences.yaml" scripts/check-image.sh "$FIX/image-good"
-signoffs_match() { # every sign-off in docs/licences.yaml names an image with that licence
-  local rc=0 name lic
-  while IFS=$'\t' read -r name lic; do
-    [ -f "images/$name/image.yaml" ] || { echo "sign-off for $name: no images/$name"; rc=1; continue; }
-    grep -qE "^  license: $lic\$" "images/$name/image.yaml" || { echo "sign-off for $name: its licence is not $lic"; rc=1; }
-  done < <("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -r '.signoffs | to_entries | .[] | .key + "\t" + .value.license' <docs/licences.yaml)
+expect_pass "licences.yaml: holds only the policy, no sign-offs (they are in docs/licences/images/)" \
+  bash -c "! grep -qE '^signoffs:' docs/licences.yaml"
+licence_files_match() { # every docs/licences/images/<name>.yaml names an image, holds only known keys, and a sign-off with that image's licence
+  local rc=0 f name lic keys yq
+  yq=$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)
+  for f in docs/licences/images/*.yaml; do
+    [ -f "$f" ] || { echo "no files in docs/licences/images"; return 1; }
+    name=$(basename "$f" .yaml)
+    [ -f "images/$name/image.yaml" ] || { echo "$f: no images/$name"; rc=1; continue; }
+    keys=$("${ENGINE:-docker}" run --rm -i "$yq" -r 'keys | .[]' <"$f") || { echo "$f: not YAML"; rc=1; continue; }
+    while IFS= read -r k; do
+      case "$k" in signoff | compiledIn | notes) ;; *) echo "$f: unknown key $k (signoff, compiledIn, notes)"; rc=1 ;; esac
+    done <<<"$keys"
+    grep -qx signoff <<<"$keys" || continue
+    lic=$("${ENGINE:-docker}" run --rm -i "$yq" -r '.signoff.license' <"$f")
+    grep -qE "^  license: $lic\$" "images/$name/image.yaml" || { echo "$f: the sign-off is for $lic, not the image's licence"; rc=1; }
+  done
   return $rc
 }
-expect_pass "licences.yaml: every sign-off names an image of this repository, with that licence" signoffs_match
+expect_pass "licences: every docs/licences/images file names an image of this repository, with that licence" licence_files_match
 
 # check-source-licence.sh (story Q.1, gate 6): the upstream source's licence
 # scan finds upstream.license and nothing in 'never'. Fixture reports stand in
@@ -328,7 +361,7 @@ expect_pass "source licence: the evidence lists each licence and its file" \
 # or AGPLv3, and trivy 0.76.2 reports AGPL-3.0 and SSPL-1.0 in it.
 CHOICE_POLICY="$TMP/choice.licences.yaml"
 printf '%s\n' 'licences:' '  Apache-2.0: allowed' '  BSD-3-Clause: allowed' '  AGPL-3.0-only: ask-first' \
-  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' 'signoffs:' '  image-good:' "$SIGNOFF" >"$CHOICE_POLICY"
+  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' >"$CHOICE_POLICY"
 choice_dir() { # <case> <license> <licenseChoice lines, two-space indented under upstream>: an image directory
   local dir
   dir=$(mutate "$1" image.yaml "s/license: Apache-2.0/license: $2/")
@@ -341,26 +374,26 @@ REDIS_CHOICE='  licenseChoice:
     statedIn: LICENSE.txt'
 choice=$(choice_dir choice-ok AGPL-3.0-only "$REDIS_CHOICE")
 expect_pass "check-image: a licence choice that takes one of the offers passes rules 37 and 38" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$choice"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$choice"
 dir=$(choice_dir choice-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
 expect_fail "check-image: upstream.license not among the offers fails rule 38" "rule 38:.*AGPL-3.0-only.*offers" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-unknown-offer AGPL-3.0-only "${REDIS_CHOICE/SSPL-1.0/WTFPL}")
 expect_fail "check-image: an offer docs/licences.yaml does not list fails rule 38" "rule 38:.*WTFPL" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-one-offer AGPL-3.0-only '  licenseChoice:
     offers: [AGPL-3.0-only]
     statedIn: LICENSE.txt')
 expect_fail "check-image: a choice of one licence fails rule 38" "rule 38:.*at least two" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-no-file AGPL-3.0-only "$(grep -v statedIn <<<"$REDIS_CHOICE")")
 expect_fail "check-image: a choice that does not name the file stating it fails rule 38" "rule 38:.*statedIn" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-file-outside AGPL-3.0-only "${REDIS_CHOICE/statedIn: LICENSE.txt/statedIn: ../LICENSE.txt}")
 expect_fail "check-image: statedIn outside the source fails rule 38" "rule 38:.*statedIn" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 expect_fail "check-image: the licence taken from a choice still needs its sign-off (rule 37)" "rule 37:.*sign-off" \
-  env LICENCE_POLICY="$(lic_policy choice-unsigned "")" scripts/check-image.sh "$choice"
+  env LICENCE_POLICY="$(lic_policy choice-unsigned)" LICENCE_SIGNOFFS="$(lic_signoffs choice-unsigned "")" scripts/check-image.sh "$choice"
 dir=$(mutate licence-boost image.yaml 's/license: Apache-2.0/license: BSL-1.0/')
 expect_pass "check-image: BSL-1.0 (Boost) is allowed in docs/licences.yaml (SA-10507)" scripts/check-image.sh "$dir"
 expect_pass "licences.yaml: RSALv2, an offer of Redis 8, is classified 'never'" \
