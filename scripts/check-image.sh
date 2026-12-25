@@ -956,26 +956,42 @@ fi
 # in docs/licences.yaml; a 'never' licence fails; an 'ask-first' licence needs
 # the owner's sign-off for this image, for this licence, with who, when and the
 # version read. A policy that cannot be read fails, never passes.
+# The sign-off is in the image's own file, docs/licences/images/<name>.yaml,
+# under signoff (story DX.6, SA-10697: one file per image, so two admissions
+# never edit the same file). docs/licences.yaml holds only the policy: a
+# signoffs key left there fails, so no sign-off is read from the old place.
+# LICENCE_SIGNOFFS=<dir> reads the sign-offs from another directory (tests).
 POLICY_FILE=${LICENCE_POLICY:-$(dirname "$0")/../docs/licences.yaml}
+SIGNOFF_DIR=${LICENCE_SIGNOFFS:-$(dirname "$0")/../docs/licences/images}
 POLICY=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$POLICY_FILE") || {
   echo "$DIR: could not read the licence policy $POLICY_FILE (docs/licences.yaml)" >&2
   exit 1
 }
 pget() { printf '%s' "$POLICY" | jq -r "$1 // \"\""; }
+[ "$(printf '%s' "$POLICY" | jq 'has("signoffs")')" = "false" ] ||
+  err 37 "docs/licences.yaml has signoffs: each image's sign-off moved to docs/licences/images/<name>.yaml, under signoff (story DX.6); move it there"
 group=$(pget ".licences[\"$license\"]")
 case "$group" in
   allowed) ;;
   never) err 37 "upstream.license '$license' is 'never' in docs/licences.yaml: not admitted" ;;
   ask-first)
-    so=".signoffs[\"$name\"]"
-    if [ -z "$(pget "$so")" ]; then
-      err 37 "upstream.license '$license' is 'ask-first': docs/licences.yaml needs the owner's sign-off for $name (signoffs.$name)"
+    sofile="$SIGNOFF_DIR/$name.yaml"
+    SIGNOFF='{}'
+    if [ -f "$sofile" ]; then
+      SIGNOFF=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.signoff // {}' <"$sofile") || {
+        echo "$DIR: could not read the sign-off file $sofile" >&2
+        exit 1
+      }
+    fi
+    sget() { printf '%s' "$SIGNOFF" | jq -r "$1 // \"\""; }
+    if [ "$(printf '%s' "$SIGNOFF" | jq 'type == "object" and length > 0')" != "true" ]; then
+      err 37 "upstream.license '$license' is 'ask-first': it needs the owner's sign-off for $name in docs/licences/images/$name.yaml (signoff: license, by, date, version)"
     else
-      [ "$(pget "$so.license")" = "$license" ] ||
-        err 37 "the sign-off for $name is for '$(pget "$so.license")', not upstream.license '$license': a changed licence needs a new sign-off"
-      [ -n "$(pget "$so.by")" ] || err 37 "the sign-off for $name must say who signed off (by)"
-      [[ "$(pget "$so.date")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 37 "the sign-off for $name must have a date (YYYY-MM-DD)"
-      [ -n "$(pget "$so.version")" ] || err 37 "the sign-off for $name must name the upstream version the licence was read at (version)"
+      [ "$(sget .license)" = "$license" ] ||
+        err 37 "the sign-off for $name is for '$(sget .license)', not upstream.license '$license': a changed licence needs a new sign-off"
+      [ -n "$(sget .by)" ] || err 37 "the sign-off for $name must say who signed off (by)"
+      [[ "$(sget .date)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 37 "the sign-off for $name must have a date (YYYY-MM-DD)"
+      [ -n "$(sget .version)" ] || err 37 "the sign-off for $name must name the upstream version the licence was read at (version)"
     fi
     ;;
   *) err 37 "upstream.license '$license' is not in docs/licences.yaml: add it to its group (allowed, ask-first or never), with the reason in docs/licences.md" ;;

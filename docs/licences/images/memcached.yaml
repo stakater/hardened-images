@@ -1,0 +1,11 @@
+# memcached: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  BSD-3-Clause (`LICENSE`, the same text as `COPYING`, at 1.6.47, read 2026-12-24); the code in its own tree is BSD-3-Clause too (`LICENSE.bipbuffer`, `LICENSE.itoa_ljust`, `vendor/mcmc/LICENSE`). It links UBI's libevent, OpenSSL and Cyrus SASL. The image carries all four licence files and where the source of its exact build is (`/licenses/SOURCE`).
+notes: |-
+  docs/licences.md, "Where we stand": memcached (`memcached`), 1.6.47.
+
+  Status: Admitted without sign-off (SA-10469). Admitted to the catalogue; no Stakater product deploys it yet.

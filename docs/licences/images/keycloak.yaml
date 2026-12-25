@@ -1,0 +1,15 @@
+# keycloak: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0. Its distribution bundles 473 jars, read on 2026-12-16 from their POMs and manifests: most Apache-2.0, EDL-1.0, BSD or MIT. "Ask first": `mysql-connector-j` (GPL-2.0 with the Universal FOSS exception), `mariadb-java-client` and `jfreechart` (LGPL), `h2` (MPL-2.0 or EPL-1.0), `nashorn-core` and `jdk-classfile-backport` (GPL-2.0 with the Classpath exception), the Jakarta APIs and their implementations (EPL-2.0, mostly or GPL-2.0 with the Classpath exception), `javax.servlet-api` (CDDL or GPL-2.0 with the Classpath exception). None changed; all are in upstream's own distribution. None on the "never" list. Its web UI bundles 177 npm packages (read 2026-12-17): MIT, ISC, BSD, 0BSD, Apache-2.0, Zlib, and one under OFL-1.1 and MIT (fonts). `/licenses` has Keycloak's licence and two files of notices, Java and UI, made in the build, which fails on a component without a licence: each component, its licence and where its source is, and the licence texts.
+notes: |-
+  docs/licences.md, "Where we stand": keycloak.
+
+  Status: Approved by the owner on 2026-12-16, for the public image.
+
+  docs/licences-tldr.md, "Who said yes to what": Bundled in Keycloak's web UI: Font Awesome's fonts; OFL-1.1: ✅ Fine: permissive, added by the owner, 2026-12-17. The fonts may be shipped inside software, not sold on their own.
+
+  docs/licences-tldr.md, "Who said yes to what": Bundled in Keycloak, unchanged: MySQL's driver (GPL-2.0 with the Universal FOSS exception), MariaDB's driver and JFreeChart (LGPL), H2 (MPL-2.0 or EPL-1.0), Nashorn and jdk-classfile-backport (GPL-2.0 with the Classpath exception), the Jakarta APIs (EPL-2.0); as named: ⚠️ Approved by the owner, 2026-12-16, for the public image (detail: docs/licences.md).

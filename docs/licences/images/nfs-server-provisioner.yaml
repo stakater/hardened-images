@@ -1,0 +1,11 @@
+# nfs-server-provisioner: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+notes: |-
+  docs/licences.md, "Where we stand": NFS-Ganesha, nfs-utils, userspace-rcu, dbus (`nfs-server-provisioner`).
+
+  Licence: LGPL-3.0, GPL-2.0, LGPL-2.1, AFL-2.1 or GPL-2.0.
+
+  Status: Approved by the owner on 2026-12-15 (SA-10293), story G.1. Shipped: NFS-Ganesha and nfs-utils' rpc.statd, unmodified but for upstream's own edit of the recovery directory; of the other two only headers are used. ntirpc and rpcbind are BSD-3-Clause.
