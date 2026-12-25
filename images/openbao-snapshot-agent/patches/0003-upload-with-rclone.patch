@@ -1,0 +1,84 @@
+Description: upload snapshots with rclone in place of s3cmd
+ Stakater's build of openbao-snapshot-agent ships rclone, built from source,
+ and no s3cmd (unmaintained since 2023-12-12, and Python the factory cannot
+ build yet). The upload and the expiry of old snapshots call rclone, from the
+ same environment variables: S3_URI, S3_HOST, S3_BUCKET (s3cmd's
+ --host-bucket: a template with %(bucket)s means virtual-hosted style),
+ S3_EXPIRE_DAYS, and S3CMD_EXTRA_FLAG, whose s3cmd options --no-ssl, --ssl,
+ --no-check-certificate, --ca-certs=, --signature-v2, --region= and
+ --bucket-location= are turned into rclone's; any other option stops the run
+ rather than being ignored. AWS_REGION (or AWS_DEFAULT_REGION), when set, is
+ the S3 region. The credentials are rclone's from the environment
+ (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or IRSA). The snapshot and the
+ OpenBao login are unchanged.
+ Written with an AI assistant, for Stakater's build only. OpenBao does not
+ accept AI-written contributions: any proposal upstream is written by a person.
+Author: Stakater AB <support@stakater.com>
+Forwarded: no
+Bug-Stakater: SA-10333
+Last-Update: 2026-12-25
+
+diff --git a/kubernetes/bao-snapshot.sh b/kubernetes/bao-snapshot.sh
+index 00d47c6..a39740a 100755
+--- a/kubernetes/bao-snapshot.sh
++++ b/kubernetes/bao-snapshot.sh
+@@ -39,20 +39,46 @@ fi
+ # Create snapshot
+ bao operator raft snapshot save /bao-snapshots/bao_"$(date +%F-%H%M)".snapshot
+ 
++# Upload to S3, with rclone in place of s3cmd (Stakater's build ships no
++# s3cmd), from the same variables: S3_HOST is the endpoint, over https unless
++# S3CMD_EXTRA_FLAG says --no-ssl; S3_BUCKET is s3cmd's --host-bucket, so with
++# %(bucket)s in it the bucket is addressed by host name, otherwise by path;
++# S3_URI is where the snapshots go. The S3 credentials are rclone's from the
++# environment (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or IRSA's
++# AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE). S3CMD_EXTRA_FLAG takes the
++# s3cmd options below, turned into rclone's; any other stops the run.
++s3_scheme=https
++s3_path_style=true
++case "${S3_BUCKET}" in *'%(bucket)s'*) s3_path_style=false ;; esac
++s3_provider=Other
++case "${S3_HOST}" in *amazonaws.com | *amazonaws.com:*) s3_provider=AWS ;; esac
++set -- --config /dev/null --s3-provider "$s3_provider" --s3-env-auth --s3-no-check-bucket
++if [ "${AWS_REGION:-${AWS_DEFAULT_REGION:-}}" ]; then
++  set -- "$@" --s3-region "${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
++fi
++# shellcheck disable=SC2086 # one option per word, as s3cmd took them; set -f is on
++for flag in ${S3CMD_EXTRA_FLAG:-}; do
++  case "$flag" in
++    --no-ssl) s3_scheme=http ;;
++    --ssl) s3_scheme=https ;;
++    --no-check-certificate) set -- "$@" --no-check-certificate ;;
++    --ca-certs=*) set -- "$@" --ca-cert "${flag#--ca-certs=}" ;;
++    --signature-v2) set -- "$@" --s3-v2-auth ;;
++    --region=* | --bucket-location=*) set -- "$@" --s3-region "${flag#*=}" ;;
++    *)
++      echo "error: S3CMD_EXTRA_FLAG: $flag has no rclone equivalent in this image"
++      exit 1
++      ;;
++  esac
++done
++set -- "$@" --s3-endpoint "${s3_scheme}://${S3_HOST}" --s3-force-path-style="${s3_path_style}"
++S3_REMOTE=":s3:${S3_URI#s3://}"
++
+ # Upload to S3
+-s3cmd put --recursive /bao-snapshots/ "${S3_URI}" --host="${S3_HOST}" --host-bucket="${S3_BUCKET}" ${S3CMD_EXTRA_FLAG:+$S3CMD_EXTRA_FLAG}
++rclone copy "$@" /bao-snapshots/ "${S3_REMOTE}"
+ 
+-# Remove expired snapshots
++# Remove expired snapshots: those of S3_URI's own level (as s3cmd ls lists
++# them) uploaded more than S3_EXPIRE_DAYS days ago
+ if [ "${S3_EXPIRE_DAYS:-}" ]; then
+-  s3cmd ls "${S3_URI}" --host="${S3_HOST}" --host-bucket="${S3_BUCKET}" ${S3CMD_EXTRA_FLAG:+$S3CMD_EXTRA_FLAG} | while read -r line; do
+-    createDate=$(echo "$line" | awk '{print $1" "$2}')
+-    createDate=$(date -d"$createDate" +%s)
+-    olderThan=$(date --date @$(($(date +%s) - 86400 * S3_EXPIRE_DAYS)) +%s)
+-    if [ "$createDate" -lt "$olderThan" ]; then
+-      fileName=$(echo "$line" | awk '{print $4}')
+-      if [ "$fileName" != "" ]; then
+-        s3cmd del "$fileName" --host="${S3_HOST}" --host-bucket="${S3_BUCKET}" ${S3CMD_EXTRA_FLAG:+$S3CMD_EXTRA_FLAG}
+-      fi
+-    fi
+-  done
++  rclone delete "$@" --max-depth 1 --use-server-modtime --min-age "${S3_EXPIRE_DAYS}d" "${S3_REMOTE}"
+ fi
