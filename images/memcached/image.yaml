@@ -128,3 +128,11 @@ parity:
 chartsWaiver:
   reason: "No chart deploys it yet: upstream publishes no Helm chart, and the common community chart expects another vendor's image layout; a chart the factory tests follows as its own story (SA-10717)."
   until: 2027-01-23
+notes: >-
+  libevent from UBI's packages (`rpms.lock.yaml`); the proxy needs Lua from a
+  second repository (SA-10716); Red Hat ships `hi/memcached` 1.6.41; SA-10469.
+  Tested over the text protocol: set and get with flags and several keys, incr
+  and decr, delete, a key that expires, its version and memory limit, extstore
+  on a volume; (controls) a key never set misses, add and replace refuse,
+  without ext_path no external storage. TLS and SASL not tested yet
+  (SA-10718).

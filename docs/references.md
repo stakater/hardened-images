@@ -459,7 +459,25 @@ Read with the GitHub API on 2026-12-24 (default branches; the repositories' own 
 
 Both hold as the DX.6 plan described them, except that how Chainguard's catalogue is built is not visible from its repository.
 
+## 34. Caches between CI jobs that a pull request cannot poison (read 2026-12-25, story DX.7, SA-10753)
+
+✅ read on 2026-12-25; ⚠️ not re-read.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub, [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) ✅ | A run restores caches of its own branch, the base branch and the default branch; a pull request's cache is saved under its merge ref and "cannot be restored by the base branch or other pull requests targeting that base branch"; 10 GB per repository, unused entries removed after 7 days | The rule: `main` writes what others read, a pull request writes only for itself. Not the action (only `stakater/actions` may be used, and it has none) |
+| CNCF Distribution, [registry as a pull-through cache](https://distribution.github.io/distribution/recipes/mirror/) ✅ | `proxy.remoteurl`; one upstream per instance; the Docker daemon's `registry-mirrors` covers Docker Hub only, other registries are addressed explicitly; a mirror given a login serves that login's private images | One cache per upstream registry, no login, and our images pulled by digest so the client checks what the cache returns (DX.7 step 2) |
+| trivy, [air-gapped environments](https://trivy.dev/latest/docs/advanced/air-gap/) ✅ | The vulnerability database is an OCI image in public registries (`mirror.gcr.io`, `ghcr.io`); host it in a registry of one's own | The databases as one OCI image of ours, read by digest (DX.7 step 1) |
+| This repository, `scripts/site-data.sh` ✅ | Loads grype's database once, then scans with `GRYPE_DB_AUTO_UPDATE=false` | The same for every scan |
+| Konflux ⚠️ | Hermetic builds with no build cache; later tasks read the prefetch and the image as OCI artifacts by digest | Nothing new: our builds stay cache-free (SA-10765) |
+
+**Not found:** a reference that publishes both scanners' databases as one
+signed OCI artifact from a single scheduled job, read by digest by every
+other job. It is trivy's "host it yourself" applied to both; listed under
+Gaps.
+
 ## Gaps: decisions with no reference (flagged as risk)
+- Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.

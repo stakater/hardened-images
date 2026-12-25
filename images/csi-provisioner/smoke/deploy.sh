@@ -4,7 +4,7 @@
 # csi-provisioner serves nothing alone: it is the sidecar of a CSI driver's
 # controller, and talks to the driver over a Unix socket. This runs it the
 # way a CSI driver's controller deployment does, as the provisioner sidecar of
-# the CSI hostpath driver (CSI_HOSTPATH_IMAGE in test-pins.env), in one pod, with
+# the CSI hostpath driver (CSI_HOSTPATH_IMAGE in tools.env), in one pod, with
 # the socket in a volume they share. The driver makes each volume a directory
 # in its state directory (an emptyDir), so no privilege is needed: the driver
 # is never asked to mount a volume, only to make and delete one. Its topology

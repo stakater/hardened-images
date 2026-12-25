@@ -99,3 +99,6 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): no Helm chart declared for the NetBird client yet; it is added in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  BSD-3-Clause, nothing from the AGPL-3.0 server directories compiled in;
+  upstream's rootless settings (SA-10330).

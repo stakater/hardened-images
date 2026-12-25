@@ -102,3 +102,6 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  (Go) tested backing up and restoring a database on our CloudNativePG. Not
+  built: its sidecar image (Python), from upstream until story Y.1.

@@ -144,3 +144,10 @@ charts:
 # it from the distribution channel (ADR-002 rev 23).
 # No product deploys it yet: admitted to the catalogue by decision (above).
 consumers: []
+notes: >-
+  Default configuration is upstream's without the cluster block and its fixed
+  route password. Tested through the server and in upstream's chart
+  (nats-io/k8s 2.15.4, without reloader and nats-box): publish reaches
+  subscriber; JetStream keeps a message in a file stream across a pod restart;
+  (controls) a subscriber on another subject gets nothing, a wrong password is
+  refused. SA-10603.

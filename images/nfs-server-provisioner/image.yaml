@@ -234,3 +234,7 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  At a default-branch commit; NFS-Ganesha 6.5 (LGPL-3.0), rpcbind and
+  rpc.statd (GPL-2.0) built from source (story G.1); eight named capabilities
+  (ADR-010 decision 12).
