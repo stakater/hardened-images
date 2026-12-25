@@ -24,7 +24,9 @@ on:
       - .github/workflows/build-certify.yaml
       - tests/fixtures/network/**
       - tests/fixtures/rpm/**
+      - tests/fixtures/pip/**
       - tests/fixtures/gate-zlib/**
+      - tests/fixtures/gate-python/**
       - tests/fixtures/smoke-*/**
 
 permissions:
