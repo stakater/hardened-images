@@ -1,0 +1,14 @@
+# mariadb-10-11: its licence facts and the owner's sign-off for its ask-first
+# licence, which check-image rule 37 reads (story DX.6, one file per image).
+# The sign-off is the owner's decision (1) in Jira SA-10539 (2026-12-20):
+# "licence sign-off: GPL-2.0, approved for building MariaDB server here".
+signoff:
+  license: GPL-2.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-12-20
+  version: mariadb-10.11.20
+  ticket: SA-10539
+compiledIn: |-
+  GPL-2.0-only (`COPYING` at mariadb-10.11.20, read 2026-12-25: GPL version 2). Also compiled in: Connector/C v3.3.22 (LGPL-2.1-or-later, COPYING.LIB), wsrep-lib and wsrep-API (GPL-2.0), {fmt} 12.2.0 (MIT), pwgen v2.08 (GPL-2.0); shipped unchanged: upstream's container scripts (mariadb-docker, GPL-2.0). The same sources and commits as mariadb-11-4, but Connector/C (v3.3.22, 10.11.20's submodule commit). None is in docs/licences.yaml's never group (image.yaml, admission (b)).
+notes: |-
+  MariaDB server 10.11, an older line on the enterprise plan, built here with the owner's GPL-2.0 sign-off of 2026-12-20 (SA-10539). Admitted to the catalogue; no Stakater product deploys it yet.

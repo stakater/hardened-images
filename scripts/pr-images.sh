@@ -27,6 +27,9 @@
 #     declares charts. smoke-kind.sh runs chart-test.sh for every image, but
 #     for one without charts it stops before any cluster work, and that path
 #     is in tests/run.sh, which make verify runs on every pull request;
+#   - a script of a Crossplane package's smoke test (XPKG_SCRIPTS): the images
+#     whose image.yaml says kind: xpkg (smoke-test.sh hands only those to
+#     xpkg-smoke.sh), and the images and stacks that name it (SA-10771);
 #   - charts/<name>/, a chart the factory builds: the images and stacks that
 #     name its directory;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
@@ -52,9 +55,10 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # for check-image.sh (the build runs it first; make verify runs it for every
 # image), this script and ci-base.sh (they only choose; tests/run.sh tests the
 # choice).
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-chart|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-chart|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|site-data|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
+XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
 
 json() { jq -R 'select(. != "")' | jq -cs .; }
 # Directories under <top> at HEAD with a plain slug name that hold <file>.
@@ -75,6 +79,11 @@ chart_images() {
     while IFS= read -r y; do
       git show "$HEAD:$y" | grep -qE '^charts:[[:space:]]*\[\][[:space:]]*$' || dirname "$y"
     done
+}
+# The Crossplane packages: the images whose image.yaml says kind: xpkg.
+xpkg_images() {
+  { git grep -lE '^kind:[[:space:]]*xpkg[[:space:]]*$' "$HEAD" -- 'images/*/image.yaml' || true; } |
+    sed 's/^[^:]*://' | while IFS= read -r y; do dirname "$y"; done
 }
 all_stacks=$(dirs_with stacks images | sort)
 
@@ -142,6 +151,9 @@ if [ "$everything" = 0 ]; then
       add "$(users "${BASH_REMATCH[1]}\.sh")"
     elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
       images+="$(chart_images)"$'\n'
+    elif [[ "$f" =~ ^scripts/($XPKG_SCRIPTS)\.sh$ ]]; then
+      images+="$(xpkg_images)"$'\n'
+      add "$(users "${BASH_REMATCH[1]}\.sh")"
     elif [[ "$f" =~ ^charts/($SLUG)/ ]]; then
       add "$(users "charts/${BASH_REMATCH[1]}")"
     elif [ "$f" = tools.env ] && pins=$(tool_pins); then
