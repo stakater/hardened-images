@@ -1058,6 +1058,12 @@ images:
     repository: ghcr.io/stakater/ubi/pvc-autoresizer
     dmap:
       "sha256:8961897092343c7f1a374ba5cac085cda64e35e41726d827e2a5cb49ba89568a": ["v0.23.0-1"]
+  - name: provider-aws-organizations
+    purpose: "Crossplane provider-aws-organizations rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-organizations
+    dmap:
+      "sha256:9295390dda90bdf99d2ab04041b570cdcc21c91fdd2d01c41f1b3409f3dc2638": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
