@@ -3931,6 +3931,23 @@ expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" ma
 printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
 expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
 
+# image_job_timeout <workflow>: the image job's default time limit (the value
+# after the last "||" of its timeout-minutes) is at least 60 minutes. At 45, a
+# provider-upjet-aws build with its functional test run twice and the stand-in
+# check was cancelled on a busy runner (#793, 2026-12-24; SA-10621).
+image_job_timeout() {
+  local line default
+  line=$(grep -E '^[[:space:]]*timeout-minutes:.*image-dir' "$1" | head -1)
+  default=$(printf '%s' "$line" | sed -E 's/.*\|\|[[:space:]]*([0-9]+)[[:space:]]*\}\}.*/\1/')
+  case "$default" in '' | *[!0-9]*) echo "$1: no default timeout-minutes for the image job" && return 1 ;; esac
+  [ "$default" -ge 60 ] || { echo "$1: the image job's default timeout-minutes is $default (at least 60)"; return 1; }
+}
+expect_pass "workflows: the image job may run at least 60 minutes" image_job_timeout .github/workflows/build-certify.yaml
+cat >"$TMP/timeout45.yaml" <<'YAML'
+    timeout-minutes: ${{ inputs.image-dir == 'images/x' && 240 || 45 }}
+YAML
+expect_fail "workflows: a 45-minute image job is refused" "timeout-minutes is 45" image_job_timeout "$TMP/timeout45.yaml"
+
 # ------------------------------------------------------------- re-scan fixes
 # The re-scan pushes a fix branch only when its fix changed, and puts every
 # base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
