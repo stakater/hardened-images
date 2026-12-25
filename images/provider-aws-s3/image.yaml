@@ -88,10 +88,14 @@ test:
 # provider-family-aws, so the smoke test first installs our published one,
 # pinned as PROVIDER_FAMILY_AWS_IMAGE in tools.env (story X.2,
 # scripts/xpkg-deps.sh); a bump of that pin re-tests this image (SA-10695).
-# functional/test.sh then runs our own SeaweedFS (SEAWEEDFS_IMAGE in
-# tools.env) in the namespace as the S3 endpoint, points a ProviderConfig at
-# it, and has the provider create a bucket in it and delete it again; a
-# ProviderConfig with a wrong secret is the control. Nothing reaches AWS.
+# functional/test.sh then runs Moto (MOTO_IMAGE in test-pins.env), an AWS
+# API emulator, in the namespace as the S3 and S3 Control endpoint, points a
+# ProviderConfig at it, and has the provider create a bucket in it and delete
+# it again. The provider reads a bucket's tags through S3 Control, which
+# SeaweedFS does not serve (SA-10808). The control, a ProviderConfig with a
+# wrong secret, points at our own SeaweedFS (SEAWEEDFS_IMAGE in tools.env),
+# which checks signatures; Moto 5.2.7 cannot check a body-less request's
+# (SA-10847), so its authentication stays off. Nothing reaches AWS.
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
