@@ -56,27 +56,8 @@ Not legal advice. When in doubt, ask before you build.
 
 ## Who said yes to what
 
-The sign-offs the checks read are in [licences.yaml](licences.yaml) (check-image rule 37); this table explains them.
-
-| Software | Licence | Decision |
-|---|---|---|
-| The ten images built here | Apache-2.0 | ✅ Fine |
-| PostgreSQL (from Red Hat) | PostgreSQL | ✅ Used from Red Hat |
-| PostgreSQL, pgvector, pgaudit (built here, story D.2) | PostgreSQL | ⚠️ Approved by the owner, 2026-12-15 (SA-10362) |
-| OpenBao | MPL-2.0 | ⚠️ Approved by the owner, 2026-11-28 |
-| OpenBao's AWS KMS plugin (openbao-plugins) | MPL-2.0 | ⚠️ Same project and licence as OpenBao; added on the owner's decision, 2026-12-05 |
-| RabbitMQ Cluster Operator (rabbitmq/cluster-operator) | MPL-2.0 | ⚠️ Approved by the owner, 2026-12-21 (SA-10601) |
-| NetBird servers | AGPL-3.0 | ⚠️ Approved by the owner, 2026-11-28 |
-| NetBird dashboard | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-04 |
-| Grafana Mimir (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-20 (SA-10467) |
-| Grafana Loki (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10464) |
-| Grafana Tempo (built here) | AGPL-3.0 | ⚠️ Approved by the owner, 2026-12-19 (SA-10465) |
-| Redis 8.12 (built here) | AGPL-3.0 (the AGPLv3 option of RSALv2, SSPLv1 or AGPLv3) | ⚠️ Approved by the owner, 2026-12-23 (SA-10461) |
-| HAProxy (built here) | GPL-2.0-or-later, LGPL-2.1 for its include files | ⚠️ Approved by the owner, 2026-12-21 (SA-10618) |
-| NetBird client | BSD-3-Clause | ✅ Fine |
-| Compiled into the Valkey modules: ICU 76.1 (valkey-search) | Unicode-3.0 (the ICU licence) | ✅ Fine: permissive, added to the group by the owner, 2026-12-09 |
-| Compiled into the Valkey modules: zlib (valkey-search, through gRPC) | Zlib | ✅ Fine: permissive, added by the owner, 2026-12-09 |
-| Compiled into the Valkey modules: HdrHistogram_c (valkey-search) | CC0-1.0 or BSD-2-Clause | ✅ Fine: permissive, added by the owner, 2026-12-09 |
-| Bundled in Keycloak's web UI: Font Awesome's fonts | OFL-1.1 | ✅ Fine: permissive, added by the owner, 2026-12-17. The fonts may be shipped inside software, not sold on their own |
-| Compiled into Redis 8: fpconv (`deps/fpconv`) | BSL-1.0 (Boost) | ✅ Fine: permissive, approved by the owner with story Q.2, 2026-12-21 (SA-10507) |
-| Bundled in Keycloak, unchanged: MySQL's driver (GPL-2.0 with the Universal FOSS exception), MariaDB's driver and JFreeChart (LGPL), H2 (MPL-2.0 or EPL-1.0), Nashorn and jdk-classfile-backport (GPL-2.0 with the Classpath exception), the Jakarta APIs (EPL-2.0) | as named | ⚠️ Approved by the owner, 2026-12-16, for the public image ([detail](licences.md)) |
+Each image's sign-off, and what it compiles in, is in that image's own file,
+[licences/images/](licences/images/)`<name>.yaml`; check-image rule 37 reads
+the sign-off from there (story DX.6). An image with no file there is under a
+licence in "Fine". PostgreSQL from Red Hat (`hi/postgresql`) is used from Red
+Hat as it is.
