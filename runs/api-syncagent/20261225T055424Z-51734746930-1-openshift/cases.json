@@ -1,0 +1,58 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1295 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (syncagent.kcp.io api-syncagent.smoke.stakater.com), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-api-syncagent-1798178081 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kcp answers /readyz (fixture: ghcr.io/stakater/ubi/kcp:v0.33.6-6@sha256:2dfe6b6819ff81e97a2c2118b99a46f62206b8aab0ac2ab0aa18754b7763cdcc)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kcp workspace root:provider holds the empty APIExport syncagent-smoke and its endpoint slice"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the agent is ready and has taken the APIExport syncagent-smoke in kcp (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet), no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: kcp has no schema for this run's resource before it is published"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: a PublishedResource makes the agent publish the API: an APIResourceSchema in kcp, listed in the APIExport"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: functional test failed: the image starts but does not do its job"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

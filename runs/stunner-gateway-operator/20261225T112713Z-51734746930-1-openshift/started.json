@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798198033,
+  "image": "stunner-gateway-operator",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/stunner-gateway-operator@sha256:7d812a13729e89b0021576d44170a8b7cc7b61911b5d973da5ca9d60f808ea0f",
+  "tag": "v2.0.2-10",
+  "commit": "b5beb19a271551afd658b12bfd7df6f311bde9f5",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51734746930"
+}

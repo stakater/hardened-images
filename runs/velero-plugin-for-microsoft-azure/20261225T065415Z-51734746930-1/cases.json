@@ -1,0 +1,86 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (velero.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-velero-plugin-for-microsoft-azure-1798181713 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Velero's CRDs (13, from docker.io/velero/velero:v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f) are established"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Azurite (mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec) serves Azure Blob storage in the namespace, with the container velero"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image under test, as velero server's init container, copied the plugin to /target (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the backup location is Available: velero server reaches Azurite's container through the plugin"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: velero server has loaded the plugin: velero.io/azure as an ObjectStore and a VolumeSnapshotter"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the backup location is Available through the plugin, validated since this run started"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a backup location with the wrong account key becomes Unavailable"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a restore from a backup that does not exist fails validation"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a backup of the namespace's ConfigMap and Secret completes, with both"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the backup is in Azurite's blob container"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleted, then restored from the backup: the ConfigMap and the Secret are back, with their data"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

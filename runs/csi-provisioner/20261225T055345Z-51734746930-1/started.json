@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798178025,
+  "image": "csi-provisioner",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/csi-provisioner@sha256:3459b2288d64ec73c97fdf8646207441b2613a5776a2cc511162c4b6773ba068",
+  "tag": "v6.4.1-1",
+  "commit": "b5beb19a271551afd658b12bfd7df6f311bde9f5",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51734746930"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798179934,
+  "image": "operaton",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/operaton@sha256:0b5115d2adbcf3582d4045dc692c184f9076beaabc5a272a6af193ebede3c760",
+  "tag": "v2.2.3-2",
+  "commit": "b5beb19a271551afd658b12bfd7df6f311bde9f5",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51734746930"
+}

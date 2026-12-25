@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798179207,
+  "image": "loki",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/loki@sha256:c85073a9eab70a5e9fcc8d8285aaa069f6414941b859be4bfcc1ef0c70c6e10b",
+  "tag": "v3.7.11-3",
+  "commit": "b5beb19a271551afd658b12bfd7df6f311bde9f5",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51734746930"
+}

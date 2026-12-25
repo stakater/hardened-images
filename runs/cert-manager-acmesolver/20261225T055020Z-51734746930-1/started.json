@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798177820,
+  "image": "cert-manager-acmesolver",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/cert-manager-acmesolver@sha256:254ca313211b678cfd5827ee17bd5a9d4a15ebec3dacc68e52b9880b9007343e",
+  "tag": "v1.21.3-6",
+  "commit": "b5beb19a271551afd658b12bfd7df6f311bde9f5",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51734746930"
+}

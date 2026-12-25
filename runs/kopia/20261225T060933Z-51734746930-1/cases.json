@@ -1,0 +1,74 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-kopia-1798179041 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: kopia serves a repository on a local SeaweedFS over S3, over TLS with its web UI (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: repository create makes an encrypted repository in a SeaweedFS bucket over S3"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot create of a directory makes a snapshot the repository lists"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot restore gives back every file with the same content, and verify reads every file back"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a second snapshot after a change; the first still restores the old content, and diff names the change"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a client takes a snapshot through the repository server, over TLS, as a repository user"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the server serves the web UI built here, logged in"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the wrong repository password is refused and lists nothing"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the server refuses no login, a wrong login, and a repository user's wrong password"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: restoring a snapshot ID that does not exist fails and writes nothing"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

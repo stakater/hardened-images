@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798180998,
+  "image": "rabbitmq-messaging-topology-operator",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/rabbitmq-messaging-topology-operator@sha256:9757c4ac716287306afb9418a9f8d2bf9225a10fe452c6990432e99d5772bf50",
+  "tag": "v1.20.6-1",
+  "commit": "b5beb19a271551afd658b12bfd7df6f311bde9f5",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51734746930"
+}
