@@ -1323,6 +1323,17 @@ xr_dep_first() {
   xr "$PKG/our-dep.yaml" | jq -e '(map(.metadata.name) | index("provider-family-aws")) < (map(.metadata.name) | index("provider-aws-s3"))' >/dev/null
 }
 expect_pass "xpkg-smoke render: the dependency comes before the package under test" xr_dep_first
+# Crossplane's RBAC manager lets a member of a provider family use the
+# family's kinds (its ProviderConfig) only when both packages are named in the
+# same registry and org (roles.OrgDiffer, v2.5.0). Named by the registry's IP,
+# the member was refused them, and never reconciled a resource (SA-10741). So
+# with a dependency the package under test is named under ghcr.io/stakater/ubi/
+# too, and reached through the same ImageConfig.
+xr_same_org() {
+  xr "$PKG/our-dep.yaml" | jq -e '(map(select(.kind == "Provider" and .metadata.name == "provider-aws-s3")) | first)
+    .spec.package == "ghcr.io/stakater/ubi/provider-aws-s3:v2.10.0"' >/dev/null
+}
+expect_pass "xpkg-smoke render: with a dependency, the package under test is named in the dependency's registry and org (family RBAC)" xr_same_org
 expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
 # ---------------------------------------------------------- check-tool.sh
