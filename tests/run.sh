@@ -6091,17 +6091,17 @@ expect_fail "rpm-lock-guard: an unknown subcommand fails" "usage" scripts/rpm-lo
 # guards and rpm-lock.sh; the step that runs the generator holds no token;
 # and it starts verify and images on the branch.
 rpm_lock_workflow() {
-  local f=.github/workflows/rpm-lock.yaml triggers perms
+  local f=.github/workflows/rpm-lock.yaml triggers perms want
   [ -f "$f" ] || { echo "$f is missing"; return 1; }
   triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
   [ "$triggers" = 'workflow_dispatch:' ] || { echo "triggers: $triggers"; return 1; }
   perms=$(awk '/^jobs:/ { j = 1 } j && /^    permissions:/ { p = 1; next } p && /^      [a-z-]+:/ { print $1, $2; next } p { p = 0 }' "$f" | sort | paste -sd, -)
   [ "$perms" = 'actions: write,contents: write' ] || { echo "job permissions: $perms"; return 1; }
   ! grep -qE -- '--force|-f[[:space:]]+https|\+HEAD:' "$f" || { echo "a forced push"; return 1; }
-  grep -q 'scripts/rpm-lock-guard.sh inputs' "$f" && grep -q 'scripts/rpm-lock-guard.sh changes' "$f" &&
-    grep -q 'scripts/rpm-lock.sh' "$f" || { echo "a guard or rpm-lock.sh is not called"; return 1; }
-  grep -q 'gh workflow run verify --ref "\$BRANCH"' "$f" && grep -q 'gh workflow run images --ref "\$BRANCH"' "$f" ||
-    { echo "verify and images are not started"; return 1; }
+  for want in 'scripts/rpm-lock-guard.sh inputs' 'scripts/rpm-lock-guard.sh changes' 'scripts/rpm-lock.sh' \
+    "gh workflow run verify --ref \"\$BRANCH\"" "gh workflow run images --ref \"\$BRANCH\""; do
+    grep -qF -- "$want" "$f" || { echo "it does not run: $want"; return 1; }
+  done
   # Steps start at '      - '; the step whose command runs the generator
   # names no token.
   awk '/^    steps:/ { on = 1; next } !on { next }
