@@ -50,6 +50,67 @@ $out"
   fi
 }
 
+# -------------------------------------------------- one name, one function
+# Every helper in this file shares one namespace: a function defined a second
+# time silently replaces the first for every case after it, which then runs
+# against the wrong helper and passes or fails for the wrong reason (SA-10783:
+# hygiene() was defined twice). The same holds within each script. A
+# definition is a line `name() {` or `name() (`; here-document bodies are
+# skipped (a stub they write is another script), and one never closed fails,
+# so that skipping cannot hide the rest of a file. The `function` keyword is
+# not recognised: no script uses it, and the awk programs here do.
+dup_functions() { # <file>...
+  awk '
+    FNR == 1 {
+      if (hd != "") { print prev ": here-document " hd " never closed"; bad = 1 }
+      split("", seen); hd = ""
+    }
+    { prev = FILENAME }
+    hd != "" { if ($0 ~ "^[[:space:]]*" hd "[[:space:]]*$") hd = ""; next }
+    /^[[:space:]]*#/ { next }
+    match($0, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\(\)[[:space:]]*[{(]/) {
+      name = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*/, "", name); sub(/\(.*/, "", name)
+      if (name in seen) { print FILENAME ": " name "() defined at line " seen[name] " and again at line " FNR; bad = 1 }
+      else seen[name] = FNR
+    }
+    {
+      line = $0
+      while (match(line, /<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        before = substr(line, 1, RSTART - 1)
+        word = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+        if (before ~ /<$/) continue
+        sub(/^<<-?[[:space:]]*["\047]?/, "", word); hd = word
+      }
+    }
+    END {
+      if (hd != "") { print prev ": here-document " hd " never closed"; bad = 1 }
+      exit bad
+    }
+  ' "$@"
+}
+expect_pass "functions: no function is defined twice in tests/run.sh or in any script" dup_functions tests/run.sh scripts/*.sh
+DF="$TMP/dup-functions"
+mkdir -p "$DF"
+printf 'a() { :; }\nb() (\n  :\n)\n' >"$DF/good.sh"
+printf 'helper() { :; }\nother() { :; }\n  helper() { echo again; }\n' >"$DF/twice.sh"
+printf 'b() { :; }\n' >"$DF/also-b.sh"
+cat >"$DF/heredocs.sh" <<'HEREDOCS'
+cat >x <<'STUB'
+main() { :; }
+STUB
+cat >y <<-EOF
+main() { :; }
+	EOF
+main() { :; }
+x=$(cat <<< "y")
+HEREDOCS
+printf 'cat >x <<STUB\nmain() { :; }\nmain() { :; }\n' >"$DF/unclosed.sh"
+expect_pass "functions: distinct names pass" dup_functions "$DF/good.sh"
+expect_fail "functions: a name defined twice fails, naming it and both lines" "twice.sh: helper\(\) defined at line 1 and again at line 3" dup_functions "$DF/twice.sh"
+expect_pass "functions: the same name in two files is two namespaces" dup_functions "$DF/good.sh" "$DF/also-b.sh"
+expect_pass "functions: a stub written by a here-document is another script, and <<< is no here-document" dup_functions "$DF/heredocs.sh"
+expect_fail "functions: a here-document never closed fails, never hides the rest of the file" "unclosed.sh: here-document STUB never closed" dup_functions "$DF/unclosed.sh"
+
 # ------------------------------------------------------------- tool pins
 # One place for every tool image, so Renovate can keep them current and a bump
 # is one line. A digest anywhere else is a pin nobody maintains.
@@ -5201,7 +5262,7 @@ case "$*" in
 esac
 STUB
 chmod +x "$HY/bin/kubectl"
-hygiene() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
+hy_run() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
   : >"$HY/log"
   : >"$HY/deleted"
   env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh "$@" >"$HY/out" 2>&1
@@ -5224,72 +5285,72 @@ MWC_=mutatingwebhookconfiguration.admissionregistration.k8s.io
 VWC_=validatingwebhookconfiguration.admissionregistration.k8s.io
 CR_=clusterrole.rbac.authorization.k8s.io
 CRB_=clusterrolebinding.rbac.authorization.k8s.io
-expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
-hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
+expect_pass "cluster-hygiene: a dry run lists and exits 0" hy_run
+hy_dry_deletes_nothing() { hy_run && ! grep -q '^delete ' "$HY/log"; }
 expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
 # 2026-12-10 (cluster-hygiene run 48642401235): a CRD of a group our tests
 # install that something manages was left out of the list without a word,
 # while it failed every Crossplane image's CRD guard. It is never removable,
 # but it is listed, for a person, with who manages it.
-hy_olm() { hygiene && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
+hy_olm() { hy_run && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
 expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is never removable: listed for a person, with the reason" hy_olm
 hy_other_managers() {
-  hygiene && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
+  hy_run && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
     hy_line person "$CRD_/compositions.apiextensions.crossplane.io" && grep -q 'compositions.apiextensions.crossplane.io: .*Helm release crossplane in namespace crossplane-system' "$HY/out"
 }
 expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is never removable: listed for a person, with the reason" hy_other_managers
 hy_stuck_deleting() {
-  hygiene && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
+  hy_run && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
     grep -q 'providerconfigs.helm.m.crossplane.io: .*owned by ProviderRevision provider-helm-abc: not removed.*stuck deleting since 2026-12-10T17:26:00Z (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining' "$HY/out" &&
     grep -q 'namespace/smoke-x-1: .*stuck deleting since 2026-12-10T17:26:00Z (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' "$HY/out"
 }
 expect_pass "cluster-hygiene: an object that is being deleted and still there says since when, and which finalizers hold it" hy_stuck_deleting
 hy_not_ours() {
-  hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
+  hy_run && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
     hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
     hy_absent "$CR_/system:crossplane-thing" && hy_absent "$CRB_/team-binding"
 }
 expect_pass "cluster-hygiene: CRDs of groups no test installs (or only where unserved), OpenShift's own and others' RBAC are not listed" hy_not_ours
-hy_leftover_crd() { hygiene && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
+hy_leftover_crd() { hy_run && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
 expect_pass "cluster-hygiene: an unmarked leftover CRD of a group our tests install, with no custom resources, is removable" hy_leftover_crd
-hy_gone_release() { hygiene && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
+hy_gone_release() { hy_run && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD of a Helm release whose namespace is gone, its resources only in smoke-* namespaces, is removable" hy_gone_release
-hy_in_use() { hygiene && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
+hy_in_use() { hy_run && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD with custom resources outside smoke-* namespaces is in use: needs a person, with the namespace" hy_in_use
-hy_cluster_cr() { hygiene && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
+hy_cluster_cr() { hy_run && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
 expect_pass "cluster-hygiene: a CRD with a cluster-scoped resource needs a person" hy_cluster_cr
-hy_cannot_list() { hygiene && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
+hy_cannot_list() { hy_run && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD whose resources cannot be listed needs a person" hy_cannot_list
-hy_live_webhook_group() { hygiene && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
+hy_live_webhook_group() { hy_run && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
 expect_pass "cluster-hygiene: a CRD whose group a live webhook serves needs a person" hy_live_webhook_group
 hy_dead() {
-  hygiene && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
+  hy_run && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
     grep -q 'some-dead: .*not one of ours' "$HY/out" &&
     hy_line remove "$MWC_/crossplane" && grep -q "$MWC_/crossplane: .*smoke-old-1/crossplane-webhooks.*matches ours" "$HY/out"
 }
 expect_pass "cluster-hygiene: a webhook configuration whose service is missing is removable, names the service and says whether it is ours" hy_dead
-hy_live() { hygiene && hy_absent "$VWC_/live-thing"; }
+hy_live() { hy_run && hy_absent "$VWC_/live-thing"; }
 expect_pass "cluster-hygiene: a webhook configuration whose service exists is not listed" hy_live
-hy_half_dead() { hygiene && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
+hy_half_dead() { hy_run && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
 expect_pass "cluster-hygiene: a partly dead, or OLM-managed dead, webhook configuration needs a person" hy_half_dead
-hy_ours_live() { hygiene && hy_line person "$VWC_/cert-manager-webhook"; }
+hy_ours_live() { hy_run && hy_line person "$VWC_/cert-manager-webhook"; }
 expect_pass "cluster-hygiene: a webhook configuration named as ours whose service lives outside smoke-* needs a person" hy_ours_live
 hy_labelled() {
-  hygiene && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
+  hy_run && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
     hy_absent "$CR_/other-team" && hy_absent "node/worker-1"
 }
 expect_pass "cluster-hygiene: what carries our test labels is removable; another owner's, or what leftovers-allowed.txt names, is not listed" hy_labelled
 hy_rbac() {
-  hygiene && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
+  hy_run && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
     hy_line person "$CRB_/cnpg-manager-rolebinding" && hy_line person "$CR_/cnpg-manager"
 }
 expect_pass "cluster-hygiene: RBAC named as ours is removable, unless it binds a live namespace's service account or such a binding uses it" hy_rbac
-hy_runner() { hygiene && hy_absent hardened-images-runner; }
+hy_runner() { hy_run && hy_absent hardened-images-runner; }
 expect_pass "cluster-hygiene: the runner's own ClusterRole and binding are never listed, even with a run label" hy_runner
 HY_REMOVE="$(printf '%s\n' "$MWC_/crossplane" "$MWC_/some-dead" "$CRD_/functions.pkg.crossplane.io" "$CRD_/issuers.cert-manager.io" \
   "$CR_/crossplane-rbac-manager" "$CR_/smoke-old" "$CRB_/kcp-operator-smoke-old-1" namespace/smoke-x-1 | LC_ALL=C sort)"
 hy_apply() {
-  hygiene --apply || {
+  hy_run --apply || {
     cat "$HY/out"
     return 1
   }
@@ -5309,7 +5370,7 @@ expect_pass "cluster-hygiene: --apply deletes exactly the removable objects, web
 hy_stuck() {
   local rc=0
   echo "$CRD_/issuers.cert-manager.io" >"$HY/stuck"
-  hygiene --apply || rc=$?
+  hy_run --apply || rc=$?
   : >"$HY/stuck"
   [ "$rc" -ne 0 ] && grep -q "still there.*issuers.cert-manager.io" "$HY/out"
 }
