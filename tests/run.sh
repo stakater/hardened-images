@@ -1323,6 +1323,17 @@ xr_dep_first() {
   xr "$PKG/our-dep.yaml" | jq -e '(map(.metadata.name) | index("provider-family-aws")) < (map(.metadata.name) | index("provider-aws-s3"))' >/dev/null
 }
 expect_pass "xpkg-smoke render: the dependency comes before the package under test" xr_dep_first
+# Crossplane's RBAC manager lets a member of a provider family use the
+# family's kinds (its ProviderConfig) only when both packages are named in the
+# same registry and org (roles.OrgDiffer, v2.5.0). Named by the registry's IP,
+# the member was refused them, and never reconciled a resource (SA-10741). So
+# with a dependency the package under test is named under ghcr.io/stakater/ubi/
+# too, and reached through the same ImageConfig.
+xr_same_org() {
+  xr "$PKG/our-dep.yaml" | jq -e '(map(select(.kind == "Provider" and .metadata.name == "provider-aws-s3")) | first)
+    .spec.package == "ghcr.io/stakater/ubi/provider-aws-s3:v2.10.0"' >/dev/null
+}
+expect_pass "xpkg-smoke render: with a dependency, the package under test is named in the dependency's registry and org (family RBAC)" xr_same_org
 expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
 # ---------------------------------------------------------- check-tool.sh
@@ -4209,6 +4220,13 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   git commit -qam "notes for n" && git tag notes
   printf 'name: n\nnotes: Tested against our own a.\nupstream:\n  version: v2\n' >images/n/image.yaml
   git commit -qam "notes and a version for n" && git tag notes-more
+  # x is a Crossplane package (kind: xpkg): only a package runs the xpkg smoke
+  # scripts (smoke-test.sh hands it to xpkg-smoke.sh). SA-10771.
+  mkdir -p images/x && printf 'kind: xpkg\nname: x\n' >images/x/image.yaml
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "a Crossplane package" && git tag xpkg-img
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo y >>"scripts/$s.sh"; done
+  git commit -qam "the xpkg smoke scripts" && git tag xpkg-scripts
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -4257,6 +4275,8 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: the xpkg smoke scripts list only the Crossplane packages (kind: xpkg)" \
+  pr_images xpkg-img xpkg-scripts '{"dirs":["images/x"],"stacks":[]}'
 # The fixture's tools.env has no yq pin; the repository's is the one CI uses.
 PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
 with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
