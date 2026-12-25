@@ -93,7 +93,7 @@ RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
       -ldflags "-s -w -X github.com/kopia/kopia/repo.BuildVersion=${UPSTREAM_VERSION#v} -X github.com/kopia/kopia/repo.BuildInfo=${UPSTREAM_COMMIT} -X github.com/kopia/kopia/repo.BuildGitHubRepo=kopia/kopia" \
       -o /out/kopia . && \
-    stamped=$(go version -m /out/kopia | awk '$1 == "mod" { print $3; exit }') && \
+    stamped=$(go version -m /out/kopia | awk '$1 == "mod" { print $3 }') && \
     { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
       { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; } && \
     mkdir -p /out/rootfs/app/config /out/rootfs/app/cache /out/rootfs/app/logs /out/rootfs/app/rclone
