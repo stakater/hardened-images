@@ -1040,6 +1040,12 @@ images:
     repository: ghcr.io/stakater/ubi/mariadb-10-11
     dmap:
       "sha256:b226c4c34cf408d8ca2a269ae6076c4de6b57c4be99944cbf8769da62a0651b0": ["10.11.20-1"]
+  - name: provider-aws-kms
+    purpose: "Crossplane provider-aws-kms rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-kms
+    dmap:
+      "sha256:773df9ba24cb18088ad0a9bb0edd436bdfb2a56cba4a5a818fe9814e73065827": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
