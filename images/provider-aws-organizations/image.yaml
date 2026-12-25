@@ -96,7 +96,7 @@ test:
 # provider-family-aws, so the smoke test first installs our published one,
 # pinned as PROVIDER_FAMILY_AWS_IMAGE in tools.env (story X.2,
 # scripts/xpkg-deps.sh); a bump of that pin re-tests this image (SA-10695).
-# functional/test.sh then runs Moto (MOTO_IMAGE in tools.env), an AWS API
+# functional/test.sh then runs Moto (MOTO_IMAGE in test-pins.env), an AWS API
 # emulator, in the namespace as the Organizations endpoint, with its IAM
 # authentication on, points a ProviderConfig at it, and has the provider
 # create the Organization and an OrganizationalUnit under its root, rename the

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # A local AWS API for a functional test of a provider-upjet-aws member: Moto's
-# server (MOTO_IMAGE in tools.env, Apache-2.0), in the test's namespace, with
+# server (MOTO_IMAGE in test-pins.env, Apache-2.0), in the test's namespace, with
 # its IAM authentication on, and an AWS CLI client pod (AWS_CLI_IMAGE) to ask
 # it what exists. Nothing here reaches AWS or the internet.
 #
