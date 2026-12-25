@@ -54,6 +54,12 @@ ARG UPSTREAM_VERSION=v0.13.3
 ARG UPSTREAM_COMMIT=578692b39833f9600cae3a829721da786106d083
 ARG KCL_VERSION=0.13.2
 COPY src/ /src/
+# The checkout's git metadata, tagged with the release (scripts/prefetch.sh,
+# story V.4): go build stamps the release as the main module's version, so
+# the scanners match advisories against the project itself. The build fails
+# unless it does (v<release>, or v<release>+dirty when a deviation patch
+# changed the tree).
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 COPY --from=engine /out/libkcl.so /out/libkcl.so
@@ -87,6 +93,9 @@ RUN . /tmp/hermeto.env && \
     sha256sum </out/libkcl.so | cut -d' ' -f1 >/out/libkcl.so.sha256 && \
     echo "the engine built here:      $(cat /out/libkcl.so.sha256)" && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o /out/function . && \
+    stamped=$(go version -m /out/function | awk '$1 == "mod" { print $3 }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; } && \
     cat package/crossplane.yaml >/out/package.yaml && \
     for crd in $(find package/input -name '*.yaml' | LC_ALL=C sort); do \
       printf '%s\n' '---' >>/out/package.yaml && cat "${crd}" >>/out/package.yaml; \
