@@ -29,7 +29,7 @@ setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export UID_=${TEST_RUN_AS_USER:-}
-  DATAPLANE_IMAGE=${TEST_STUNNERD_IMAGE:-${STUNNERD_UPSTREAM_IMAGE:?STUNNERD_UPSTREAM_IMAGE must be set (tools.env)}}
+  DATAPLANE_IMAGE=${TEST_STUNNERD_IMAGE:-${STUNNERD_UPSTREAM_IMAGE:?STUNNERD_UPSTREAM_IMAGE must be set (test-pins.env)}}
   ECHO_IMAGE=${MEDIACTL_IMAGE:?MEDIACTL_IMAGE must be set (tools.env)}
   RUN=$(date +%s)
   # Cluster-scoped names carry the namespace too: other tests may share the cluster.

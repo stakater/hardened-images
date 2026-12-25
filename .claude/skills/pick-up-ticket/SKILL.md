@@ -79,7 +79,7 @@ records the owner's decision, with the date, settles that condition: building
 ours although Red Hat ships one (`admission.redHat`), admitting it to the
 catalogue with no product deploying it (`admission.catalogue`), a licence
 sign-off, or an exception to (c) (`admission.exception`). Copy the owner's
-words and date into `image.yaml`. Nothing else settles one, and you never
+words and date into `image.yaml`; a licence sign-off into `docs/licences/images/<name>.yaml` (`signoff`, rule 37, story DX.6). Nothing else settles one, and you never
 decide one yourself (ADR-002 rule 1, revision 22).
 
 **If admission fails** (a Red Hat image we can ship and no decision to build
@@ -94,6 +94,10 @@ factory cannot build yet): write nothing. Comment the evidence on the ticket, ad
 - `make verify` passes, and you have seen its output.
 - `scripts/pr-images.sh` lists what the pull request will build. It should be
   the image you added, and nothing else.
+- An admission changes only `images/<name>/` and, for an ask-first licence,
+  `docs/licences/images/<name>.yaml` (`git diff --name-only origin/main...`):
+  no shared file (`tools.env` only to move a pin another image already uses),
+  so it never conflicts with another admission (story DX.6).
 
 ## 7. Open the pull request
 

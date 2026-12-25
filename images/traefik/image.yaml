@@ -127,3 +127,9 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Gateway API controller for SCO; dashboard built with Yarn 4 from a lockfile
+  of our own checked against upstream's checksum (ADR-003 decision 11). Needs
+  Gateway API v1.7.0 CRDs; OpenShift 4.21 serves v1.2.1 (⚠️ from release
+  notes) and its Ingress Operator refuses changes. Not for Red Hat:
+  `redhat.none` (owner 2026-12-12, SA-10274).

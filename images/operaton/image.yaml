@@ -194,3 +194,7 @@ consumers: []   # none yet: admitted to the catalogue by the owner's decision (a
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Operaton Run; tini from a pinned source; Maven, not aligned to Red Hat's
+  builds (Red Hat builds no Operaton); SA-10470. Tested through its REST API:
+  a BPMN process with a user task and a gateway, a DMN decision.

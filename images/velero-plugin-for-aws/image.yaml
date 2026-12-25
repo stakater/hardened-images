@@ -1,0 +1,147 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23 (SA-10609):
+#   (a) Red Hat ships this plugin only as an operand of OADP (OpenShift API
+#       for Data Protection) and of the migration toolkit:
+#       registry.access.redhat.com/oadp/oadp-velero-plugin-for-aws-rhel8 and
+#       -rhel9, and the rhcam-1-1/, rhcam-1-2/ and rhmtc/
+#       openshift-migration-velero-plugin-for-aws-rhel8 copies. The
+#       catalogue marks every one requires_terms, so pulling needs a Red Hat
+#       login, and an image licensed as part of OpenShift does not count (as
+#       for images/velero). There is no
+#       registry.access.redhat.com/hi/velero-plugin-for-aws (404);
+#   (b) Apache-2.0: LICENSE at v1.15.0, the only licence or notice file in
+#       the tree, one Go module (the root);
+#   (c) maintained: v1.15.0 released 2026-11-23, v1.14.5 on 2026-11-30;
+#   (d) consumer: "Consumer: SCO (Stakater Cloud Orchestrator) backups with
+#       Velero; see SA-10571." (the ticket, SA-10609, 2026-12-21).
+# Upstream commits go.sum (ADR-003) and no vendor/ directory. The project
+# moved from github.com/vmware-tanzu/velero-plugin-for-aws to
+# github.com/velero-io/velero-plugin-for-aws (GitHub redirects the old name);
+# its Go module is github.com/velero-io/velero-plugin-for-aws.
+#
+# v1.15.x is the plugin line for Velero v1.19.x (upstream's README,
+# "Compatibility"): this image goes with images/velero. v1.14.5, released
+# later, is the v1.18 line.
+#
+# What the image is (upstream's Dockerfile at v1.15.0): two Go programs of
+# this repository, the plugin (/plugins/velero-plugin-for-aws), which Velero
+# starts and talks to over go-plugin, and cp-plugin (/bin/cp-plugin), which
+# copies it into Velero's plugin directory. Velero runs the image as an init
+# container of its server with that directory mounted at /target. The plugin
+# is Velero's object store for S3 and S3-compatible stores (velero.io/aws,
+# ObjectStore) and its EBS snapshotter (velero.io/aws, VolumeSnapshotter).
+kind: container
+name: velero-plugin-for-aws
+displayName: Stakater build of Velero's plugin for AWS
+summary: "Velero's object-store and snapshot plugin for AWS S3 and EBS, rebuilt from source on Red Hat UBI, for an init container to copy"
+description: >-
+  The plugin that lets Velero keep its backups in Amazon S3 or any S3-compatible object store, and snapshot EBS volumes. Run as an init container of the Velero server, the image copies the plugin to /target, Velero's plugin directory. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [velero, velero-plugin, backup, s3, aws]
+
+upstream:
+  repo: https://github.com/velero-io/velero-plugin-for-aws
+  # renovate: datasource=github-tags depName=velero-io/velero-plugin-for-aws
+  version: v1.15.0
+  commit: d0dbfec3a637b14532a47fd37c196b51c99c6d13   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/velero/velero-plugin-for-aws:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # top of the repository; both programs are packages in it.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in modules v1.15.0 requires, found with
+      OSV before the first build (2026-12-23): go-openapi/swag/yamlutils
+      v0.26.0 (YAML alias expansion, fixed in v0.27.1) and golang.org/x/net
+      v0.62.0 (net/http, fixed in v0.64.0). Made with "go get" of those two
+      only, with Go 1.27.5, on 2026-12-23; go moved the swag siblings and
+      golang.org/x modules they require with them. The same bumps as
+      images/velero (SA-10608), whose v1.19.0 the plugin requires. OSV
+      reports nothing for the patched module list.
+    fixes:
+      - CVE-2026-85280
+      - CVE-2026-97044
+      - CVE-2026-97047
+    bumps:
+      - github.com/go-openapi/swag/yamlutils v0.26.0 -> v0.27.1
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet
+
+# Differences from upstream's image (FROM scratch), on purpose:
+#   - UBI minimal in place of scratch (ADR-004), USER 1001 in place of
+#     65532. The two programs are at upstream's paths (/plugins/... and
+#     /bin/cp-plugin; /bin is a link to /usr/bin in UBI).
+#   - The copy's destination is the command, not part of the entrypoint
+#     (parity, below). With neither command nor arguments set, as "velero
+#     install --plugins" and "velero plugin add" deploy it, the image runs
+#     cp-plugin /plugins/velero-plugin-for-aws /target/velero-plugin-for-aws,
+#     as upstream's does.
+#
+# At run time the init container needs only Velero's plugin volume at
+# /target; it writes nothing else, so it runs with a read-only root
+# filesystem. A copy left in the same volume by an earlier run is
+# overwritten (cp-plugin opens it for writing and sets it 0755).
+test:
+  # Start-up test: these arguments replace the default command, the copy's
+  # destination: the plugin is copied to /tmp.
+  command: ["/tmp/velero-plugin-for-aws"]
+  version:
+    none: >-
+      Neither program has a version flag or variable: upstream's Dockerfile
+      builds both with no -ldflags. Run by hand with --version, version or
+      -version, the plugin prints go-plugin's "This binary is a plugin.
+      These are not meant to be executed directly." and exits; --help lists
+      Velero's server flags. cp-plugin takes only a source and a
+      destination (our linux/arm64 build of v1.15.0, tried 2026-12-23).
+
+# Smoke test: the plugin works only inside Velero, so smoke/deploy.sh runs
+# velero server (upstream's v1.19.0 image, VELERO_IMAGE in tools.env, until
+# images/velero is published) with this image as its init container, as
+# "velero install --plugins" does, our SeaweedFS (SEAWEEDFS_IMAGE) as the S3
+# store, all in the test namespace, under restricted pod security, with no
+# route to the internet and a Role on the test namespace. It passes when the
+# backup location is Available: Velero reached the bucket through this
+# plugin. functional/test.bats then backs up and restores through it.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/velero-plugin-for-aws, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO backups with Velero; see SA-10571 (SA-10609)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Upstream's entrypoint is cp-plugin with both paths,
+      /plugins/velero-plugin-for-aws and /target/velero-plugin-for-aws, and
+      no command; ours is the same program with the source only, and the
+      destination is the command (below). An image must start and exit 0
+      with the arguments the image test gives it (check-image rule 11),
+      which upstream's entrypoint refuses (cp-plugin takes exactly two). A
+      pod that sets neither command nor arguments, as Velero's install and
+      upstream's chart deploy a plugin, runs the same copy on both.
+  - difference: cmd
+    reason: >-
+      The copy's destination, /target/velero-plugin-for-aws, upstream's
+      (see entrypoint). Upstream's image has no command.
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. Upstream's chart (vmware-tanzu/helm-charts, velero) deploys the plugin as an init container of the Velero server, so it is declared with images/velero (SA-10608)."
+  until: 2027-01-18

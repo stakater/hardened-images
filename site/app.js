@@ -1,5 +1,6 @@
-// The catalogue site (story S.1). Renders what scripts/site-data.sh writes:
-// catalog.json, and details/<name>.json for one image's page. No dependencies,
+// The catalogue site (story S.1), Stakater Hardened Artifacts: images and Helm
+// charts (owner, 2026-12-23). Renders what scripts/site-data.sh writes:
+// catalog.json (images and charts), and details/<name>.json for one image's page. No dependencies,
 // no build step. Every value from the data is set as text, never as HTML.
 "use strict";
 
@@ -156,8 +157,8 @@ function renderCatalog(data, root, foot) {
 
   const hero = el("section", { class: "hero" },
     el("div", {},
-      el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
-      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images. Each one is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not.")),
+      el("h1", {}, "Open-source images and Helm charts, hardened and checked before you run them"),
+      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images, and the Helm charts that run them. Each image is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
     stats);
 
   const tbody = el("tbody", {});
@@ -244,6 +245,54 @@ function renderCatalog(data, root, foot) {
   root.replaceChildren(hero, list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
   foot.replaceChildren(...footer(data));
   draw();
+}
+
+// ---------------------------------------------------------------- charts
+// The Helm charts the factory builds (owner, 2026-12-23; ADR-012 rev 4): an
+// upstream chart, wrapped so that it runs our images by approved digest, with
+// every change to upstream's defaults recorded with its reason. Charts are
+// private, as the packages are (ADR-002 rev 23): the page gives no address and
+// no command that pulls or installs one, only the customer notice.
+function renderCharts(data, root, foot) {
+  const charts = data.charts || [];
+  const hero = el("section", { class: "hero" },
+    el("div", {},
+      el("h1", {}, "Helm charts that run our images"),
+      el("p", { class: "lede" }, "Upstream's Helm chart, unchanged, wrapped so that its defaults run Stakater's images by approved digest. Every value the wrapper changes is recorded in the chart's ledger with its reason. A chart is tested by the chart test of each image that declares it: installed on a test cluster under restricted pod security with no route to the internet, every pod on the image under test, the chart's own helm test where it has one, the image's functional test against the install, and, where an earlier release of the chart is named, an upgrade from it.")));
+
+  const imageCell = (c) => c.images.map((x) => el("div", {},
+    x.inCatalogue ? el("a", { class: "mono", href: "image.html?name=" + encodeURIComponent(x.name) }, x.name) : el("span", { class: "mono" }, x.name),
+    x.job ? el("span", { class: "soft" }, " · " + x.job) : null,
+    x.offByDefault ? el("div", { class: "sub" }, "Off by default (" + x.offByDefault + ")" + (x.inCatalogue ? "" : ": not built here")) : null,
+    !x.offByDefault && !x.inCatalogue ? el("div", { class: "sub bad" }, "Not built here") : null));
+  const testCell = (c) => c.tests.length
+    ? c.tests.map((t) => el("div", {}, ok("Chart test with " + t.image), el("div", { class: "sub mono" }, t.script + (t.helmTest ? " · and its helm test" : ""))))
+    : el("span", { class: "bad" }, "No image declares it: not tested");
+
+  const rows = charts.map((c) => el("tr", {},
+    el("th", { scope: "row" },
+      el("span", { class: "name" }, c.name),
+      el("div", { class: "sub" }, c.summary || ""),
+      el("div", {}, el("span", { class: "pill", title: PRIVATE_NOTE }, "Customers only"))),
+    el("td", {}, el("span", { class: "mono nowrap" }, c.chart.name + " " + c.chart.version),
+      c.chart.appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null),
+    el("td", {}, el("span", { class: "mono nowrap" }, c.upstream.chart + " " + c.upstream.version),
+      el("div", { class: "sub" }, el("a", { href: c.upstream.repo }, c.upstream.repo.replace(/^https:\/\/github\.com\//, ""))),
+      el("div", { class: "sub" }, c.upstream.license)),
+    el("td", {}, imageCell(c)),
+    el("td", {}, c.overrides > 0 ? el("span", { class: "pill blue" }, plural(c.overrides, "change", "changes")) : el("span", { class: "quiet" }, "None")),
+    el("td", {}, testCell(c))));
+
+  const list = el("section", { id: "charts", class: "stack" },
+    charts.length
+      ? [el("div", { class: "table-box" }, el("table", { class: "wide" },
+          el("thead", {}, el("tr", {}, ["Chart", "Version", "Wraps upstream", "Images it runs", "Changes to upstream's defaults", "Tests"].map((h) => el("th", { scope: "col" }, h)))),
+          el("tbody", {}, rows))),
+        el("p", { class: "small" }, PRIVATE_NOTE + " No chart is called certified: this site says certified only of an image Red Hat's catalogue lists. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
+      : el("p", { class: "quiet" }, "No charts published yet."));
+
+  root.replaceChildren(hero, list);
+  foot.replaceChildren(...footer(data));
 }
 
 // ---------------------------------------------------------------- one image
@@ -644,7 +693,7 @@ function renderImage(data, details, name, root, foot, crumb) {
     root.replaceChildren(el("div", { class: "error" }, "There is no image called \"" + name + "\". ", el("a", { href: "index.html" }, "See all images.")));
     return;
   }
-  document.title = image.name + " · Stakater images";
+  document.title = image.name + " · Stakater Hardened Artifacts";
   crumb.textContent = image.name;
   const rel = latest(image);
   // The address to pull, for a public image only. The commands to verify or
@@ -839,6 +888,8 @@ async function main() {
       renderImage(data, details, name, root, foot, document.getElementById("crumb"));
     } else if (document.body.dataset.page === "daily") {
       renderDaily(await getJSON("daily.json"), data, root, foot);
+    } else if (document.body.dataset.page === "charts") {
+      renderCharts(data, root, foot);
     } else {
       renderCatalog(data, root, foot);
     }

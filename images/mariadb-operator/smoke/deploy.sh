@@ -12,7 +12,7 @@
 #     webhook and cert-controller, so the CRDs are the only cluster-scoped
 #     objects (smoke/cleanup.sh removes them);
 #   - RELATED_IMAGE_MARIADB, the MariaDB server pinned by digest
-#     (MARIADB_IMAGE, tools.env), which it runs for every MariaDB it manages.
+#     (MARIADB_IMAGE, test-pins.env), which it runs for every MariaDB it manages.
 # The operator also runs as the arbitrary UID in group 0 (TEST_RUN_AS_USER),
 # under restricted pod security and with no route to the internet: the init
 # container handed over as TEST_NO_INTERNET_INIT and the label
@@ -27,7 +27,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
-MARIADB=${MARIADB_IMAGE:?MARIADB_IMAGE must be set (tools.env)}
+MARIADB=${MARIADB_IMAGE:?MARIADB_IMAGE must be set (test-pins.env)}
 CHARTS="${TEST_SOURCE:?TEST_SOURCE must point at the pinned upstream source}/deploy/charts"
 
 die() {

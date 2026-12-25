@@ -23,8 +23,8 @@
     },
     {
       "customType": "regex",
-      "description": "Tool images in tools.env: the only place a tool is pinned",
-      "managerFilePatterns": ["/^tools\\.env$/"],
+      "description": "Tool images in tools.env: the only place a shared tool is pinned; and the test-fixture pins only one image's or stack's tests use, in its test-pins.env (story DX.6)",
+      "managerFilePatterns": ["/^tools\\.env$/", "/^(images|stacks)/[^/]+/test-pins\\.env$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+_IMAGE=\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
@@ -142,6 +142,19 @@
       "extractVersion": "^mimir-(?<version>\\d+\\.\\d+\\.\\d+)$"
     },
     {
+      "description": "MariaDB/server tags a release mariadb-13.1.2. images/mariadb-<line> keeps the bare version in upstream.version and the tag in upstream.tag; only release tags are read, as their version. One image per line (SA-10534, owner 2026-12-20): each follows only its own line's patch releases, and a new line is a new image, not a bump. A bump must move upstream.tag, the line's directory of the mariadb-docker source and its commit by hand: fetch-source.sh and the build fail until they do",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["MariaDB/server"],
+      "extractVersion": "^mariadb-(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "description": "MariaDB/server: one image per line (SA-10534); a minor or major release is another line, so another image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["MariaDB/server"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
       "description": "external-secrets/external-secrets tags both the app (v2.15.0) and its chart (helm-chart-2.15.0). images/external-secrets follows only the app tags; smoke/deploy.sh pins the chart of the same version, by checksum, and must move with it",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["external-secrets/external-secrets"],
@@ -158,6 +171,13 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["kubernetes-sigs/external-dns"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "One image per Redis release line (SA-10541): images/redis-8-4 follows only 8.4.x patch releases (not 8.12, nor upstream's 8.4-rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-4/**"],
+      "allowedVersions": "/^8\\.4\\.[0-9]+$/"
     },
     {
       "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",

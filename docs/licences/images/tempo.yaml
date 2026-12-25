@@ -1,0 +1,19 @@
+# tempo: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-12-19
+  version: v3.1.2
+  ticket: SA-10465
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  AGPL-3.0-only, the project's default (`LICENSING.md` at v3.1.2, read 2026-12-20); `operations/` and `pkg/tempopb` are Apache-2.0, and the image links `pkg/tempopb` into `cmd/tempo`, which is AGPL. The image carries both texts, `LICENSING.md`, and where the source of its exact build is (`/licenses/SOURCE`).
+notes: |-
+  docs/licences.md, "Where we stand": Grafana Tempo (`tempo`), v3.1.2.
+
+  Status: Approved by the owner on 2026-12-19 (SA-10465), with his decision to build ours although Red Hat ships `hi/tempo`. Admitted to the catalogue; no Stakater product deploys it yet.
+
+  docs/licences-tldr.md, "Who said yes to what": Grafana Tempo (built here); AGPL-3.0: ⚠️ Approved by the owner, 2026-12-19 (SA-10465).

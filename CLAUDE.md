@@ -1,8 +1,12 @@
-# hardened-images — agent & contributor guide
+# Stakater Hardened Artifacts — agent & contributor guide
 
 ## What this repo is
 
-The Stakater **image factory**. It takes an upstream open-source project that a
+The Stakater **image factory**, which makes the product **Stakater Hardened
+Artifacts** (Hardened Artifacts for short; owner, 2026-12-25). The repository
+keeps the name `hardened-images` for history, as do the GHCR paths, the site's
+address and every script and path: the rename is of the name only. The factory
+takes an upstream open-source project that a
 Stakater product deploys and turns it into an image that product can ship:
 
 1. **rebuilt from source** at a pinned commit, on a Red Hat UBI base, with no
@@ -39,6 +43,7 @@ status, image names or version numbers here; they go stale.
 | Question | Where to look |
 |---|---|
 | What works today, what is not built yet | `README.md`, "Status" |
+| Which images there are, and the state of each | `ls images`; the catalogue site (https://stakater.github.io/hardened-images/); `images/<name>/image.yaml`. The README lists no image (story DX.6) |
 | Which stories are approved, in progress, done | `docs/roadmap.md` |
 | What an image is pinned to, and its deviations | `images/<name>/image.yaml` |
 | What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
@@ -48,7 +53,7 @@ status, image names or version numbers here; they go stale.
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
-| What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail), `docs/licences.yaml` (the policy and each image's sign-off, as data: check-image rule 37) |
+| What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail), `docs/licences.yaml` (the policy, as data), `docs/licences/images/<name>.yaml` (an image's licence facts and the owner's sign-off, which check-image rule 37 reads; story DX.6) |
 | How an upstream Helm chart is hardened — and which of ADR-012's three cases it is: a chart a product wraps (the product's own wrapper), a chart **no product wraps** (the factory publishes it, `charts/<name>/`, `kind: chart`), or a service for which no upstream chart passes the bar (the factory writes it from scratch, `charts/<name>/`, `source: stakater`: rules 35 to 43) | `docs/adr/ADR-012-hardened-helm-charts.md` (revision 6), `docs/planning/c1-hardened-charts.md`, `docs/planning/c3-redis-chart.md`, `docs/references.md` §32, `docs/roadmap.md` stories C.1, C.2 and C.3 |
 | The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
@@ -197,7 +202,8 @@ Rules for working with it:
 - **Run `make verify` before calling a change done**, and report its real
   output. It needs a running container engine (`ENGINE=docker` or `podman`);
   every tool is a container image pinned by digest in `tools.env`, the only
-  place a tool is pinned.
+  place a shared tool is pinned (a test fixture only one image's or stack's
+  tests use is pinned in its own `test-pins.env`, story DX.6).
 - **A new rule starts as a failing case in `tests/run.sh`**, then the rule.
 - **The gates of story Q.1 run on every pull request** (`docs/method.md`, "Gates against agent mistakes"): a changed check is swept over every image (`intended: <text>` in the PR for a finding it loses on purpose); a fix needs a test that fails without it; every build checks the source's licences. Never add the label `no-regression-test` yourself.
 - A check that cannot run must fail. Never make one skip silently.
@@ -259,23 +265,25 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component, notes (free text: what is tested, who deploys it, a caveat; never a label, so a change to notes alone neither rebuilds nor releases the image, rule 39, SA-10730)
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
 images/<name>/artifacts.lock.yaml, keys/  optional: build tools from their signed release tarballs (Bison, Flex for PostgreSQL), declared in build.buildTools, never shipped (ADR-003 decision 16, rule 29)
 images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
+images/<name>/test-pins.env    optional: test-fixture pins only this image's tests use (or stacks/<name>/test-pins.env), the format of tools.env; lib.sh load_image_pins loads it, Renovate keeps it current, a name is set in one place only (story DX.6)
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
-images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
+images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, the tool pins of tools.env, and its own test-pins.env
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
+docs/licences/images/<name>.yaml  one image's licence facts (compiledIn, notes) and, for an ask-first licence, the owner's signoff (rule 37, story DX.6)
 charts/<name>/chart.yaml       a chart's ledger: an upstream pin (a wrapper) or source: stakater (a chart we write, ADR-012 rev 6: chart/ with ci/<scenario>-values.yaml and files/*.sh, tests/unit (helm-unittest), tests/scripts (bats), tests/functional/<scenario>.bats run by the image's functional test in the chart test)
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
 scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry)
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
-scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
+scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ (licence.yaml: a sign-off file); writes nothing outside it, so two admissions never conflict (story DX.6, tests/run.sh "admissions")
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-chart.sh         the static rules of charts/<name>/ (ADR-012 rev 6): the ledger's form; for a chart we write, LICENSE packaged, helm lint per ci/ scenario, kubeconform, helm.sh/images both ways and approved, the rule 10 pod rules, helm-unittest and the scripts' bats tests (make check-charts, in make verify)
 scripts/check-public.sh        this public repository names no private repository (in make verify)
@@ -299,7 +307,8 @@ scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
-scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it; xpkg-smoke-cleanup.sh undoes it
+scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it, after its dependencies (our published builds, from the test's own registry through an ImageConfig, story X.2); xpkg-smoke-cleanup.sh undoes it; XPKG_SMOKE_RENDER=1 prints its manifests without a cluster
+scripts/xpkg-deps.sh           a package's dependencies (spec.dependsOn of its /package.yaml), each with its pin in tools.env (<NAME>_IMAGE); fails on one that is not ours (ADR-005 rule 3) or has no pin
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
 scripts/chart-test.sh          the image in each Helm chart its image.yaml declares (T.3): smoke-test.sh with chart-deploy.sh (pinned fetch, digest check, helm install through chart-postrender.sh, helm test) as its deploy step and chart-cleanup.sh as its cleanup; smoke-kind.sh and smoke-openshift.sh run it after the smoke test
 scripts/bats.sh                runs a functional/test.bats with bats from the pinned BATS_IMAGE (ADR-010 decision 10)
@@ -331,7 +340,7 @@ scripts/ci-base.sh             the commit images.yaml compares against: a pull r
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; charts/<name>/, the images that name it; everything for any other shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
-scripts/site-data.sh           the catalogue site's data: every public image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; daily.json for the daily page (N.2)
+scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings
@@ -342,7 +351,7 @@ scripts/fix-kind.sh            what auto-fix.sh changed: none, base (the Contain
 scripts/fix-unchanged.sh       a fix branch already holds this fix (by patch-id): the re-scan pushes nothing and starts no checks
 scripts/base-fix-pr.sh         every base-only fix of the day as one commit on auto/fix-base, the re-scan's one rolling pull request
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
-scripts/lib.sh, tools.env      shared: container engine, and every tool image pinned by digest
+scripts/lib.sh, tools.env      shared: container engine, and every shared tool image pinned by digest; load_image_pins <dir> adds an image's or stack's test-pins.env
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks
