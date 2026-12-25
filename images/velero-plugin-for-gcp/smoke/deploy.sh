@@ -8,7 +8,7 @@
 #   - Velero's CRDs, as the Velero server image of the test prints them
 #     ("velero install --crds-only --dry-run", in a pod: the same set, at the
 #     same version, as velero install applies);
-#   - fake-gcs-server (FAKE_GCS_IMAGE, tools.env) as Google Cloud Storage,
+#   - fake-gcs-server (FAKE_GCS_IMAGE, test-pins.env) as Google Cloud Storage,
 #     in memory, over plain HTTP, and a bucket made through its JSON API
 #     with curl from a client pod (UBI minimal), velero-gcs-client, which
 #     the functional test also uses;
@@ -54,7 +54,7 @@ NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 SERVER_IMAGE=${VELERO_IMAGE:?VELERO_IMAGE must be set (tools.env)}
-STORE_IMAGE=${FAKE_GCS_IMAGE:?FAKE_GCS_IMAGE must be set (tools.env)}
+STORE_IMAGE=${FAKE_GCS_IMAGE:?FAKE_GCS_IMAGE must be set (test-pins.env)}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 # shellcheck source=scripts/functional-lib.sh
 . "$ROOT/scripts/functional-lib.sh"

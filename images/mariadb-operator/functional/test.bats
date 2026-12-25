@@ -6,7 +6,7 @@
 # functional/test.sh and scripts/bats.sh, once smoke/deploy.sh has the operator
 # up in the namespace, which enforces restricted pod security.
 #
-# The server is the MariaDB image pinned in tools.env (MARIADB_IMAGE), given to
+# The server is the MariaDB image pinned in test-pins.env (MARIADB_IMAGE), given to
 # the operator as RELATED_IMAGE_MARIADB; the factory's own MariaDB replaces it
 # once it exists (SA-10534). Everything is checked in the server itself, not
 # only in the resources' status: the database and the user exist there, the
@@ -23,7 +23,7 @@
 setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
-  export MARIADB=${MARIADB_IMAGE:?MARIADB_IMAGE must be set (tools.env)}
+  export MARIADB=${MARIADB_IMAGE:?MARIADB_IMAGE must be set (test-pins.env)}
   export RUN_AS_USER=${TEST_RUN_AS_USER:-}
   run_id=$(date +%s)
   # DB is the database in the server; DBR the Database resource that makes

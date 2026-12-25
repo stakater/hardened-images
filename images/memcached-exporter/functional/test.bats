@@ -5,7 +5,7 @@
 # --memcached.address=memcached:11211 (image.yaml smoke.args).
 #
 # Starts a memcached in the namespace (Red Hat's hardened image,
-# MEMCACHED_IMAGE in tools.env: a test fixture, never shipped) and proves the
+# MEMCACHED_IMAGE in test-pins.env: a test fixture, never shipped) and proves the
 # exporter's two jobs, from a client pod in the same namespace:
 #   - /metrics reads the memcached it was given: up, its version, and
 #     counters that move when a client stores and reads a key;
@@ -20,7 +20,7 @@ setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export POD=${TEST_POD:-smoke}
   export KEY="functional-$RANDOM$RANDOM"
-  local memcached=${MEMCACHED_IMAGE:?MEMCACHED_IMAGE must be set (tools.env)}
+  local memcached=${MEMCACHED_IMAGE:?MEMCACHED_IMAGE must be set (test-pins.env)}
   local uid=${TEST_RUN_AS_USER:-}
   # shellcheck source=scripts/functional-lib.sh
   . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"

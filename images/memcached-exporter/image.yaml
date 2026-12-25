@@ -82,7 +82,7 @@ test:
 
 # Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
 # security and require /metrics. It serves with or without a memcached;
-# functional/test.sh starts one (MEMCACHED_IMAGE, tools.env) at the address
+# functional/test.sh starts one (MEMCACHED_IMAGE, test-pins.env) at the address
 # given here, and checks the statistics it reads from it.
 smoke:
   port: 9150

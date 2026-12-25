@@ -12,7 +12,7 @@
 #   (b) MPL-2.0: LICENSE.txt at v1.20.6 (the Mozilla Public License 2.0 text,
 #       no Exhibit B notice applied) and NOTICE.txt, and GitHub's licence for
 #       the repository. Ask-first: signed off by the owner on 2026-12-21
-#       (SA-10602; docs/licences.yaml signoffs). go.sum is committed; no
+#       (SA-10602; docs/licences/images/rabbitmq-messaging-topology-operator.yaml). go.sum is committed; no
 #       vendor/ directory;
 #   (c) maintained: v1.20.6 released 2026-11-11 (the newest release), after
 #       v1.20.5 (2026-10-27) and v1.20.4 (2026-10-13); not archived;
