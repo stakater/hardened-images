@@ -164,7 +164,7 @@ makes mine conflict, go stale, or need its checks run again.*
   (steps 4 and 5, #825). Prior art: `docs/references.md` §33, with its
   ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
 
-**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 👍 *(raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
+**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 🔨 *(step 1 in progress, from 2026-12-25; raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
 *As an engineer waiting on a pull request, I want each job to stop
 downloading what the last job already downloaded, so that CI is faster and
 Docker Hub's refusals stop failing jobs, without a pull request being able to
