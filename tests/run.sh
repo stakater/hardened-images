@@ -6457,7 +6457,21 @@ case "$*" in
   # A Crossplane package's CRD, and (STUB_PKG_HELD) a custom resource of it
   # that is still there after its delete.
   'get crd -o json') [ -z "${STUB_PKG_CRD:-}" ] || printf '{"items":[{"metadata":{"name":"providerconfigs.helm.m.crossplane.io","ownerReferences":[{"kind":"ProviderRevision","name":"provider-helm-abc"}]}}]}' ;;
-  'get providerconfigs.helm.m.crossplane.io -A -o json') [ -z "${STUB_PKG_HELD:-}" ] || printf '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1"}}]}' ;;
+  'get providerconfigs.helm.m.crossplane.io -A -o json')
+    if [ -n "${STUB_XDUMP:-}" ]; then
+      printf '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"Release","metadata":{"name":"r1","namespace":"smoke-1","uid":"u-1"},"status":{"conditions":[{"type":"Synced","status":"False","reason":"ReconcileError","message":"cannot get ProviderConfig"}]}}]}'
+    elif [ -n "${STUB_PKG_HELD:-}" ]; then
+      printf '{"items":[{"apiVersion":"helm.m.crossplane.io/v1beta1","kind":"ProviderConfig","metadata":{"name":"in-cluster","namespace":"smoke-1"}}]}'
+    fi ;;
+  # A failed Crossplane package's dump (SA-10769), with STUB_XDUMP: its
+  # revisions, an event of its resource, its ClusterRoles and its log.
+  'get providerrevisions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io -o json')
+    [ -z "${STUB_XDUMP:-}" ] || printf '{"items":[{"kind":"ProviderRevision","metadata":{"name":"image-good-abc","labels":{"pkg.crossplane.io/provider-family":"family-x"}},"spec":{"package":"ghcr.io/stakater/ubi/image-good:v1","desiredState":"Active"},"status":{"conditions":[{"type":"Healthy","status":"False","reason":"UnhealthyPackageRevision","message":"pod not ready"}]}}]}' ;;
+  'get events -A -o json')
+    [ -z "${STUB_XDUMP:-}" ] || printf '{"items":[{"involvedObject":{"uid":"u-1","kind":"Release","name":"r1"},"type":"Warning","reason":"CannotConnectToProvider","message":"no credentials","lastTimestamp":"2026-12-25T00:00:00Z"},{"involvedObject":{"uid":"other","kind":"Pod","name":"p"},"type":"Normal","reason":"Unrelated","message":"not ours"}]}' ;;
+  'get clusterroles -o json')
+    [ -z "${STUB_XDUMP:-}" ] || printf '{"items":[{"metadata":{"name":"crossplane:provider:image-good-abc:system"},"rules":[{},{}]},{"metadata":{"name":"admin"},"rules":[{}]}]}' ;;
+  *' logs -l pkg.crossplane.io/provider=image-good '*) [ -z "${STUB_XDUMP:-}" ] || echo 'provider log: reconcile failed' ;;
   'auth can-i create '*)
     echo no
     exit 1
@@ -6775,6 +6789,34 @@ xpkg_resources_held() {
 expect_pass "mutation: ... and what the package does not release is named" xpkg_resources_held "$d"
 expect_fail "mutation: a Crossplane package with no DeploymentRuntimeConfig to change fails, it is not skipped" "no DeploymentRuntimeConfig" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f xsmoke); FT='$FT'; xsmoke '$d'"
+# SA-10769: a Crossplane package's functional test failed, and the dump showed
+# pods, events and logs only: not the package's revisions, nor what its
+# resources say. A provider that could not read its ProviderConfig (SA-10741)
+# failed without a trace. The dump now shows each revision (package, family,
+# state, conditions), each resource of the package's kinds with its
+# conditions and events, Crossplane's ClusterRoles for it, and its log.
+d=$(ft_xpkg xpkg-dump 'exit 1') && printf 'package:\n  type: provider\n' >>"$d/image.yaml"
+xpkg_dump() {
+  local out
+  out=$(STUB_PKG_CRD=1 STUB_XDUMP=1 xsmoke "$1" 2>&1) && {
+    echo "the functional test's failure did not fail the smoke test"
+    return 1
+  }
+  printf '%s\n' "$out" # shown only if the case fails
+  grep -q '^--- Crossplane: package revisions' <<<"$out" &&
+    grep -q 'ProviderRevision image-good-abc: ghcr.io/stakater/ubi/image-good:v1, Active, family family-x' <<<"$out" &&
+    grep -q 'Healthy=False UnhealthyPackageRevision: pod not ready' <<<"$out" &&
+    grep -q '^--- Crossplane: resources of its kinds' <<<"$out" &&
+    grep -q 'Release smoke-1/r1' <<<"$out" &&
+    grep -q 'Synced=False ReconcileError: cannot get ProviderConfig' <<<"$out" &&
+    grep -q 'event Warning CannotConnectToProvider: no credentials' <<<"$out" &&
+    ! grep -q 'not ours' <<<"$out" &&
+    grep -q '^--- Crossplane: ClusterRoles' <<<"$out" &&
+    grep -q 'crossplane:provider:image-good-abc:system (2 rules)' <<<"$out" && ! grep -q '^  admin' <<<"$out" &&
+    grep -q '^--- Crossplane: the package.s log' <<<"$out" &&
+    grep -q 'provider log: reconcile failed' <<<"$out"
+}
+expect_pass "functional: a Crossplane package's failure dump shows its revisions, its resources' conditions and events, its ClusterRoles and its log (SA-10769)" xpkg_dump "$d"
 d=$(ft_deploy deploy-cleanup 'exit 0') && printf '#!/usr/bin/env bash\necho cleaned > "%s/cleanup-ran"\n' "$FT" >"$d/smoke/cleanup.sh" && chmod +x "$d/smoke/cleanup.sh" && rm -f "$FT/cleanup-ran"
 expect_pass "smoke deploy: smoke/cleanup.sh runs afterwards" bash -c "$(declare -f smoke); FT='$FT'; smoke '$d' >/dev/null 2>&1; [ -f '$FT/cleanup-ran' ]"
 

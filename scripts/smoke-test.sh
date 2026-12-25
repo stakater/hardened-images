@@ -562,6 +562,8 @@ dump() {
     else
       kubectl -n "$NS" logs smoke --tail=40 2>&1 || true
     fi
+    # A Crossplane package: what Crossplane knows of it (SA-10769).
+    [ "$KIND" != xpkg ] || XPKG_SMOKE_DUMP=1 test_env "$(dirname "$0")/xpkg-smoke.sh" 2>&1 || true
   } >&2
 }
 fail() {
