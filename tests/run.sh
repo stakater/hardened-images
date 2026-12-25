@@ -7969,10 +7969,10 @@ sw_repo() { # <name> <base stub body> <head stub body>: base commit, then head
   git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m head
   echo "$d"
 }
-sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images
+sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images, with no pause between attempts
   local d=$1
   shift
-  (cd "$d" && env SWEEP_CHECKS=check-image.sh "$@" scripts/check-sweep.sh HEAD~1)
+  (cd "$d" && env SWEEP_CHECKS=check-image.sh SWEEP_BACKOFF=0 "$@" scripts/check-sweep.sh HEAD~1)
 }
 # shellcheck disable=SC2016 # stub bodies: they expand in the stub
 ALL='for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
@@ -7994,6 +7994,28 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10622: a registry that is busy for a moment (TOOMANYREQUESTS, a timeout)
+# is read again, with a pause, before the image counts as "could not run"; a
+# read that still fails fails the sweep, and says when the image is not one
+# this pull request changes.
+# shellcheck disable=SC2016 # a stub body
+FLAKY='n=$(cat "$1/tries" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$1/tries"; [ "$n" -gt 2 ] || { echo "FAIL - parity: could not read upstream'"'"'s image: TOOMANYREQUESTS"; exit 1; }; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo flaky "$ALL" "$FLAKY")
+expect_pass "check sweep: a registry read that fails twice, then succeeds, passes (SA-10622)" sw "$d"
+# shellcheck disable=SC2016 # a stub body
+DOWN='n=$(cat "$1/tries" 2>/dev/null || echo 0); echo $((n + 1)) >"$1/tries"; echo "FAIL - parity: could not read upstream'"'"'s image: TOOMANYREQUESTS"; exit 1'
+d=$(sw_repo down "$ALL" "$DOWN")
+expect_fail "check sweep: a registry read that always fails still fails the sweep, after every attempt (SA-10622)" \
+  "check-image.sh on images/a, after 4 attempts" sw "$d"
+expect_pass "check sweep: a read that always fails is tried 4 times, no more (SA-10622)" bash -c "[ \"\$(cat '$d/images/a/tries')\" = 4 ]"
+rm -f "$d/images/a/tries" "$d/images/b/tries"
+expect_fail "check sweep: an image that could not run and that the pull request does not change is named as such (SA-10622)" \
+  "images/a.*not changed by this pull request" sw "$d"
+printf 'changed\n' >"$d/images/a/note" && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --amend --no-edit
+expect_fail "check sweep: an image that could not run and that the pull request changes is named as changed (SA-10622)" \
+  "images/a, after 4 attempts \\(changed by this pull request\\)" sw "$d"
+expect_pass "check sweep: a changed image that could not run is not called unchanged (SA-10622)" \
+  bash -c "! (cd '$d' && SWEEP_CHECKS=check-image.sh SWEEP_BACKOFF=0 scripts/check-sweep.sh HEAD~1 2>&1) | grep -q 'images/a.*not changed'"
 # SA-10509 (#565): a side that pulls a tool image prints the engine's
 # progress; that is not a finding, and the other side, cached, prints none.
 # shellcheck disable=SC2016 # a stub body
