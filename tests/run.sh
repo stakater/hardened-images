@@ -2173,7 +2173,7 @@ expect_fail "fetch-source: without submoduleOf, an extra source on an existing p
 
 # prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
 # not run. It writes an empty dependency SBOM and environment, so the steps
-# after it find theirs, and still removes .git. A stub engine answers the
+# after it find theirs, and still moves .git out of the source. A stub engine answers the
 # image.yaml read with '[]' and records every call.
 PF="$TMP/prefetch-empty"
 mkdir -p "$PF/bin" "$PF/ctx/src" "$PF/img"
@@ -2185,11 +2185,48 @@ echo "$*" >>"$PF_LOG"
 printf '[]\n'
 STUB
 chmod +x "$PF/bin/engine"
-expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and removes .git" \
+expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and moves .git out of the source" \
   bash -c "PF_LOG='$PF/log' ENGINE='$PF/bin/engine' scripts/prefetch.sh '$PF/img' '$PF/ctx' &&
     jq -e '.spdxVersion == \"SPDX-2.3\" and (.packages | length) == 0' '$PF/ctx/hermeto-output/bom.json' >/dev/null &&
     [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
 expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
+
+# prefetch.sh keeps the checkout's git metadata beside the source, at
+# src.git, tagged with the release tag fetch-source.sh checked, and tells git
+# to leave out what the pipeline put there (an extra source): a Go build that
+# copies it to /src/.git stamps v<release> as its main module's version
+# (story V.4, SA-10720; scripts/test-gate.sh builds and scans one). A stub
+# engine answers prefetch.sh's image.yaml read: prefetch '[]', no Maven
+# lockfile, one extra source.
+PV="$TMP/prefetch-vcs"
+mkdir -p "$PV/bin"
+cat >"$PV/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+printf '[]\n\n_sources/extra\n'
+STUB
+chmod +x "$PV/bin/engine"
+pv_prefetch() { ENGINE="$PV/bin/engine" scripts/prefetch.sh "$1" "$2"; }
+d=$(fs_image vcs-tagged v1.0.0 "$SHA1")
+scripts/fetch-source.sh "$d" "$PV/tagged/src" >/dev/null 2>&1
+mkdir -p "$PV/tagged/src/_sources/extra" && echo x >"$PV/tagged/src/_sources/extra/f"
+expect_pass "prefetch: the checkout's git metadata moves out of the source, to src.git" \
+  bash -c "ENGINE='$PV/bin/engine' scripts/prefetch.sh '$d' '$PV/tagged' && [ ! -e '$PV/tagged/src/.git' ] && [ -d '$PV/tagged/src.git' ]"
+expect_pass "prefetch: src.git holds the release tag at the pinned commit, and nothing else of fetch-source's" \
+  bash -c "[ \"\$(git --git-dir='$PV/tagged/src.git' describe --tags --exact-match HEAD)\" = v1.0.0 ] &&
+    [ \"\$(git --git-dir='$PV/tagged/src.git' rev-parse HEAD)\" = '$SHA1' ] && [ ! -e '$PV/tagged/src.git/stakater-release-tag' ]"
+expect_pass "prefetch: an extra source is not a change to upstream's tree (git status is clean, so Go stamps v1.0.0, not +dirty)" \
+  bash -c "st=\$(git --git-dir='$PV/tagged/src.git' --work-tree='$PV/tagged/src' status --porcelain) && [ -z \"\$st\" ]"
+printf '// patched\n' >>"$PV/tagged/src/go.mod"
+expect_pass "prefetch: a changed file of upstream's still shows (Go stamps v1.0.0+dirty)" \
+  bash -c "git --git-dir='$PV/tagged/src.git' --work-tree='$PV/tagged/src' status --porcelain | grep -q 'go.mod'"
+d=$(fs_image vcs-moved v1.0.0 "$SHA1")
+scripts/fetch-source.sh "$d" "$PV/moved/src" >/dev/null 2>&1
+git -C "$PV/moved/src" tag v1.0.0 "$(git -C "$PV/moved/src" -c user.name=t -c user.email=t@t commit-tree 'HEAD^{tree}' -m other)"
+expect_fail "prefetch: a release tag in the checkout at another commit fails" "tag v1.0.0 is .*, not the pinned commit" \
+  pv_prefetch "$d" "$PV/moved"
+mkdir -p "$PV/untagged/src" && git -C "$PV/untagged/src" init -q
+expect_pass "prefetch: a checkout without a release tag (an untagged pin) gets none" \
+  bash -c "ENGINE='$PV/bin/engine' scripts/prefetch.sh '$d' '$PV/untagged' && tags=\$(git --git-dir='$PV/untagged/src.git' tag) && [ -z \"\$tags\" ]"
 
 # prefetch.sh with artifacts.lock.yaml (story D.2, ADR-003 decision 16): the
 # lock goes into the source as .hermeto-generic/, and Hermeto runs with a
