@@ -1,0 +1,134 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: entrypoint as upstream's ([\"/snapshot-controller\"])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: cmd as upstream's ([])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: user 1001, the factory's rule (upstream 0)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: every binary and script upstream's image provides is at the same path in ours"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (--version)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports the pinned version (8.7.1) for '--version'"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (snapshot.storage.k8s.io groupsnapshot.storage.k8s.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-csi-snapshot-controller-1798179887 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot CRDs installed from the pinned upstream source (client/config/crd), where the cluster served none"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the CSI hostpath driver (driver hostpath-1668477916.smoke.stakater.com), upstream's provisioner, the snapshot controller and the csi-snapshotter sidecar are up; snapshot-controller runs the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the claim fn-src-179817991215926 is provisioned by the CSI driver hostpath-1668477916.smoke.stakater.com (volume f11ddf29-002b-11f2-878e-bac2cc610d07)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the VolumeSnapshot fn-snap-179817991215926 of fn-src-179817991215926 is ReadyToUse: the snapshot controller created its content snapcontent-984ef39c-91c4-40a9-a985-ec6a9ad3b61c and bound them, and csi-snapshotter took the snapshot of volume f11ddf29-002b-11f2-878e-bac2cc610d07 on the driver (snapshot handle f14517f1-002b-11f2-878e-bac2cc610d07)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: fn-noclass-179817991215926, which names a VolumeSnapshotClass that does not exist, is refused (Failed to get snapshot class with error volumesnapshotclass.snapshot.storage.k8s.io \"fn-missing-179817991215926\" not fou), has no content and is not ReadyToUse"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleted, the snapshot fn-snap-179817991215926 took its content snapcontent-984ef39c-91c4-40a9-a985-ec6a9ad3b61c with it (the snapshot on the driver deleted by csi-snapshotter)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
