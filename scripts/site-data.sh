@@ -651,10 +651,20 @@ one_image() {
   excepted=$(exceptions "$dir" "$name")
   hist=$(history_of "$name")
   # A recorded run names the image it tested by its address; for a private
-  # image only the digest (or tag) is kept (ADR-002 rev 24).
+  # image only the digest (or tag) is kept (ADR-002 rev 24). A case's text may
+  # name an address too, its own or another image's (xpkg-smoke.sh: "installed
+  # as <address>:<tag>", "its dependency <address>:<tag>@<digest>"; SA-10840):
+  # in every image's history, a private image's address becomes its bare name,
+  # with its tag and digest. A public image's address stays.
   if [ "$visibility" = private ]; then
     hist=$(printf '%s' "$hist" | jq -c --arg r "$repo" \
       'walk(if type == "string" and (startswith($r + "@") or startswith($r + ":")) then .[($r | length) + 1:] else . end)')
+  fi
+  if [ "$PRIVATE_NAMES" != '[]' ]; then
+    hist=$(printf '%s' "$hist" | jq -c --arg p "$PREFIX/" --argjson names "$PRIVATE_NAMES" '
+      def re: gsub("(?<c>[.\\\\^$|?*+()\\[\\]{}])"; "\\\(.c)");
+      ("(?:" + ($p | re) + ")(?<n>" + ($names | map(re) | join("|")) + ")(?![A-Za-z0-9._-])") as $rx
+      | walk(if type == "string" then gsub($rx; .n) else . end)')
   fi
   printf '%s' "$rels" >"$work/d-rels.json"
   printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json"
@@ -707,6 +717,14 @@ dirs=()
 for dir in "$IMAGES"/*/; do
   [ ! -f "${dir}image.yaml" ] || dirs+=("${dir%/}")
 done
+# The names of the private images (staging.visibility not public), read in one
+# run of yq: their addresses are taken out of every image's test history.
+PRIVATE_NAMES='[]'
+if [ "${#dirs[@]}" -gt 0 ]; then
+  PRIVATE_NAMES=$(for dir in "${dirs[@]}"; do cat "$dir/image.yaml"; printf '\n---\n'; done |
+    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(.name != null and .staging.visibility != "public") | .name' |
+    jq -cs 'map(strings)') || die "could not read which images are private"
+fi
 worker() { # <number, from 0>
   local n=$1
   while [ "$n" -lt "${#dirs[@]}" ]; do

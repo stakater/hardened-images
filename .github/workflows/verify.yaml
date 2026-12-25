@@ -38,6 +38,8 @@ jobs:
           persist-credentials: false
       - name: make verify
         run: make verify
+        env:
+          TEST_TIMES: "1" # tests/run.sh lists its sections' seconds, slowest first (SA-10754)
       # A run started by workflow_dispatch (the publish run's approve job, the
       # re-scan) is shown on no pull request: GitHub links only pull_request
       # runs to one, and those are held for approval when a workflow opened
