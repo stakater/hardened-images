@@ -140,7 +140,7 @@ scan: ## SBOMs + CVE gate (fixable CRITICAL and HIGH)
 test-hermetic: ## prove a build step cannot reach the network
 	ENGINE=$(ENGINE) scripts/test-hermetic.sh
 
-test-gate: ## prove the CVE gate sees compiled-in C/C++ (real scanners; zlib v1.3 must fail, v1.4 pass)
+test-gate: ## prove the CVE gate sees compiled-in C/C++ and Erlang (real scanners; zlib v1.3 and OTP 27.3.2 must fail, v1.4 and 29.2.1 pass)
 	ENGINE=$(ENGINE) scripts/test-gate.sh
 
 publish-rehearsal: ## release numbering and push against a throwaway local registry

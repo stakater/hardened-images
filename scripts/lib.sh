@@ -18,6 +18,14 @@ while IFS='=' read -r _key _value; do
 done <"$_lib_root/tools.env"
 unset _lib_root _key _value
 
+# SOURCES_LISTED: a jq test, on image.yaml as JSON, of whether the image
+# carries a compiled-in sources list (scripts/sources-sbom.sh, ADR-008 rev 4
+# and rev 6): a compiledIn extra source, the main source's own purl or CPE,
+# vendor.info files, or the lock of a signed source archive. Shared by
+# sources-sbom.sh, scan-image.sh and site-data.sh, so the three cannot drift.
+# shellcheck disable=SC2034 # used by the scripts that source this file
+SOURCES_LISTED='(any(.build.extraSources[]?; .compiledIn == true)) or (.upstream.purl != null) or (.upstream.cpe != null) or (((.build.sourcesSbom.vendorInfo // []) | length) > 0) or (.upstream.sourceDist.lock != null)'
+
 # script_file_problem <path>: why a kind: script deviation (story B.1, ADR-002
 # rev 26, ADR-003 rev 17 §6) may not change this file of upstream's source, or
 # nothing when it may. Such a deviation changes a file that is shipped and run
