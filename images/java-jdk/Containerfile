@@ -1,0 +1,192 @@
+# Stakater build of OpenJDK 25, the JDK (Jira SA-10604). OpenJDK from its
+# pinned commit in openjdk/jdk25u (the GA tag), on UBI 9 minimal, with the
+# network off: scripts/build-image.sh fetches the sources, Hermeto
+# prefetches the UBI packages of rpms.lock.yaml.
+#
+# The boot JDK the build needs is UBI's own java-25-openjdk-devel, Red Hat's
+# build of the same release, installed from the lock in the build stage only
+# and never shipped (ADR-003 decisions 15 and 16 (e)). Every library OpenJDK
+# can take from the system is UBI's, locked; giflib is OpenJDK's bundled copy
+# (UBI has no giflib-devel). UBI carries alsa-lib and cups-libs but not their
+# -devel packages: their headers come from their sources at UBI's versions
+# (build.extraSources headersFor, ADR-003 decision 17), into a prefix only
+# this stage reads. images/java-jre builds the same source the same way and
+# ships OpenJDK's own JRE image instead (SA-10605).
+
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## build stage (not shipped): OpenJDK ##########
+# On the runtime base itself, so the JDK links against the very libraries it
+# runs with.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS build
+ARG UPSTREAM_VERSION=25.0.5.1
+ARG UPSTREAM_BUILD=2
+ARG ALSA_VERSION=1.2.16.1
+ARG CUPS_VERSION=2.3.3op2
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      java-25-openjdk-devel gcc gcc-c++ make autoconf m4 zip unzip file tar gzip \
+      diffutils findutils gawk binutils pkgconf-pkg-config \
+      zlib-devel libjpeg-turbo-devel libpng-devel lcms2-devel freetype-devel harfbuzz-devel fontconfig-devel \
+      alsa-lib cups-libs && \
+    microdnf clean all
+COPY src/ /src/
+WORKDIR /src
+# The sources are the versions image.yaml pins: OpenJDK's version numbers,
+# with no pre-release designator (a GA build), and the headers' sources at
+# the versions of the UBI libraries installed above.
+RUN v="${UPSTREAM_VERSION}" && \
+    conf=make/conf/version-numbers.conf && \
+    grep -qx "DEFAULT_VERSION_FEATURE=$(echo "${v}" | cut -d. -f1)" "${conf}" && \
+    grep -qx "DEFAULT_VERSION_INTERIM=$(echo "${v}" | cut -d. -f2)" "${conf}" && \
+    grep -qx "DEFAULT_VERSION_UPDATE=$(echo "${v}" | cut -d. -f3)" "${conf}" && \
+    grep -qx "DEFAULT_VERSION_PATCH=$(echo "${v}" | cut -d. -f4)" "${conf}" && \
+    grep -qx "DEFAULT_PROMOTED_VERSION_PRE=" "${conf}" && \
+    [ "$(rpm -q --qf '%{VERSION}' alsa-lib)" = "${ALSA_VERSION}" ] && \
+    [ "$(rpm -q --qf '%{VERSION}' cups-libs)" = "${CUPS_VERSION}" ] && \
+    grep -q "^AC_INIT(\[alsa-lib\], \[${ALSA_VERSION}\])" _sources/alsa-lib/configure.ac && \
+    grep -q "^AC_INIT(\[CUPS\], \[${CUPS_VERSION}\]" _sources/cups/configure.ac
+# ALSA's headers, into /opt/headers, which only this stage reads: alsa-lib's
+# public headers as its source has them, and the two its build writes
+# (version.h and asoundlib.h), written here as its include/Makefile.am and
+# configure.ac write them, for a release on Linux with every part built.
+# alsa-lib's own configure would need Autoconf 2.72, and UBI 9 has 2.69.
+# OpenJDK's sound library links libasound: against UBI's, through a link to
+# it there. CUPS's headers are used where they are: OpenJDK loads libcups at
+# run time.
+RUN a=_sources/alsa-lib/include && d=/opt/headers/include/alsa && v="${ALSA_VERSION}" && \
+    mkdir -p "${d}" && cp "${a}"/*.h "${d}"/ && cp -a "${a}/sound" "${d}/sound" && \
+    rm "${d}/asoundlib-head.h" "${d}/asoundlib-tail.h" && \
+    maj=$(echo "${v}" | cut -d. -f1) && min=$(echo "${v}" | cut -d. -f2) && sub=$(echo "${v}" | cut -d. -f3) && \
+    printf '/*\n *  version.h\n */\n\n#define SND_LIB_MAJOR\t\t%s /**< major number of library version */\n#define SND_LIB_MINOR\t\t%s /**< minor number of library version */\n#define SND_LIB_SUBMINOR\t%s /**< subminor number of library version */\n#define SND_LIB_EXTRAVER\t1000000 /**< extra version number, used mainly for betas */\n/** library version */\n#define SND_LIB_VER(maj, min, sub) (((maj)<<16)|((min)<<8)|(sub))\n#define SND_LIB_VERSION SND_LIB_VER(SND_LIB_MAJOR, SND_LIB_MINOR, SND_LIB_SUBMINOR)\n/** library version (string) */\n#define SND_LIB_VERSION_STR\t"%s"\n\n' \
+      "${maj}" "${min}" "${sub}" "${v}" >"${d}/version.h" && \
+    { cat "${a}/asoundlib-head.h" && echo '#include <endian.h>' && \
+      printf '\n#ifndef DOC_HIDDEN\n#ifndef __GNUC__\n#define __inline__ inline\n#endif\n#endif /* DOC_HIDDEN */\n\n' && \
+      for h in asoundef version global input output error conf pcm rawmidi ump timer hwdep control mixer ump_msg seq_event seq seqmid seq_midi_event; do \
+        echo "#include <alsa/${h}.h>"; \
+      done && \
+      cat "${a}/asoundlib-tail.h"; } >"${d}/asoundlib.h" && \
+    mkdir -p /opt/headers/lib && ln -s /usr/lib64/libasound.so.2 /opt/headers/lib/libasound.so && \
+    printf '#include <alsa/asoundlib.h>\nint main(void) { return snd_pcm_open == 0 || SND_LIB_MAJOR != %s; }\n' "${maj}" >/tmp/alsa.c && \
+    gcc -I/opt/headers/include /tmp/alsa.c -L/opt/headers/lib -lasound -o /tmp/alsa && /tmp/alsa && rm /tmp/alsa /tmp/alsa.c
+# Configured as a headless server JDK (no X11, no AWT windows), release
+# build, without debug symbols, versioned as upstream's GA build of this tag
+# (25.0.5.1+2-LTS, as Red Hat's and Adoptium's builds of it are), with the
+# source date of the release, so the build does not depend on today's date.
+# hadolint ignore=DL3003
+RUN mkdir /build && cd /build && \
+    bash /src/configure --with-boot-jdk=/usr/lib/jvm/java-25-openjdk \
+      --enable-headless-only --with-debug-level=release --with-jvm-variants=server \
+      --with-native-debug-symbols=none --disable-warnings-as-errors \
+      --with-version-pre= --with-version-opt=LTS --with-version-build="${UPSTREAM_BUILD}" \
+      --with-source-date=version \
+      --with-vendor-name=Stakater --with-vendor-url=https://github.com/stakater/hardened-images \
+      --with-vendor-bug-url=https://github.com/stakater/hardened-images/issues \
+      --with-vendor-vm-bug-url=https://github.com/stakater/hardened-images/issues \
+      --with-zlib=system --with-libjpeg=system --with-libpng=system --with-lcms=system \
+      --with-freetype=system --with-harfbuzz=system --with-giflib=bundled \
+      --with-alsa-include=/opt/headers/include --with-alsa-lib=/opt/headers/lib \
+      --with-cups-include=/src/_sources/cups >/dev/null && \
+    make images JOBS="$(nproc)" LOG=warn >/dev/null && \
+    jdk=/build/images/jdk && \
+    "${jdk}/bin/java" --version | grep -q "^openjdk ${UPSTREAM_VERSION} " && \
+    "${jdk}/bin/java" --version | grep -q "build ${UPSTREAM_VERSION}+${UPSTREAM_BUILD}-LTS" && \
+    mkdir -p /opt/java && cp -a "${jdk}" /opt/java/openjdk && \
+    rm /opt/java/openjdk/lib/security/cacerts && \
+    ln -s /etc/pki/ca-trust/extracted/java/cacerts /opt/java/openjdk/lib/security/cacerts && \
+    mkdir -p /licenses/openjdk && cp /src/LICENSE /src/ADDITIONAL_LICENSE_INFO /src/ASSEMBLY_EXCEPTION /licenses/openjdk/ && \
+    cp -a /opt/java/openjdk/legal /licenses/openjdk/legal && \
+    cd / && rm -rf /build
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=openjdk/jdk25u
+ARG UPSTREAM_VERSION=25.0.5.1
+ARG UPSTREAM_COMMIT=d748fac9683a445a8d76c40f132a83604df82efb
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/java-jdk" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="OpenJDK 25 LTS, the Java development kit, built from source on UBI" \
+      description="OpenJDK 25 LTS, the Java development kit (javac, java, jar, jlink, keytool and the rest), rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: a headless server JDK in /opt/java/openjdk (JAVA_HOME), trusting the system's CA certificates, running as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it a writable /tmp." \
+      io.k8s.display-name="Stakater build of OpenJDK 25 (JDK)" \
+      io.k8s.description="OpenJDK 25 LTS, the Java development kit (javac, java, jar, jlink, keytool and the rest), rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: a headless server JDK in /opt/java/openjdk (JAVA_HOME), trusting the system's CA certificates, running as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it a writable /tmp." \
+      io.openshift.tags="java,openjdk,jdk,javac,jvm,java-25" \
+      org.opencontainers.image.title="Stakater build of OpenJDK 25 (JDK)" \
+      org.opencontainers.image.description="OpenJDK 25 LTS, the Java development kit (javac, java, jar, jlink, keytool and the rest), rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: a headless server JDK in /opt/java/openjdk (JAVA_HOME), trusting the system's CA certificates, running as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it a writable /tmp." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="GPL-2.0-only WITH Classpath-exception-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/java-jdk" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/java-jdk" \
+      com.stakater.upstream.repo="https://github.com/openjdk/jdk25u" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# The libraries OpenJDK links or loads (most of the base's own are there
+# already). Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      freetype harfbuzz libpng libjpeg-turbo lcms2 alsa-lib fontconfig libstdc++ zlib && \
+    microdnf clean all
+
+COPY --from=build /opt/java/openjdk/ /opt/java/openjdk/
+COPY --from=build /licenses/ /licenses/
+
+# A non-root user, UID 185 in group 0, as Red Hat's OpenJDK images use, so
+# OpenShift's arbitrary UID (always in group 0) may write where it may. Every
+# program and library resolves its libraries in this image (the loader lists
+# none "not found"; libjvm.so is the exception the JDK is built with: the
+# launcher loads it from lib/server before any library that needs it), and
+# the trust store is the system's.
+RUN echo "java:x:185:0:Java user:/home/java:/sbin/nologin" >>/etc/passwd && \
+    mkdir -p /home/java && chown 185:0 /home/java && chmod 0775 /home/java && \
+    [ -s /opt/java/openjdk/lib/security/cacerts ] && \
+    missing="" && \
+    for f in /opt/java/openjdk/bin/* /opt/java/openjdk/lib/*.so /opt/java/openjdk/lib/server/*.so /opt/java/openjdk/lib/jspawnhelper; do \
+      [ -L "${f}" ] && continue; \
+      head -c4 "${f}" 2>/dev/null | grep -q ELF || continue; \
+      if out=$(/lib64/ld-linux-x86-64.so.2 --list "${f}" 2>&1 | grep "not found" | grep -v "libjvm.so => not found"); then missing="${missing}${f}: ${out} "; fi; \
+    done && \
+    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; } && \
+    /opt/java/openjdk/bin/java --version | grep -q "^openjdk ${UPSTREAM_VERSION} "
+
+ENV JAVA_HOME=/opt/java/openjdk \
+    LANG=C.UTF-8 \
+    PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /home/java
+USER 185
+ENTRYPOINT ["/opt/java/openjdk/bin/java"]
+CMD ["--version"]

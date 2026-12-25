@@ -1,0 +1,146 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# OpenJDK 25 LTS, the JDK (Jira SA-10604). images/java-jre is the JRE from
+# the same source and pin (SA-10605); a version bump moves both.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25 (Jira SA-10604):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       OpenJDK 25 (registry.access.redhat.com ubi9/openjdk-25,
+#       ubi9/openjdk-25-runtime and hi/openjdk answered tags/list with 200,
+#       no login, 2026-12-25), and the owner builds ours all the same;
+#   (b) GPL-2.0-only WITH Classpath-exception-2.0 (LICENSE at
+#       jdk-25.0.5.1-ga, read 2026-12-25: "The GNU General Public License
+#       (GPL) Version 2, June 1991" and its "CLASSPATH" EXCEPTION TO THE
+#       GPL; ADDITIONAL_LICENSE_INFO and ASSEMBLY_EXCEPTION), ask-first,
+#       signed off by the owner on 2026-12-21 (Jira SA-10604's description;
+#       docs/licences/images/java-jdk.yaml, signoff). OpenJDK carries
+#       third-party code under its own licences (its legal/ directory,
+#       shipped in /licenses/openjdk/legal); none is in licences.yaml's
+#       never group;
+#   (c) maintained: jdk-25.0.5.1-ga, committed 2026-11-15 (25.0.5-ga
+#       2026-10-19); 25 is the newest LTS (26 and 27 are feature releases);
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+kind: container
+name: java-jdk
+displayName: Stakater build of OpenJDK 25 (JDK)
+summary: "OpenJDK 25 LTS, the Java development kit, built from source on UBI"
+description: >-
+  OpenJDK 25 LTS, the Java development kit (javac, java, jar, jlink, keytool and the rest), rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: a headless server JDK in /opt/java/openjdk (JAVA_HOME), trusting the system's CA certificates, running as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it a writable /tmp.
+
+# Free text, not a label (rule 39, DX.6).
+notes: >-
+  OpenJDK's update release 25.0.5.1 (openjdk/jdk25u, build 2), built as a
+  headless server JDK with Red Hat's own java-25-openjdk-devel of the same
+  release as the boot JDK (build stage only, never shipped). The functional
+  test compiles and runs Java programs (javac, java, the source launcher,
+  jar, jlink), and fetches https from a server in the namespace that
+  presents a certificate from a test CA: trusted once the CA is added to a
+  copy of the image's cacerts, refused without it. Its trust store is the
+  system's (/etc/pki/ca-trust), as Red Hat's OpenJDK does. Renovate does not
+  follow the pin: jdk25u tags its GA builds jdk-<version>-ga, which is not
+  the version; a newer GA tag is moved to by hand, in java-jdk and java-jre
+  together.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [java, openjdk, jdk, javac, jvm, java-25]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10604's description ("The owner decided to build ours anyway").
+  redHat:
+    image: registry.access.redhat.com/hi/openjdk
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19, applied to this image 2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+  # ADR-002 revision 22, (d) by decision. From Jira SA-10604's description
+  # ("The owner decided it is in the catalogue as a product of its own").
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/openjdk/jdk25u
+  # renovate: datasource=github-tags depName=openjdk/jdk25u
+  version: "25.0.5.1"
+  commit: d748fac9683a445a8d76c40f132a83604df82efb   # tag must dereference to this (ADR-003)
+  # jdk25u tags each GA build jdk-<version>-ga (here also jdk-25.0.5.1+2);
+  # fetch-source.sh checks this tag.
+  tag: jdk-25.0.5.1-ga
+  noImage: >-
+    The OpenJDK project publishes source and binaries, not a container image
+    (Docker Hub's openjdk image is deprecated and carries early-access builds
+    only); its layout here follows Eclipse Temurin's images (JAVA_HOME
+    /opt/java/openjdk)
+  license: GPL-2.0-only WITH Classpath-exception-2.0
+
+build:
+  # Nothing for a typed package-manager fetcher: OpenJDK is the pinned
+  # source, the boot JDK and the libraries are UBI packages from
+  # rpms.lock.yaml, and the two header sources are below.
+  prefetch: '[]'
+  extraSources:
+    # The headers of UBI's alsa-lib, which has no -devel package in UBI
+    # (ADR-003 decision 17): OpenJDK's sound library compiles against them
+    # and links UBI's libasound. Not shipped.
+    - path: _sources/alsa-lib
+      repo: https://github.com/alsa-project/alsa-lib
+      version: v1.2.16.1
+      commit: a7babcb8e6361719bf18fa96f11354d125447500
+      headersFor: alsa-lib
+    # The headers of UBI's cups-libs, likewise: OpenJDK's printing code
+    # compiles against them and loads libcups at run time, if present (it is
+    # not installed in this image: a server JDK prints nothing). Not shipped.
+    - path: _sources/cups
+      repo: https://github.com/OpenPrinting/cups
+      version: v2.3.3op2
+      commit: 3b566f73587ffa8ad9690f2399efc4508b3a9016
+      headersFor: cups-libs
+
+# Differences from Eclipse Temurin's images (eclipse-temurin:25-jdk), whose
+# layout this follows, on purpose:
+#   - headless (--enable-headless-only): no X11 or AWT windows; Java2D,
+#     image I/O and fonts work without a display;
+#   - UBI's zlib, libjpeg, libpng, lcms2, FreeType and HarfBuzz, not
+#     OpenJDK's bundled copies (Red Hat patches them; the scanners see them);
+#     giflib is OpenJDK's bundled copy (UBI has no giflib-devel);
+#   - the trust store, lib/security/cacerts, is a link to the system's
+#     (/etc/pki/ca-trust/extracted/java/cacerts), as Red Hat's OpenJDK does,
+#     not OpenJDK's own list: a CA added to the system trust is trusted;
+#   - it runs as UID 185 in group 0 (Red Hat's OpenJDK images' user), not
+#     as root; the entrypoint is java, as in Chainguard's and Docker's
+#     hardened JDK images (Temurin's has none and runs jshell).
+
+test:
+  # Start-up test: the entrypoint is java.
+  command: ["--version"]
+  version:
+    command: ["--version"]
+  badConfig:
+    command: ["-XX:VMOptionsFile=/nonexistent/jvm.options", "-version"]
+    message: "/nonexistent/jvm.options"
+
+# Smoke test: the JDK's own web server (jwebserver, java -m jdk.httpserver)
+# serves JAVA_HOME's listing. The functional test runs in that pod.
+smoke:
+  port: 8000
+  path: /
+  args: ["-m", "jdk.httpserver", "-b", "0.0.0.0", "-p", "8000", "-d", "/opt/java/openjdk"]
+  writable: ["/tmp"]
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO"
+
+# Admitted to the catalogue by the owner's decision (admission.catalogue):
+# no Stakater product deploys it yet.
+consumers: []
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): no Helm chart deploys a bare JDK; it is a base for Java applications and build jobs. Declared in its own pull request if one does, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
