@@ -157,8 +157,8 @@ function renderCatalog(data, root, foot) {
 
   const hero = el("section", { class: "hero" },
     el("div", {},
-      el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
-      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images. Each one is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
+      el("h1", {}, "Open-source images and Helm charts, hardened and checked before you run them"),
+      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images, and the Helm charts that run them. Each image is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
     stats);
 
   const tbody = el("tbody", {});

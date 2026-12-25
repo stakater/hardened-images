@@ -46,6 +46,8 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 NAME=${TEST_NAME:?TEST_NAME must be set}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$(dirname "$0")/../images/$NAME"
 TYPE=${TEST_PACKAGE_TYPE:?TEST_PACKAGE_TYPE must be set}
 VERSION=${TEST_PACKAGE_VERSION:?TEST_PACKAGE_VERSION must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}

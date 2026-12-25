@@ -71,7 +71,7 @@ test:
   # one it is given does not exist, so there is no refusal to check.
 # Not a server: it has no HTTP endpoint. smoke/deploy.sh starts a NetBird
 # network in the namespace (our published management and signal servers,
-# NETBIRD_MANAGEMENT_IMAGE and NETBIRD_SIGNAL_IMAGE in tools.env) and runs the
+# NETBIRD_MANAGEMENT_IMAGE in tools.env, NETBIRD_SIGNAL_IMAGE in test-pins.env) and runs the
 # client under test as a peer of it; functional/test.sh proves it joins it.
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"

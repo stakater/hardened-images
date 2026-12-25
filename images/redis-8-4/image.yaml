@@ -25,7 +25,7 @@
 #       Artifact Signer). So no admission.redHat;
 #   (b) Redis 8 offers RSALv2, SSPLv1 or AGPLv3 (LICENSE.txt at 8.4.10, read
 #       2026-12-24); we take AGPL-3.0-only, ask-first, signed off by the owner
-#       (docs/licences.yaml, signoffs.redis-8-4). What it compiles in from
+#       (docs/licences/images/redis-8-4.yaml). What it compiles in from
 #       deps/ is permissive (BSD-2/3, MIT, BSL-1.0, the Lua and jemalloc
 #       licences);
 #   (c) maintained: 8.4.10 released 2026-12-08, the newest 8.4.x;

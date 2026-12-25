@@ -27,7 +27,7 @@
 #       So no admission.redHat (decision 4);
 #   (b) Redis 8 offers RSALv2, SSPLv1 or AGPLv3 (LICENSE.txt at 8.12.2, read
 #       2026-12-23); we take AGPL-3.0-only, ask-first, signed off by the owner
-#       (docs/licences.yaml, signoffs.redis). What it compiles in from deps/
+#       (docs/licences/images/redis-8-12.yaml). What it compiles in from deps/
 #       is permissive (BSD-2/3, MIT, BSL-1.0, the Lua and jemalloc licences);
 #   (c) maintained: 8.12.2 released 2026-12-08;
 #   (d) no Stakater product deploys it: admission.catalogue (decision 2).

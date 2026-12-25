@@ -59,7 +59,7 @@ test:
     message: "failed to read the config file"
 # Smoke test: kube-rbac-proxy serves HTTPS only, in front of an upstream, so
 # smoke/deploy.sh runs it the way SCO's operators do: a sidecar in the same pod
-# as the upstream (our pushgateway, PUSHGATEWAY_IMAGE in tools.env, listening
+# as the upstream (our pushgateway, PUSHGATEWAY_IMAGE in test-pins.env, listening
 # on 127.0.0.1 only), with a service account allowed to create TokenReviews and
 # SubjectAccessReviews (smoke/rbac.yaml). functional/test.sh then sends
 # requests with an authorized token, an unauthorized one and none.
