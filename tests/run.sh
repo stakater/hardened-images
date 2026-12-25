@@ -1323,6 +1323,17 @@ xr_dep_first() {
   xr "$PKG/our-dep.yaml" | jq -e '(map(.metadata.name) | index("provider-family-aws")) < (map(.metadata.name) | index("provider-aws-s3"))' >/dev/null
 }
 expect_pass "xpkg-smoke render: the dependency comes before the package under test" xr_dep_first
+# Crossplane's RBAC manager lets a member of a provider family use the
+# family's kinds (its ProviderConfig) only when both packages are named in the
+# same registry and org (roles.OrgDiffer, v2.5.0). Named by the registry's IP,
+# the member was refused them, and never reconciled a resource (SA-10741). So
+# with a dependency the package under test is named under ghcr.io/stakater/ubi/
+# too, and reached through the same ImageConfig.
+xr_same_org() {
+  xr "$PKG/our-dep.yaml" | jq -e '(map(select(.kind == "Provider" and .metadata.name == "provider-aws-s3")) | first)
+    .spec.package == "ghcr.io/stakater/ubi/provider-aws-s3:v2.10.0"' >/dev/null
+}
+expect_pass "xpkg-smoke render: with a dependency, the package under test is named in the dependency's registry and org (family RBAC)" xr_same_org
 expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
 # ---------------------------------------------------------- check-tool.sh
@@ -4209,6 +4220,13 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   git commit -qam "notes for n" && git tag notes
   printf 'name: n\nnotes: Tested against our own a.\nupstream:\n  version: v2\n' >images/n/image.yaml
   git commit -qam "notes and a version for n" && git tag notes-more
+  # x is a Crossplane package (kind: xpkg): only a package runs the xpkg smoke
+  # scripts (smoke-test.sh hands it to xpkg-smoke.sh). SA-10771.
+  mkdir -p images/x && printf 'kind: xpkg\nname: x\n' >images/x/image.yaml
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "a Crossplane package" && git tag xpkg-img
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo y >>"scripts/$s.sh"; done
+  git commit -qam "the xpkg smoke scripts" && git tag xpkg-scripts
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -4257,6 +4275,8 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: the xpkg smoke scripts list only the Crossplane packages (kind: xpkg)" \
+  pr_images xpkg-img xpkg-scripts '{"dirs":["images/x"],"stacks":[]}'
 # The fixture's tools.env has no yq pin; the repository's is the one CI uses.
 PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
 with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
@@ -6049,6 +6069,68 @@ bump_locked_same_base() {
 expect_pass "bump-base: an image with a lock is relocked even when the base did not move (a fixed RPM comes first)" bump_locked_same_base
 bump_locked_gen_fails() { bump_locked genfail "$NEW_D" 1; }
 expect_fail "bump-base: a relock that fails fails the bump" "rpm-lock" bump_locked_gen_fails
+
+# rpm-lock-guard.sh and the rpm-lock workflow (story U.2, SA-10521): the
+# manual workflow that writes an image's lock on a GitHub runner and pushes it
+# to the branch. The guards run before anything is pushed with a write token.
+RLG="$TMP/rpm-lock-guard"
+rlg_repo() { # a throwaway checkout with images/x/rpms.in.yaml and its lock committed
+  rm -rf "$RLG" && mkdir -p "$RLG/images/x" &&
+    printf 'packages: [git-core]\n' >"$RLG/images/x/rpms.in.yaml" &&
+    printf '# lock\n' >"$RLG/images/x/rpms.lock.yaml" && printf 'FROM x\n' >"$RLG/images/x/Containerfile" &&
+    git -C "$RLG" init -q && git -C "$RLG" add . &&
+    git -C "$RLG" -c user.name=t -c user.email=t@t commit -q -m init
+}
+rlg_inputs() { rlg_repo && scripts/rpm-lock-guard.sh inputs "$1" "$2" "${3:-refs/heads/main}" "$RLG"; }
+expect_pass "rpm-lock-guard inputs: an image with rpms.in.yaml and a feature branch, dispatched from main, pass" rlg_inputs x feat/x
+expect_fail "rpm-lock-guard inputs: main is refused" "main" rlg_inputs x main
+expect_fail "rpm-lock-guard inputs: an auto/* branch is refused" "auto/" rlg_inputs x auto/fix-x
+expect_fail "rpm-lock-guard inputs: a branch name with .. is refused" "branch" rlg_inputs x 'feat/../main'
+expect_fail "rpm-lock-guard inputs: a branch name starting with - is refused" "branch" rlg_inputs x '-f'
+expect_fail "rpm-lock-guard inputs: an image name with capitals or _ is refused" "image" rlg_inputs Bad_Name feat/x
+expect_fail "rpm-lock-guard inputs: an image name with a path is refused" "image" rlg_inputs ../x feat/x
+expect_fail "rpm-lock-guard inputs: an image with no rpms.in.yaml is refused" "rpms.in.yaml" rlg_inputs y feat/x
+expect_fail "rpm-lock-guard inputs: a run dispatched from a branch, not main, is refused" "refs/heads/main" rlg_inputs x feat/x refs/heads/feat/x
+rlg_changes() { # <what to do in the checkout>: then run the changes guard
+  rlg_repo && (cd "$RLG" && eval "$1") && scripts/rpm-lock-guard.sh changes x "$RLG"
+}
+expect_pass "rpm-lock-guard changes: only the lock changed says changed=true" \
+  bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes 'echo new >>images/x/rpms.lock.yaml' | grep -qx changed=true"
+expect_pass "rpm-lock-guard changes: a new, untracked lock says changed=true" \
+  bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes 'git rm -q --cached images/x/rpms.lock.yaml && git -c user.name=t -c user.email=t@t commit -q -m drop' | grep -qx changed=true"
+expect_pass "rpm-lock-guard changes: nothing changed says changed=false" \
+  bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes ':' | grep -qx changed=false"
+expect_fail "rpm-lock-guard changes: another file changed fails and names it" "images/x/Containerfile" \
+  rlg_changes 'echo y >>images/x/rpms.lock.yaml && echo z >>images/x/Containerfile'
+expect_fail "rpm-lock-guard changes: an untracked other file fails and names it" "tools.env" rlg_changes 'echo y >tools.env'
+expect_fail "rpm-lock-guard changes: a missing lock fails" "no lockfile|rpms.lock.yaml" rlg_changes 'rm images/x/rpms.lock.yaml'
+expect_fail "rpm-lock-guard changes: an empty lock fails" "no lockfile|empty" rlg_changes ': >images/x/rpms.lock.yaml'
+expect_fail "rpm-lock-guard: an unknown subcommand fails" "usage" scripts/rpm-lock-guard.sh push x "$RLG"
+# The workflow itself: dispatched by hand only; the job holds exactly
+# contents: write and actions: write; it never forces a push; it calls both
+# guards and rpm-lock.sh; the step that runs the generator holds no token;
+# and it starts verify and images on the branch.
+rpm_lock_workflow() {
+  local f=.github/workflows/rpm-lock.yaml triggers perms want
+  [ -f "$f" ] || { echo "$f is missing"; return 1; }
+  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
+  [ "$triggers" = 'workflow_dispatch:' ] || { echo "triggers: $triggers"; return 1; }
+  perms=$(awk '/^jobs:/ { j = 1 } j && /^    permissions:/ { p = 1; next } p && /^      [a-z-]+:/ { print $1, $2; next } p { p = 0 }' "$f" | sort | paste -sd, -)
+  [ "$perms" = 'actions: write,contents: write' ] || { echo "job permissions: $perms"; return 1; }
+  ! grep -qE -- '--force|-f[[:space:]]+https|\+HEAD:' "$f" || { echo "a forced push"; return 1; }
+  for want in 'scripts/rpm-lock-guard.sh inputs' 'scripts/rpm-lock-guard.sh changes' 'scripts/rpm-lock.sh' \
+    "gh workflow run verify --ref \"\$BRANCH\"" "gh workflow run images --ref \"\$BRANCH\""; do
+    grep -qF -- "$want" "$f" || { echo "it does not run: $want"; return 1; }
+  done
+  # Steps start at '      - '; the step whose command runs the generator
+  # names no token.
+  awk '/^    steps:/ { on = 1; next } !on { next }
+       /^      - / { if (gen && s ~ /token|GH_TOKEN|secrets\./) bad = 1; s = ""; gen = 0 }
+       /^ +(run: )?scripts\/rpm-lock\.sh / { gen = 1 } { s = s "\n" $0 }
+       END { if (gen && s ~ /token|GH_TOKEN|secrets\./) bad = 1; exit bad }' "$f" ||
+    { echo "the step that runs rpm-lock.sh holds a token"; return 1; }
+}
+expect_pass "rpm-lock workflow: by hand only, contents and actions write on the job, no forced push, both guards, no token where the generator runs, checks started" rpm_lock_workflow
 
 # update-deviations.sh: record the regenerated dependency patch in image.yaml
 dev_image() {

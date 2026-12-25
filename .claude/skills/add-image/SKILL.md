@@ -211,6 +211,22 @@ does neither (SA-10730). Write only what is true at the pinned version.
 
 ## 5. Open a PR and read the CI run
 
+**An image that installs UBI packages** (`rpms.in.yaml`) needs its
+`rpms.lock.yaml` before rules 6 and 27 pass. Do not leave the branch without
+it, and do not write it by hand. Once the branch is pushed, start the
+`rpm-lock` workflow (story U.2). It runs `scripts/rpm-lock.sh` on a GitHub
+runner, commits only that file to the branch, and starts `verify` and
+`images` on it:
+
+```
+gh workflow run rpm-lock.yaml -f image=<name> -f branch=<branch>
+```
+
+Run it again whenever `rpms.in.yaml` or the runtime base changes. It refuses
+`main` and `auto/*` branches. If the branch moved while it ran, the push
+fails: start it again. Running `scripts/rpm-lock.sh images/<name>` locally
+also works, when your container engine reaches the network.
+
 The `images` workflow builds and checks the new image. Read each stage:
 
 | Stage fails | What it means | What to do |
