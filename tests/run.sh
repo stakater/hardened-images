@@ -6173,7 +6173,7 @@ case "$*" in
   *'get pods,deployments,statefulsets,daemonsets -o json'*)
     if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then printf '{"items":[]}'
     elif [ -n "${STUB_STS:-}" ]; then
-      printf '{"items":[{"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"name":"db"},"spec":{"replicas":3,"updateStrategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
+      printf '{"items":[{"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"name":"db","resourceVersion":"41"},"spec":{"replicas":3,"updateStrategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
     else
       printf '{"items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"op"},"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{}},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
     fi ;;
@@ -6438,10 +6438,13 @@ expect_pass "mutation: in an image that deploys itself, workloads running the im
 # update stops at the first stand-in pod, which is never Ready, and leaves the
 # others on the image under test. So it is switched to OnDelete, as a
 # Deployment is to Recreate, and its pods that run the image are deleted.
+# The replace carries no resourceVersion: a StatefulSet whose status moved
+# since it was read (pods just failed over) was refused with Conflict (#838,
+# run 51793517489).
 sts_replaced_ok() {
   : >"$FT/sts.klog"
   STUB_STS=1 STUB_KLOG="$FT/sts.klog" STUB_REPLACED="$FT/sts-replaced.json" smoke "$1" >/dev/null 2>&1 &&
-    jq -e '.items[0].kind == "StatefulSet" and .items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.updateStrategy == {"type":"OnDelete"}' "$FT/sts-replaced.json" >/dev/null &&
+    jq -e '.items[0].kind == "StatefulSet" and .items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.updateStrategy == {"type":"OnDelete"} and (.items[0].metadata | has("resourceVersion") | not)' "$FT/sts-replaced.json" >/dev/null &&
     grep -q 'delete pod db-0' "$FT/sts.klog"
 }
 expect_pass "mutation: a StatefulSet running the image gets the stand-in and OnDelete, and its pods are made again" sts_replaced_ok "$d"
