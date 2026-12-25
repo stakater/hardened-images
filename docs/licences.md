@@ -28,7 +28,7 @@ is recorded in the image's own file, `docs/licences/images/<name>.yaml` (`signof
 
 | | Licences | For the factory |
 |---|---|---|
-| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost) | Admitted without sign-off. Keep the notices |
+| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost), PSF-2.0 and Python-2.0 (Python) | Admitted without sign-off. Keep the notices |
 | **Ask first** | MPL-2.0, PostgreSQL License, LGPL, GPL, AGPL | Needs sign-off. Usable, with duties that grow from left to right |
 | **Do not use** | BUSL (Business Source License; not Boost's BSL-1.0), SSPL, RSAL, Elastic License, "Commons Clause", anything "source-available", no licence at all | Not admitted. These forbid what the factory does |
 
@@ -81,6 +81,23 @@ What the factory does with every image, and what each licence has to permit:
   machine-executable object code". It is OSI-approved and permissive. Redis
   8.12.2 compiles it in (`deps/fpconv`); keep its licence file in `/licenses`
   anyway.
+- **PSF-2.0 and Python-2.0, the Python licences** (allowed; the owner's
+  decision on SA-10607, 2026-12-21: "classify PSF-2.0: allowed in
+  docs/licences.yaml (it is permissive)"). CPython's `LICENSE` at v3.15.3
+  (github.com/python/cpython, read 2026-12-25) says "Python software and
+  documentation are licensed under the Python Software Foundation License
+  Version 2". Its clause 2 grants "a nonexclusive, royalty-free, world-wide
+  license to reproduce, analyze, test, perform and/or display publicly,
+  prepare derivative works, distribute, and otherwise use Python alone or in
+  any derivative version, provided, however, that PSF's License Agreement and
+  PSF's notice of copyright ... are retained"; clause 3 asks a derivative work
+  to "include ... a brief summary of the changes made to Python" (we make
+  none: dependency-only deviations would be listed in `image.yaml`); clause 7
+  grants no use of PSF trademarks. The same file carries the licences of the
+  versions before it (BeOpen, CNRI, CWI), all permissive, and SPDX names that
+  whole text `Python-2.0`; the pinned trivy (0.76.2) reports it so, which is
+  why the Python image declares `Python-2.0`. The owner confirmed that his
+  decision covers `Python-2.0` (2026-12-25, SA-10805, PR #850).
 
 ## Ask first: licences with conditions
 
@@ -133,6 +150,16 @@ What it means for us: a GPL program as its **own container**, deployed beside a
 closed product, is generally treated as separate from that product. Compiling
 GPL code **into** a Stakater product would put the product under the GPL. The
 first needs sign-off; the second is not something this factory does.
+
+**GPL-2.0 with the Classpath Exception** (`GPL-2.0-only WITH Classpath-exception-2.0`,
+OpenJDK). The GPL-2.0, plus an exception in the files that carry it: code
+linked with them (a Java program run on the JDK or JRE, its classes and
+libraries) does not fall under the GPL. The JDK itself stays GPL-2.0: we owe
+its complete source, which is upstream's at the pinned tag plus what this
+repository records. It is listed on its own in `docs/licences.yaml`, as
+ask-first like the GPL-2.0, because rule 37 looks up the exact expression an
+image declares (Jira SA-10604, SA-10605; checked against `LICENSE` at
+openjdk/jdk25u `jdk-25.0.5.1-ga`, 2026-12-25).
 
 Signed off so far: **Hermeto** (GPL-3.0), the factory's own patched build at
 `ghcr.io/stakater/tools/hermeto`, public by the owner's decision of
