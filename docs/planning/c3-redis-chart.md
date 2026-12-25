@@ -525,6 +525,28 @@ and the PR's own pipeline green.
 4. **Sentinel.** R4, R5, R7 (Sentinel-aware part), R13 (Sentinel `preStop`). The
    `bootstrap.sh` and `prestop.sh` script-unit cases come first. PR scenario
    `sentinel` with the one forced failover.
+   *As built (2026-12-25, SA-10535):* `architecture: sentinel` is now the
+   default (open question 3). Redis pods start in parallel (`Parallel`), each
+   deciding its role in `files/bootstrap.sh`; one deviation from R5's
+   diagram: "ordinal 0 with no data, or the member with the highest
+   replication offset" became "ordinal 0". Before any server runs no
+   member's offset can be asked, and in a full stop with no Sentinel state
+   every other ordinal waits in its bootstrap, so the offset rule would
+   deadlock. Sentinel state on its volume (`files/sentinel.sh`) is what
+   normally decides after a full stop. Redis's configuration is assembled
+   into a writable in-memory file because Sentinel runs `CONFIG REWRITE` on
+   the pods it reconfigures. Authentication on Sentinel too: its default
+   user off, `admin` and `sentinel` superusers, `app` with the
+   client-discovery commands Redis's Sentinel docs list
+   (`content/operate/oss_and_stack/management/sentinel.md`, read
+   2026-12-25), `probe`. The Redis-side `sentinel` user has exactly the
+   commands Redis's ACL docs list. ⚠️ The `sentinel` password is in
+   `sentinel.conf` on the Sentinels' volumes (Sentinel must send it). The
+   functional test (`sentinel.bats`) fails over four ways: `SENTINEL
+   FAILOVER`, a master paused past `down-after-milliseconds` (`CLIENT
+   PAUSE`), a graceful delete (the preStop hand-over) and a forced
+   delete. ⚠️ Check 5's negative run (the forced failover with one Sentinel)
+   needs a cluster and is not recorded yet.
 5. **The nightly suite.** Multi-node kind config for e2e, `tests/e2e/redis_*`:
    failover, partition, lost-write measurement, durability, performance smoke;
    the `redis-chart` job in `e2e.yaml`. Red first: each scenario run once against

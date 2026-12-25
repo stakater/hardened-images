@@ -1,5 +1,10 @@
+{{- if eq .Values.architecture "sentinel" }}
+Redis with Sentinel: {{ add1 (int .Values.replication.replicas) }} Redis pods and {{ .Values.sentinel.replicas }} Sentinels. There is no master Service: a Sentinel-aware client asks {{ include "redis.fullname" . }}-sentinel.{{ .Release.Namespace }}.svc:{{ .Values.sentinel.port }} for the master of "{{ .Values.sentinel.masterSet }}" (SENTINEL get-master-addr-by-name {{ .Values.sentinel.masterSet }}) and connects to the name it returns{{ if .Values.auth.enabled }}, authenticating to Sentinel and to Redis as the same user (app){{ end }}.
+Writes acknowledged just before a failover may be lost (Sentinel does not guarantee them); the master refuses writes with fewer than {{ .Values.replication.minReplicasToWrite }} replica(s) in reach, and WAIT makes a write wait for its replicas.
+{{- else }}
 Redis ({{ .Values.architecture }}) is at {{ include "redis.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}.
-{{- if include "redis.replicated" . }}
+{{- end }}
+{{- if eq .Values.architecture "replication" }}
 That Service is the master ({{ include "redis.fullname" . }}-0), for writes. Reads may also go to any pod through {{ include "redis.fullname" . }}-read.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}; a replica refuses writes and may be up to {{ .Values.replication.minReplicasMaxLag }} s behind. There is no failover in this topology: while the master is down, writes wait for it.
 {{- end }}
 {{- if .Values.networkPolicy.enabled }}
@@ -8,7 +13,7 @@ Only pods labelled {{ include "redis.fullname" . }}-client: "true" in this names
 {{- end }}
 {{- if .Values.auth.enabled }}
 
-Users and their passwords are in the Secret {{ include "redis.usersSecret" . }}: admin (every command), app (every command but the dangerous ones), probe (PING, INFO, ROLE){{ if include "redis.replicated" . }}, replication (PSYNC, REPLCONF, PING: the replicas'){{ end }}. The default user is off.
+Users and their passwords are in the Secret {{ include "redis.usersSecret" . }}: admin (every command), app (every command but the dangerous ones), probe (PING, INFO, ROLE){{ if include "redis.replicated" . }}, replication (PSYNC, REPLCONF, PING: the replicas'){{ end }}{{ if eq .Values.architecture "sentinel" }}, sentinel (what Sentinel needs on Redis, and Sentinel's own superuser; its password is also in sentinel.conf on the Sentinels' volumes, because Sentinel must send it){{ end }}. The default user is off.
 {{- else }}
 
 WARNING: authentication is off. Anyone who can reach Redis can run every command.

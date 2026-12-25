@@ -145,7 +145,8 @@ parity:
 
 # Story T.3, rule 36: the chart that deploys this image is the factory's own,
 # charts/redis (story C.3, ADR-012 revision 6), from this commit. One entry
-# per install scenario: default (standalone, step 2) and replication (step 3). The
+# per install scenario: default (standalone, step 2), replication (step 3)
+# and sentinel (step 4, the chart's default architecture). The
 # functional test runs the scenario's charts/redis/tests/functional/<s>.bats
 # against the release's pod (functional/test.sh).
 charts:
@@ -169,6 +170,19 @@ charts:
     local: charts/redis/chart
     version: "0.1.0"
     values: charts/replication-values.yaml
+    image:
+      registry: image.registry
+      repository: image.repository
+      tag: image.tag
+    helmTest: true
+    testPod: "{release}-0"
+  # Step 4: the chart's defaults, Sentinel (three Redis pods, three
+  # Sentinels). The functional test is charts/redis/tests/functional/
+  # sentinel.bats: agreement, failover four ways, and the data after each.
+  - name: redis-sentinel
+    local: charts/redis/chart
+    version: "0.1.0"
+    values: charts/sentinel-values.yaml
     image:
       registry: image.registry
       repository: image.repository

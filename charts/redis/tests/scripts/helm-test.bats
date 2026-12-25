@@ -12,11 +12,17 @@ setup() {
   mkdir -p "$B"
   cat >"$B/redis-cli" <<'STUB'
 #!/bin/sh
-user=""
+user="" host="" port=""
 while [ $# -gt 0 ]; do
-  case $1 in -h | -p) shift 2 ;; --user) user=$2; shift 2 ;; --no-auth-warning) shift ;; *) break ;; esac
+  case $1 in -h) host=$2; shift 2 ;; -p) port=$2; shift 2 ;; -t) shift 2 ;; --user) user=$2; shift 2 ;; --no-auth-warning) shift ;; *) break ;; esac
 done
 if [ -z "$user" ] && [ "${STUB_OPEN:-}" != 1 ]; then echo "NOAUTH Authentication required."; exit 0; fi
+# A Sentinel (STUB_MASTER): names the master; writes go only to that host.
+if [ "$port" = 26379 ]; then
+  [ "$1 $2" = "SENTINEL get-master-addr-by-name" ] && [ -n "${STUB_MASTER:-}" ] && printf '%s\n6379\n' "$STUB_MASTER"
+  exit 0
+fi
+if [ -n "${STUB_MASTER:-}" ] && [ "$host" != "$STUB_MASTER" ]; then echo "READONLY You can't write against a read only replica."; exit 0; fi
 case $1 in
   SET) echo "$3" >"$STUB_STORE"; echo OK ;;
   GET) cat "$STUB_STORE" 2>/dev/null || echo ;;
@@ -48,4 +54,17 @@ STUB
 @test "with authentication off it writes and reads as no user" {
   STUB_OPEN=1 run sh "$T"
   assert_success
+}
+
+@test "with Sentinel, it asks the Sentinel Service for the master and writes there" {
+  STUB_MASTER=r-2.r-headless SENTINEL_HOST=r-sentinel SENTINEL_PORT=26379 MASTER_SET=mymaster REDIS_HOST="" \
+    REDIS_USER=app REDISCLI_AUTH=x run sh "$T"
+  assert_success
+  assert_output --partial "r-2.r-headless"
+}
+
+@test "with Sentinel naming no master, it fails" {
+  SENTINEL_HOST=r-sentinel SENTINEL_PORT=26379 MASTER_SET=mymaster REDIS_HOST="" REDIS_USER=app REDISCLI_AUTH=x run sh "$T"
+  assert_failure
+  assert_output --partial "no master"
 }

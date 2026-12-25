@@ -1,0 +1,46 @@
+{{- include "redis.validate" . -}}
+{{- if eq .Values.architecture "sentinel" }}
+{{- $fullname := include "redis.fullname" . -}}
+# R7: Sentinel-aware clients ask this Service which pod is master
+# (SENTINEL get-master-addr-by-name <masterSet>) and connect to it by name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-sentinel
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: sentinel
+      port: {{ .Values.sentinel.port }}
+      targetPort: sentinel
+      protocol: TCP
+  selector:
+    {{- include "redis.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: sentinel
+---
+# The Sentinels' governing Service: a stable name per Sentinel, which each
+# announces (announce-hostnames).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-sentinel-headless
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: sentinel
+      port: {{ .Values.sentinel.port }}
+      targetPort: sentinel
+      protocol: TCP
+  selector:
+    {{- include "redis.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: sentinel
+{{- end }}

@@ -11,7 +11,7 @@
 # valkey-helm running Valkey's commands, the OT operator being an operator
 # (ADR-012 rule 44).
 #
-# State: step 3 of the plan, standalone and replication. Not published (step 11; the
+# State: step 4 of the plan: sentinel (the default), replication and standalone. Not published (step 11; the
 # first release follows step 5, rule 47). The name is redis until Redis Ltd's
 # trademark policy is read (rules 43, 48): ⚠️ not read yet.
 kind: chart
@@ -37,8 +37,8 @@ decisions:
     why: "The chart test runs a pull request's build, which kind loads by tag only; the default render (the one check-chart.sh gates) is by digest"
   - what: "No kubectl, busybox, os-shell or root init image; every script runs in the Redis image"
     why: "Bitnami and Chainguard need a kubectl image; Bitnami's volumePermissions init runs as root (R1, ADR-012 rule 45)"
-  - what: "architecture is required: standalone or replication in this version"
-    why: "The owner's default is sentinel (rule 46), which step 4 adds; until then no install may silently get a topology that is about to change (plan, open question 3)"
+  - what: "architecture defaults to sentinel; replication and standalone are one value away"
+    why: "The owner's default (rule 46, plan open question 3, 2026-12-24): HA by default. The single-node scenarios set standalone themselves"
   - what: "Authentication on: ACL users, the default user off; admin (all), app (all but @dangerous), probe (PING, INFO, ROLE). Turning it off needs auth.acknowledgeNoAuth (R9)"
     why: "Authentication is off by default in redis-ha, valkey-helm and groundhog2k (§32)"
   - what: "Passwords only from a Secret: auth.existingSecret, or one generated on first install and kept (lookup, helm.sh/resource-policy: keep); none in values, a ConfigMap, an argument or a log (R9)"
@@ -67,6 +67,20 @@ decisions:
     why: "Master and replicas on one node lose together; a hard rule would refuse to install on a one-node cluster. Sentinel's hard spread is R4 (step 4)"
   - what: "PodDisruptionBudget with replicas: maxUnavailable 1 (R13)"
     why: "A drain takes one Redis pod at a time"
+  - what: "Sentinel is its own StatefulSet, three by default (fewer refused), one per node (hard spread) and per zone when it can, its own PodDisruptionBudget (maxUnavailable 1) and its own 100Mi volume for sentinel.conf (R4)"
+    why: "Sentinel as a sidecar of the data it votes about is behind bitnami/charts#3700, #6165, #7283 and redis-ha#283, #121; Redis's Sentinel docs ask for at least three in independent failure domains"
+  - what: "Hostnames throughout: resolve-hostnames and announce-hostnames on, every Sentinel announcing its headless-DNS name, every Redis pod replica-announce-ip its own (R4)"
+    why: "IP identity breaks when a pod comes back with a new IP (bitnami/charts#3700); Redis's Sentinel docs: use hostnames everywhere, never mixed with IPs"
+  - what: "A bootstrap that cannot elect two masters (files/bootstrap.sh, R5): a strict majority of the Sentinels that answer decides; else a peer that reports master; else ordinal 0; any other ordinal waits and fails, never promotes itself. Redis pods start in parallel"
+    why: "All pods master at install (bitnami/charts#5347), split brain (redis-ha#283), no master after a failover (OT-CONTAINER-KIT/redis-operator#1403). ⚠️ Our own design (docs/references.md §32 names none that gets it right): the functional test and the nightly suite (step 5) are its evidence"
+  - what: "sentinel.conf is chosen once (another Sentinel's master, else a Redis pod that is master, else ordinal 0) and after that kept as Sentinel wrote it; the chart's settings and the credentials are written again at each start (files/sentinel.sh)"
+    why: "A Sentinel that forgets the master after a restart points clients at a replica; a Secret rotation must take effect without editing the volume"
+  - what: "Authentication on Sentinel too: its default user off, admin and sentinel (superusers), app (only what a Sentinel-aware client needs: get-master-addr-by-name, sentinels, replicas, never FAILOVER), probe (PING, INFO); on Redis, a sentinel user with exactly the commands Redis's ACL docs list (R9)"
+    why: "An unauthenticated Sentinel lets anyone who reaches it move the master; Sentinel with ACL broke Bitnami's probes (bitnami/charts#36237). ⚠️ The sentinel user's password is in sentinel.conf on the Sentinels' volumes (auth-pass and sentinel-pass): Sentinel must send it and rewrites that file"
+  - what: "No master Service under Sentinel: clients ask the Sentinel Service <fullname>-sentinel; helm test does the same (R7)"
+    why: "A readiness probe cannot select the master without making every replica unready, and labelling the master needs a kubectl image and pod-patch RBAC (R1); bitnami/charts#4082, redis-ha#57"
+  - what: "A master asks Sentinel to fail over before it stops and waits for it, within terminationGracePeriodSeconds less 5 s (files/prestop.sh, R13); Redis's configuration is written into memory and writable, because Sentinel rewrites it (CONFIG REWRITE) when it reconfigures a pod"
+    why: "'Fix automatic sentinel failover not triggering on graceful shutdown' (Bitnami 23.0.4); redis-ha#121, #389"
   - what: "No PodDisruptionBudget in standalone"
     why: "For one pod a PDB either blocks every drain (minAvailable 1) or does nothing; the replicated topologies get one (R13, step 3 on)"
   - what: "A helm test that writes and reads as app through the Service and checks that no user is refused (files/helm-test.sh)"

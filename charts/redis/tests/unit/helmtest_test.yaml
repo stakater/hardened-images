@@ -23,3 +23,10 @@ tests:
       - contains:
           path: spec.containers[0].env
           content: { name: REDISCLI_AUTH, valueFrom: { secretKeyRef: { name: ct-redis-users, key: app } } }
+  - it: with Sentinel, asks the Sentinel Service for the master (there is no master Service, R7)
+    set:
+      architecture: sentinel
+    asserts:
+      - contains: { path: 'spec.containers[0].env', content: { name: SENTINEL_HOST, value: ct-redis-sentinel } }
+      - contains: { path: 'spec.containers[0].env', content: { name: MASTER_SET, value: mymaster } }
+      - notContains: { path: 'spec.containers[0].env', content: { name: REDIS_HOST, value: ct-redis } }
