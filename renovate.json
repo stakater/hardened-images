@@ -151,6 +151,13 @@
       "extractVersion": "^mimir-(?<version>\\d+\\.\\d+\\.\\d+)$"
     },
     {
+      "description": "erlang/otp tags a release OTP-29.2.1 (and release candidates OTP-30.0-rc1). images/erlang keeps the bare version in upstream.version and the tag in upstream.tag; only release tags are read, as their version (3 or 4 parts: OTP patch releases are 29.2.1.1). A bump must move upstream.tag by hand: fetch-source.sh fails until it does (L.4, SA-10827)",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["erlang/otp"],
+      "extractVersion": "^OTP-(?<version>\\d+\\.\\d+(?:\\.\\d+){0,2})$",
+      "versioning": "loose"
+    },
+    {
       "description": "MariaDB/server tags a release mariadb-13.1.2. images/mariadb-<line> keeps the bare version in upstream.version and the tag in upstream.tag; only release tags are read, as their version. One image per line (SA-10534, owner 2026-12-20): each follows only its own line's patch releases, and a new line is a new image, not a bump. A bump must move upstream.tag, the line's directory of the mariadb-docker source and its commit by hand: fetch-source.sh and the build fail until they do",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["MariaDB/server"],

@@ -1,0 +1,136 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Story L.4 step 2 (docs/planning/l4-erlang-elixir.md; Jira SA-10827, under
+# SA-10501): Erlang/OTP, rebuilt from source on UBI 9 minimal. It is
+# RabbitMQ's toolchain and runtime base (images/rabbitmq builds FROM it by
+# digest), and a catalogue image of its own. C build, ADR-003 decisions 14 to
+# 16 and 19 (a).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25:
+#   (a) Red Hat ships no Erlang image: registry.access.redhat.com/hi/erlang
+#       and ubi9/erlang return 404, and UBI 9's repositories carry no erlang
+#       package (2026-12-25);
+#   (b) LICENSE.txt at OTP-29.2.1 (read 2026-12-25): Apache-2.0 (allowed).
+#       The pinned trivy finds Apache-2.0 in 1,316 files of the tree, with
+#       BSD-3-Clause, Zlib, MIT, BSD-2-Clause, W3C, Unlicense,
+#       Unicode-DFS-2016 and SGI-B-2.0 (wx's OpenGL source, not built), and
+#       nothing in docs/licences.yaml's 'never' (step 0);
+#   (c) maintained: OTP-29.2.1 tagged 2026-12-21;
+#   (d) no Stakater product deploys Erlang by itself: admission.catalogue.
+kind: container
+name: erlang
+displayName: Stakater build of Erlang/OTP
+summary: "Erlang/OTP 29, rebuilt from source on Red Hat UBI, trimmed like Docker's official image"
+description: >-
+  Erlang/OTP 29, the BEAM runtime with its JIT, the compiler and the standard applications, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, in /usr/local as in Docker's official image: erl, erlc, escript, run_erl and to_erl. crypto and ssl use UBI's OpenSSL 3, zlib is UBI's. Trimmed as Docker's official image is: no ssh, wx, odbc, observer, debugger, megaco, snmp, diameter, common_test or jinterface; eunit is kept. Runs as UID 1001 in group 0.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [erlang, otp, beam, runtime, rabbitmq]
+
+upstream:
+  repo: https://github.com/erlang/otp
+  # renovate: datasource=github-tags depName=erlang/otp
+  version: 29.2.1
+  commit: 6c3c93a67d57d665c2fe204fcf587cb22eaf328f   # annotated tag e36daf68; must dereference to this (ADR-003)
+  # Erlang/OTP tags a release OTP-<version> (fetch-source.sh checks this tag;
+  # the version is what releases/29/OTP_VERSION says).
+  tag: OTP-29.2.1
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # slim variant, which is OTP alone (the full one adds rebar3 and Debian's
+  # build tools).
+  image: docker.io/library/erlang:{version}-slim
+  license: Apache-2.0
+
+admission:
+  # ADR-002 revision 22, (d) by decision: the owner's words and date, from
+  # Jira SA-10827 and SA-10501 (2026-12-25): "yes build our own RabbitMQ,
+  # accept your recommendations", recommendation (2): images/erlang is a
+  # catalogue image.
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own, and RabbitMQ's toolchain and runtime base (owner, 2026-12-25); no Stakater product deploys Erlang by itself"
+    owner: Rasheed Amir
+    decided: 2026-12-25
+
+build:
+  # Nothing for a typed package-manager fetcher: OTP's dependencies are UBI
+  # packages, from rpms.lock.yaml (the compiler, OpenSSL, ncurses and zlib
+  # headers, and Perl for the build's scripts), and the code OTP vendors is in
+  # its own tree.
+  # OTP's committed bootstrap compiler (262 .beam files in bootstrap/:
+  # compiler, kernel, stdlib) builds the compiler that compiles every shipped
+  # module; it is used and not shipped, as the Go and Rust toolchains are.
+  # The owner accepted it on 2026-12-25 (SA-10501, SA-10827; ADR-003
+  # decision 19 (a)). The build fails if any installed .beam is identical to
+  # a committed bootstrap file (hashed before make: the build writes a second
+  # bootstrap set into bootstrap/ itself; step 0 found 0 of 641 identical).
+  # ⚠️ What the CVE gate sees: the UBI packages from the RPM database. OTP
+  # itself and the code it vendors (pcre2 10.48, zstd 1.5.7, asmjit, ryu)
+  # are not in a compiled-in sources list yet: that is L.4 step 3
+  # (upstream.purl and upstream.cpe, build.sourcesSbom.vendorInfo; ADR-008
+  # rev 6). Until then nothing scans them. When it lands, only grype will
+  # match OTP (by CPE); trivy cannot (SA-10845).
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/erlang, slim, Debian),
+# on purpose:
+#   - UBI 9 minimal, OTP built from the git tag (Docker's image builds from
+#     the same tag's GitHub archive), with UBI's OpenSSL 3.5 and zlib
+#     (--enable-shared-zlib, as Fedora) rather than OTP's bundled zlib;
+#   - trimmed with the --without- list of Docker's RabbitMQ image (no ssh,
+#     wx, odbc, observer, debugger, et, megaco, snmp, diameter, common_test,
+#     dialyzer, edoc, erl_docgen, ftp, tftp, reltool, jinterface), but eunit
+#     is kept, because RabbitMQ's build includes eunit.hrl;
+#   - the applications' src/ and examples/ are removed; include/ is kept
+#     (RabbitMQ compiles against it);
+#   - numeric user 1001 in group 0, not root.
+
+test:
+  # Start-up test: no entrypoint, as upstream's; erl evaluates and halts.
+  command: ["erl", "-noshell", "-eval", "io:format(\"~s~n\", [erlang:system_info(otp_release)]), halt()."]
+  version:
+    entrypoint: erl
+    command: ["-noshell", "-eval", "{ok, V} = file:read_file(filename:join([code:root_dir(), \"releases\", erlang:system_info(otp_release), \"OTP_VERSION\"])), io:put_chars(V), halt()."]
+  badConfig:
+    command: ["erl", "-noshell", "-config", "/no/such/sys", "-eval", "halt()."]
+    message: "/no/such/sys"
+
+# Smoke test: OTP's own HTTP server (inets httpd) serving OTP's lib
+# directory, under restricted pod security. erl stops on SIGTERM itself
+# (init:stop/0), so PID 1 needs no handler.
+smoke:
+  port: 8080
+  path: /
+  args:
+    - erl
+    - -noshell
+    - -eval
+    - >-
+      ok = inets:start(),
+      {ok, _} = inets:start(httpd, [{port, 8080}, {bind_address, any}, {server_name, "erlang"},
+      {server_root, "/usr/local/lib/erlang"}, {document_root, "/usr/local/lib/erlang"}]),
+      receive stop -> ok end.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/erlang, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Story T.3, rule 36. A language runtime: no Helm chart deploys the bare
+# runtime. RabbitMQ, built on it, brings its own (images/rabbitmq).
+chartsWaiver:
+  reason: "A language runtime: no chart deploys bare Erlang/OTP; applications built on it bring their own (SA-10827, 2026-12-25)."
+  until: 2027-01-24
+
+notes: >-
+  SA-10827, L.4 step 2. Tested: an Erlang TLS server (ssl, a key and
+  certificate generated in the node) answers curl in another pod with the
+  sha256 it computed, over TLS 1.3; two Erlang nodes in two pods with the
+  same cookie connect over distribution and one runs a function on the
+  other; crypto lists UBI's OpenSSL 3 and ssl offers TLS 1.3; (controls) a
+  node with the wrong cookie is refused, and code that raises exits non-zero
+  with its error. One image follows the newest OTP line: a new major (30) is
+  a bump of this image.
