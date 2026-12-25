@@ -39,9 +39,12 @@ setup_file() {
   export NREDIS=$n NSEN=$s
   export SET
   SET=$(kubectl -n "$NS" exec "$POD" -c redis -- printenv MASTER_SET) || return 1
+  # From the sentinel-config init container, wherever it is in the list (the
+  # chart test puts its own no-internet init container first).
   local down fo
-  down=$(kubectl -n "$NS" get statefulset "$SEN" -o jsonpath='{.spec.template.spec.initContainers[0].env[?(@.name=="DOWN_AFTER")].value}')
-  fo=$(kubectl -n "$NS" get statefulset "$SEN" -o jsonpath='{.spec.template.spec.initContainers[0].env[?(@.name=="FAILOVER_TIMEOUT")].value}')
+  down=$(kubectl -n "$NS" get statefulset "$SEN" -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="sentinel-config")].env[?(@.name=="DOWN_AFTER")].value}')
+  fo=$(kubectl -n "$NS" get statefulset "$SEN" -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="sentinel-config")].env[?(@.name=="FAILOVER_TIMEOUT")].value}')
+  case "$down:$fo" in *[!0-9:]* | :* | *:) echo "could not read down-after-milliseconds ($down) and failover-timeout ($fo) from $SEN" >&2; return 1 ;; esac
   export DOWN_S=$((down / 1000)) BOUND=$(((down + fo) / 1000 + 10))
 }
 
