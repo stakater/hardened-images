@@ -71,8 +71,17 @@ restricted_pod() { # <name> <image> <bash script> [configmap]: a pod under restr
         + (if $cm == "" then [] else [ { name: "jars", configMap: { name: $cm } } ] end)) } }' |
     kubectl -n "$NS" apply -f - >/dev/null
 }
+# bounded runs its command in the background, where bash gives it /dev/null
+# as stdin: so a file is handed to kubectl exec by a redirection of its own.
+exec_stdin() { # <pod> <file> <command...>: kubectl exec with the file as stdin, bounded
+  local pod=$1 file=$2
+  shift 2
+  # shellcheck disable=SC2016 # the inner bash expands them
+  bounded "$((TIMEOUT * 2))" bash -c 'f=$1; shift; exec "$@" <"$f"' _ "$file" kubectl -n "$NS" exec -i "$pod" -- "$@"
+}
 in_pod() { # <pod> <script>: run a bash script in a pod, bounded; prints its output
-  bounded "$((TIMEOUT * 2))" kubectl -n "$NS" exec -i "$1" -- bash -s <<<"$2" 2>&1 || true
+  printf '%s\n' "$2" >"$JARS/script.sh"
+  exec_stdin "$1" "$JARS/script.sh" bash -s 2>&1 || true
 }
 has() { # <output> <line> <what it proves>
   if grep -qxF "$2" <<<"$1"; then ok "$3"; else not_ok "$3 (no line '$2' in: $(tr '\n' '|' <<<"$1" | cut -c1-600))"; fi
@@ -87,7 +96,7 @@ kubectl -n "$NS" wait --for=condition=Ready "pod/$BUILD" --timeout="$((TIMEOUT *
   exit 1
 }
 for f in "$SRC"/*.java; do
-  bounded "$TIMEOUT" kubectl -n "$NS" exec -i "$BUILD" -- bash -c "mkdir -p /tmp/b && cat >'/tmp/b/${f##*/}'" <"$f"
+  exec_stdin "$BUILD" "$f" bash -c "mkdir -p /tmp/b && cat >'/tmp/b/${f##*/}' && [ -s '/tmp/b/${f##*/}' ]"
 done
 out=$(in_pod "$BUILD" "cd /tmp/b || exit 1
 javac --release 25 -d app Hello.java && jar --create --file app.jar --main-class Hello -C app . &&
@@ -99,13 +108,17 @@ grep -qx 'jars built' <<<"$out" || {
   exit 1
 }
 for j in app fail nomain tls; do
-  bounded "$TIMEOUT" kubectl -n "$NS" exec "$BUILD" -- cat "/tmp/b/$j.jar" >"$JARS/$j.jar"
+  bounded "$TIMEOUT" kubectl -n "$NS" exec "$BUILD" -- cat "/tmp/b/$j.jar" >"$JARS/$j.jar" || true
+  [ -s "$JARS/$j.jar" ] || {
+    echo "not ok - could not read $j.jar from the builder" >&2
+    exit 1
+  }
 done
 ok "a JDK pod compiled the programs into jars (app, fail, nomain, tls)"
 
 # The jars, into the smoke pod's /tmp.
 for j in app fail nomain tls; do
-  if ! bounded "$TIMEOUT" kubectl -n "$NS" exec -i "$POD" -- bash -c "mkdir -p '$W' && cat >'$W/$j.jar'" <"$JARS/$j.jar"; then
+  if ! exec_stdin "$POD" "$JARS/$j.jar" bash -c "mkdir -p '$W' && cat >'$W/$j.jar' && [ -s '$W/$j.jar' ]"; then
     echo "not ok - could not copy $j.jar into pod $POD" >&2
     exit 1
   fi
@@ -150,7 +163,8 @@ else
   not_ok "the https server pod did not become ready: $(kubectl -n "$NS" logs "$TLS" --tail=5 2>&1 | tr '\n' '|')"
 fi
 ca=$(kubectl -n "$NS" logs "$TLS" 2>/dev/null | sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p')
-if [ -n "$ca" ] && bounded "$TIMEOUT" kubectl -n "$NS" exec -i "$POD" -- bash -c "cat >'$W/ca.pem'" <<<"$ca"; then
+printf '%s\n' "$ca" >"$JARS/ca.pem"
+if [ -n "$ca" ] && exec_stdin "$POD" "$JARS/ca.pem" bash -c "cat >'$W/ca.pem' && [ -s '$W/ca.pem' ]"; then
   ok "the test CA's certificate is in $POD"
 else
   not_ok "the test CA's certificate could not be read from the server pod"
