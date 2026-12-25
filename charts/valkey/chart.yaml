@@ -163,7 +163,7 @@ images:
     valuePath: metrics.exporter.image
     approved: false
     offByDefault: metrics.enabled
-    note: Published 2026-12-25 as ghcr.io/stakater/ubi/redis-exporter v1.100.0-1 (PR #840); no approved digest yet (SA-10549, SA-10786). Reachable only with metrics.enabled.
+    note: Published 2026-12-25 as our redis-exporter image, v1.100.0-1 (PR #840); no approved digest yet (SA-10549, SA-10786). Reachable only with metrics.enabled.
 
 # ⚠️ The helm.sh/images annotation lists ONLY the image in the default render,
 # not all three. Rule 7 says the list names every image the chart "can cause to
