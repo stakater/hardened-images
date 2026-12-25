@@ -18,6 +18,12 @@ FROM docker.io/library/golang:${GO_TAG} AS build
 ARG UPSTREAM_VERSION=v0.84.0
 ARG UPSTREAM_COMMIT=22eac80ddcb056b2c4738309240bda2711bafd98
 COPY src/ /src/
+# The checkout's git metadata, tagged with the release (scripts/prefetch.sh,
+# story V.4): go build stamps the release as the main module's version, so
+# the scanners match advisories against the project itself. The build fails
+# unless it does (v<release>, or v<release>+dirty when a deviation patch
+# changed the tree).
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 WORKDIR /src
@@ -36,6 +42,9 @@ RUN . /tmp/hermeto.env && \
         -X main.commit=${UPSTREAM_COMMIT} \
         -X main.builtBy=stakater" \
       -o /out/netbird-mgmt ./management && \
+    stamped=$(go version -m /out/netbird-mgmt | awk '$1 == "mod" { print $3 }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; } && \
     newest=$(objdump -T /out/netbird-mgmt | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1) && \
     echo "newest glibc symbol version needed: ${newest}" && \
     [ "$(printf '%s\n' GLIBC_2.34 "${newest}" | sort -V | tail -n 1)" = "GLIBC_2.34" ] && \
