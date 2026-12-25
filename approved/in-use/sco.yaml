@@ -132,7 +132,7 @@ images:
     decision: keep; on the list at this digest
     tracking: SA-9185
 
-  # ------------------------------------- third-party components (23)
+  # ------------------------------------- third-party components (29)
   - reference: xpkg.crossplane.io/crossplane/crossplane:v2.4.3
     usedBy: crossplane-operator chart
     group: factory
@@ -174,6 +174,25 @@ images:
     group: remove
     decision: switch the injector off (openbao.injector.enabled false). Nothing in SCO's charts uses agent-inject annotations (checked 2026-12-02; ⚠️ compositions and other repositories not searched)
     tracking: "hardened-images#124, SA-9829"
+  # Missed by the chart-default capture; found in the production inventory
+  # (owner's export, 2026-12-14, SA-10329), which gives no tag for the two
+  # Grafana images (⚠️ the versions SCO runs are not recorded here).
+  - reference: ghcr.io/openbao/openbao-snapshot-agent:0.4.5
+    usedBy: openbao snapshot agent (scheduled OpenBao snapshots; production inventory, SA-10329)
+    group: rebuild
+    decision: move to the factory's openbao-snapshot-agent (built from source, MPL-2.0 signed off by the owner) once it is published and on the approved list; then group factory, target openbao-snapshot-agent. In progress (SA-10333)
+    tracking: "SA-10333, SA-10811"
+  - reference: ghcr.io/grafana/grafana-operator
+    usedBy: grafana-operator chart (production inventory, SA-10329)
+    group: factory
+    target: grafana-operator
+    decision: use the factory's build (v5.26.0, on the approved list). ⚠️ The version SCO runs is not in the inventory, so whether this is also an upgrade is not known
+    tracking: "SA-10335, SA-10797"
+  - reference: docker.io/grafana/grafana
+    usedBy: the Grafana instances grafana-operator runs (production inventory, SA-10329); started by the operator, so not in a chart render
+    group: rebuild
+    decision: move to the factory's grafana (v13.1.13, open pull request hardened-images#847) once it is published and on the approved list; then group factory, target grafana. ⚠️ The version SCO runs is not in the inventory
+    tracking: "hardened-images#847, SA-10334, SA-10797"
   # NetBird (checked in SCO's netbird chart, 1.0.29,
   # 2026-12-03): SCO runs management, signal and relay from its own
   # templates at the chart's appVersion, 0.75.0. The 0.46.0 images are the
