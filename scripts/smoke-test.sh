@@ -159,6 +159,8 @@ fi
 REF=${1:?usage: smoke-test.sh [--render] <image-ref> images/<name>}
 DIR=${2:?usage: smoke-test.sh [--render] <image-ref> images/<name>}
 DIR=${DIR%/}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 NAME=$(basename "$DIR")
 RUN_AS_USER=${SMOKE_RUN_AS_USER-1000680000}
 TIMEOUT=${SMOKE_TIMEOUT:-120}

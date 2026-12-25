@@ -142,6 +142,17 @@ so the runners are not taken while those land.
   file. Two images may pin the same name in their own files only at the same
   digest; otherwise the check asks for the pin to move to `tools.env`.
 
+- **Found while doing step 3 (2026-12-24):** a name can be read
+  indirectly (`${!var}`): `images/flux-source-controller/smoke/deploy.sh`
+  builds `FLUX_<CONTROLLER>_IMAGE` and is the deploy step of all four Flux
+  images, so those pins stay in `tools.env` although one stack names them.
+  `scripts/changed-images.sh` sets `test-pins.env` aside like `functional/`
+  and `smoke/`; without that, moving the pins (and every later bump of one)
+  would publish a new release of each image whose tests use one. The
+  verify hook also runs after an edit to a `test-pins.env` or a
+  `docs/licences/images/` file. 15 images and one stack got a
+  `test-pins.env`: 22 pins left `tools.env`.
+
 **Step 4: nothing an admission writes is shared.** `scripts/new-image.sh`,
 `scripts/templates/` and the `/add-image` and `/pick-up-ticket` skills are
 changed so that an admission writes only `images/<name>/` and, for an

@@ -8,7 +8,7 @@
 #   - Velero's CRDs, as the Velero server image of the test prints them
 #     ("velero install --crds-only --dry-run", in a pod: the same set, at the
 #     same version, as velero install applies);
-#   - Azurite (AZURITE_IMAGE, tools.env), Microsoft's Azure Storage emulator,
+#   - Azurite (AZURITE_IMAGE, test-pins.env), Microsoft's Azure Storage emulator,
 #     as the blob store, with a storage account and key of this test's own
 #     (AZURITE_ACCOUNTS), and a blob container made with the Azure CLI
 #     (AZURE_CLI_IMAGE) from a client pod, velero-azure-client, which the
@@ -48,8 +48,8 @@ NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 SERVER_IMAGE=${VELERO_IMAGE:?VELERO_IMAGE must be set (tools.env)}
-STORE_IMAGE=${AZURITE_IMAGE:?AZURITE_IMAGE must be set (tools.env)}
-CLI_IMAGE=${AZURE_CLI_IMAGE:?AZURE_CLI_IMAGE must be set (tools.env)}
+STORE_IMAGE=${AZURITE_IMAGE:?AZURITE_IMAGE must be set (test-pins.env)}
+CLI_IMAGE=${AZURE_CLI_IMAGE:?AZURE_CLI_IMAGE must be set (test-pins.env)}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 # shellcheck source=scripts/functional-lib.sh
 . "$ROOT/scripts/functional-lib.sh"
