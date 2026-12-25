@@ -1,0 +1,62 @@
+# Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+# The cluster-scoped objects have fixed names, and one run uses the cluster at
+# a time (scripts/cluster-lock.sh); smoke-test.sh deletes them after the run.
+#
+# The access upstream's chart gives the controller (charts/pvc-autoresizer,
+# templates/controller/clusterrole.yaml and role.yaml, at v0.23.0), without
+# nodes and nodes/proxy, which only the kubelet-metrics mode needs: read and
+# update claims, read storage classes, record events, and hold its
+# leader-election lease. Granted to the test pod's ServiceAccount;
+# __NAMESPACE__ is replaced with the throwaway test namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: smoke-pvc-autoresizer
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: smoke-pvc-autoresizer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: smoke-pvc-autoresizer
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: __NAMESPACE__
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: smoke-pvc-autoresizer-leader-election
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: smoke-pvc-autoresizer-leader-election
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: smoke-pvc-autoresizer-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: __NAMESPACE__

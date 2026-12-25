@@ -135,3 +135,7 @@ chartsWaiver:
 # add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
 # No product deploys it yet: admitted to the catalogue by decision (above).
 consumers: []
+notes: >-
+  Tested as a single process with local storage: spans over OTLP/HTTP and
+  Zipkin, traces read back by ID, found with TraceQL, and what it stored after
+  a restart and after being killed. SA-10465.

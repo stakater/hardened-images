@@ -1,8 +1,12 @@
-# hardened-images — agent & contributor guide
+# Stakater Hardened Artifacts — agent & contributor guide
 
 ## What this repo is
 
-The Stakater **image factory**. It takes an upstream open-source project that a
+The Stakater **image factory**, which makes the product **Stakater Hardened
+Artifacts** (Hardened Artifacts for short; owner, 2026-12-25). The repository
+keeps the name `hardened-images` for history, as do the GHCR paths, the site's
+address and every script and path: the rename is of the name only. The factory
+takes an upstream open-source project that a
 Stakater product deploys and turns it into an image that product can ship:
 
 1. **rebuilt from source** at a pinned commit, on a Red Hat UBI base, with no
@@ -184,7 +188,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Level | Checks | Tools |
 |---|---|---|
 | Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit, and workflows use only `stakater/actions` pinned by SHA (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
-| Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
+| Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash; its sections in parallel, `tests/sections.sh`) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
 | Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it gates promotion to Red Hat, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Cluster, for an image that cannot run restricted | The owner may allow an image root and named capabilities: `test.securityProfile` in `image.yaml` (check-image rule 31, ADR-010 rev 5). The smoke test checks every pod for anything more, and on OpenShift makes an SCC of the run's own for it. Never say "restricted" of such an image | `scripts/smoke-test.sh` |
@@ -261,7 +265,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component, notes (free text: what is tested, who deploys it, a caveat; never a label, so a change to notes alone neither rebuilds nor releases the image, rule 39, SA-10730)
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -278,12 +282,13 @@ approved/in-use/<product>.yaml what a product runs today: each image's group, de
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
 scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry)
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
-scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/
+scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ (licence.yaml: a sign-off file); writes nothing outside it, so two admissions never conflict (story DX.6, tests/run.sh "admissions")
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
-scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it; for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
+scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it, and so does the manual workflow rpm-lock.yaml, which commits the lock to a branch (story U.2); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
+scripts/rpm-lock-guard.sh      the rpm-lock workflow's guards: inputs (run from main only; never main or auto/*; an image with rpms.in.yaml) and changes (only the lock changed, and it is not empty)
 scripts/maven-lockfile.sh      records a Maven image's lockfile: runs its build once with the network and lists every file Maven downloaded (Red Hat GA, then Central by Google's mirror; never in a build), pushed as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml (story L.3)
 scripts/maven-align.sh         writes a Maven image's kind: alignment patch from Red Hat's published POMs (alignedTo): versions, the Quarkus BOM, added managed dependencies (ADR-003 decision 18); fetch-source checks every pom.xml patch
 scripts/build-image.sh         fetch -> source licence check -> prefetch -> build with the network off
@@ -297,6 +302,7 @@ scripts/check-hygiene.sh       checks every image must pass: numeric user, entry
 scripts/check-parity.sh        ours against upstream's published image of the same version (image.yaml upstream.image): entrypoint, command, user, the paths charts call; each difference recorded under parity with a reason
 scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
+scripts/scanner-db.sh          the trivy and grype databases as one snapshot (story DX.7): build (only scanner-db.yaml, on main, every 6 hours: pushed by digest to ghcr.io/stakater/tools/scanner-db, signed, then tagged with its UTC time), pull <dir> (the newest tag, its manifest and layer checked against their digests, refused past SCANNER_DB_MAX_AGE, 30 hours), check <dir>; a missing or stale snapshot fails, unless SCANNER_DB_ON_MISSING=download
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
@@ -331,7 +337,7 @@ scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
 scripts/ci-base.sh             the commit images.yaml compares against: a pull request's base, where a branch leaves main for a run started by hand or by the re-scan, all zeros (everything) only on main or with input all (DX.5)
-scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; charts/<name>/, the images that name it; everything for any other shared file
+scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; an xpkg smoke script, the Crossplane packages (kind: xpkg); charts/<name>/, the images that name it; everything for any other shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
@@ -348,7 +354,7 @@ scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, 
 scripts/lib.sh, tools.env      shared: container engine, and every shared tool image pinned by digest; load_image_pins <dir> adds an image's or stack's test-pins.env
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
-tests/run.sh, tests/fixtures/  tests for the scripts and the checks
+tests/run.sh, tests/fixtures/  tests for the scripts and the checks; each section (`# ----- <name>` to the next) runs as its own process, in parallel (tests/sections.sh, SA-10754): it may use only the prelude and itself; tests/run.sh --list, tests/run.sh <section>
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)
 renovate.json                  keeps upstream versions, base digests and tool images current
 .claude/                       the verify hook and the skills above

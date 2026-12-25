@@ -127,3 +127,10 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): a Crossplane provider is installed by Crossplane from its package, not by a Helm chart; this image declares its charts, or that it has none, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Built from `cmd/provider/config` with the 5 CRDs of `aws.upbound.io` and
+  `aws.m.upbound.io`; the ticket's name for it is provider-aws-config. Tested
+  with kubectl only: each kind of ProviderConfig gets its finalizer, usages
+  are counted, an orphaned usage is acted on (Crossplane's RBAC refuses the
+  provider the delete, and it says so), a ProviderConfig in use is held until
+  its user is gone (SA-10341).

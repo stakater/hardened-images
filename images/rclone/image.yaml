@@ -150,3 +150,10 @@ chartsWaiver:
 # it from the distribution channel (ADR-002 rev 23).
 # No product deploys it yet: admitted to the catalogue by decision (above).
 consumers: []
+notes: >-
+  Web GUI (`rclone gui`, rclone/rclone-web 1.2.3) built from source, not the
+  prebuilt `dist.zip`. Tested against our SeaweedFS over S3 (a fixture),
+  remote configured from the environment: `copy`, `ls`, `check`, a copy back,
+  `sync` of a change, an addition and a deletion; (control) the wrong secret
+  is refused, `check` reports a difference. `rclone mount` not tested (FUSE).
+  SA-10614.
