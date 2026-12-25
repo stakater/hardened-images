@@ -31,6 +31,7 @@ SRC=$(cd "$(dirname "$0")/src" && pwd)
 RUN=$(date +%s)$RANDOM
 W=/tmp/jdk-$RUN
 TLS=tls-$RUN
+TMPD=$(mktemp -d)
 # SHA-256 of "stakater", which Hello prints.
 SHA=2e4ba0d46dc3b4c837b02c6085c365f07f5290ad535e89d22b2d73e1396a517d
 fails=0
@@ -44,11 +45,21 @@ cleanup() {
   kubectl -n "$NS" delete service "$TLS" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete configmap "java-src-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" exec "$POD" -- rm -rf "$W" >/dev/null 2>&1 || true
+  rm -rf "$TMPD"
 }
 trap cleanup EXIT
 
+# bounded runs its command in the background, where bash gives it /dev/null
+# as stdin: so a file is handed to kubectl exec by a redirection of its own.
+exec_stdin() { # <pod> <file> <command...>: kubectl exec with the file as stdin, bounded
+  local pod=$1 file=$2
+  shift 2
+  # shellcheck disable=SC2016 # the inner bash expands them
+  bounded "$((TIMEOUT * 2))" bash -c 'f=$1; shift; exec "$@" <"$f"' _ "$file" kubectl -n "$NS" exec -i "$pod" -- "$@"
+}
 in_pod() { # <script>: run a bash script in the smoke pod, bounded; prints its output
-  bounded "$((TIMEOUT * 2))" kubectl -n "$NS" exec -i "$POD" -- bash -s <<<"$1" 2>&1 || true
+  printf '%s\n' "$1" >"$TMPD/script.sh"
+  exec_stdin "$POD" "$TMPD/script.sh" bash -s 2>&1 || true
 }
 has() { # <output> <line> <what it proves>
   if grep -qxF "$2" <<<"$1"; then ok "$3"; else not_ok "$3 (no line '$2' in: $(tr '\n' '|' <<<"$1" | cut -c1-600))"; fi
@@ -56,7 +67,7 @@ has() { # <output> <line> <what it proves>
 
 # The programs, into the smoke pod's /tmp.
 for f in "$SRC"/*.java; do
-  if ! bounded "$TIMEOUT" kubectl -n "$NS" exec -i "$POD" -- bash -c "mkdir -p '$W' && cat >'$W/${f##*/}'" <"$f"; then
+  if ! exec_stdin "$POD" "$f" bash -c "mkdir -p '$W' && cat >'$W/${f##*/}' && [ -s '$W/${f##*/}' ]"; then
     echo "not ok - could not copy ${f##*/} into pod $POD" >&2
     exit 1
   fi
@@ -125,7 +136,8 @@ else
   not_ok "the https server pod did not become ready: $(kubectl -n "$NS" logs "$TLS" --tail=5 2>&1 | tr '\n' '|')"
 fi
 ca=$(kubectl -n "$NS" logs "$TLS" 2>/dev/null | sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p')
-if [ -n "$ca" ] && bounded "$TIMEOUT" kubectl -n "$NS" exec -i "$POD" -- bash -c "cat >'$W/ca.pem'" <<<"$ca"; then
+printf '%s\n' "$ca" >"$TMPD/ca.pem"
+if [ -n "$ca" ] && exec_stdin "$POD" "$TMPD/ca.pem" bash -c "cat >'$W/ca.pem' && [ -s '$W/ca.pem' ]"; then
   ok "the test CA's certificate is in $POD"
 else
   not_ok "the test CA's certificate could not be read from the server pod"
