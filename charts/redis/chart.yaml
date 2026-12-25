@@ -11,7 +11,7 @@
 # valkey-helm running Valkey's commands, the OT operator being an operator
 # (ADR-012 rule 44).
 #
-# State: step 2 of the plan, standalone only. Not published (step 11; the
+# State: step 3 of the plan, standalone and replication. Not published (step 11; the
 # first release follows step 5, rule 47). The name is redis until Redis Ltd's
 # trademark policy is read (rules 43, 48): ⚠️ not read yet.
 kind: chart
@@ -37,7 +37,7 @@ decisions:
     why: "The chart test runs a pull request's build, which kind loads by tag only; the default render (the one check-chart.sh gates) is by digest"
   - what: "No kubectl, busybox, os-shell or root init image; every script runs in the Redis image"
     why: "Bitnami and Chainguard need a kubectl image; Bitnami's volumePermissions init runs as root (R1, ADR-012 rule 45)"
-  - what: "architecture is required, and standalone is its only value in this version"
+  - what: "architecture is required: standalone or replication in this version"
     why: "The owner's default is sentinel (rule 46), which step 4 adds; until then no install may silently get a topology that is about to change (plan, open question 3)"
   - what: "Authentication on: ACL users, the default user off; admin (all), app (all but @dangerous), probe (PING, INFO, ROLE). Turning it off needs auth.acknowledgeNoAuth (R9)"
     why: "Authentication is off by default in redis-ha, valkey-helm and groundhog2k (§32)"
@@ -51,6 +51,22 @@ decisions:
     why: "Redis's own durability guidance; the replica guards (min-replicas-*, acknowledgeDataLoss) come with replication in step 3"
   - what: "NetworkPolicy on by default: the Redis port only from pods labelled <fullname>-client: \"true\", the release's own pods, and networkPolicy.extraFrom (R12)"
     why: "Off by default in valkey-helm, CloudPirates and redis-ha (§32)"
+  - what: "replication: one StatefulSet, ordinal 0 the master and replication.replicas (2) replicas of it by its stable headless-DNS name, written per pod by an init container from the pod's name (files/replication.sh); no failover in this topology"
+    why: "Identity by name, not IP: Bitnami's stale-IP failures (bitnami/charts#3700) and redis-ha's split brain come from IP identity and shell elections; automatic failover is Sentinel's (step 4), not an election of our own"
+  - what: "Replicas authenticate as the replication user, which may only PSYNC, REPLCONF and PING; its password (masterauth) is written by the init container into the in-memory file redis.conf includes, never into a ConfigMap, an argument or a log (R9)"
+    why: "Redis's ACL docs name exactly these three commands for a replica; Bitnami passes the master password as an argument (--masterauth)"
+  - what: "replica-read-only yes; min-replicas-to-write 1, min-replicas-max-lag 10 on the master; minReplicasToWrite above the number of replicas is refused (R8)"
+    why: "A master that has lost every replica must not acknowledge writes it alone holds (Redis replication docs, 'Allow writes only with N attached replicas'); Sentinel's acknowledged-write caveat (§32)"
+  - what: "Persistence off with replicas is refused unless persistence.acknowledgeDataLoss is set, the message quoting Redis's replication docs (R8)"
+    why: "A master with no persistence that restarts empty makes every replica empty itself (Redis replication docs, 'Safety of replication when master has persistence turned off'); valkey-helm refuses the same, the nearest reference (plan, gaps)"
+  - what: "replication: the client Service selects the master, ordinal 0, by statefulset.kubernetes.io/pod-name; <fullname>-read selects every pod (R7)"
+    why: "Writes through a Service that includes replicas fail with READONLY (redis-ha#57, bitnami/charts#4082); with no failover the master is always ordinal 0, so no kubectl labelling is needed. Sentinel (step 4) has no master Service, as R7 says"
+  - what: "A replica is ready only with its link to the master up (files/probe.sh ready)"
+    why: "The read Service then sends no client to a replica that has not synced, and helm test does not write before min-replicas-to-write can be met"
+  - what: "With replicas, a soft spread over nodes (kubernetes.io/hostname, ScheduleAnyway) unless topologySpreadConstraints is set"
+    why: "Master and replicas on one node lose together; a hard rule would refuse to install on a one-node cluster. Sentinel's hard spread is R4 (step 4)"
+  - what: "PodDisruptionBudget with replicas: maxUnavailable 1 (R13)"
+    why: "A drain takes one Redis pod at a time"
   - what: "No PodDisruptionBudget in standalone"
     why: "For one pod a PDB either blocks every drain (minAvailable 1) or does nothing; the replicated topologies get one (R13, step 3 on)"
   - what: "A helm test that writes and reads as app through the Service and checks that no user is refused (files/helm-test.sh)"

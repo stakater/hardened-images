@@ -59,11 +59,42 @@ image.allowTagOnly and no digest, for an image under test that has none.
 {{/* What the chart refuses, checked by every template that renders a workload. */}}
 {{- define "redis.validate" -}}
 {{- if not .Values.architecture -}}
-{{- fail "architecture is required: set architecture: standalone. Sentinel, the default to come, is not in this version yet, so the chart does not choose for you" -}}
+{{- fail "architecture is required: set architecture: standalone or replication. Sentinel, the default to come, is not in this version yet, so the chart does not choose for you" -}}
+{{- end -}}
+{{- if include "redis.replicated" . -}}
+{{- if and (not .Values.persistence.enabled) (not .Values.persistence.acknowledgeDataLoss) -}}
+{{- fail "persistence.enabled: false with replicas: a master that restarts with no data makes every replica empty itself too. Redis's replication docs: \"In setups where Redis replication is used, it is strongly advised to have persistence turned on in the master and in the replicas.\" Set persistence.acknowledgeDataLoss: true to say that is intended" -}}
+{{- end -}}
+{{- if gt (int .Values.replication.minReplicasToWrite) (int .Values.replication.replicas) -}}
+{{- fail (printf "replication.minReplicasToWrite (%d) is more than replication.replicas (%d): the master would refuse every write" (int .Values.replication.minReplicasToWrite) (int .Values.replication.replicas)) -}}
+{{- end -}}
 {{- end -}}
 {{- if and (not .Values.auth.enabled) (not .Values.auth.acknowledgeNoAuth) -}}
 {{- fail "auth.enabled: false lets anyone who can reach Redis run every command; set auth.acknowledgeNoAuth: true to say that is intended" -}}
 {{- end -}}
+{{- end -}}
+
+{{/* Non-empty when the topology has replicas (every architecture but standalone). */}}
+{{- define "redis.replicated" -}}
+{{- if ne .Values.architecture "standalone" -}}true{{- end -}}
+{{- end -}}
+
+{{/* The pods of the StatefulSet: one, or a master and its replicas. */}}
+{{- define "redis.podCount" -}}
+{{- if include "redis.replicated" . -}}{{ add1 (int .Values.replication.replicas) }}{{- else -}}1{{- end -}}
+{{- end -}}
+
+{{/* The users the chart makes, each a key of the users Secret. */}}
+{{- define "redis.users" -}}
+{{- $u := list "admin" "app" "probe" -}}
+{{- if include "redis.replicated" . -}}{{- $u = append $u "replication" -}}{{- end -}}
+{{- join " " $u -}}
+{{- end -}}
+
+{{/* A pod's stable name: <fullname>-<ordinal>.<fullname>-headless.<namespace>.svc.<clusterDomain>. */}}
+{{- define "redis.podHost" -}}
+{{- $f := include "redis.fullname" .root -}}
+{{- printf "%s-%v.%s-headless.%s.svc.%s" $f .ordinal $f .root.Release.Namespace .root.Values.clusterDomain -}}
 {{- end -}}
 
 {{/* The security context of every container (R10). */}}
@@ -101,6 +132,15 @@ redis.conf: |
   {{- end }}
   maxmemory-policy {{ .Values.config.maxmemoryPolicy }}
   logfile ""
+  {{- if include "redis.replicated" . }}
+  # Replicas (plan C.3 step 3): read-only, and a master with fewer than
+  # min-replicas-to-write replicas in reach refuses writes (R8). Who follows
+  # whom is in the included file, written per pod by files/replication.sh.
+  replica-read-only yes
+  min-replicas-to-write {{ .Values.replication.minReplicasToWrite }}
+  min-replicas-max-lag {{ .Values.replication.minReplicasMaxLag }}
+  include /etc/redis/acl/replication.conf
+  {{- end }}
   {{- with .Values.config.extra }}
   {{- . | nindent 2 }}
   {{- end }}
@@ -110,6 +150,9 @@ users.acl.in: |
   user admin on ~* &* +@all
   user app on ~* &* +@all -@dangerous
   user probe on resetkeys resetchannels -@all +ping +info +role
+  {{- if include "redis.replicated" . }}
+  user replication on resetkeys resetchannels -@all +psync +replconf +ping
+  {{- end }}
   {{- else }}
   user default on nopass ~* &* +@all
   {{- end }}

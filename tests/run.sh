@@ -6171,10 +6171,17 @@ case "$*" in
   *'apply -f -'*) cat >/dev/null ;;
   *'replace -f -'*) cat >"${STUB_REPLACED:-/dev/null}" ;;
   *'get pods,deployments,statefulsets,daemonsets -o json'*)
-    if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then printf '{"items":[]}'; else
+    if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then printf '{"items":[]}'
+    elif [ -n "${STUB_STS:-}" ]; then
+      printf '{"items":[{"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"name":"db"},"spec":{"replicas":3,"updateStrategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
+    else
       printf '{"items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"op"},"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{}},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
     fi ;;
-  *'get pods -o json'*) printf '{"items":[]}' ;;
+  *'get pods -o json'*)
+    # STUB_STS: a pod of StatefulSet db on the image (no status: not counted as running).
+    if [ -n "${STUB_STS:-}" ]; then
+      printf '{"items":[{"metadata":{"name":"db-0","ownerReferences":[{"kind":"StatefulSet","name":"db"}]},"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}]}'
+    else printf '{"items":[]}'; fi ;;
   *'get deployments -o json'*) printf '{"items":[]}' ;;
   *'get statefulsets -o json'*) printf '{"items":[]}' ;;
   *'get deploymentruntimeconfig.pkg.crossplane.io'*)
@@ -6427,6 +6434,17 @@ replaced_ok() {
     jq -e '.items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.strategy == {"type":"Recreate"}' "$FT/replaced.json" >/dev/null
 }
 expect_pass "mutation: in an image that deploys itself, workloads running the image get the stand-in, and Recreate" replaced_ok "$d"
+# A StatefulSet of several pods (charts/redis, story C.3 step 3): a rolling
+# update stops at the first stand-in pod, which is never Ready, and leaves the
+# others on the image under test. So it is switched to OnDelete, as a
+# Deployment is to Recreate, and its pods that run the image are deleted.
+sts_replaced_ok() {
+  : >"$FT/sts.klog"
+  STUB_STS=1 STUB_KLOG="$FT/sts.klog" STUB_REPLACED="$FT/sts-replaced.json" smoke "$1" >/dev/null 2>&1 &&
+    jq -e '.items[0].kind == "StatefulSet" and .items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.updateStrategy == {"type":"OnDelete"}' "$FT/sts-replaced.json" >/dev/null &&
+    grep -q 'delete pod db-0' "$FT/sts.klog"
+}
+expect_pass "mutation: a StatefulSet running the image gets the stand-in and OnDelete, and its pods are made again" sts_replaced_ok "$d"
 expect_fail "mutation: if nothing runs the image under test, the check fails, it is not skipped" "nothing in the namespace runs the image under test" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 # A Crossplane package (kind: xpkg): Crossplane runs the package pod from the

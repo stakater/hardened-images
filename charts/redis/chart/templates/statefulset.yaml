@@ -9,9 +9,9 @@ metadata:
     {{- include "redis.labels" . | nindent 4 }}
     app.kubernetes.io/component: server
 spec:
-  # standalone: one pod. A PodDisruptionBudget would either block every drain
-  # or do nothing, so there is none (the ledger says why).
-  replicas: 1
+  # standalone: one pod (no PodDisruptionBudget, the ledger says why).
+  # replication: ordinal 0 the master, then replication.replicas replicas.
+  replicas: {{ include "redis.podCount" . }}
   serviceName: {{ $fullname }}-headless
   podManagementPolicy: OrderedReady
   updateStrategy:
@@ -87,6 +87,48 @@ spec:
               mountPath: /etc/redis/users
               readOnly: true
             {{- end }}
+        {{- if include "redis.replicated" . }}
+        # Who this pod follows, from its name: ordinal 0 is the master, every
+        # other one a replica of it as the replication user (files/replication.sh).
+        - name: replication
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/replication.sh]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MASTER_HOST
+              value: {{ include "redis.podHost" (dict "root" . "ordinal" 0) }}
+            - name: MASTER_PORT
+              value: "6379"
+            - name: AUTH_ENABLED
+              value: {{ .Values.auth.enabled | quote }}
+            - name: OUT_FILE
+              value: /etc/redis/acl/replication.conf
+            - name: USERS_DIR
+              value: /etc/redis/users
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+        {{- end }}
       containers:
         - name: redis
           image: {{ $image }}
@@ -172,6 +214,21 @@ spec:
       {{- with .Values.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml .Values.topologySpreadConstraints | nindent 8 }}
+      {{- else if include "redis.replicated" . }}
+      # Master and replicas on different nodes when the cluster has them; on
+      # one node they still schedule (a soft rule).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "redis.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: server
       {{- end }}
       {{- with .Values.affinity }}
       affinity:

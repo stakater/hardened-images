@@ -6,12 +6,29 @@ global:
   # A mirror in front of every image's registry (an air-gapped cluster's).
   imageRegistry: ""
 
-# architecture: which Redis to run. REQUIRED for now: only standalone exists
-# in this version (one Redis pod, its data on a PersistentVolumeClaim).
-# replication, sentinel and cluster follow; sentinel then becomes the
-# default. Until then an unset architecture is refused, so that no install
-# silently gets a topology that is about to change under it.
+# architecture: which Redis to run. REQUIRED for now:
+#   standalone   one Redis pod, its data on a PersistentVolumeClaim;
+#   replication  a master (ordinal 0) and replication.replicas read-only
+#                replicas. No failover: if the master is down, writes wait
+#                for it. The client Service is the master, <fullname>-read
+#                any pod.
+# sentinel and cluster follow; sentinel then becomes the default. Until then
+# an unset architecture is refused, so that no install silently gets a
+# topology that is about to change under it.
 # architecture: standalone
+
+# architecture: replication only.
+replication:
+  # Replicas besides the master.
+  replicas: 2
+  # The master refuses writes unless this many replicas are connected and
+  # at most minReplicasMaxLag seconds behind (R8): a write cannot be
+  # acknowledged by a master that has lost every replica. 0 turns it off.
+  minReplicasToWrite: 1
+  minReplicasMaxLag: 10
+
+# The cluster's DNS domain, for each pod's stable name.
+clusterDomain: cluster.local
 
 nameOverride: ""
 fullnameOverride: ""
@@ -44,8 +61,11 @@ auth:
   existingSecret: ""
 
 persistence:
-  # Off: the data lives in an emptyDir and is lost with the pod.
+  # Off: the data lives in an emptyDir and is lost with the pod. With
+  # replicas that also empties every replica when the master restarts, so it
+  # is refused unless acknowledgeDataLoss is set.
   enabled: true
+  acknowledgeDataLoss: false
   size: 8Gi
   # "" is the cluster's default storage class.
   storageClass: ""
@@ -114,6 +134,14 @@ probes:
     periodSeconds: 5
     timeoutSeconds: 5
     failureThreshold: 3
+
+# With replicas: how many Redis pods a drain may take at once.
+podDisruptionBudget:
+  maxUnavailable: 1
+
+# Empty: with replicas, a soft spread over nodes (kubernetes.io/hostname,
+# ScheduleAnyway). Set to replace it, for example with a zone spread.
+topologySpreadConstraints: []
 
 terminationGracePeriodSeconds: 30
 podAnnotations: {}
