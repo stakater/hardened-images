@@ -14,8 +14,9 @@
 #     client inserts rows, the exporter reports what SHOW GLOBAL STATUS says;
 #   - /probe?target=<address> reads the server it is asked to.
 # Controls: with the server refusing the exporter's password, mysql_up is 0
-# (and 1 again once the password is back); asked to probe an address with no
-# server behind it (a Service with no endpoints), mysql_up is 0.
+# (and 1 again once the password is back); asked to probe an address where
+# nothing listens (127.0.0.1:3306 in the exporter's own pod, refused at once;
+# a Service with no endpoints only times out on kind), mysql_up is 0.
 # bats runs the cases in this order; each starts from what the last left.
 # A second run in the same namespace finds the MariaDB already there, resets
 # the exporter's password, and compares counters only with the server's own.
@@ -31,8 +32,7 @@ setup_file() {
   # shellcheck source=scripts/functional-lib.sh
   . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
   # MariaDB, under the same restricted settings as the image under test: the
-  # paths it writes are emptyDirs. A Service for it, and one with no pod
-  # behind it for the control.
+  # paths it writes are emptyDirs. A Service for it.
   jq -n --arg image "$mariadb" --arg uid "$uid" '{
     apiVersion: "v1", kind: "List", items: [
       { apiVersion: "v1", kind: "Pod",
@@ -55,9 +55,7 @@ setup_file() {
           volumes: [ { name: "data", emptyDir: {} }, { name: "run", emptyDir: {} }, { name: "tmp", emptyDir: {} } ]
         } },
       { apiVersion: "v1", kind: "Service", metadata: { name: "mariadb" },
-        spec: { selector: { app: "mariadb" }, ports: [ { port: 3306, targetPort: 3306 } ] } },
-      { apiVersion: "v1", kind: "Service", metadata: { name: "mariadb-absent" },
-        spec: { selector: { app: "no-such-mariadb" }, ports: [ { port: 3306, targetPort: 3306 } ] } }
+        spec: { selector: { app: "mariadb" }, ports: [ { port: 3306, targetPort: 3306 } ] } }
     ] }' | kubectl -n "$NS" apply -f - >/dev/null
   # The first start initialises the database before it listens: longer than
   # the image under test needs, whatever TEST_TIMEOUT says.
@@ -94,7 +92,7 @@ root_sql() {
 # What the exporter answers, fetched from the client pod.
 metrics() { kubectl -n "$NS" exec mariadb-client -c client -- curl -sf -m 20 "$BASE$1"; }
 # value <path> <series>: the value of one series, empty if it is not there.
-value() { { metrics "$1" || true; } | awk -v s="$2" '$1 == s { print $2 }'; }
+value() { { metrics "$1" 2>/dev/null || true; } | awk -v s="$2" '$1 == s { print $2 }'; }
 # until_value <path> <series> <want>: the series reaches the value within 30s.
 until_value() {
   local tries=0 got
@@ -136,8 +134,8 @@ until_value() {
   assert_output --partial 'mysql_global_status_commands_total{command="insert"}'
 }
 
-@test "control: an address with no server behind it is reported down" {
-  run value "/probe?target=mariadb-absent:3306" mysql_up
+@test "control: an address where no server listens is reported down" {
+  run value "/probe?target=127.0.0.1:3306" mysql_up
   assert_output "0"
 }
 
