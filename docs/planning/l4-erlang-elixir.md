@@ -150,7 +150,7 @@ name: the comparison's allowed differences are found in step 0, not known.
    product deploys an Elixir application (out of scope).
 3. **RabbitMQ's main source is upstream's signed source archive, checked
    against the pinned commit and against each dependency's origin. No Hex
-   fetcher, no patched Hermeto.** (ADR-003 decision 19, a new decision.)
+   fetcher, no patched Hermeto.** (ADR-003 decision 20, a new decision.)
    (a) *Why not Hermeto.* Hermeto 0.66.0 (2026-12-15, the newest release) and
    its `main` on 2026-12-25 have no Hex, mix or rebar3 fetcher: its
    `hermeto/core/package_managers/` holds `bundler`, `cargo`, `generic`,
@@ -192,7 +192,7 @@ name: the comparison's allowed differences are found in step 0, not known.
    cloned and checked as today) and adds:
    ```yaml
    upstream:
-     sourceDist:                       # ADR-003 decision 19, rule 41
+     sourceDist:                       # ADR-003 decision 20, rule 42
        file: rabbitmq-server-4.4.2.tar.xz
        key: keys/rabbitmq-release.asc   # committed, as decision 16
        fingerprint: 0A9AF2115F4687BD29803A206B73A36E6026DFCA
@@ -363,10 +363,10 @@ flowchart LR
    Stop and write to the owner if: the archive does not build offline;
    any bundled dependency differs from its origin beyond mechanical
    erlang.mk changes; a scanner matches none of the Erlang entries.
-1. **ADR-003 revision 18, decision 19** (revision 17 is story B.1's, PR #855) (Erlang and Elixir; a signed source
+1. **ADR-003 revision 19, decision 20** (revision 17 is story B.1's, PR #855; revision 18 and decision 19 are story Y.1's, PR #873; numbers are fixed at merge) (Erlang and Elixir; a signed source
    archive as a main source, checked against the commit and against each
    dependency's origin; rule 29's change), **ADR-008 revision** (the three
-   sources-SBOM inputs of decision 5), and `docs/references.md` §36 (the
+   sources-SBOM inputs of decision 5), and `docs/references.md` §37 (the
    prior art table above). Archive the previous revisions
    (`docs/adr/archive/`). Docs only; accepted by review.
 2. **`images/erlang`** (Jira SA-10827) through `/add-image` (C, decisions 14–16):
@@ -460,7 +460,7 @@ Static and unit, in `tests/run.sh`, each written failing before its code:
   package outside the named differences; on a git dependency that differs
   from its commit; and on a Hex package it cannot download (a check that
   cannot run fails). Passes on the good fixture.
-- **`check-image.sh` rule 41** (`upstream.sourceDist`): every field present;
+- **`check-image.sh` rule 42** (`upstream.sourceDist`): every field present;
   `file` is the asset name of `upstream.version`'s release; the key file
   exists; the fingerprint is 40 hex digits; `artifacts.lock.yaml` holds the
   file and its `.asc`; `build.prefetch` is `'[]'`; the Containerfile runs
@@ -539,7 +539,7 @@ image-level evidence; `make image` under emulation is too slow here):
    debugger, observer, ...): fine for a catalogue image sold separately, or
    should `erlang` be complete and RabbitMQ's runtime trim it?
 5. **A signed source archive as a main source** (decision 3, ADR-003
-   decision 19), with every byte checked against the commit and against
+   decision 20), with every byte checked against the commit and against
    hex.pm, rather than a Hex fetcher of our own in Hermeto: agree?
 6. **Which product deploys it?** SA-10462 suggests SCO's managed RabbitMQ
    (SA-9880), unconfirmed; it is admitted to the catalogue as a product of
@@ -547,12 +547,12 @@ image-level evidence; `make image` under emulation is too slow here):
 
 ## Done means
 
-The roadmap's Done line: ADR-003 revised for the language (decision 19) and
+The roadmap's Done line: ADR-003 revised for the language (decision 20) and
 ADR-008 for the sources-list inputs, both accepted; `images/erlang` and
 `images/rabbitmq` pass their pull requests' pipelines with the network off,
 each with a functional test and controls that fail against the stand-in;
 `/add-image` names RabbitMQ as the Erlang precedent. Plus: `make verify`
 green in CI; Q.1 gate 1's sweep clean; the step 0 results written into this
 doc and every ⚠️ above either resolved (with the date) or carried into
-`image.yaml` as a named gap; `docs/references.md` §36 added; the operators'
+`image.yaml` as a named gap; `docs/references.md` §37 added; the operators'
 `RABBITMQ_IMAGE` on our digest; SA-10501 and SA-10462 closed with links.

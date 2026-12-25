@@ -485,7 +485,7 @@ Gaps.
 
 **What we add:** a distribution patches whatever its maintainers decide; we allow a behaviour patch only to files that are not compiled, named one by one, by a recorded decision of the owner, and the build refuses any other file (`scripts/fetch-source.sh`). ⚠️ No reference limits downstream patches by file type this way: the denylist of compiled sources is our own, listed under Gaps.
 
-## 36. Erlang/OTP, Elixir and RabbitMQ from source (read 2026-12-25, story L.4, ADR-003 decision 19, ADR-008 rev 6)
+## 37. Erlang/OTP, Elixir and RabbitMQ from source (read 2026-12-25, story L.4, ADR-003 decision 20, ADR-008 rev 6)
 
 | Source | What it gives | What we copy |
 |---|---|---|
@@ -499,7 +499,7 @@ Gaps.
 **What we add:** distributions trust the archive's signature alone. We also check every file of it against the pinned commit, each bundled Hex package against repo.hex.pm at the sha256 the archive's own `lock.mk` records, and each git dependency against its commit (`scripts/check-source-dist.sh`). ⚠️ No reference does this; it is listed under Gaps.
 
 ## Gaps: decisions with no reference (flagged as risk)
-- A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 19, story L.4). Distributions trust the signature alone (§36). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
+- A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
 - A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§35), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
