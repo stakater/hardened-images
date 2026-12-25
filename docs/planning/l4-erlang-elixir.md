@@ -363,10 +363,10 @@ flowchart LR
    Stop and write to the owner if: the archive does not build offline;
    any bundled dependency differs from its origin beyond mechanical
    erlang.mk changes; a scanner matches none of the Erlang entries.
-1. **ADR-003 revision 17, decision 19** (Erlang and Elixir; a signed source
+1. **ADR-003 revision 18, decision 19** (revision 17 is story B.1's, PR #855) (Erlang and Elixir; a signed source
    archive as a main source, checked against the commit and against each
    dependency's origin; rule 29's change), **ADR-008 revision** (the three
-   sources-SBOM inputs of decision 5), and `docs/references.md` §35 (the
+   sources-SBOM inputs of decision 5), and `docs/references.md` §36 (the
    prior art table above). Archive the previous revisions
    (`docs/adr/archive/`). Docs only; accepted by review.
 2. **`images/erlang`** (Jira SA-10827) through `/add-image` (C, decisions 14–16):
@@ -396,6 +396,52 @@ flowchart LR
 - No `generic` download that is not a signed archive or decision 16's tool.
 - No FIPS mode (`--enable-fips` is not used; the factory claims no FIPS).
 - Other images, other languages; Elixir is not an image.
+
+## Step 0 results (2026-12-25)
+
+These were measured locally: arm64, native, 10 cores, a loaded machine. CI's x86_64 timings come from step 2's and step 4's pull requests. Each build stage ran with `RUN --network=none`. UBI packages came from UBI's repositories in an earlier, networked stage (the spike's stand-in for `rpms.lock.yaml`).
+
+1. **Erlang/OTP 29.2.1 builds offline from the tag's tree.** ✅
+   - The committed `configure` works; no `otp_build autoconf` is needed.
+   - Times: configure 20 s, `make -j10` about 150 s, install 4 s. The install is 117 MB before `src/` and `examples/` are removed.
+   - `crypto:supports()` lists the full set (with ML-KEM and ML-DSA) on UBI's OpenSSL 3.5.10.
+   - Two changes to decision 1 (b):
+     - `perl-interpreter` alone is not enough. `erts/emulator/utils/make_compiler_flags` needs `File::Copy`; the lock takes UBI's split Perl modules, settled by `rpm-lock.sh` in step 2.
+     - **eunit is kept.** RabbitMQ's `stdout_formatter` includes `eunit/include/eunit.hrl`, so an OTP built `--without-eunit` cannot build RabbitMQ. Debian lists eunit too.
+   - Bootstrap check (1 (c)): **0 of 641 installed `.beam` files are byte-identical to the 262 committed `bootstrap/` files.** But 142 are identical to files the build writes into `bootstrap/` itself (the secondary bootstrap of asn1, parsetools, public_key, runtime_tools, sasl, syntax_tools and xmerl, compiled from source during the build). So the check must hash the committed files before `make`, never `bootstrap/` after it.
+2. **Elixir v1.20.5 builds offline** in a stage from that OTP: 41 s. ✅
+3. **RabbitMQ 4.4.2's archive.** ✅
+   - **All 27 Hex entries of `lock.mk` have the sha256 of their `repo.hex.pm` tarball.** Each difference between a package's `contents.tar.gz` and its `deps/` directory falls into one class, all erlang.mk's:
+     - `ebin/` removed (ranch, cowlib, cowboy, gun);
+     - cowboy's `doc/` removed;
+     - `hex_metadata.config` added, equal to the package's `metadata.config` (all 27);
+     - a `Makefile` added, the one erlang.mk's autopatch generates for a rebar package (23);
+     - erlang.mk's `include` line rewritten (ranch, cowlib, cowboy, gun);
+     - the `Code.compiler_options(on_undefined_variable: :warn)` block erlang.mk's sed inserts into `mix.exs` (`erlang.mk:2360`; csv, jose);
+     - `.app.src` rewritten (recon, redbug, observer_cli, cuttlefish, gen_batch_server, aten, base64url). Each is **equal as Erlang terms** once `modules` and an empty `registered` are ignored, checked with `file:consult` in the built OTP.
+   - The three git entries (osiris, syslog, elvis_mk) equal their commit's tree apart from the same classes, with `test/`, `.github/` and `.gitignore` removed. syslog's and osiris's `.app.src` are rewritten, and are term-equal.
+   - **`hex_core` is in `lock.mk` but not under `deps/`.** It is erlang.mk's own Hex client, needed only to download, so the check names it as the one lock entry that may be absent.
+   - Outside `deps/`, the archive differs from the tag's tree only in `LICENSE`, `LICENSE-APACHE2`, the added `LICENSE-*` texts, `plugins.mk`, `lock.mk` and `git-revisions.txt`, plus the removals (tests, `.github`, `packaging/`).
+   - **`make dist` and `make install install-bin` ran with the network off**: 216 s and 21 s, 82 plugins, 40 MB installed. mix asked for no Hex. One change: erlang.mk zips the escripts with `7z` by default, which UBI lacks, so the build sets `ESCRIPT_ZIP="zip -q -r -9"`. The escripts embed Elixir's `ebin` (`deps/rabbitmq_cli/Makefile` line 65), so Elixir is `compiledIn` (decision 2).
+   - Not done: an `strace` of a networked run. The offline run passing is the evidence that nothing is fetched.
+4. **Scanners** (trivy 0.76.2 and grype v0.122.1, a hand-written SPDX list):
+   - Hex packages by `pkg:hex` purl: both scanners. trivy reported cowboy 2.0.0 HIGH CVE-2026-8466, hackney 1.20.0 HIGH CVE-2026-47071 and plug 1.3.0 HIGH CVE-2017-1000052; grype reported GHSA-jfc2-q6qh-g5x8, GHSA-gp9c-pm5m-5cxr and GHSA-5v4m-c73v-c7gq.
+   - Erlang/OTP by the CPE `erlang:erlang\/otp`: grype only (27.3.2: CVE-2025-32433 CRITICAL, and about 40 more). RabbitMQ by `vmware:rabbitmq`: grype only (a `broadcom:rabbitmq_server` CPE matched nothing). Elixir by `elixir-lang:elixir`: grype only.
+   - **trivy matched none of the OTP or RabbitMQ entries**, by any purl tried (`pkg:github`, `pkg:otp`, `pkg:hex/otp`, `pkg:hex/erlang`, `pkg:hex/ssh`, `pkg:generic`, `pkg:hex/rabbit`, `pkg:hex/rabbitmq_server`), and it reads no CPE.
+   - OTP 29.2.1, RabbitMQ 4.4.2, pcre2 10.48 and zstd 1.5.7 had no findings in grype.
+   - Stop rule: trivy does match the Hex entries, so it is not blind to every Erlang entry. But for OTP, RabbitMQ and Elixir the gate rests on grype alone. This is recorded in ADR-008 rev 6 and raised to the owner as SA-10845. The `make test-gate` Erlang case therefore expects the OTP case to fail by grype and checks that trivy still reports nothing for it (a canary).
+5. **Licences** (`check-source-licence.sh`): OTP's tree carries Apache-2.0 (1,316 files), BSD-3-Clause, Zlib, MIT, BSD-2-Clause, W3C, Unlicense, Unicode-DFS-2016 and SGI-B-2.0 (the wx/OpenGL source, not built). No LGPL was found, so no `licenseChoice` is needed. The archive carries MPL-2.0, MIT, Apache-2.0, ISC, BSD-3-Clause and BSD-2-Clause. Both have nothing in `never`.
+6. **Decisions with numbers:**
+   - OTP, Elixir and RabbitMQ together took about 7 minutes of build here. Even at 4× on CI, that is far under the 60-minute job, so no `timeout-minutes` change is needed. The image split stays, by the owner's decision (`images/erlang` is a catalogue image).
+   - The runtime's OTP application list is Docker's `--without-` set minus eunit.
+   - The allowed differences of 3 (c) are the classes in 3 above, each named in `check-source-dist.sh`. The generated `Makefile` is checked by generating it again with erlang.mk's autopatch, not just allowed.
+
+**Owner decisions of 2026-12-25** (on SA-10462, SA-10501 and SA-10827), answering the open questions below:
+1. Build our own RabbitMQ (`admission.redHat`).
+2. RabbitMQ in the catalogue as a product of its own (`admission.catalogue`, `consumers: []`), and `images/erlang` a catalogue image.
+3. The bootstrap compiler is accepted.
+4. Erlang trimmed like Docker's image.
+5. The signed archive is checked by `scripts/check-source-dist.sh`, not a Hex fetcher.
 
 ## Checks (red first)
 
@@ -508,5 +554,5 @@ each with a functional test and controls that fail against the stand-in;
 `/add-image` names RabbitMQ as the Erlang precedent. Plus: `make verify`
 green in CI; Q.1 gate 1's sweep clean; the step 0 results written into this
 doc and every ⚠️ above either resolved (with the date) or carried into
-`image.yaml` as a named gap; `docs/references.md` §35 added; the operators'
+`image.yaml` as a named gap; `docs/references.md` §36 added; the operators'
 `RABBITMQ_IMAGE` on our digest; SA-10501 and SA-10462 closed with links.

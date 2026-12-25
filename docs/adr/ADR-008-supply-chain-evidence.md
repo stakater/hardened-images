@@ -1,6 +1,6 @@
 # ADR-008: Supply-chain evidence: SBOM, signatures, provenance, CVE exceptions
 
-- **Status:** Proposed revision 5, 2026-12-11 (decision 6: the gate itself applies a temporary exception, because no scanner does; what one is, who accepts it and where it shows; found 2026-12-10, Jira SA-10222, pull request #356). Accepted when the owner merges its pull request (ADR-001). Revision 4 (accepted by the owner 2026-12-09, decision 8: compiled-in sources; story L.2, Jira SA-10104), revision 3 (accepted 2026-11-28, decision 4: two scanners) and earlier revisions are in `archive/`.
+- **Status:** Proposed revision 6, 2026-12-25 (decision 8: the compiled-in sources list gains three inputs read from the pinned source, which are the main source's own purl and CPE, upstream's `vendor.info` files, and the Hex and git entries of an archive's `lock.mk`; and it records that trivy cannot see Erlang/OTP or RabbitMQ; story L.4, Jira SA-10501; revision 5 is in `archive/`). Accepted when the owner merges its pull request (ADR-001). Proposed revision 5, 2026-12-11 (decision 6: the gate itself applies a temporary exception, because no scanner does; what one is, who accepts it and where it shows; found 2026-12-10, Jira SA-10222, pull request #356). Accepted when the owner merges its pull request (ADR-001). Revision 4 (accepted by the owner 2026-12-09, decision 8: compiled-in sources; story L.2, Jira SA-10104), revision 3 (accepted 2026-11-28, decision 4: two scanners) and earlier revisions are in `archive/`.
 - **References:** Chainguard (SBOM + SLSA attestations on every image, signed with Sigstore); Iron Bank VAT (justified findings); Konflux/Hermeto dependency SBOMs; an SBOM file inside the image for what no scanner can read from a binary (see `docs/references.md` §1, §4, §5, §23)
 
 ## Decision
@@ -48,6 +48,18 @@ Every published artifact carries:
    
    An entry names its `purl` and `cpe` (one or a list) in `image.yaml`, only when it is compiled in and tagged, and `check-image.sh` rule 20 fails a purl or CPE whose version is not the entry's, so a bump cannot leave the scanners looking at the old version. An entry with neither is listed by its GitHub purl at the pinned commit, which identifies it but which no database matches. An image whose `image.yaml` lists compiled-in sources and that does not carry the file fails the gate. `make test-gate` (and the images workflow) proves it with the real scanners: zlib v1.3 in the list fails the gate, v1.4 passes.
 
+   **Three more inputs, read from the pinned source, not from a hand list** (revision 6, story L.4). Neither scanner reads a package list out of a `.beam` file. syft's `.app` cataloger is not given what it needs to match, and trivy has no Erlang analyzer. So:
+   - **(a) The main source itself.** `upstream.purl` and `upstream.cpe` in `image.yaml` make it an entry. Erlang/OTP is `cpe:2.3:a:erlang:erlang\/otp:<version>`, RabbitMQ is `cpe:2.3:a:vmware:rabbitmq:<version>`, and Elixir, an extra source, is `cpe:2.3:a:elixir-lang:elixir:<version>`. This closes for every image the gap SA-10699 names for Redis and PostgreSQL. Rule 42 checks that each version is the pinned one.
+   - **(b) `vendor.info` files.** Erlang/OTP lists the code it vendors (pcre2, zstd, asmjit, ryu, zlib) in machine-readable `vendor.info` files (SPDX fields and a purl). An image with `build.sourcesSbom.vendorInfo: true` lists each one its build compiles in, with its own version and purl, and fails if the source has none. zlib is not listed when the build links UBI's.
+   - **(c) An archive's lock.** For an image with `upstream.sourceDist.lock` (ADR-003 decision 19), each Hex entry becomes `pkg:hex/<name>@<version>`, and each git entry `pkg:github/<owner>/<repo>@<commit>`.
+
+   **What each scanner sees, measured 2026-12-25** (trivy 0.76.2 and grype v0.122.1, a hand-written list; `docs/planning/l4-erlang-elixir.md`, step 0):
+   - Hex packages by `pkg:hex` purl: both scanners. trivy reported cowboy 2.0.0 HIGH (CVE-2026-8466), hackney 1.20.0 HIGH and plug 1.3.0 HIGH; grype reported the same packages through GitHub's advisories.
+   - Erlang/OTP: **grype only**, by its CPE (OTP 27.3.2: CVE-2025-32433, CRITICAL, and about forty others). **trivy sees nothing.** It reads no CPE, and it matched none of the purls tried (`pkg:github/erlang/otp`, `pkg:otp/...`, `pkg:hex/otp`, `pkg:hex/erlang`, `pkg:hex/ssh`, `pkg:generic/erlang/otp`).
+   - RabbitMQ: **grype only**, by its `vmware:rabbitmq` CPE (4.0.0: 23 HIGH and MEDIUM findings). trivy matched none of `pkg:github/rabbitmq/rabbitmq-server`, `pkg:hex/rabbit` and `pkg:hex/rabbitmq_server`.
+   - Elixir: grype only, by its CPE.
+   **So for Erlang/OTP, RabbitMQ and Elixir themselves, decision 4's "either scanner fails the gate" rests on one scanner, grype.** That is weaker than decision 4 means, and it is the owner's to accept (SA-10845). `make test-gate` proves both halves. Its Erlang case fails the gate for a vulnerable Hex package with each scanner alone, and for a vulnerable OTP with grype. It also checks that trivy still reports nothing for the OTP entry, so the day trivy learns to match OTP, the test says so and this paragraph is changed.
+
    **Known limits, recorded, not hidden:**
    - A component is seen only if a database knows it by the purl or CPE we give: Conan advisories cover few C/C++ projects, NVD CPEs miss some, and the two disagree (zlib v1.3: trivy two HIGH, grype one Medium; valkey-search's Abseil and c-ares: grype a CRITICAL and a HIGH, trivy nothing; 2026-12-07). Components with neither are listed in the planning doc and in each `image.yaml`; nothing scans them. Today: rapidjson (untagged commit) in valkey-json; re2 and GoogleTest have a purl but no CPE, HighwayHash has neither, in valkey-search.
    - Code vendored inside upstream's own tree (valkey-search's ICU, hnswlib, SimSIMD, Snowball, HdrHistogram_c) is not in the list yet: it has no `extraSources` entry to list. ⚠️ A follow-up adds it (`sbom.vendored` in the L.2 plan; SA-10170).
@@ -55,6 +67,8 @@ Every published artifact carries:
    - ⚠️ Whether grype applies a VEX statement to a finding from an `sbom:` source as it does for an image (its product matching) is not yet shown; trivy's is unchanged (SA-10171).
 
 ## Consequences
+- \+ (rev 6) An Erlang image's gate sees Erlang/OTP, the C that OTP vendors, Elixir and every Hex package compiled into it, and the main source of every image can now be listed by its own purl and CPE.
+- − (rev 6) For Erlang/OTP, RabbitMQ and Elixir themselves only grype matches; trivy is blind to them (decision 8). One scanner is not decision 4's two.
 - \+ (rev 5) A temporary exception now does what it says: the gate lets the image through until the date, names what it let through, and stops at the date.
 - − (rev 5) The gate carries logic the scanners do not have, and until the limits under decision 6 are closed an exception is visible in the repository and the build log, and since 2026-12-11 on the catalogue site, not yet in anything signed.
 - \+ (rev 4) "No fixable critical or high" now covers the compiled-in sources a database knows, not just the UBI packages, and says which it does not.
