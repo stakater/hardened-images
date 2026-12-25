@@ -59,10 +59,12 @@ RUN grep -q "^#define PY_VERSION *\"${UPSTREAM_VERSION#v}\"$" Include/patchlevel
       \( \( -type d -a \( -name test -o -name tests -o -name idle_test \) \) \
          -o \( -type f -a -name 'libpython*.a' \) \) -exec rm -rf '{}' + && \
     for src in idle3 pip3 pydoc3 python3 python3-config; do \
-      dst="${src%3}"; [ -s "/usr/local/bin/${src}" ] && [ ! -e "/usr/local/bin/${dst}" ] && ln -sT "${src}" "/usr/local/bin/${dst}"; \
+      dst=$(echo "${src}" | tr -d 3); \
+      { [ -s "/usr/local/bin/${src}" ] && [ ! -e "/usr/local/bin/${dst}" ] && ln -sT "${src}" "/usr/local/bin/${dst}"; } || \
+        { echo "python: cannot link /usr/local/bin/${dst} to ${src}" >&2; exit 1; }; \
     done && \
-    readelf -d /usr/local/bin/python3.15 | grep -E 'R(UN)?PATH' | grep -qF '[$ORIGIN/../lib]' && \
-    [ "$(/usr/local/bin/python3 --version)" = "Python ${UPSTREAM_VERSION#v}" ] && \
+    { readelf -d /usr/local/bin/python3.15 | grep -E 'R(UN)?PATH' | grep -qF '[$ORIGIN/../lib]' || { echo "python: python3.15 has no \$ORIGIN/../lib run path" >&2; exit 1; }; } && \
+    { [ "$(/usr/local/bin/python3 --version)" = "Python ${UPSTREAM_VERSION#v}" ] || { echo "python: python3 --version does not say ${UPSTREAM_VERSION#v}" >&2; exit 1; }; } && \
     /usr/local/bin/python3 -c 'import ssl, sqlite3, ctypes, lzma, bz2, zlib, readline, decimal, _decimal, pyexpat, _curses, _uuid, _hashlib, compression.zstd, json, hashlib; assert ssl.OPENSSL_VERSION.startswith("OpenSSL 3"), ssl.OPENSSL_VERSION; assert readline.backend == "editline", readline.backend' && \
     /usr/local/bin/pip3 --version | grep -q '^pip [0-9]' && \
     mkdir -p /licenses/python /licenses/pip && \
