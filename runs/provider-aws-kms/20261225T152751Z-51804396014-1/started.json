@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798212471,
+  "image": "provider-aws-kms",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/provider-aws-kms@sha256:773df9ba24cb18088ad0a9bb0edd436bdfb2a56cba4a5a818fe9814e73065827",
+  "tag": "v2.10.0-1",
+  "commit": "bd773c38b021e22dc237d66e96996c99366b96af",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51804396014"
+}
