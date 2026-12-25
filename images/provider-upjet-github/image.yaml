@@ -123,3 +123,8 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a Helm chart of its own; its charts, if any, are declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  GitHub's Terraform provider (MIT) and HashiCorp plugin libraries (MPL-2.0)
+  compiled in; SCO deploys it (SA-10351); no Terraform program. Tested against
+  a stand-in for GitHub's REST API (Enterprise Server mode, nothing reaches
+  GitHub): a team created and deleted; a wrong token makes nothing.

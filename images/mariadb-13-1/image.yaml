@@ -1,0 +1,205 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# MariaDB server, one image per line (owner, 2026-12-20, Jira SA-10534): this
+# is 13.1, the newest line, the free tier; the older lines (12.3, 11.8, 11.4,
+# 10.11; SA-10536 to SA-10539) are on the enterprise plan and copy this
+# directory. What names the line: name, displayName, summary, description,
+# upstream.version, commit and tag, the submodule commits under
+# build.extraSources, the mariadb-docker commit, and the Containerfile's
+# UPSTREAM_VERSION and MARIADB_LINE.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-20 (Jira SA-10534):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/mariadb (its tags/list answered 200
+#       on 2026-12-20; newest version tag 10.11.16), and the owner builds
+#       ours all the same;
+#   (b) GPL-2.0-only (COPYING at mariadb-13.1.2, read 2026-12-20: GPL
+#       version 2; the source headers say "version 2 of the License"),
+#       ask-first, signed off by the owner on 2026-12-20 (docs/licences/images/
+#       mariadb-13-1.yaml, signoff). Also compiled in: Connector/C (LGPL-2.1-or-later),
+#       wsrep-lib and wsrep-API (GPL-2.0), {fmt} (MIT), pwgen (GPL-2.0);
+#       shipped unchanged: upstream's container scripts (mariadb-docker,
+#       GPL-2.0). None is in licences.yaml's never group;
+#   (c) maintained: mariadb-13.1.2 released 2026-11-21;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it yet.
+# MariaDB's third-party code is a git submodule or a CMake download; each one
+# built is a pinned source below, each one not built is turned off in the
+# Containerfile, and its libraries are UBI packages locked in rpms.lock.yaml
+# (ADR-003 decisions 14 and 15).
+kind: container
+name: mariadb-13-1
+displayName: Stakater build of MariaDB server 13.1
+summary: "MariaDB server 13.1, the relational database, built from source on UBI"
+description: >-
+  MariaDB server 13.1, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with the client programs, mariadb-backup and upstream's container entrypoint: it initialises the data directory in /var/lib/mysql on first start from the MARIADB_* environment variables, as upstream's image does, and runs as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it writable volumes at /var/lib/mysql, /run/mariadb and /tmp.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [mariadb, mysql, database, sql, relational]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10534 (comment of 2026-12-20).
+  redHat:
+    image: registry.access.redhat.com/hi/mariadb
+    reason: "The owner builds our own MariaDB, every maintained line, although Red Hat ships one line (10.11) (2026-12-20)"
+    owner: Rasheed Amir
+    decided: 2026-12-20
+  # ADR-002 revision 22, (d) by decision. From Jira SA-10534 (the ticket,
+  # and the owner's comment of 2026-12-20: "Admission (d) by decision").
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-20); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-20
+
+upstream:
+  repo: https://github.com/MariaDB/server
+  # renovate: datasource=github-tags depName=MariaDB/server
+  version: "13.1.2"
+  commit: 8d58226507635114bf4547ce4e10a61f3e578c00   # tag must dereference to this (ADR-003)
+  # MariaDB tags a release mariadb-<version> (fetch-source.sh checks this tag).
+  tag: mariadb-13.1.2
+  # Upstream's published UBI image of this version (scripts/check-parity.sh),
+  # built from mariadb-docker's 13.1-ubi directory, the one whose scripts
+  # this image ships.
+  image: docker.io/library/mariadb:{version}-ubi
+  license: GPL-2.0-only
+
+build:
+  # Nothing for a typed package-manager fetcher: the C and C++ sources are
+  # pinned below, the UBI packages come from rpms.lock.yaml, and Bison from
+  # artifacts.lock.yaml (build.buildTools).
+  prefetch: '[]'
+  extraSources:
+    # MariaDB Connector/C: the client library the server's programs link
+    # (libmariadb). A git submodule of the server.
+    - path: libmariadb
+      repo: https://github.com/MariaDB/mariadb-connector-c
+      version: v3.4.12
+      commit: 660ebb9518d6aad20d2aa09386909880a3d6ae06
+      submoduleOf: .
+      compiledIn: true
+      purl: pkg:github/mariadb/mariadb-connector-c@v3.4.12
+    # wsrep-lib and the wsrep API (Galera replication's interface). Built
+    # because upstream's entrypoint passes --wsrep_on=OFF, which a server
+    # built without them refuses. The Galera library itself is not in this
+    # image (image.yaml, parity notes). Git submodules, neither tagged.
+    - path: wsrep-lib
+      repo: https://github.com/mariadb-corporation/wsrep-lib
+      untagged: the submodule commit of MariaDB mariadb-13.1.2; wsrep-lib tags no releases
+      commit: 5eeef4009d52455c44b607e852cb23fbb6e84c99
+      submoduleOf: .
+      compiledIn: true
+    - path: wsrep-lib/wsrep-API/v26
+      repo: https://github.com/codership/wsrep-API
+      untagged: the submodule commit of wsrep-lib at MariaDB mariadb-13.1.2; no tag points at it
+      commit: 65608d3f503ba9f4c170fc4e01c539be9fafd46c
+      submoduleOf: wsrep-lib
+      compiledIn: true
+    # {fmt}, header-only, compiled into the server. MariaDB's CMake downloads
+    # this version (cmake/libfmt.cmake) when it finds none; UBI has no
+    # fmt-devel, so it is this pinned source instead.
+    - path: _sources/fmt
+      repo: https://github.com/fmtlib/fmt
+      version: 12.2.0
+      commit: 1be298e1bd68957e4cd352e1f676f00e07dcfb57
+      compiledIn: true
+      purl: pkg:conan/fmt@12.2.0
+      cpe: "cpe:2.3:a:fmt:fmt:12.2.0:*:*:*:*:*:*:*"
+    # pwgen: upstream's entrypoint runs it on first start; upstream's image
+    # installs it from EPEL. Built here, shipped as /usr/bin/pwgen.
+    - path: _sources/pwgen
+      repo: https://github.com/tytso/pwgen
+      version: v2.08
+      commit: c25787fce93b2c99efd87219585c0531e80b6d1c
+      compiledIn: true
+      purl: pkg:github/tytso/pwgen@v2.08
+    # Upstream's container image: docker-entrypoint.sh, healthcheck.sh and
+    # docker.cnf from its 13.1-ubi directory, shipped unchanged so a chart or
+    # operator written for upstream's image works on ours. Text only.
+    - path: _sources/mariadb-docker
+      repo: https://github.com/MariaDB/mariadb-docker
+      untagged: >-
+        mariadb-docker tags no releases; this is the head of its main branch
+        on 2026-12-20, whose 13.1-ubi directory is for 13.1.2 (its
+        entrypoint reports 13.1.2-MariaDB; the Containerfile checks it)
+      commit: 6d240f3f748945c6269342938ee436c1ed67c53c
+      compiledIn: false
+  # ADR-003 decision 16 (check-image rule 29): a build tool from its signed
+  # release tarball, built in the tools stage, never shipped.
+  buildTools:
+    - name: bison
+      version: 3.8.2
+      tarball: bison-3.8.2.tar.xz
+      key: keys/bison.asc
+      fingerprint: 7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E
+      reason: >-
+        MariaDB's SQL grammar (sql/sql_yacc.yy) needs GNU Bison: its git
+        source carries no generated parser, UBI 9 and 10 do not carry bison,
+        and no typed fetcher has it. The same tarball and key as
+        postgresql-17; the signing key is Akim Demaille's, bison's maintainer.
+
+# Differences from upstream's image (docker.io/library/mariadb, UBI 10 with
+# MariaDB's own RPMs and EPEL's packages), on purpose:
+#   - UBI 9 minimal, MariaDB built from source with MariaDB's RPM layout
+#     (INSTALL_LAYOUT=RPM), as upstream's UBI image installs it;
+#   - no Galera library (galera-4, codership/galera, a separate project):
+#     the server is built with wsrep, but a Galera cluster needs that library
+#     too; until it is admitted, this image runs standalone servers and
+#     asynchronous replication only;
+#   - no gosu: the image runs as UID 999 and never as root, so the
+#     entrypoint never calls it;
+#   - plugins left out, because they need a library UBI does not carry, a
+#     download or a source not pinned here: ColumnStore, RocksDB, Mroonga,
+#     CONNECT, OQGRAPH, S3, DuckDB, VIDEX, the compression providers (bzip2,
+#     LZ4, LZMA, LZO, Snappy), PAM and GSSAPI authentication, cracklib, and
+#     the AWS and HashiCorp key management plugins. Upstream's image ships
+#     the PAM and GSSAPI plugins and the providers; the others are separate
+#     packages it does not install;
+#   - InnoDB without libaio or io_uring (UBI 9 has neither -devel package
+#     in its base and application repositories): it does its I/O on its own
+#     threads, as it does where io_uring is blocked;
+#   - no jemalloc or tcmalloc (not in UBI), which upstream's image installs
+#     for use by LD_PRELOAD; no FIPS OpenSSL configuration, which upstream's
+#     image turns on;
+#   - the user is 999 in group 0 (upstream: group 999), so OpenShift's
+#     arbitrary UID in group 0 may write where it may.
+
+test:
+  # Start-up test: the client, through upstream's entrypoint (it runs any
+  # command but mariadbd as it is).
+  command: ["mariadb", "--version"]
+  version:
+    command: ["mariadbd", "--version"]
+  badConfig:
+    command: ["mariadbd", "--defaults-file=/nonexistent/my.cnf", "--help"]
+    message: "Could not open required defaults file: /nonexistent/my.cnf"
+
+# Smoke test: smoke/deploy.sh starts the image through its own entrypoint,
+# which initialises the data directory, under restricted pod security, with
+# empty volumes for the data, the socket and /tmp.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO"
+
+# Admitted to the catalogue by the owner's decision (admission.catalogue):
+# no Stakater product deploys it yet.
+consumers: []
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: /usr/local/bin/gosu
+    reason: >-
+      Upstream's entrypoint calls gosu only when it runs as root, to drop to
+      the mysql user. This image never runs as root (USER 999, and a pod's
+      arbitrary UID), so the entrypoint never reaches it.
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18

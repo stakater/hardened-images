@@ -11,6 +11,9 @@
 #     listed: a source change does not change what its test runs, and a
 #     tools.env bump tests everything;
 #   - a file under stacks/<name>/: that stack and the images it lists;
+#   - images/<name>/image.yaml changed only in notes (free text, never built
+#     into the image; SA-10730, DX.6), compared parsed with yq: nothing. If yq
+#     cannot run, the image, as for any other change;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
 #   - what cannot change a built image or what its tests run: nothing. The rules
 #     (check-image.sh), tests/, renovate.json, the other workflows, and the
@@ -24,6 +27,9 @@
 #     declares charts. smoke-kind.sh runs chart-test.sh for every image, but
 #     for one without charts it stops before any cluster work, and that path
 #     is in tests/run.sh, which make verify runs on every pull request;
+#   - a script of a Crossplane package's smoke test (XPKG_SCRIPTS): the images
+#     whose image.yaml says kind: xpkg (smoke-test.sh hands only those to
+#     xpkg-smoke.sh), and the images and stacks that name it (SA-10771);
 #   - charts/<name>/, a chart the factory builds: the images and stacks that
 #     name its directory;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
@@ -49,9 +55,10 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # for check-image.sh (the build runs it first; make verify runs it for every
 # image), this script and ci-base.sh (they only choose; tests/run.sh tests the
 # choice).
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|site-data|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
+XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
 
 json() { jq -R 'select(. != "")' | jq -cs .; }
 # Directories under <top> at HEAD with a plain slug name that hold <file>.
@@ -72,6 +79,11 @@ chart_images() {
     while IFS= read -r y; do
       git show "$HEAD:$y" | grep -qE '^charts:[[:space:]]*\[\][[:space:]]*$' || dirname "$y"
     done
+}
+# The Crossplane packages: the images whose image.yaml says kind: xpkg.
+xpkg_images() {
+  { git grep -lE '^kind:[[:space:]]*xpkg[[:space:]]*$' "$HEAD" -- 'images/*/image.yaml' || true; } |
+    sed 's/^[^:]*://' | while IFS= read -r y; do dirname "$y"; done
 }
 all_stacks=$(dirs_with stacks images | sort)
 
@@ -108,11 +120,23 @@ tool_pins() {
   sed -E 's/^.([A-Z0-9_]+)=.*/\1/' <<<"$lines" | sort -u
 }
 
+# notes_only <dir>: its image.yaml at BASE and at HEAD, parsed with one yq run,
+# are equal once notes is deleted. Fails if yq cannot run, so the image is
+# listed: unknown means test it.
+# shellcheck source=scripts/lib.sh
+notes_only() {
+  { git show "$BASE:$1/image.yaml" && printf '\n---\n' && git show "$HEAD:$1/image.yaml"; } 2>/dev/null |
+    (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
+    jq -e 'length == 2 and .[0] == .[1]' >/dev/null
+}
+
 images='' stacks='' stack_imgs=''
 if [ "$everything" = 0 ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if [[ "$f" =~ ^images/($SLUG)/ ]]; then
+    if [[ "$f" =~ ^images/($SLUG)/image\.yaml$ ]] && notes_only "images/${BASH_REMATCH[1]}"; then
+      :
+    elif [[ "$f" =~ ^images/($SLUG)/ ]]; then
       images+="images/${BASH_REMATCH[1]}"$'\n'
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
@@ -127,6 +151,9 @@ if [ "$everything" = 0 ]; then
       add "$(users "${BASH_REMATCH[1]}\.sh")"
     elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
       images+="$(chart_images)"$'\n'
+    elif [[ "$f" =~ ^scripts/($XPKG_SCRIPTS)\.sh$ ]]; then
+      images+="$(xpkg_images)"$'\n'
+      add "$(users "${BASH_REMATCH[1]}\.sh")"
     elif [[ "$f" =~ ^charts/($SLUG)/ ]]; then
       add "$(users "charts/${BASH_REMATCH[1]}")"
     elif [ "$f" = tools.env ] && pins=$(tool_pins); then

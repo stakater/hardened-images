@@ -9,7 +9,8 @@
 # fixtures, story DX.6): the pull request built it and ran the
 # new tests, and the daily re-test runs them on the published release, so a
 # merge need not publish a new release of the same software (T.2, owner's
-# decision 2026-12-03).
+# decision 2026-12-03). Nor is one whose only change is image.yaml's notes,
+# free text that is never built into the image (SA-10730, DX.6).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -47,15 +48,25 @@ without_waivers() { # <rev> <dir>
     { skip = 0; print }'
 }
 
+# Both of the same, parsed with one yq run, equal once notes is deleted: free
+# text about the image, never a label (SA-10730, DX.6). Fails if yq cannot run,
+# and then the image is listed: unknown means publish, never skip.
+# shellcheck source=scripts/lib.sh
+same_but_notes() { # <dir>
+  { without_waivers "$BEFORE" "$1" && printf '\n---\n' && without_waivers "$AFTER" "$1"; } |
+    (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
+    jq -e 'length == 2 and .[0] == .[1]' >/dev/null
+}
+
 printf '%s\n' "$files" |
   awk -F/ 'NF >= 3 && $1 == "images" { print $1 "/" $2 }' | sort -u |
   while IFS= read -r dir; do
     # Only images that exist at <after>, with a plain slug name.
     [[ "$dir" =~ ^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || continue
-    # Only image.yaml changed, and only in its waivers, consumers, parity, charts or comments: not listed.
+    # Only image.yaml changed, and only in its waivers, consumers, parity, charts, notes or comments: not listed.
     if [ "$(printf '%s\n' "$files" | grep "^$dir/")" = "$dir/image.yaml" ] &&
       git cat-file -e "$BEFORE:$dir/image.yaml" 2>/dev/null &&
-      [ "$(without_waivers "$BEFORE" "$dir")" = "$(without_waivers "$AFTER" "$dir")" ]; then
+      { [ "$(without_waivers "$BEFORE" "$dir")" = "$(without_waivers "$AFTER" "$dir")" ] || same_but_notes "$dir"; }; then
       continue
     fi
     # `if`, not `&&`: a missing image must not fail the pipeline.

@@ -120,3 +120,9 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a chart of its own; this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Links only the BSD-3-Clause `shared/` packages of netbirdio/netbird;
+  SA-10331. Tested against our own `netbird-management`: an NbGroup and an
+  NbSetupKey are created in NetBird and deleted with their resources;
+  (control) an NbGroup under a ProviderConfig with a wrong token is never
+  Ready and makes no group.
