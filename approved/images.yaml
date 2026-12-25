@@ -1082,6 +1082,12 @@ images:
     repository: ghcr.io/stakater/ubi/java-jdk
     dmap:
       "sha256:aa3814f9bb97a46ee5ae1651ec6d82935047c9da9d71d42b24c634d5dd91c48d": ["25.0.5.1-1"]
+  - name: java-jre
+    purpose: "OpenJDK 25 LTS, the Java runtime (JRE), built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/java-jre
+    dmap:
+      "sha256:54ce9e121e25a5df522e2a1119d6f04ed5f640893ed13c00702d4c2bdeb3fe4e": ["25.0.5.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
