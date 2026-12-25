@@ -8015,6 +8015,7 @@ expect_pass "check sweep: no check changed, nothing to sweep" \
 # and the concurrency group cancelled one: a CANCELLED check on the pull
 # request. One event per push: no 'edited'. The body is read when the job
 # runs, not from the event, so a re-run after adding 'intended:' sees it.
+# shellcheck disable=SC2016 # the workflow's own text, not expanded here
 sweep_triggers() { # <workflow>: started by pull_request without 'edited', and reads the body when it runs
   local f=$1 types
   types=$(sed -n '/^on:/,/^[a-z]/p' "$f" | grep -E '^ +types:') || return 1
