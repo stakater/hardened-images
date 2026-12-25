@@ -7258,6 +7258,26 @@ sd_private_history() {
     ! grep -q 'ghcr\.io/stakater/ubi/priv' "$SD/out-h/details/priv.json" "$SD/out-h/catalog.json"
 }
 expect_pass "site-data: a private image's test history keeps the digest, not its address" sd_private_history
+# A case may name an address inside its text (xpkg-smoke.sh: "installed as
+# <address>:<tag>", "its dependency <address>:<tag>@<digest> ..."; SA-10840):
+# a private image's address is taken out of every image's history, its name
+# and tag kept; a public image's address, and a longer name, stay.
+SDH2="$SD/history2"
+rm -rf "$SDH2" && cp -R "$SD/history" "$SDH2" && mkdir -p "$SDH2/runs/listed/a" "$SD/out-h2"
+printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: installed as ghcr.io/stakater/ubi/priv:v1.2.3","result":"passed"}]' >"$SDH2/runs/priv/a/cases.json"
+printf '{"timestamp":%s,"image":"listed","trigger":"retest","ref":"ghcr.io/stakater/ubi/listed@sha256:cc","tag":"v1.2.3-1"}' $((now - 600)) >"$SDH2/runs/listed/a/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 500)) >"$SDH2/runs/listed/a/finished.json"
+printf '[{"name":"smoke: its dependency ghcr.io/stakater/ubi/priv:v1.2.3-1@sha256:aa is in the registry","result":"passed"},{"name":"smoke: up (ghcr.io/stakater/ubi/pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1","result":"passed"}]' >"$SDH2/runs/listed/a/cases.json"
+expect_pass "site-data: a history naming a private address inside a case's text still writes catalog.json" \
+  env SITE_HISTORY_DIR="$SDH2" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-h2"
+sd_private_in_text() {
+  jq -e '[.history[0].cases[].name] == ["smoke: serves", "smoke: installed as priv:v1.2.3"]' "$SD/out-h2/details/priv.json" >/dev/null &&
+    jq -e '[.history[0].cases[].name] == ["smoke: its dependency priv:v1.2.3-1@sha256:aa is in the registry",
+      "smoke: up (ghcr.io/stakater/ubi/pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1"]
+      and .history[0].ref == "ghcr.io/stakater/ubi/listed@sha256:cc"' "$SD/out-h2/details/listed.json" >/dev/null &&
+    ! grep -rqE 'ghcr\.io/stakater/ubi/priv[:@"]' "$SD/out-h2"
+}
+expect_pass "site-data: a private address inside a case's text goes, from every image's history; a public one stays" sd_private_in_text
 sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
