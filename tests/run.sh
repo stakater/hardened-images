@@ -8294,6 +8294,179 @@ ds_none() {
 }
 expect_pass "site-data daily: without a history it is unknown, with no days" ds_none
 
+# ------------------------------------------------- one job per engine?
+# Several jobs may share one container engine (self-hosted runners, story
+# DX.5, SA-10722). A fixed cluster, container, network, port or tag name lets
+# one job delete or overwrite another's. Each name comes from the run, and a
+# cleanup removes only what its own run made.
+# shellcheck disable=SC1091 # lib.sh is sourced in a subshell
+rn() { (unset GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_JOB; [ -z "${2:-}" ] || export GITHUB_RUN_ID=21000000001 GITHUB_RUN_ATTEMPT=2 GITHUB_JOB=image; . scripts/lib.sh && run_name "$1"); }
+rn_differ() { # <prefix> [ci]: two names, distinct, short, of the allowed characters
+  local a b
+  a=$(rn "$1" "${2:-}") && b=$(rn "$1" "${2:-}") || return 1
+  [ -n "$a" ] && [ "$a" != "$b" ] || { echo "same name twice: '$a'"; return 1; }
+  for n in "$a" "$b"; do
+    [[ "$n" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && [ "${#n}" -le 40 ] || { echo "bad name: '$n'"; return 1; }
+  done
+  [ -z "${2:-}" ] || [[ "$a" == *-21000000001-2* ]] || { echo "no run in '$a'"; return 1; }
+}
+expect_pass "one job per engine: two local runs get different names" rn_differ smoke
+expect_pass "one job per engine: two matrix entries of one CI job get different names, and each names the run" rn_differ smoke ci
+expect_pass "one job per engine: a long prefix does not cut the part that differs" rn_differ stack-a-stack-with-a-very-long-name-indeed ci
+
+# A stub kind: logs every call; 'get clusters' lists $1 (a cluster that is
+# already there, another run's). kj_<n> = the n-th run's log.
+KJ="$TMP/kind-jobs"
+kind_stub() { # <dir> [existing cluster]
+  mkdir -p "$1/bin"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\n[ "$1 $2" = "get clusters" ] && [ -n "%s" ] && echo "%s"\nexit 0\n' "$1" "${2:-}" "${2:-}" >"$1/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$1/bin/kubectl"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$1/bin/engine"
+  chmod +x "$1"/bin/*
+  : >"$1/kind.log"
+}
+kj_smoke() { # <case> [existing] [env...]: smoke-kind.sh with stubs
+  local d="$KJ/$1" existing=${2:-}
+  shift 2 2>/dev/null || shift
+  rm -rf "$d" && mkdir -p "$d/scripts" "$d/images/x" && kind_stub "$d" "$existing"
+  cp scripts/smoke-kind.sh scripts/lib.sh "$d/scripts/" && cp tools.env "$d/"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/scripts/smoke-test.sh"
+  cp "$d/scripts/smoke-test.sh" "$d/scripts/chart-test.sh"
+  chmod +x "$d"/scripts/*.sh
+  (cd "$d" && env PATH="$d/bin:$PATH" SMOKE_REGISTRY_AUTH=/nonexistent "$@" scripts/smoke-kind.sh localhost/x:build images/x)
+}
+kj_stack() { # <case> [existing] [env...]: stack-test.sh with stubs, no build
+  local d="$KJ/$1" existing=${2:-}
+  shift 2 2>/dev/null || shift
+  rm -rf "$d" && mkdir -p "$d/stack" && kind_stub "$d" "$existing"
+  printf 'dex\nopencost\n' >"$d/stack/images" && printf '#!/usr/bin/env bash\nexit 0\n' >"$d/stack/test.sh" && chmod +x "$d/stack/test.sh"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" STACK_SKIP_BUILD=1 "$@" scripts/stack-test.sh "$d/stack"
+}
+kj_e2e() { # <case> [existing] [env...]: e2e.sh with stubs
+  local d="$KJ/$1" existing=${2:-}
+  shift 2 2>/dev/null || shift
+  rm -rf "$d" && mkdir -p "$d" && kind_stub "$d" "$existing"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" "$@" scripts/e2e.sh
+}
+created_name() { sed -n 's/^create cluster --name \([^ ]*\).*/\1/p' "$KJ/$1/kind.log"; }
+# own_deletes <case>: it created one cluster, deleted only that one, and only after creating it
+own_deletes() {
+  local made
+  made=$(created_name "$1")
+  [ -n "$made" ] || { echo "no cluster created"; cat "$KJ/$1/kind.log"; return 1; }
+  awk -v made="$made" '
+    /^create cluster/ { created = 1 }
+    /^delete cluster/ { for (i = 1; i < NF; i++) if ($i == "--name") n = $(i + 1)
+                        if (!created || n != made) { print "deleted " n " (made " made ", after create: " created ")"; bad = 1 } }
+    END { exit bad }' "$KJ/$1/kind.log"
+}
+two_runs() { # <runner>: two runs with the defaults, two clusters, each deletes only its own
+  if ! "kj_$1" "$1-a" >/dev/null 2>&1 || ! "kj_$1" "$1-b" >/dev/null 2>&1; then
+    echo "a run failed"
+    return 1
+  fi
+  [ "$(created_name "$1-a")" != "$(created_name "$1-b")" ] || { echo "both runs used $(created_name "$1-a")"; return 1; }
+  own_deletes "$1-a" && own_deletes "$1-b"
+}
+leaves_existing() { # <runner> <override var>: a cluster already there under the given name is not deleted, and the run fails
+  "kj_$1" "$1-x" theirs "$2=theirs" >/dev/null 2>&1 && { echo "passed with another run's cluster there"; return 1; }
+  ! grep -q '^delete cluster' "$KJ/$1-x/kind.log" || { echo "deleted it:"; cat "$KJ/$1-x/kind.log"; return 1; }
+}
+override_kept() { # <runner> <override var>
+  "kj_$1" "$1-o" '' "$2=given" >/dev/null 2>&1 && [ "$(created_name "$1-o")" = given ] && own_deletes "$1-o"
+}
+for r in smoke:SMOKE_CLUSTER stack:STACK_CLUSTER e2e:E2E_CLUSTER; do
+  expect_pass "one job per engine: two ${r%%:*} runs with the defaults use two clusters, and each deletes only its own" two_runs "${r%%:*}"
+  expect_pass "one job per engine: ${r%%:*}: another run's cluster of the same name is never deleted (the run fails)" leaves_existing "${r%%:*}" "${r#*:}"
+  expect_pass "one job per engine: ${r%%:*}: ${r#*:} still names the cluster" override_kept "${r%%:*}" "${r#*:}"
+done
+no_fixed_clusters() { # the scripts that run a smoke test do not pass a fixed cluster name
+  ! grep -nE 'SMOKE_CLUSTER="?[a-z]' scripts/*.sh
+}
+expect_pass "one job per engine: no script hands the smoke test a fixed cluster name" no_fixed_clusters
+no_fixed_tags() { # a test's own image tags come from the run
+  # shellcheck disable=SC2016 # the scripts' own text, not expanded
+  ! grep -nE 'localhost/stakater/[^ "]*:(fixture|rpm|\$1)"?$|gate-zlib:\$1"' scripts/test-smoke.sh scripts/test-hermetic.sh scripts/test-gate.sh
+}
+expect_pass "one job per engine: the self-tests' image tags are the run's, not fixed" no_fixed_tags
+
+# A stub engine for the local registries: the engine picks the host port
+# (49321) unless one is asked for; 'port' says which.
+RJ="$TMP/registry-jobs"
+engine_stub() { # <dir>
+  mkdir -p "$1/bin"
+  cat >"$1/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+d=$(cd "$(dirname "$0")/.." && pwd)
+echo "$*" >>"$d/engine.log"
+case "$1" in
+  network | rm | tag | push | rmi) exit 0 ;;
+  run)
+    case " $* " in *" -d "*) ;; *) exit 1 ;; esac
+    for a in "$@"; do [ -n "${p:-}" ] && { echo "$a" >"$d/publish"; p=""; }; [ "$a" = -p ] && p=1; done
+    exit 0 ;;
+  port)
+    if [ -n "${STUB_NO_PORT:-}" ]; then exit 0; fi
+    hp=$(cut -d: -f2 "$d/publish"); echo "127.0.0.1:${hp:-49321}" ;;
+  *) exit 1 ;;
+esac
+STUB
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/curl.log"\nexit 0\n' "$1" >"$1/bin/curl"
+  chmod +x "$1"/bin/*
+  : >"$1/engine.log"
+}
+rj_rehearsal() { # <case> [env...]: publish-rehearsal.sh, stopped by the stub after the registry starts
+  local d="$RJ/$1"
+  shift
+  rm -rf "$d" && mkdir -p "$d/scripts" "$d/images/x" && engine_stub "$d"
+  cp scripts/publish-rehearsal.sh scripts/lib.sh "$d/scripts/" && cp tools.env "$d/"
+  printf '#!/usr/bin/env bash\necho version=v1.0.0\n' >"$d/scripts/publish-plan.sh" && chmod +x "$d/scripts/"*.sh
+  (cd "$d" && env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" "$@" scripts/publish-rehearsal.sh localhost/x:build images/x)
+}
+rj_preflight() { # <case> [env...]: preflight-dry-run.sh; the stub fails preflight itself
+  local d="$RJ/$1"
+  shift
+  rm -rf "$d" && mkdir -p "$d/ctx" && engine_stub "$d"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" "$@" scripts/preflight-dry-run.sh localhost/x:build "$d/ctx"
+}
+reg_name() { sed -n 's/^run -d --name \([^ ]*\).*/\1/p' "$RJ/$1/engine.log"; }
+# reg_own <case>: removed only the container and network it started, after starting them
+reg_own() {
+  local made
+  made=$(reg_name "$1")
+  [ -n "$made" ] || { echo "no registry started"; cat "$RJ/$1/engine.log"; return 1; }
+  awk -v made="$made" '
+    /^run -d/ { started = 1 }
+    /^rm -f / || /^network rm / { if (!started || $NF != made) { print "removed " $NF " (started " made ")"; bad = 1 } }
+    END { exit bad }' "$RJ/$1/engine.log" &&
+    grep -qx "rm -f $made" "$RJ/$1/engine.log" && grep -qx "network rm $made" "$RJ/$1/engine.log"
+}
+reg_two() { # <runner> <what it reaches the port with: curl or tag>
+  "rj_$1" "$1-a" >/dev/null 2>&1
+  "rj_$1" "$1-b" >/dev/null 2>&1
+  [ "$(reg_name "$1-a")" != "$(reg_name "$1-b")" ] || { echo "both used $(reg_name "$1-a")"; return 1; }
+  grep -q -- "-p 127.0.0.1::5000 " "$RJ/$1-a/engine.log" || { echo "asked for a fixed port:"; cat "$RJ/$1-a/engine.log"; return 1; }
+  reg_own "$1-a" && reg_own "$1-b"
+}
+reg_reads_port() { # <runner> <log> <pattern>: it used the port the engine chose
+  "rj_$1" "$1-p" >/dev/null 2>&1
+  grep -q -- "$3" "$RJ/$1-p/$2" || { echo "did not use port 49321:"; cat "$RJ/$1-p/$2" "$RJ/$1-p/engine.log"; return 1; }
+}
+reg_override() { # <runner> <var> <log> <pattern>
+  "rj_$1" "$1-o" "$2=5999" >/dev/null 2>&1
+  grep -q -- "-p 127.0.0.1:5999:5000 " "$RJ/$1-o/engine.log" && grep -q -- "$4" "$RJ/$1-o/$3"
+}
+for r in rehearsal preflight; do
+  expect_pass "one job per engine: two $r runs use two registries, the engine picks the port, each removes only its own" reg_two "$r"
+  expect_fail "one job per engine: $r: no host port read back fails, it is not guessed" "host port" "rj_$r" "$r-n" STUB_NO_PORT=1
+done
+expect_pass "one job per engine: the rehearsal reads back the port the engine chose" reg_reads_port rehearsal curl.log 'localhost:49321/v2/'
+expect_pass "one job per engine: preflight pushes to the port the engine chose" reg_reads_port preflight engine.log 'tag localhost/x:build localhost:49321/x:build'
+expect_pass "one job per engine: REHEARSAL_REGISTRY_PORT still sets the rehearsal's port" reg_override rehearsal REHEARSAL_REGISTRY_PORT curl.log 'localhost:5999/v2/'
+expect_pass "one job per engine: PREFLIGHT_REGISTRY_PORT still sets preflight's port" reg_override preflight PREFLIGHT_REGISTRY_PORT engine.log 'localhost:5999/x:build'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
