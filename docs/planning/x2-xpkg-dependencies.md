@@ -174,6 +174,24 @@ pin's, and the lock matches the name, not the digest. Its content is the
 pin's. The cleanup also deletes what the test made of the packages' kinds
 first (`crossplane_delete_resources`), while every package still runs.
 
+Found after (2026-12-25, SA-10741): with the dependency installed, a member
+(ec2, kms, iam, organizations) never reconciled a resource: no condition, no
+event, nothing in its log. Crossplane's RBAC manager grants a member of a
+provider family the family's kinds (the ProviderConfig and its usages) only
+when both packages are named in the same registry and the same first path
+segment (`roles.OrgDiffer`, `internal/controller/rbac/provider/roles`,
+Crossplane v2.5.0). The member was named by the registry's IP
+(`10.96.x.x:5000/stakater/<name>`), the family `ghcr.io/stakater/ubi/...`, so
+the member was refused the ProviderConfig. upjet reads it before the
+managed reconciler runs (`reconciliationpolicy.Reconciler.setRateLimiter`,
+`clients.ReconciliationPolicy`), and controller-runtime's error is not
+logged without `--debug`. So with a dependency the package under test is
+named `ghcr.io/stakater/ubi/<name>:<version>` too, pushed to the test
+registry at `stakater/ubi/<name>:<version>` and reached through the same
+`ImageConfig`; and `xpkg-smoke.sh` asks, as the member's service account,
+whether it may get a CRD of each provider dependency, so this fails at the
+smoke step, with a reason, and not as a silent functional-test timeout.
+
 ## Checks (red first)
 
 1. `tests/run.sh`, `xpkg-deps.sh`, on fixture `package.yaml` files:

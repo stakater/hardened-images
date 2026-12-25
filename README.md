@@ -407,7 +407,8 @@ You need docker or podman, `make`, `git` and `jq`. Every other tool runs from a 
 make verify                  # checks on the repo: lint, image.yaml rules, script tests
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
-scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
+scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15; on a branch, the manual workflow rpm-lock.yaml runs it and commits the lock, story U.2)
+scripts/rpm-lock-guard.sh inputs|changes ...  # the rpm-lock workflow's guards: which branch and image, and that only the lock changed (story U.2)
 scripts/maven-lockfile.sh images/<name> <out>  # record a Maven image's lockfile from one build, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)

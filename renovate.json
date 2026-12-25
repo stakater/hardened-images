@@ -187,6 +187,13 @@
       "allowedVersions": "/^7\\.2\\.[0-9]+$/"
     },
     {
+      "description": "Grafana 13.1.x (owner, 2026-12-25, SA-10334): images/grafana follows only 13.1.x patch releases. From 13.2 its core data sources are catalogue plugins upstream downloads prebuilt (SA-10772), and 13.4 builds its web UI with pnpm 12 (story H.2); moving to a newer line is a decision, not a Renovate bump",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["grafana/grafana"],
+      "matchFileNames": ["images/grafana/**"],
+      "allowedVersions": "/^v13\\.1\\.[0-9]+$/"
+    },
+    {
       "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],

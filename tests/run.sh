@@ -50,6 +50,67 @@ $out"
   fi
 }
 
+# -------------------------------------------------- one name, one function
+# Every helper in this file shares one namespace: a function defined a second
+# time silently replaces the first for every case after it, which then runs
+# against the wrong helper and passes or fails for the wrong reason (SA-10783:
+# hygiene() was defined twice). The same holds within each script. A
+# definition is a line `name() {` or `name() (`; here-document bodies are
+# skipped (a stub they write is another script), and one never closed fails,
+# so that skipping cannot hide the rest of a file. The `function` keyword is
+# not recognised: no script uses it, and the awk programs here do.
+dup_functions() { # <file>...
+  awk '
+    FNR == 1 {
+      if (hd != "") { print prev ": here-document " hd " never closed"; bad = 1 }
+      split("", seen); hd = ""
+    }
+    { prev = FILENAME }
+    hd != "" { if ($0 ~ "^[[:space:]]*" hd "[[:space:]]*$") hd = ""; next }
+    /^[[:space:]]*#/ { next }
+    match($0, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\(\)[[:space:]]*[{(]/) {
+      name = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*/, "", name); sub(/\(.*/, "", name)
+      if (name in seen) { print FILENAME ": " name "() defined at line " seen[name] " and again at line " FNR; bad = 1 }
+      else seen[name] = FNR
+    }
+    {
+      line = $0
+      while (match(line, /<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        before = substr(line, 1, RSTART - 1)
+        word = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+        if (before ~ /<$/) continue
+        sub(/^<<-?[[:space:]]*["\047]?/, "", word); hd = word
+      }
+    }
+    END {
+      if (hd != "") { print prev ": here-document " hd " never closed"; bad = 1 }
+      exit bad
+    }
+  ' "$@"
+}
+expect_pass "functions: no function is defined twice in tests/run.sh or in any script" dup_functions tests/run.sh scripts/*.sh
+DF="$TMP/dup-functions"
+mkdir -p "$DF"
+printf 'a() { :; }\nb() (\n  :\n)\n' >"$DF/good.sh"
+printf 'helper() { :; }\nother() { :; }\n  helper() { echo again; }\n' >"$DF/twice.sh"
+printf 'b() { :; }\n' >"$DF/also-b.sh"
+cat >"$DF/heredocs.sh" <<'HEREDOCS'
+cat >x <<'STUB'
+main() { :; }
+STUB
+cat >y <<-EOF
+main() { :; }
+	EOF
+main() { :; }
+x=$(cat <<< "y")
+HEREDOCS
+printf 'cat >x <<STUB\nmain() { :; }\nmain() { :; }\n' >"$DF/unclosed.sh"
+expect_pass "functions: distinct names pass" dup_functions "$DF/good.sh"
+expect_fail "functions: a name defined twice fails, naming it and both lines" "twice.sh: helper\(\) defined at line 1 and again at line 3" dup_functions "$DF/twice.sh"
+expect_pass "functions: the same name in two files is two namespaces" dup_functions "$DF/good.sh" "$DF/also-b.sh"
+expect_pass "functions: a stub written by a here-document is another script, and <<< is no here-document" dup_functions "$DF/heredocs.sh"
+expect_fail "functions: a here-document never closed fails, never hides the rest of the file" "unclosed.sh: here-document STUB never closed" dup_functions "$DF/unclosed.sh"
+
 # ------------------------------------------------------------- tool pins
 # One place for every tool image, so Renovate can keep them current and a bump
 # is one line. A digest anywhere else is a pin nobody maintains.
@@ -1323,6 +1384,17 @@ xr_dep_first() {
   xr "$PKG/our-dep.yaml" | jq -e '(map(.metadata.name) | index("provider-family-aws")) < (map(.metadata.name) | index("provider-aws-s3"))' >/dev/null
 }
 expect_pass "xpkg-smoke render: the dependency comes before the package under test" xr_dep_first
+# Crossplane's RBAC manager lets a member of a provider family use the
+# family's kinds (its ProviderConfig) only when both packages are named in the
+# same registry and org (roles.OrgDiffer, v2.5.0). Named by the registry's IP,
+# the member was refused them, and never reconciled a resource (SA-10741). So
+# with a dependency the package under test is named under ghcr.io/stakater/ubi/
+# too, and reached through the same ImageConfig.
+xr_same_org() {
+  xr "$PKG/our-dep.yaml" | jq -e '(map(select(.kind == "Provider" and .metadata.name == "provider-aws-s3")) | first)
+    .spec.package == "ghcr.io/stakater/ubi/provider-aws-s3:v2.10.0"' >/dev/null
+}
+expect_pass "xpkg-smoke render: with a dependency, the package under test is named in the dependency's registry and org (family RBAC)" xr_same_org
 expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
 # ---------------------------------------------------------- check-tool.sh
@@ -3950,7 +4022,7 @@ expect_pass "changed-images: a change to an image's test pins only (test-pins.en
 # 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
 CW="$TMP/changed-waivers"
 mkdir -p "$CW/scripts" "$CW/images/a"
-cp scripts/changed-images.sh scripts/freshness-lib.sh "$CW/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/freshness-lib.sh scripts/lib.sh "$CW/scripts/" 2>/dev/null && cp tools.env "$CW/"
 (
   cd "$CW" || exit 1
   git init -q -b main .
@@ -4033,6 +4105,15 @@ expect_pass "changed-images: notes and a waiver together list nothing" parity_ch
 expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
 no_engine() { ENGINE=false "$@"; } # a container engine that cannot run yq
 expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
+# A value of upstream.noImage (or upstream.image) over several lines, as
+# ratelimit's: compared parsed, with the key deleted by its path, not its
+# lines stripped (SA-10767: the stripped text was not YAML, so a notes-only
+# change republished ratelimit).
+UPN='upstream:\n  version: v1\n  noImage: >-\n    upstream tags its image by\n    commit: not a {version}\n  license: MIT\n'
+expect_pass "changed-images: notes next to a noImage over several lines list nothing" parity_change "$UPN" "$UPN$NOTE" '[]'
+expect_pass "changed-images: changing a noImage over several lines lists nothing" parity_change "$UPN" "${UPN/commit:/the commit:}" '[]'
+expect_pass "changed-images: a version bump next to a noImage over several lines lists the image" parity_change "$UPN$NOTE" "${UPN/v1/v2}$NOTE" '["images/a"]'
+expect_pass "changed-images: a noImage over several lines when yq cannot run lists the image" no_engine parity_change "$UPN" "$UPN$NOTE" '["images/a"]'
 
 # --------------------------------------------------- freshness-lib.sh
 # A decision from a stale checkout is not CI's (story Q.1, gate 4): on
@@ -4278,6 +4359,13 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   git commit -qam "notes for n" && git tag notes
   printf 'name: n\nnotes: Tested against our own a.\nupstream:\n  version: v2\n' >images/n/image.yaml
   git commit -qam "notes and a version for n" && git tag notes-more
+  # x is a Crossplane package (kind: xpkg): only a package runs the xpkg smoke
+  # scripts (smoke-test.sh hands it to xpkg-smoke.sh). SA-10771.
+  mkdir -p images/x && printf 'kind: xpkg\nname: x\n' >images/x/image.yaml
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "a Crossplane package" && git tag xpkg-img
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo y >>"scripts/$s.sh"; done
+  git commit -qam "the xpkg smoke scripts" && git tag xpkg-scripts
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -4326,6 +4414,8 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: the xpkg smoke scripts list only the Crossplane packages (kind: xpkg)" \
+  pr_images xpkg-img xpkg-scripts '{"dirs":["images/x"],"stacks":[]}'
 # The fixture's tools.env has no yq pin; the repository's is the one CI uses.
 PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
 with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
@@ -5241,7 +5331,7 @@ case "$*" in
 esac
 STUB
 chmod +x "$HY/bin/kubectl"
-hygiene() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
+hy_run() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
   : >"$HY/log"
   : >"$HY/deleted"
   env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh "$@" >"$HY/out" 2>&1
@@ -5264,72 +5354,72 @@ MWC_=mutatingwebhookconfiguration.admissionregistration.k8s.io
 VWC_=validatingwebhookconfiguration.admissionregistration.k8s.io
 CR_=clusterrole.rbac.authorization.k8s.io
 CRB_=clusterrolebinding.rbac.authorization.k8s.io
-expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
-hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
+expect_pass "cluster-hygiene: a dry run lists and exits 0" hy_run
+hy_dry_deletes_nothing() { hy_run && ! grep -q '^delete ' "$HY/log"; }
 expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
 # 2026-12-10 (cluster-hygiene run 48642401235): a CRD of a group our tests
 # install that something manages was left out of the list without a word,
 # while it failed every Crossplane image's CRD guard. It is never removable,
 # but it is listed, for a person, with who manages it.
-hy_olm() { hygiene && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
+hy_olm() { hy_run && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
 expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is never removable: listed for a person, with the reason" hy_olm
 hy_other_managers() {
-  hygiene && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
+  hy_run && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
     hy_line person "$CRD_/compositions.apiextensions.crossplane.io" && grep -q 'compositions.apiextensions.crossplane.io: .*Helm release crossplane in namespace crossplane-system' "$HY/out"
 }
 expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is never removable: listed for a person, with the reason" hy_other_managers
 hy_stuck_deleting() {
-  hygiene && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
+  hy_run && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
     grep -q 'providerconfigs.helm.m.crossplane.io: .*owned by ProviderRevision provider-helm-abc: not removed.*stuck deleting since 2026-12-10T17:26:00Z (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining' "$HY/out" &&
     grep -q 'namespace/smoke-x-1: .*stuck deleting since 2026-12-10T17:26:00Z (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' "$HY/out"
 }
 expect_pass "cluster-hygiene: an object that is being deleted and still there says since when, and which finalizers hold it" hy_stuck_deleting
 hy_not_ours() {
-  hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
+  hy_run && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
     hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
     hy_absent "$CR_/system:crossplane-thing" && hy_absent "$CRB_/team-binding"
 }
 expect_pass "cluster-hygiene: CRDs of groups no test installs (or only where unserved), OpenShift's own and others' RBAC are not listed" hy_not_ours
-hy_leftover_crd() { hygiene && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
+hy_leftover_crd() { hy_run && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
 expect_pass "cluster-hygiene: an unmarked leftover CRD of a group our tests install, with no custom resources, is removable" hy_leftover_crd
-hy_gone_release() { hygiene && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
+hy_gone_release() { hy_run && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD of a Helm release whose namespace is gone, its resources only in smoke-* namespaces, is removable" hy_gone_release
-hy_in_use() { hygiene && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
+hy_in_use() { hy_run && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD with custom resources outside smoke-* namespaces is in use: needs a person, with the namespace" hy_in_use
-hy_cluster_cr() { hygiene && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
+hy_cluster_cr() { hy_run && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
 expect_pass "cluster-hygiene: a CRD with a cluster-scoped resource needs a person" hy_cluster_cr
-hy_cannot_list() { hygiene && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
+hy_cannot_list() { hy_run && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD whose resources cannot be listed needs a person" hy_cannot_list
-hy_live_webhook_group() { hygiene && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
+hy_live_webhook_group() { hy_run && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
 expect_pass "cluster-hygiene: a CRD whose group a live webhook serves needs a person" hy_live_webhook_group
 hy_dead() {
-  hygiene && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
+  hy_run && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
     grep -q 'some-dead: .*not one of ours' "$HY/out" &&
     hy_line remove "$MWC_/crossplane" && grep -q "$MWC_/crossplane: .*smoke-old-1/crossplane-webhooks.*matches ours" "$HY/out"
 }
 expect_pass "cluster-hygiene: a webhook configuration whose service is missing is removable, names the service and says whether it is ours" hy_dead
-hy_live() { hygiene && hy_absent "$VWC_/live-thing"; }
+hy_live() { hy_run && hy_absent "$VWC_/live-thing"; }
 expect_pass "cluster-hygiene: a webhook configuration whose service exists is not listed" hy_live
-hy_half_dead() { hygiene && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
+hy_half_dead() { hy_run && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
 expect_pass "cluster-hygiene: a partly dead, or OLM-managed dead, webhook configuration needs a person" hy_half_dead
-hy_ours_live() { hygiene && hy_line person "$VWC_/cert-manager-webhook"; }
+hy_ours_live() { hy_run && hy_line person "$VWC_/cert-manager-webhook"; }
 expect_pass "cluster-hygiene: a webhook configuration named as ours whose service lives outside smoke-* needs a person" hy_ours_live
 hy_labelled() {
-  hygiene && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
+  hy_run && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
     hy_absent "$CR_/other-team" && hy_absent "node/worker-1"
 }
 expect_pass "cluster-hygiene: what carries our test labels is removable; another owner's, or what leftovers-allowed.txt names, is not listed" hy_labelled
 hy_rbac() {
-  hygiene && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
+  hy_run && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
     hy_line person "$CRB_/cnpg-manager-rolebinding" && hy_line person "$CR_/cnpg-manager"
 }
 expect_pass "cluster-hygiene: RBAC named as ours is removable, unless it binds a live namespace's service account or such a binding uses it" hy_rbac
-hy_runner() { hygiene && hy_absent hardened-images-runner; }
+hy_runner() { hy_run && hy_absent hardened-images-runner; }
 expect_pass "cluster-hygiene: the runner's own ClusterRole and binding are never listed, even with a run label" hy_runner
 HY_REMOVE="$(printf '%s\n' "$MWC_/crossplane" "$MWC_/some-dead" "$CRD_/functions.pkg.crossplane.io" "$CRD_/issuers.cert-manager.io" \
   "$CR_/crossplane-rbac-manager" "$CR_/smoke-old" "$CRB_/kcp-operator-smoke-old-1" namespace/smoke-x-1 | LC_ALL=C sort)"
 hy_apply() {
-  hygiene --apply || {
+  hy_run --apply || {
     cat "$HY/out"
     return 1
   }
@@ -5349,7 +5439,7 @@ expect_pass "cluster-hygiene: --apply deletes exactly the removable objects, web
 hy_stuck() {
   local rc=0
   echo "$CRD_/issuers.cert-manager.io" >"$HY/stuck"
-  hygiene --apply || rc=$?
+  hy_run --apply || rc=$?
   : >"$HY/stuck"
   [ "$rc" -ne 0 ] && grep -q "still there.*issuers.cert-manager.io" "$HY/out"
 }
@@ -6118,6 +6208,68 @@ bump_locked_same_base() {
 expect_pass "bump-base: an image with a lock is relocked even when the base did not move (a fixed RPM comes first)" bump_locked_same_base
 bump_locked_gen_fails() { bump_locked genfail "$NEW_D" 1; }
 expect_fail "bump-base: a relock that fails fails the bump" "rpm-lock" bump_locked_gen_fails
+
+# rpm-lock-guard.sh and the rpm-lock workflow (story U.2, SA-10521): the
+# manual workflow that writes an image's lock on a GitHub runner and pushes it
+# to the branch. The guards run before anything is pushed with a write token.
+RLG="$TMP/rpm-lock-guard"
+rlg_repo() { # a throwaway checkout with images/x/rpms.in.yaml and its lock committed
+  rm -rf "$RLG" && mkdir -p "$RLG/images/x" &&
+    printf 'packages: [git-core]\n' >"$RLG/images/x/rpms.in.yaml" &&
+    printf '# lock\n' >"$RLG/images/x/rpms.lock.yaml" && printf 'FROM x\n' >"$RLG/images/x/Containerfile" &&
+    git -C "$RLG" init -q && git -C "$RLG" add . &&
+    git -C "$RLG" -c user.name=t -c user.email=t@t commit -q -m init
+}
+rlg_inputs() { rlg_repo && scripts/rpm-lock-guard.sh inputs "$1" "$2" "${3:-refs/heads/main}" "$RLG"; }
+expect_pass "rpm-lock-guard inputs: an image with rpms.in.yaml and a feature branch, dispatched from main, pass" rlg_inputs x feat/x
+expect_fail "rpm-lock-guard inputs: main is refused" "main" rlg_inputs x main
+expect_fail "rpm-lock-guard inputs: an auto/* branch is refused" "auto/" rlg_inputs x auto/fix-x
+expect_fail "rpm-lock-guard inputs: a branch name with .. is refused" "branch" rlg_inputs x 'feat/../main'
+expect_fail "rpm-lock-guard inputs: a branch name starting with - is refused" "branch" rlg_inputs x '-f'
+expect_fail "rpm-lock-guard inputs: an image name with capitals or _ is refused" "image" rlg_inputs Bad_Name feat/x
+expect_fail "rpm-lock-guard inputs: an image name with a path is refused" "image" rlg_inputs ../x feat/x
+expect_fail "rpm-lock-guard inputs: an image with no rpms.in.yaml is refused" "rpms.in.yaml" rlg_inputs y feat/x
+expect_fail "rpm-lock-guard inputs: a run dispatched from a branch, not main, is refused" "refs/heads/main" rlg_inputs x feat/x refs/heads/feat/x
+rlg_changes() { # <what to do in the checkout>: then run the changes guard
+  rlg_repo && (cd "$RLG" && eval "$1") && scripts/rpm-lock-guard.sh changes x "$RLG"
+}
+expect_pass "rpm-lock-guard changes: only the lock changed says changed=true" \
+  bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes 'echo new >>images/x/rpms.lock.yaml' | grep -qx changed=true"
+expect_pass "rpm-lock-guard changes: a new, untracked lock says changed=true" \
+  bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes 'git rm -q --cached images/x/rpms.lock.yaml && git -c user.name=t -c user.email=t@t commit -q -m drop' | grep -qx changed=true"
+expect_pass "rpm-lock-guard changes: nothing changed says changed=false" \
+  bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes ':' | grep -qx changed=false"
+expect_fail "rpm-lock-guard changes: another file changed fails and names it" "images/x/Containerfile" \
+  rlg_changes 'echo y >>images/x/rpms.lock.yaml && echo z >>images/x/Containerfile'
+expect_fail "rpm-lock-guard changes: an untracked other file fails and names it" "tools.env" rlg_changes 'echo y >tools.env'
+expect_fail "rpm-lock-guard changes: a missing lock fails" "no lockfile|rpms.lock.yaml" rlg_changes 'rm images/x/rpms.lock.yaml'
+expect_fail "rpm-lock-guard changes: an empty lock fails" "no lockfile|empty" rlg_changes ': >images/x/rpms.lock.yaml'
+expect_fail "rpm-lock-guard: an unknown subcommand fails" "usage" scripts/rpm-lock-guard.sh push x "$RLG"
+# The workflow itself: dispatched by hand only; the job holds exactly
+# contents: write and actions: write; it never forces a push; it calls both
+# guards and rpm-lock.sh; the step that runs the generator holds no token;
+# and it starts verify and images on the branch.
+rpm_lock_workflow() {
+  local f=.github/workflows/rpm-lock.yaml triggers perms want
+  [ -f "$f" ] || { echo "$f is missing"; return 1; }
+  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
+  [ "$triggers" = 'workflow_dispatch:' ] || { echo "triggers: $triggers"; return 1; }
+  perms=$(awk '/^jobs:/ { j = 1 } j && /^    permissions:/ { p = 1; next } p && /^      [a-z-]+:/ { print $1, $2; next } p { p = 0 }' "$f" | sort | paste -sd, -)
+  [ "$perms" = 'actions: write,contents: write' ] || { echo "job permissions: $perms"; return 1; }
+  ! grep -qE -- '--force|-f[[:space:]]+https|\+HEAD:' "$f" || { echo "a forced push"; return 1; }
+  for want in 'scripts/rpm-lock-guard.sh inputs' 'scripts/rpm-lock-guard.sh changes' 'scripts/rpm-lock.sh' \
+    "gh workflow run verify --ref \"\$BRANCH\"" "gh workflow run images --ref \"\$BRANCH\""; do
+    grep -qF -- "$want" "$f" || { echo "it does not run: $want"; return 1; }
+  done
+  # Steps start at '      - '; the step whose command runs the generator
+  # names no token.
+  awk '/^    steps:/ { on = 1; next } !on { next }
+       /^      - / { if (gen && s ~ /token|GH_TOKEN|secrets\./) bad = 1; s = ""; gen = 0 }
+       /^ +(run: )?scripts\/rpm-lock\.sh / { gen = 1 } { s = s "\n" $0 }
+       END { if (gen && s ~ /token|GH_TOKEN|secrets\./) bad = 1; exit bad }' "$f" ||
+    { echo "the step that runs rpm-lock.sh holds a token"; return 1; }
+}
+expect_pass "rpm-lock workflow: by hand only, contents and actions write on the job, no forced push, both guards, no token where the generator runs, checks started" rpm_lock_workflow
 
 # update-deviations.sh: record the regenerated dependency patch in image.yaml
 dev_image() {
@@ -7947,10 +8099,10 @@ sw_repo() { # <name> <base stub body> <head stub body>: base commit, then head
   git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m head
   echo "$d"
 }
-sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images
+sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images, with no pause between attempts
   local d=$1
   shift
-  (cd "$d" && env SWEEP_CHECKS=check-image.sh "$@" scripts/check-sweep.sh HEAD~1)
+  (cd "$d" && env SWEEP_CHECKS=check-image.sh SWEEP_BACKOFF=0 "$@" scripts/check-sweep.sh HEAD~1)
 }
 # shellcheck disable=SC2016 # stub bodies: they expand in the stub
 ALL='for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
@@ -7972,6 +8124,28 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10622: a registry that is busy for a moment (TOOMANYREQUESTS, a timeout)
+# is read again, with a pause, before the image counts as "could not run"; a
+# read that still fails fails the sweep, and says when the image is not one
+# this pull request changes.
+# shellcheck disable=SC2016 # a stub body
+FLAKY='n=$(cat "$1/tries" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$1/tries"; [ "$n" -gt 2 ] || { echo "FAIL - parity: could not read upstream'"'"'s image: TOOMANYREQUESTS"; exit 1; }; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo flaky "$ALL" "$FLAKY")
+expect_pass "check sweep: a registry read that fails twice, then succeeds, passes (SA-10622)" sw "$d"
+# shellcheck disable=SC2016 # a stub body
+DOWN='n=$(cat "$1/tries" 2>/dev/null || echo 0); echo $((n + 1)) >"$1/tries"; echo "FAIL - parity: could not read upstream'"'"'s image: TOOMANYREQUESTS"; exit 1'
+d=$(sw_repo down "$ALL" "$DOWN")
+expect_fail "check sweep: a registry read that always fails still fails the sweep, after every attempt (SA-10622)" \
+  "check-image.sh on images/a, after 4 attempts" sw "$d"
+expect_pass "check sweep: a read that always fails is tried 4 times, no more (SA-10622)" bash -c "[ \"\$(cat '$d/images/a/tries')\" = 4 ]"
+rm -f "$d/images/a/tries" "$d/images/b/tries"
+expect_fail "check sweep: an image that could not run and that the pull request does not change is named as such (SA-10622)" \
+  "images/a.*not changed by this pull request" sw "$d"
+printf 'changed\n' >"$d/images/a/note" && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --amend --no-edit
+expect_fail "check sweep: an image that could not run and that the pull request changes is named as changed (SA-10622)" \
+  "images/a, after 4 attempts \\(changed by this pull request\\)" sw "$d"
+expect_pass "check sweep: a changed image that could not run is not called unchanged (SA-10622)" \
+  bash -c "! (cd '$d' && SWEEP_CHECKS=check-image.sh SWEEP_BACKOFF=0 scripts/check-sweep.sh HEAD~1 2>&1) | grep -q 'images/a.*not changed'"
 # SA-10509 (#565): a side that pulls a tool image prints the engine's
 # progress; that is not a finding, and the other side, cached, prints none.
 # shellcheck disable=SC2016 # a stub body
