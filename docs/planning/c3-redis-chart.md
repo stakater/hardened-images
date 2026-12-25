@@ -202,7 +202,7 @@ tests/e2e/redis_*_test.go            the nightly failover, chaos and durability 
 |---|---|---|---|
 | Redis server | `redis-server`, every data pod; `helm test` pods; the backup CronJob (`redis-cli --rdb`); the Cluster create hook (`redis-cli --cluster create`) | `ghcr.io/stakater/ubi/redis-8-12` ⚠️ **name to be confirmed** by SA-10461's pull request | Not built; SA-10461 has the owner's decisions, no pull request yet. **Blocks step 2** |
 | Sentinel | `redis-sentinel` (or `redis-server --sentinel`) | the same image | as above |
-| Metrics exporter | sidecar `/metrics` | `oliver006/redis_exporter`, to be admitted: **SA-10696** (filed with this plan) | Not built. Metrics off in the defaults until it is, recorded in the ledger |
+| Metrics exporter | sidecar `/metrics` | `ghcr.io/stakater/ubi/redis-exporter`, admitted by the owner as `admission.catalogue` (SA-10696, PR #840, merged 2026-12-25) | Published 2026-12-25 as `v1.100.0-1` (`sha256:17d5975a12ea594d2a505cc8c3ee82ae34b542d0a100fc3a0597d19837d838db`); ⚠️ not yet in `approved/images.yaml`: its entry waits in the rolling approved-list pull request (#832, open on 2026-12-25). Until it is approved, and step 8 decides, metrics stay off in the defaults, recorded in the ledger. Earlier, on 2026-12-23: not built. |
 | HAProxy | optional master-only endpoint for Sentinel-unaware clients | `images/haproxy`, **SA-10618** (agent-ready) | Not built. Off in the defaults until it is |
 | rclone | optional upload of backups to S3-compatible storage | `images/rclone` | ⚠️ check it is published and approved before step 10 |
 
@@ -613,8 +613,11 @@ Each is written and seen failing before the change that makes it pass.
   (private, rule 25). Agents never merge.
 - **SA-10461's image** must be built, merged and published first (a person
   merges it); this plan cannot start step 2 without its digest.
-- **SA-10696** (exporter) needs the owner's admission decisions before an agent
-  may start it; **SA-10618** (HAProxy) is already agent-ready.
+- **SA-10696** (exporter): the owner decided its admission on 2026-12-25
+  (`admission.catalogue`); PR #840 merged and published it the same day.
+  Step 8 still needs its digest approved (the rolling approved-list pull
+  request, #832) and a decision on whether the chart turns metrics on;
+  **SA-10618** (HAProxy) is already agent-ready.
 - **Distribution channel:** serving the chart to customers from the channel
   (story DS) is that story's human steps, not this one's.
 - None of: Partner Connect, export questionnaire, repository secrets (the chart
