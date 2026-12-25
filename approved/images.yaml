@@ -998,6 +998,12 @@ images:
     repository: ghcr.io/stakater/ubi/mariadb-13-1
     dmap:
       "sha256:4d091dfc35abece94258868ce78f7764aa471b04f8716d0f8484c1774f932fd8": ["13.1.2-1"]
+  - name: mariadb-12-3
+    purpose: "MariaDB server 12.3, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-12-3
+    dmap:
+      "sha256:cf3dd4aae20cc02769fe0be13eb7f965618730bb06d1a7bb7db6507a10e0e6f8": ["12.3.4-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
