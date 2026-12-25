@@ -2768,6 +2768,58 @@ dir=$(pimage no-image '/^  image: /d')
 expect_fail "check-parity: no upstream image and no reason fails" "names no upstream image" scripts/check-parity.sh example/ref:1 "$dir"
 dir=$(pimage no-image-why 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-parity: no upstream image, with the reason, passes" scripts/check-parity.sh example/ref:1 "$dir"
+# Upstream's image of our exact version is not published yet (SA-10738:
+# haproxy 3.4.11 was released a day before Docker Hub had its image). Only the
+# registry saying the tag is unknown lets the check compare with upstream's
+# newest earlier patch of the same major.minor line, and it says so with a
+# WARN line; any other failure to read, or no image of that line, fails.
+mkdir -p "$PA/root" && printf 'x' >"$PA/root/app" && chmod +x "$PA/root/app"
+cat >"$PA/engine-tags" <<'ENGINE'
+#!/usr/bin/env bash
+# A stand-in engine: no local images; crane knows the tags in STUB_TAGS (one
+# per line), answers MANIFEST_UNKNOWN for any other tag, or a network error
+# for everything with STUB_NET=digest (or for listing only, STUB_NET=ls).
+# Both images are the same small one. Anything else (yq) goes to the real engine.
+args=" $* "
+case "$args" in
+  *" image inspect "*) exit 1 ;;
+  *" digest "*)
+    [ "${STUB_NET:-}" != digest ] || { echo 'Get "https://example.com/v2/": dial tcp: lookup example.com: no such host' >&2; exit 1; }
+    tag=${args##*:}; tag=${tag% }
+    if printf '%s\n' "$STUB_TAGS" | grep -qxF -- "$tag"; then echo "sha256:$(printf '1%.0s' $(seq 64))"; exit 0; fi
+    echo "MANIFEST_UNKNOWN: manifest unknown; unknown tag=$tag" >&2; exit 1 ;;
+  *" ls "*)
+    [ "${STUB_NET:-}" != ls ] || { echo 'Get "https://example.com/v2/": dial tcp: i/o timeout' >&2; exit 1; }
+    printf '%s\n' "$STUB_TAGS" ;;
+  *" config "*) echo '{"config": {"User": "1001", "Entrypoint": ["/app"]}}' ;;
+  *" export "*) tar -cf - -C "$STUB_ROOT" . ;;
+  *) exec "${REAL_ENGINE:-docker}" "$@" ;;
+esac
+ENGINE
+chmod +x "$PA/engine-tags"
+dir=$(pimage lags 's/^  image: .*/  image: example.com\/example:{version}/; /^parity:/,/^    reason:/d')
+parity_lag() { # <tags> [<STUB_NET>]: check-parity on v1.2.3 against them
+  env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PA/engine-tags" STUB_ROOT="$PA/root" STUB_TAGS="$1" STUB_NET="${2:-}" \
+    scripts/check-parity.sh example/ref:1 "$dir"
+}
+parity_lag_says() { # <pattern> <tags>: passes, and says <pattern>
+  local out
+  out=$(parity_lag "$2" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  printf '%s\n' "$out" | grep -Eq -- "$1" || { printf 'no /%s/ in:\n%s\n' "$1" "$out"; return 1; }
+}
+expect_pass "check-parity: upstream's exact version published is compared with as before" \
+  parity_lag_says '^--- parity with upstream.s image example.com/example:1\.2\.3,' "$(printf '1.2.2\n1.2.3\n')"
+expect_pass "check-parity: the exact version not published yet, the newest earlier patch of its line is compared with, and it says so" \
+  parity_lag_says "^WARN - parity: compared with upstream's example.com/example:1\.2\.2, not 1\.2\.3: upstream has not published 1\.2\.3 yet" \
+  "$(printf '1.1.9\n1.2.1\n1.2.2\n1.2.2-alpine\n1.2.10-rc1\n1.3.0\nlatest\n')"
+expect_pass "check-parity: a later patch than ours is never compared with" \
+  parity_lag_says "compared with upstream's example.com/example:1\.2\.1, not 1\.2\.3" "$(printf '1.2.1\n1.2.4\n')"
+expect_fail "check-parity: the exact version not published, and only other minor lines, fails" \
+  "could not read upstream's image example.com/example:1\.2\.3.*no earlier image of the 1\.2 line" parity_lag "$(printf '1.1.9\n1.3.0\n1.2.3-alpine\n')"
+expect_fail "check-parity: a registry that cannot be reached fails, with no fallback" \
+  "could not read upstream's image example.com/example:1\.2\.3" parity_lag "$(printf '1.2.2\n')" digest
+expect_fail "check-parity: upstream's tags that cannot be listed fail, with no fallback" \
+  "could not list upstream's tags" parity_lag "$(printf '1.2.2\n')" ls
 
 # ------------------------------------------------------- chart-test.sh
 # Story T.3: the image in each Helm chart it declares, through smoke-test.sh.
@@ -6215,6 +6267,10 @@ d=$(tr_case waived) && rm -rf "$d/images/example/functional" && awk '{ print } /
 expect_pass "test-result: an image under a waiver still gets a predicate" tr_run "$d"
 expect_pass "test-result: and the result says WARNED, naming the waiver" \
   trq "$d" '(.result == "WARNED") and (.warnedTests | length == 1) and (.warnedTests[0] | test("needs two peers"))'
+d=$(tr_case parity-lag) && printf "WARN - parity: compared with upstream's example.com/example:1.2.2, not 1.2.3: upstream has not published 1.2.3 yet\n" >>"$d/evidence/test-image.txt"
+expect_pass "test-result: a check that warns (parity with an earlier upstream image, SA-10738) gets a predicate" tr_run "$d"
+expect_pass "test-result: and the result says WARNED, naming what it compared with" \
+  trq "$d" '(.result == "WARNED") and (.warnedTests == ["test-image: parity: compared with upstream'"'"'s example.com/example:1.2.2, not 1.2.3: upstream has not published 1.2.3 yet"])'
 d=$(tr_case failing) && printf 'FAIL - it does not do its job\n' >>"$d/evidence/smoke.txt"
 expect_fail "test-result: a log with a failure in it gives no predicate" "failed" tr_run "$d"
 d=$(tr_case nolog) && rm "$d/evidence/smoke.txt"
