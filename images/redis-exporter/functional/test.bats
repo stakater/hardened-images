@@ -97,7 +97,7 @@ setup() {
 }
 
 # What the exporter answers, fetched from the client pod.
-metrics() { kubectl -n "$NS" exec redis-exporter-client -c client -- curl -sf -m 15 "$BASE$1"; }
+metrics() { kubectl -n "$NS" exec redis-exporter-client -c client -- curl -sf -m 30 "$BASE$1"; }
 # value <path> <series>: the value of one series, empty if it is not there.
 value() { { metrics "$1" || true; } | awk -v s="$2" '$1 == s { print $2 }'; }
 # app <command...>: one command on the Redis, as the app user.

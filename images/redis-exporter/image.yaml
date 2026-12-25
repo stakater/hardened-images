@@ -67,12 +67,17 @@ test:
 # functional/test.sh starts one (REDIS_IMAGE, test-pins.env) at the address
 # given here, with the ACL user and the test-only password below, and checks
 # what the exporter reads from it. The password is a fixture of this test,
-# known to its Redis only; nothing else uses it.
+# known to its Redis only; nothing else uses it. A connection to an address
+# with no server behind it (a Service with no endpoints) is dropped, not
+# refused, so it waits for the connection timeout: 5s here in place of the
+# default 15s, so the control that scrapes one answers well within the
+# test's own limit (seen in CI, 2026-12-25).
 smoke:
   port: 9121
   path: /metrics
   args:
     - --redis.addr=redis://redis:6379
+    - --connection-timeout=5s
   env:
     REDIS_USER: exporter
     REDIS_PASSWORD: test-only-exporter
