@@ -193,7 +193,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Level | Checks | Tools |
 |---|---|---|
 | Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit, and workflows use only `stakater/actions` pinned by SHA (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
-| Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash) |
+| Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash; its sections in parallel, `tests/sections.sh`) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
 | Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it gates promotion to Red Hat, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Cluster, for an image that cannot run restricted | The owner may allow an image root and named capabilities: `test.securityProfile` in `image.yaml` (check-image rule 31, ADR-010 rev 5). The smoke test checks every pod for anything more, and on OpenShift makes an SCC of the run's own for it. Never say "restricted" of such an image | `scripts/smoke-test.sh` |
@@ -307,6 +307,7 @@ scripts/check-hygiene.sh       checks every image must pass: numeric user, entry
 scripts/check-parity.sh        ours against upstream's published image of the same version (image.yaml upstream.image): entrypoint, command, user, the paths charts call; each difference recorded under parity with a reason
 scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
+scripts/scanner-db.sh          the trivy and grype databases as one snapshot (story DX.7): build (only scanner-db.yaml, on main, every 6 hours: pushed by digest to ghcr.io/stakater/tools/scanner-db, signed, then tagged with its UTC time), pull <dir> (the newest tag, its manifest and layer checked against their digests, refused past SCANNER_DB_MAX_AGE, 30 hours), check <dir>; a missing or stale snapshot fails, unless SCANNER_DB_ON_MISSING=download
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
@@ -358,7 +359,7 @@ scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, 
 scripts/lib.sh, tools.env      shared: container engine, and every shared tool image pinned by digest; load_image_pins <dir> adds an image's or stack's test-pins.env
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
-tests/run.sh, tests/fixtures/  tests for the scripts and the checks
+tests/run.sh, tests/fixtures/  tests for the scripts and the checks; each section (`# ----- <name>` to the next) runs as its own process, in parallel (tests/sections.sh, SA-10754): it may use only the prelude and itself; tests/run.sh --list, tests/run.sh <section>
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)
 renovate.json                  keeps upstream versions, base digests and tool images current
 .claude/                       the verify hook and the skills above
