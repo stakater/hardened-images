@@ -1,0 +1,147 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10606: Node.js 26, the runtime and npm, rebuilt from source on UBI 9
+# minimal. One image per release line (as postgresql-17, redis-8-12,
+# mariadb-13-1, and Red Hat's own ubi9/nodejs-26): nodejs-26 follows 26.x,
+# the newest line in Active LTS (nodejs/Release schedule.json: LTS from
+# 2026-10-28, maintenance from 2027-10-20, end of life 2029-04-30). The next
+# LTS line is an image of its own.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25:
+#   (a) Red Hat ships Node.js without a login: hi/nodejs (tags up to 26.3.0)
+#       and ubi9/nodejs-26, "Generally Available", requires_terms false
+#       (catalog.redhat.com API, 2026-12-25). Admitted by the owner's
+#       decision: admission.redHat;
+#   (b) MIT (LICENSE at v26.15.1, read 2026-12-25). LICENSE lists the licence
+#       of everything Node bundles; the owner signed those off as far as
+#       LICENSE at the pinned tag lists them (SA-10606, 2026-12-21):
+#       docs/licences/images/nodejs-26.yaml;
+#   (c) maintained: v26.15.1 released 2026-12-17 (nodejs.org/dist/index.json);
+#   (d) no Stakater product deploys it: admission.catalogue.
+kind: container
+name: nodejs-26
+displayName: Stakater build of Node.js 26
+summary: "Node.js 26 LTS and npm, rebuilt from source on UBI"
+description: >-
+  Node.js 26, the long-term support line, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: node with full ICU and Temporal, linked with UBI's OpenSSL and zlib, and the npm and npx it bundles, in /usr/local/bin as in upstream's image. Its command is node. Runs as UID 1001 in group 0, with HOME at /home/node.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [nodejs, node, npm, javascript, runtime]
+
+upstream:
+  repo: https://github.com/nodejs/node
+  # renovate: datasource=github-tags depName=nodejs/node
+  version: v26.15.1
+  commit: 941629326e97614302fbb7094fc4881da338ca26   # the commit the annotated tag points to
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/library/node:{version}
+  license: MIT
+
+admission:
+  # ADR-002 revision 22, (a) by decision: the owner's words and date, from
+  # Jira SA-10606 (description, 2026-12-21).
+  redHat:
+    image: registry.access.redhat.com/hi/nodejs
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19, applied to this image 2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+  # ADR-002 revision 22, (d) by decision: the owner's words and date, from
+  # Jira SA-10606 (description, 2026-12-21).
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+build:
+  # Nothing for a typed package-manager fetcher: Node vendors its C and C++
+  # dependencies in deps/ (V8, ICU, libuv, llhttp, c-ares, nghttp2, ngtcp2,
+  # nghttp3, ada, simdjson, simdutf, brotli, zstd, uvwasi, ...), the Rust
+  # crates of Temporal in deps/crates/vendor (with Cargo.lock), and npm with
+  # its node_modules in deps/npm; the build stage's UBI packages come from
+  # rpms.lock.yaml. What the CVE gate sees: OpenSSL and zlib (UBI's RPMs,
+  # not Node's copies), npm's packages (their package.json files), the crates
+  # (the Cargo.lock shipped at /usr/share/nodejs-26/Cargo.lock), and node
+  # itself (grype knows the node binary). ⚠️ It does not see the C and C++
+  # code vendored in deps/: no scanner reads a package list out of a C
+  # binary, and code vendored in upstream's tree has no sources-SBOM entry
+  # yet (SA-10699, SA-10170); Node's own security releases cover it, and a
+  # bump brings them.
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/node, Debian, which
+# unpacks Node's own release tarball), on purpose:
+#   - UBI 9 minimal; node built from source with GCC 14 (gcc-toolset-14),
+#     not Node's release build (clang 20 on RHEL 8);
+#   - OpenSSL and zlib are UBI's, linked (configure --shared-openssl
+#     --shared-zlib), not the copies in deps/: at v26.15.1 both OpenSSLs are
+#     3.5.10, and UBI's gets Red Hat's fixes with every base bump. Node keeps
+#     its own bundled root certificates, as upstream's build does
+#     (--use-system-ca or NODE_EXTRA_CA_CERTS adds the system's or yours);
+#   - no yarn and no corepack (upstream's image for 26 has neither either);
+#   - HOME is /home/node, writable by group 0, for npm's cache: upstream's
+#     runs as root with HOME /root.
+
+test:
+  # Start-up test: no entrypoint, as upstream's command (see parity).
+  command: ["node", "--version"]
+  version:
+    entrypoint: node
+    command: ["--version"]
+  badConfig:
+    command: ["node", "/no/such/script.js"]
+    message: "Cannot find module '/no/such/script.js'"
+
+# Smoke test: the image as one pod under restricted pod security, running a
+# small HTTP server (smoke/server.js, given as a file), asked for /healthz.
+smoke:
+  port: 8080
+  path: /healthz
+  args: ["node", "/srv/smoke/server.js"]
+  files:
+    /srv/smoke/server.js: |
+      const http = require('node:http');
+      http.createServer((req, res) => {
+        res.writeHead(req.url === '/healthz' ? 200 : 404, { 'content-type': 'text/plain' });
+        res.end(req.url === '/healthz' ? `ok ${process.version}\n` : 'not found\n');
+      }).listen(8080);
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/nodejs-26, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      None: upstream's docker-entrypoint.sh is a script of another
+      repository (nodejs/docker-node) that only puts node in front of
+      arguments that start with '-' or are not a command. Its command, node,
+      is kept, so a pod spec that passes 'node ...' as args or as its command
+      runs the same here. Arguments that are a script or an option alone
+      ('server.js', '--version'), which upstream's script prefixes with node,
+      must name node here.
+  - difference: /usr/local/bin/docker-entrypoint.sh
+    reason: >-
+      See entrypoint.
+
+# Story T.3, rule 36. No chart deploys this image: it is a runtime that an
+# application image is built on or that a pod runs a script with, not a
+# service a chart installs.
+chartsWaiver:
+  reason: "No chart deploys it: Node.js is a runtime an application is built on, not a service a chart installs; admitted to the catalogue with no consumer (owner, SA-10606, 2026-12-21)."
+  until: 2027-01-24
+notes: >-
+  SA-10606. The functional test runs a small HTTP server from a ConfigMap and
+  asks it over the network for a page that uses OpenSSL (a SHA-256 digest),
+  zlib (a gzip round trip), full ICU (German month names) and Temporal; checks
+  node and npm report their versions; packs a local package with npm and
+  installs it offline; and as controls, a script that throws and one with a
+  syntax error exit non-zero, and the server answers 404 for a page it does not
+  have. A pod with a read-only root filesystem that runs npm needs a volume at
+  /home/node (HOME).
