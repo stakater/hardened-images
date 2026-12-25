@@ -4220,6 +4220,13 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   git commit -qam "notes for n" && git tag notes
   printf 'name: n\nnotes: Tested against our own a.\nupstream:\n  version: v2\n' >images/n/image.yaml
   git commit -qam "notes and a version for n" && git tag notes-more
+  # x is a Crossplane package (kind: xpkg): only a package runs the xpkg smoke
+  # scripts (smoke-test.sh hands it to xpkg-smoke.sh). SA-10771.
+  mkdir -p images/x && printf 'kind: xpkg\nname: x\n' >images/x/image.yaml
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "a Crossplane package" && git tag xpkg-img
+  for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo y >>"scripts/$s.sh"; done
+  git commit -qam "the xpkg smoke scripts" && git tag xpkg-scripts
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -4268,6 +4275,8 @@ expect_pass "pr-images: the chart test's scripts list only the images that decla
   pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
+expect_pass "pr-images: the xpkg smoke scripts list only the Crossplane packages (kind: xpkg)" \
+  pr_images xpkg-img xpkg-scripts '{"dirs":["images/x"],"stacks":[]}'
 # The fixture's tools.env has no yq pin; the repository's is the one CI uses.
 PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
 with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
