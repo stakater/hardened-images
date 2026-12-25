@@ -1,6 +1,6 @@
 # ADR-010: How the factory proves an image works
 
-- **Status:** Proposed revision 5, 2026-12-16 (decision 12: a declared security profile, for an image that cannot run under restricted pod security; story G.1, the owner's decisions of 2026-12-15, Jira SA-10293). Proposed revision 4, 2026-12-04 (what may be claimed about OpenShift: exactly a passing OpenShift run in the test history; story P.2b level 2). Proposed revision 3 (2026-12-03: decisions 10 and 11), revision 2 (accepted 2026-12-03) and revision 1 are in `archive/`.
+- **Status:** Proposed revision 6, 2026-12-25 (consequences: a test's second image is pinned in `tools.env`, or in the image's own `test-pins.env` when only its tests use it; story DX.6 step 3, Jira SA-10766; revision 5 is in `archive/`). Proposed revision 5, 2026-12-16 (decision 12: a declared security profile, for an image that cannot run under restricted pod security; story G.1, the owner's decisions of 2026-12-15, Jira SA-10293). Proposed revision 4, 2026-12-04 (what may be claimed about OpenShift: exactly a passing OpenShift run in the test history; story P.2b level 2). Proposed revision 3 (2026-12-03: decisions 10 and 11), revision 2 (accepted 2026-12-03) and revision 1 are in `archive/`.
 - **Date:** 2026-11-29
 - **References:** `docs/references.md` §10, §13 (Prow and TestGrid). Red Hat Hummingbird's per-image tests (source read ✅), Docker Official Images' test suite (source read ✅), Chainguard's image testing (docs read ✅; its per-image tests are no longer public), OpenShift CI and Konflux integration tests (docs read ✅), Red Hat preflight (source read ✅: static checks only).
 
@@ -51,5 +51,5 @@ Not doing, and why: **running upstream's own end-to-end suite per image** as a s
 - \+ Every published image has evidence of doing its job, or a dated statement that it does not yet.
 - \+ A dependency bump of ours that breaks behaviour has a chance of being caught before publish.
 - − Each image costs more to add: a real scenario, and whatever it needs to talk to (a Keycloak, a Vault, a second peer).
-- − Some tests need a second image of ours to make sense (a function needs something that produces resources). Those are pinned in `tools.env` like any tool.
+- − Some tests need a second image of ours to make sense (a function needs something that produces resources). Those are pinned by digest in `tools.env`, or in the image's own `test-pins.env` (`images/<name>/test-pins.env`, or `stacks/<name>/test-pins.env`) when only its tests use it (story DX.6). A pin several images or stacks use stays in `tools.env`, never in both.
 - ⚠️ Layers 4, 7 and 8 are decided here and not built. Each is a step of story T.1.

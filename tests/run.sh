@@ -50,6 +50,67 @@ $out"
   fi
 }
 
+# -------------------------------------------------- one name, one function
+# Every helper in this file shares one namespace: a function defined a second
+# time silently replaces the first for every case after it, which then runs
+# against the wrong helper and passes or fails for the wrong reason (SA-10783:
+# hygiene() was defined twice). The same holds within each script. A
+# definition is a line `name() {` or `name() (`; here-document bodies are
+# skipped (a stub they write is another script), and one never closed fails,
+# so that skipping cannot hide the rest of a file. The `function` keyword is
+# not recognised: no script uses it, and the awk programs here do.
+dup_functions() { # <file>...
+  awk '
+    FNR == 1 {
+      if (hd != "") { print prev ": here-document " hd " never closed"; bad = 1 }
+      split("", seen); hd = ""
+    }
+    { prev = FILENAME }
+    hd != "" { if ($0 ~ "^[[:space:]]*" hd "[[:space:]]*$") hd = ""; next }
+    /^[[:space:]]*#/ { next }
+    match($0, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\(\)[[:space:]]*[{(]/) {
+      name = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*/, "", name); sub(/\(.*/, "", name)
+      if (name in seen) { print FILENAME ": " name "() defined at line " seen[name] " and again at line " FNR; bad = 1 }
+      else seen[name] = FNR
+    }
+    {
+      line = $0
+      while (match(line, /<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        before = substr(line, 1, RSTART - 1)
+        word = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+        if (before ~ /<$/) continue
+        sub(/^<<-?[[:space:]]*["\047]?/, "", word); hd = word
+      }
+    }
+    END {
+      if (hd != "") { print prev ": here-document " hd " never closed"; bad = 1 }
+      exit bad
+    }
+  ' "$@"
+}
+expect_pass "functions: no function is defined twice in tests/run.sh or in any script" dup_functions tests/run.sh scripts/*.sh
+DF="$TMP/dup-functions"
+mkdir -p "$DF"
+printf 'a() { :; }\nb() (\n  :\n)\n' >"$DF/good.sh"
+printf 'helper() { :; }\nother() { :; }\n  helper() { echo again; }\n' >"$DF/twice.sh"
+printf 'b() { :; }\n' >"$DF/also-b.sh"
+cat >"$DF/heredocs.sh" <<'HEREDOCS'
+cat >x <<'STUB'
+main() { :; }
+STUB
+cat >y <<-EOF
+main() { :; }
+	EOF
+main() { :; }
+x=$(cat <<< "y")
+HEREDOCS
+printf 'cat >x <<STUB\nmain() { :; }\nmain() { :; }\n' >"$DF/unclosed.sh"
+expect_pass "functions: distinct names pass" dup_functions "$DF/good.sh"
+expect_fail "functions: a name defined twice fails, naming it and both lines" "twice.sh: helper\(\) defined at line 1 and again at line 3" dup_functions "$DF/twice.sh"
+expect_pass "functions: the same name in two files is two namespaces" dup_functions "$DF/good.sh" "$DF/also-b.sh"
+expect_pass "functions: a stub written by a here-document is another script, and <<< is no here-document" dup_functions "$DF/heredocs.sh"
+expect_fail "functions: a here-document never closed fails, never hides the rest of the file" "unclosed.sh: here-document STUB never closed" dup_functions "$DF/unclosed.sh"
+
 # ------------------------------------------------------------- tool pins
 # One place for every tool image, so Renovate can keep them current and a bump
 # is one line. A digest anywhere else is a pin nobody maintains.
@@ -276,6 +337,127 @@ for v in v0.0.0-20261215000003-1a27121a9a93 v0.1.42-g0123456 v6.5-gb8617ca v1.4.
   expect_pass "renovate: leaves the untagged name $v alone" untagged_rule "$v"
 done
 expect_fail "renovate: does not leave a release alone" "" untagged_rule v1.4.0
+# One image per release line: a rule holds each image's upstream to its own
+# line (SA-10541, SA-10543, SA-10728, SA-10787). line_rule <dir> <depName>
+# <allowed> <refused>: a rule for that depName and images/<dir>/** has an
+# allowedVersions regex that takes the first version and refuses the second.
+line_rule() {
+  local re
+  re=$(jq -r --arg d "$2" --arg f "images/$1/**" \
+    '[.packageRules[] | select((.matchPackageNames // []) | index($d)) | select((.matchFileNames // []) | index($f)) | .allowedVersions // empty] | last // empty' renovate.json)
+  [ -n "$re" ] || { echo "no allowedVersions rule for $2 in images/$1"; return 1; }
+  re=${re#/} re=${re%/}
+  printf '%s\n' "$3" | grep -Eq -- "$re" || { echo "images/$1: /$re/ refuses $3"; return 1; }
+  ! printf '%s\n' "$4" | grep -Eq -- "$re" || { echo "images/$1: /$re/ allows $4"; return 1; }
+}
+expect_pass "renovate: redis-8-4 stays on 8.4" line_rule redis-8-4 redis/redis 8.4.3 8.12.0
+expect_pass "renovate: redis-7-2 stays on 7.2" line_rule redis-7-2 redis/redis 7.2.12 7.4.0
+expect_pass "renovate: redis-8-12 stays on 8.12 (SA-10728)" line_rule redis-8-12 redis/redis 8.12.3 8.14.0
+expect_pass "renovate: redis-8-12 refuses an 8.12 release candidate" line_rule redis-8-12 redis/redis 8.12.3 8.12-rc1
+expect_pass "renovate: nodejs-26 stays on 26 (SA-10787)" line_rule nodejs-26 nodejs/node v26.16.0 v27.0.0
+expect_pass "renovate: nodejs-26 refuses a 26 release candidate" line_rule nodejs-26 nodejs/node v26.16.0 v26.0.0-rc.1
+expect_fail "renovate: an image with no line rule fails" "no allowedVersions rule for redis/redis in images/none" \
+  line_rule none redis/redis 8.12.3 8.14.0
+# openjdk/jdk25u tags each GA build jdk-<version>-ga, besides the build tags
+# jdk-<version>+<n> (SA-10807). jdk_tag <tag> <version or empty>: the
+# extractVersion of the java-jdk and java-jre rule reads <tag> as <version>,
+# or not at all.
+jdk_tag() {
+  local d r re got
+  for d in java-jdk java-jre; do
+    r=$(jq -c --arg f "images/$d/**" '[.packageRules[] | select((.matchPackageNames // []) | index("openjdk/jdk25u")) | select((.matchFileNames // []) | index($f))] | last // empty' renovate.json)
+    [ -n "$r" ] || { echo "no openjdk/jdk25u rule for images/$d"; return 1; }
+    [ "$(jq -r '.versioning // ""' <<<"$r")" = loose ] || { echo "images/$d: versioning is not loose (25.0.5.1 has four parts)"; return 1; }
+    re=$(jq -r '.extractVersion // ""' <<<"$r")
+    [ -n "$re" ] || { echo "images/$d: no extractVersion"; return 1; }
+    got=$(RE=$re perl -ne 'print $+{version} if /$ENV{RE}/' <<<"$1")
+    [ "$got" = "$2" ] || { echo "images/$d: $1 reads as '$got', not '$2'"; return 1; }
+  done
+}
+expect_pass "renovate: jdk-25.0.6-ga is 25.0.6 (SA-10807)" jdk_tag jdk-25.0.6-ga 25.0.6
+expect_pass "renovate: jdk-25.0.5.1-ga is 25.0.5.1" jdk_tag jdk-25.0.5.1-ga 25.0.5.1
+expect_pass "renovate: a build tag jdk-25.0.6+7 is not a release" jdk_tag jdk-25.0.6+7 ""
+# A quoted upstream.version (version: "25.0.5.1", as YAML needs for 4.60 or
+# 17.10) is read without its quotes and written back with them; an unquoted
+# one by the other manager. yaml_manager <version line>: exactly one image.yaml
+# manager matches, its currentValue has no quotes, and its template keeps the
+# line's quoting.
+yaml_manager() {
+  local text n=0 i re cv tpl
+  text=$(printf '  # renovate: datasource=github-tags depName=example/x\n%s\n  commit: %040d\n' "$1" 0)
+  for i in $(jq -r '.customManagers | to_entries[] | select(.value.managerFilePatterns | index("/^images/[^/]+/image\\.yaml$/")) | .key' renovate.json); do
+    re=$(jq -r ".customManagers[$i].matchStrings[0]" renovate.json)
+    cv=$(RE=$re perl -0777 -ne 'print $+{currentValue} if /$ENV{RE}/' <<<"$text")
+    [ -n "$cv" ] || continue
+    n=$((n + 1))
+    case $cv in *'"'*) echo "currentValue keeps the quotes: $cv"; return 1 ;; esac
+    tpl=$(jq -r ".customManagers[$i].autoReplaceStringTemplate" renovate.json)
+    case $1 in
+      *'"'*) grep -qF 'version: "{{{newValue}}}"' <<<"$tpl" || { echo "the template drops the quotes"; return 1; } ;;
+      *) grep -qF 'version: {{{newValue}}}' <<<"$tpl" || { echo "the template adds quotes"; return 1; } ;;
+    esac
+  done
+  [ "$n" = 1 ] || { echo "$n image.yaml managers match '$1'"; return 1; }
+}
+expect_pass "renovate: an unquoted upstream.version is read by one manager" yaml_manager '  version: v1.2.3'
+expect_pass "renovate: a quoted upstream.version is read without quotes and kept quoted (SA-10807)" yaml_manager '  version: "25.0.5.1"'
+# A name pinned in more than one test-pins.env must hold one digest
+# (pins_once), so Renovate must move every copy in one pull request
+# (SA-10777). pins_grouped [root] [renovate.json]: every such name has one
+# depName, and a rule that sets a groupName covers each of its files, naming
+# the same group for all of them.
+pins_grouped() {
+  local root=${1:-.} cfg=${2:-renovate.json} name f dn deps groups g rc=0
+  # shellcheck disable=SC2046 # one path per test-pins.env
+  for name in $(cat /dev/null $(test_pins_files "$root") | grep -oE '^[A-Z0-9_]+=' | sort | uniq -d | tr -d =); do
+    deps='' groups=''
+    for f in $(test_pins_files "$root"); do
+      grep -q "^$name=" "$f" || continue
+      dn=$(grep -B1 "^$name=" "$f" | sed -n 's/^# renovate: .*depName=\([^[:space:]]*\).*/\1/p' | head -1)
+      deps="$deps$dn"$'\n'
+      g=$(jq -r --arg f "${f#"$root"/}" --arg d "$dn" '
+        def glob: gsub("\\."; "\\.") | gsub("\\*\\*"; "@GLOBSTAR@") | gsub("\\*"; "[^/]*") | gsub("@GLOBSTAR@"; ".*") | "^" + . + "$";
+        [.packageRules[] | select(.groupName != null)
+          | select((.matchFileNames // null) == null or any(.matchFileNames[]; . as $p | $f | test($p | glob)))
+          | select(((.matchDepNames // []) + (.matchPackageNames // [])) as $n | ($n | length) == 0 or ($n | index($d)))
+          | .groupName | gsub("\\{\\{\\{?depName\\}?\\}\\}"; $d)] | last // ""' "$cfg")
+      [ -n "$g" ] || { echo "$name in ${f#"$root"/} is in no Renovate group"; rc=1; }
+      groups="$groups$g"$'\n'
+    done
+    [ "$(printf '%s' "$deps" | sort -u | wc -l | tr -d ' ')" = 1 ] || { echo "$name has more than one depName"; rc=1; }
+    [ "$(printf '%s' "$groups" | sort -u | wc -l | tr -d ' ')" = 1 ] || { echo "$name is in more than one Renovate group"; rc=1; }
+  done
+  return $rc
+}
+expect_pass "renovate: every name pinned in two test-pins.env moves in one pull request" pins_grouped
+mariadb_grouped() { # the case SA-10777 found, by name
+  local root="$TMP/pg-mariadb"
+  rm -rf "$root" && mkdir -p "$root/images" && cp -R images/mariadb-operator images/mysqld-exporter "$root/images/"
+  grep -q '^MARIADB_IMAGE=' "$root/images/mariadb-operator/test-pins.env" &&
+    grep -q '^MARIADB_IMAGE=' "$root/images/mysqld-exporter/test-pins.env" &&
+    pins_grouped "$root"
+}
+expect_pass "renovate: MARIADB_IMAGE of mariadb-operator and mysqld-exporter is one group (SA-10777)" mariadb_grouped
+PG="$TMP/pins-grouped"
+pg_case() { # <case> <depName a> <depName b> <renovate.json>: two images pin FOO_IMAGE
+  rm -rf "${PG:?}/$1" && mkdir -p "$PG/$1/images/a" "$PG/$1/images/b"
+  printf '# renovate: datasource=docker depName=%s\nFOO_IMAGE=f:1@sha256:11\n' "$2" >"$PG/$1/images/a/test-pins.env"
+  printf '# renovate: datasource=docker depName=%s\nFOO_IMAGE=f:1@sha256:11\n' "$3" >"$PG/$1/images/b/test-pins.env"
+  printf '%s\n' "$4" >"$PG/$1/renovate.json"
+  echo "$PG/$1 $PG/$1/renovate.json"
+}
+# shellcheck disable=SC2046 # two arguments
+expect_fail "renovate: a name in two test-pins.env with no group fails, naming it" "FOO_IMAGE in images/a/test-pins.env is in no Renovate group" \
+  pins_grouped $(pg_case none example.com/f example.com/f '{"packageRules":[{"matchPackageNames":["example.com/f"],"automerge":false}]}')
+# shellcheck disable=SC2046
+expect_fail "renovate: a group that covers only one of the files fails" "FOO_IMAGE in images/b/test-pins.env is in no Renovate group" \
+  pins_grouped $(pg_case one-file example.com/f example.com/f '{"packageRules":[{"matchFileNames":["images/a/**"],"groupName":"f"}]}')
+# shellcheck disable=SC2046
+expect_fail "renovate: one name with two depNames fails" "FOO_IMAGE has more than one depName" \
+  pins_grouped $(pg_case two-deps example.com/f example.com/g '{"packageRules":[{"matchFileNames":["images/*/test-pins.env"],"groupName":"pin {{{depName}}}"}]}')
+# shellcheck disable=SC2046
+expect_pass "renovate: a group by depName over every test-pins.env passes" \
+  pins_grouped $(pg_case by-dep example.com/f example.com/f '{"packageRules":[{"matchFileNames":["images/*/test-pins.env"],"groupName":"pin {{{depName}}}"}]}')
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
 # formatted and passes a string to %d.
 expect_fail "gofmt rejects a badly formatted Go file" "bad.go" \
@@ -3892,7 +4074,7 @@ expect_pass "changed-images: a change to an image's test pins only (test-pins.en
 # 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
 CW="$TMP/changed-waivers"
 mkdir -p "$CW/scripts" "$CW/images/a"
-cp scripts/changed-images.sh scripts/freshness-lib.sh "$CW/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/freshness-lib.sh scripts/lib.sh "$CW/scripts/" 2>/dev/null && cp tools.env "$CW/"
 (
   cd "$CW" || exit 1
   git init -q -b main .
@@ -3975,6 +4157,15 @@ expect_pass "changed-images: notes and a waiver together list nothing" parity_ch
 expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
 no_engine() { ENGINE=false "$@"; } # a container engine that cannot run yq
 expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
+# A value of upstream.noImage (or upstream.image) over several lines, as
+# ratelimit's: compared parsed, with the key deleted by its path, not its
+# lines stripped (SA-10767: the stripped text was not YAML, so a notes-only
+# change republished ratelimit).
+UPN='upstream:\n  version: v1\n  noImage: >-\n    upstream tags its image by\n    commit: not a {version}\n  license: MIT\n'
+expect_pass "changed-images: notes next to a noImage over several lines list nothing" parity_change "$UPN" "$UPN$NOTE" '[]'
+expect_pass "changed-images: changing a noImage over several lines lists nothing" parity_change "$UPN" "${UPN/commit:/the commit:}" '[]'
+expect_pass "changed-images: a version bump next to a noImage over several lines lists the image" parity_change "$UPN$NOTE" "${UPN/v1/v2}$NOTE" '["images/a"]'
+expect_pass "changed-images: a noImage over several lines when yq cannot run lists the image" no_engine parity_change "$UPN" "$UPN$NOTE" '["images/a"]'
 
 # --------------------------------------------------- freshness-lib.sh
 # A decision from a stale checkout is not CI's (story Q.1, gate 4): on
@@ -4199,8 +4390,10 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
-  # The pull-request gates' own scripts: only their workflows run them.
-  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  # The pull-request gates' own scripts: only their workflows run them. And
+  # the CVE gate's self-test, which runs in its own job on every image pull
+  # request, and builds only its own fixture (SA-10710).
+  for s in check-regression-test check-sweep advisory-review test-gate; do echo x >"scripts/$s.sh"; done
   git add . && git commit -qm "the gates' scripts" && git tag gates
   # h deploys a chart the factory builds (charts/hc); i waives the chart test.
   mkdir -p images/h images/i charts/hc/chart
@@ -5192,7 +5385,7 @@ case "$*" in
 esac
 STUB
 chmod +x "$HY/bin/kubectl"
-hygiene() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
+hy_run() { # [args...]: runs against the stub; output in $HY/out, calls in $HY/log
   : >"$HY/log"
   : >"$HY/deleted"
   env PATH="$HY/bin:$PATH" HY="$HY" scripts/cluster-hygiene.sh "$@" >"$HY/out" 2>&1
@@ -5215,72 +5408,72 @@ MWC_=mutatingwebhookconfiguration.admissionregistration.k8s.io
 VWC_=validatingwebhookconfiguration.admissionregistration.k8s.io
 CR_=clusterrole.rbac.authorization.k8s.io
 CRB_=clusterrolebinding.rbac.authorization.k8s.io
-expect_pass "cluster-hygiene: a dry run lists and exits 0" hygiene
-hy_dry_deletes_nothing() { hygiene && ! grep -q '^delete ' "$HY/log"; }
+expect_pass "cluster-hygiene: a dry run lists and exits 0" hy_run
+hy_dry_deletes_nothing() { hy_run && ! grep -q '^delete ' "$HY/log"; }
 expect_pass "cluster-hygiene: a dry run deletes nothing" hy_dry_deletes_nothing
 # 2026-12-10 (cluster-hygiene run 48642401235): a CRD of a group our tests
 # install that something manages was left out of the list without a word,
 # while it failed every Crossplane image's CRD guard. It is never removable,
 # but it is listed, for a person, with who manages it.
-hy_olm() { hygiene && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
+hy_olm() { hy_run && hy_line person "$CRD_/certificates.cert-manager.io" && grep -q 'certificates.cert-manager.io: .*managed by OLM: not removed' "$HY/out"; }
 expect_pass "cluster-hygiene: a cert-manager CRD managed by OLM is never removable: listed for a person, with the reason" hy_olm
 hy_other_managers() {
-  hygiene && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
+  hy_run && hy_line person "$CRD_/providers.pkg.crossplane.io" && grep -q 'providers.pkg.crossplane.io: .*owned by ClusterServiceVersion crossplane.v2: not removed' "$HY/out" &&
     hy_line person "$CRD_/compositions.apiextensions.crossplane.io" && grep -q 'compositions.apiextensions.crossplane.io: .*Helm release crossplane in namespace crossplane-system' "$HY/out"
 }
 expect_pass "cluster-hygiene: a CRD with an owner, or of a Helm release whose namespace exists, is never removable: listed for a person, with the reason" hy_other_managers
 hy_stuck_deleting() {
-  hygiene && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
+  hy_run && hy_line person "$CRD_/providerconfigs.helm.m.crossplane.io" &&
     grep -q 'providerconfigs.helm.m.crossplane.io: .*owned by ProviderRevision provider-helm-abc: not removed.*stuck deleting since 2026-12-10T17:26:00Z (finalizers: customresourcecleanup.apiextensions.k8s.io; could not confirm zero CustomResources remaining' "$HY/out" &&
     grep -q 'namespace/smoke-x-1: .*stuck deleting since 2026-12-10T17:26:00Z (finalizers: kubernetes; Some content in the namespace has finalizers remaining: in-use.crossplane.io in 1 resource instances)' "$HY/out"
 }
 expect_pass "cluster-hygiene: an object that is being deleted and still there says since when, and which finalizers hold it" hy_stuck_deleting
 hy_not_ours() {
-  hygiene && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
+  hy_run && hy_absent "$CRD_/widgets.example.com" && hy_absent "$CRD_/groups.user.openshift.io" &&
     hy_absent "$CRD_/clusterversions.config.openshift.io" && hy_absent "$CR_/cluster-admin" &&
     hy_absent "$CR_/system:crossplane-thing" && hy_absent "$CRB_/team-binding"
 }
 expect_pass "cluster-hygiene: CRDs of groups no test installs (or only where unserved), OpenShift's own and others' RBAC are not listed" hy_not_ours
-hy_leftover_crd() { hygiene && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
+hy_leftover_crd() { hy_run && hy_line remove "$CRD_/issuers.cert-manager.io" && grep -q "issuers.cert-manager.io: .*no custom resources" "$HY/out"; }
 expect_pass "cluster-hygiene: an unmarked leftover CRD of a group our tests install, with no custom resources, is removable" hy_leftover_crd
-hy_gone_release() { hygiene && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
+hy_gone_release() { hy_run && hy_line remove "$CRD_/functions.pkg.crossplane.io" && grep -q 'functions.pkg.crossplane.io: .*1 custom resource.*smoke-x-1' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD of a Helm release whose namespace is gone, its resources only in smoke-* namespaces, is removable" hy_gone_release
-hy_in_use() { hygiene && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
+hy_in_use() { hy_run && hy_line person "$CRD_/orders.acme.cert-manager.io" && grep -q 'orders.acme.cert-manager.io: in use: .*team-a' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD with custom resources outside smoke-* namespaces is in use: needs a person, with the namespace" hy_in_use
-hy_cluster_cr() { hygiene && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
+hy_cluster_cr() { hy_run && hy_line person "$CRD_/clusterissuers.cert-manager.io"; }
 expect_pass "cluster-hygiene: a CRD with a cluster-scoped resource needs a person" hy_cluster_cr
-hy_cannot_list() { hygiene && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
+hy_cannot_list() { hy_run && hy_line person "$CRD_/challenges.acme.cert-manager.io" && grep -q 'challenges.acme.cert-manager.io: .*could not list' "$HY/out"; }
 expect_pass "cluster-hygiene: a CRD whose resources cannot be listed needs a person" hy_cannot_list
-hy_live_webhook_group() { hygiene && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
+hy_live_webhook_group() { hy_run && hy_line person "$CRD_/clusters.postgresql.cnpg.io"; }
 expect_pass "cluster-hygiene: a CRD whose group a live webhook serves needs a person" hy_live_webhook_group
 hy_dead() {
-  hygiene && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
+  hy_run && hy_line remove "$MWC_/some-dead" && grep -q 'some-dead: .*gone/x.*does not exist' "$HY/out" &&
     grep -q 'some-dead: .*not one of ours' "$HY/out" &&
     hy_line remove "$MWC_/crossplane" && grep -q "$MWC_/crossplane: .*smoke-old-1/crossplane-webhooks.*matches ours" "$HY/out"
 }
 expect_pass "cluster-hygiene: a webhook configuration whose service is missing is removable, names the service and says whether it is ours" hy_dead
-hy_live() { hygiene && hy_absent "$VWC_/live-thing"; }
+hy_live() { hy_run && hy_absent "$VWC_/live-thing"; }
 expect_pass "cluster-hygiene: a webhook configuration whose service exists is not listed" hy_live
-hy_half_dead() { hygiene && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
+hy_half_dead() { hy_run && hy_line person "$MWC_/half-dead" && hy_line person "$MWC_/olm-dead"; }
 expect_pass "cluster-hygiene: a partly dead, or OLM-managed dead, webhook configuration needs a person" hy_half_dead
-hy_ours_live() { hygiene && hy_line person "$VWC_/cert-manager-webhook"; }
+hy_ours_live() { hy_run && hy_line person "$VWC_/cert-manager-webhook"; }
 expect_pass "cluster-hygiene: a webhook configuration named as ours whose service lives outside smoke-* needs a person" hy_ours_live
 hy_labelled() {
-  hygiene && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
+  hy_run && hy_line remove "$CR_/smoke-old" && hy_line remove "namespace/smoke-x-1" &&
     hy_absent "$CR_/other-team" && hy_absent "node/worker-1"
 }
 expect_pass "cluster-hygiene: what carries our test labels is removable; another owner's, or what leftovers-allowed.txt names, is not listed" hy_labelled
 hy_rbac() {
-  hygiene && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
+  hy_run && hy_line remove "$CR_/crossplane-rbac-manager" && hy_line remove "$CRB_/kcp-operator-smoke-old-1" &&
     hy_line person "$CRB_/cnpg-manager-rolebinding" && hy_line person "$CR_/cnpg-manager"
 }
 expect_pass "cluster-hygiene: RBAC named as ours is removable, unless it binds a live namespace's service account or such a binding uses it" hy_rbac
-hy_runner() { hygiene && hy_absent hardened-images-runner; }
+hy_runner() { hy_run && hy_absent hardened-images-runner; }
 expect_pass "cluster-hygiene: the runner's own ClusterRole and binding are never listed, even with a run label" hy_runner
 HY_REMOVE="$(printf '%s\n' "$MWC_/crossplane" "$MWC_/some-dead" "$CRD_/functions.pkg.crossplane.io" "$CRD_/issuers.cert-manager.io" \
   "$CR_/crossplane-rbac-manager" "$CR_/smoke-old" "$CRB_/kcp-operator-smoke-old-1" namespace/smoke-x-1 | LC_ALL=C sort)"
 hy_apply() {
-  hygiene --apply || {
+  hy_run --apply || {
     cat "$HY/out"
     return 1
   }
@@ -5300,7 +5493,7 @@ expect_pass "cluster-hygiene: --apply deletes exactly the removable objects, web
 hy_stuck() {
   local rc=0
   echo "$CRD_/issuers.cert-manager.io" >"$HY/stuck"
-  hygiene --apply || rc=$?
+  hy_run --apply || rc=$?
   : >"$HY/stuck"
   [ "$rc" -ne 0 ] && grep -q "still there.*issuers.cert-manager.io" "$HY/out"
 }
@@ -6653,6 +6846,228 @@ gvs=$(vex_image gate-vex-src "$gv_stmt") && cp "$SG/src-img/image.yaml" "$SG/src
 expect_pass "scan-image: an image's VEX file is given to the compiled-in sources pass too" \
   bash -c "$(declare -f gate srcgate); SG='$SG'; NOW=$VEX_NOW srcgate 0 '$gvs' >/dev/null 2>&1; grep 'sbom:' '$SG/log' | grep -q -- '--vex'"
 
+# ------------------------------------------------------------ scanner-db.sh
+# The trivy and grype databases as one snapshot of our own (story DX.7 step 1,
+# SA-10753): written only by scanner-db.yaml on main, read by every scan by
+# digest. A stub engine plays crane, by subcommand, from a fixture registry
+# directory: its tags, the digest a tag resolves to, the manifest, the layer.
+SDB="$TMP/scanner-db"
+mkdir -p "$SDB"
+cat >"$SDB/engine" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SDB_LOG"
+case " $* " in
+  *" ls "*) [ -z "${SDB_LS_FAIL:-}" ] || { echo "dial tcp: connection refused" >&2; exit 1; }; cat "$SDB_REG/tags" ;;
+  *" digest "*) cat "$SDB_REG/digest" ;;
+  *" manifest "*) cat "$SDB_REG/manifest.json" ;;
+  *" blob "*) cat "$SDB_REG/layer" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$SDB/engine"
+sdb_sha() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
+SDB_NOW=1798200000 # the time "now" in these cases
+SDB_TAG=20261225T120000Z
+sdb_registry() { # <name> [<created epoch> [<tag the snapshot says it is>]]: a registry holding one good snapshot
+  local d="$SDB/$1" s="$SDB/$1/src"
+  rm -rf "$d" && mkdir -p "$s/trivy/db" "$s/grype/6"
+  echo trivy-db >"$s/trivy/db/trivy.db" && echo '{"UpdatedAt":"T"}' >"$s/trivy/db/metadata.json"
+  echo grype-db >"$s/grype/6/vulnerability.db"
+  jq -n --arg tag "${3:-$SDB_TAG}" --argjson e "${2:-$((SDB_NOW - 3600))}" \
+    '{tag: $tag, created: "C", createdEpoch: $e, trivy: {image: "trivy@sha256:1", built: "TB"}, grype: {image: "grype@sha256:2", built: "GB"}}' >"$s/scanner-db.json"
+  tar -C "$s" -czf "$d/layer" scanner-db.json trivy grype
+  jq -nc --arg l "sha256:$(sdb_sha "$d/layer")" '{schemaVersion: 2, layers: [{digest: $l}]}' >"$d/manifest.json"
+  echo "sha256:$(sdb_sha "$d/manifest.json")" >"$d/digest"
+  printf 'latest\n20261224T000000Z\n%s\n' "$SDB_TAG" >"$d/tags"
+  echo "$d"
+}
+sdb() { # <registry dir> <command> [VAR=value...]: scanner-db.sh <command> "$SDB/out"
+  local reg=$1 cmd=$2
+  shift 2
+  rm -f "$SDB/log"
+  env SDB_REG="$reg" SDB_LOG="$SDB/log" ENGINE="$SDB/engine" REGISTRY_AUTH_FILE=/nonexistent \
+    SCANNER_DB_REPOSITORY=reg.example/scanner-db SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh "$cmd" "$SDB/out"
+}
+sdb_pull_ok() { # <registry dir>: pull prints the digest, unpacks both databases, records the digest
+  local out want
+  want="reg.example/scanner-db@$(cat "$1/digest")"
+  out=$(sdb "$1" pull 2>/dev/null) || return 1
+  [ "$out" = "$want" ] || { echo "printed '$out', expected $want"; return 1; }
+  [ -s "$SDB/out/trivy/db/trivy.db" ] && [ -s "$SDB/out/grype/6/vulnerability.db" ] || { echo "databases not unpacked"; return 1; }
+  if ! { grep -qx "snapshot=$want" "$SDB/out/scanner-db.txt" && grep -qx "tag=$SDB_TAG" "$SDB/out/scanner-db.txt" &&
+    grep -qx 'trivy_db_built=TB' "$SDB/out/scanner-db.txt" && grep -qx 'grype_db_built=GB' "$SDB/out/scanner-db.txt"; }; then
+    cat "$SDB/out/scanner-db.txt"
+    return 1
+  fi
+  # By digest, never by the tag alone, for the manifest and the layer.
+  grep ' manifest ' "$SDB/log" | grep -q "reg.example/scanner-db@sha256:" && grep ' blob ' "$SDB/log" | grep -q "@sha256:"
+}
+sdb_refused() { # <pattern> <registry dir> [VAR=value...]: pull fails with the pattern and leaves no database
+  local pattern=$1 out
+  shift
+  if out=$(sdb "$1" pull "${@:2}" 2>&1); then echo "pull passed: $out"; return 1; fi
+  printf '%s' "$out" | grep -Eq -- "$pattern" || { echo "output did not match /$pattern/: $out"; return 1; }
+  [ ! -e "$SDB/out/trivy" ] && [ ! -e "$SDB/out/grype" ] || { echo "a database was left in $SDB/out"; return 1; }
+}
+r=$(sdb_registry good)
+expect_pass "scanner-db: pull fetches the newest snapshot by digest, unpacks both databases and records the digest" sdb_pull_ok "$r"
+expect_pass "scanner-db: check on a pulled snapshot says use it" bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull >/dev/null 2>&1 && [ \"\$(sdb '$r' check 2>/dev/null)\" = snapshot ]"
+r=$(sdb_registry old $((SDB_NOW - 31 * 3600)))
+expect_pass "scanner-db: pull refuses a snapshot older than SCANNER_DB_MAX_AGE (30 hours)" sdb_refused "31 hours old: older than SCANNER_DB_MAX_AGE \(30 hours\)" "$r"
+expect_pass "scanner-db: SCANNER_DB_MAX_AGE is the limit" bash -c "$(declare -f sdb sdb_pull_ok); SDB='$SDB' SDB_NOW=$SDB_NOW SDB_TAG=$SDB_TAG; SCANNER_DB_MAX_AGE=40 sdb_pull_ok '$r'"
+r=$(sdb_registry aging)
+expect_fail "scanner-db: check refuses a snapshot that has grown too old since it was pulled" "older than SCANNER_DB_MAX_AGE" \
+  bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull >/dev/null 2>&1 || exit 0; SDB_NOW=$((SDB_NOW + 30 * 3600)) sdb '$r' check"
+r=$(sdb_registry mismatch) && echo "sha256:$(printf other | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)" >"$r/digest"
+expect_pass "scanner-db: pull refuses a manifest that does not match the digest its tag resolved to" sdb_refused "manifest of .* does not match its digest" "$r"
+expect_pass "scanner-db: a digest mismatch is refused even when the fallback is on" sdb_refused "does not match its digest" "$r" SCANNER_DB_ON_MISSING=download
+r=$(sdb_registry badlayer) && echo tampered >>"$r/layer"
+expect_pass "scanner-db: pull refuses a layer that does not match the manifest" sdb_refused "layer of .* does not match its digest" "$r"
+r=$(sdb_registry retagged "" 20261201T000000Z)
+expect_pass "scanner-db: pull refuses a snapshot that says it is another tag" sdb_refused "says it is snapshot '20261201T000000Z'" "$r"
+r=$(sdb_registry unreachable)
+expect_pass "scanner-db: pull fails when the registry cannot be reached, and never falls back by default" \
+  sdb_refused "could not list the snapshots.*SCANNER_DB_ON_MISSING=fail" "$r" SDB_LS_FAIL=1
+r=$(sdb_registry empty) && echo latest >"$r/tags"
+expect_pass "scanner-db: pull fails when the package holds no snapshot tag" sdb_refused "holds no snapshot" "$r"
+r=$(sdb_registry fallback)
+expect_pass "scanner-db: with SCANNER_DB_ON_MISSING=download a missing snapshot is said, and the scan downloads" \
+  bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull SDB_LS_FAIL=1 SCANNER_DB_ON_MISSING=download >/dev/null 2>&1 &&
+    grep -qx snapshot=none '$SDB/out/scanner-db.txt' && grep -q '^reason=could not list' '$SDB/out/scanner-db.txt' &&
+    [ \"\$(sdb '$r' check SCANNER_DB_ON_MISSING=download 2>/dev/null)\" = download ] && [ ! -e '$SDB/out/trivy' ]"
+expect_fail "scanner-db: a fallback record is refused once the setting says fail" "SCANNER_DB_ON_MISSING=fail" \
+  bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull SDB_LS_FAIL=1 SCANNER_DB_ON_MISSING=download >/dev/null 2>&1; sdb '$r' check"
+expect_fail "scanner-db: SCANNER_DB_ON_MISSING takes fail or download only" "must be fail or download" sdb "$r" pull SCANNER_DB_ON_MISSING=maybe
+expect_fail "scanner-db: check without a pulled snapshot fails" "run scripts/scanner-db.sh pull" \
+  bash -c "rm -rf '$SDB/out'; mkdir -p '$SDB/out'; $(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' check"
+# build, with the scanners played by the stub: what scanner-db.yaml runs.
+cat >"$SDB/build-engine" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SDB_LOG"
+mount() { for a in "$@"; do case "$a" in *:"$MP") echo "${a%:"$MP"}" ;; esac; done; }
+case " $* " in
+  *" --download-db-only "*) [ -n "${SDB_NO_TRIVY:-}" ] && exit 0; d=$(MP=/cache mount "$@"); mkdir -p "$d/db"; echo t >"$d/db/trivy.db"; echo '{"UpdatedAt":"TB"}' >"$d/db/metadata.json" ;;
+  *" db update "*) d=$(MP=/db mount "$@"); mkdir -p "$d/6"; echo g >"$d/6/vulnerability.db"; echo now >"$d/6/last_update_check" ;;
+  *" db status "*) echo '{"schemaVersion":"v6","built":"GB"}' ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$SDB/build-engine"
+sdb_build() { # [VAR=value...]: scanner-db.sh build with no repository
+  rm -f "$SDB/log"
+  env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build"
+}
+sdb_build_ok() {
+  local out tag
+  out=$(sdb_build SDB_NO_TRIVY= 2>/dev/null) || return 1
+  tag=$(sed -n 's/^tag=//p' <<<"$out")
+  [[ "$tag" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo "tag '$tag'"; return 1; }
+  rm -rf "$SDB/unpacked" && mkdir -p "$SDB/unpacked" && tar -xzf "$SDB/build/out/layer.tar.gz" -C "$SDB/unpacked" || return 1
+  [ "$(jq -r .tag "$SDB/unpacked/scanner-db.json")" = "$tag" ] && [ "$(jq -r .createdEpoch "$SDB/unpacked/scanner-db.json")" = "$SDB_NOW" ] &&
+    [ "$(jq -r '.trivy.built + " " + .grype.built' "$SDB/unpacked/scanner-db.json")" = "TB GB" ] &&
+    [ -s "$SDB/unpacked/trivy/db/trivy.db" ] && [ -s "$SDB/unpacked/grype/6/vulnerability.db" ] &&
+    [ ! -e "$SDB/unpacked/grype/6/last_update_check" ] || { find "$SDB/unpacked"; cat "$SDB/unpacked/scanner-db.json"; return 1; }
+}
+expect_pass "scanner-db: build packs both databases and their build times, under a tag of its UTC time" sdb_build_ok
+expect_fail "scanner-db: build with a database missing fails and pushes nothing" "wrote no database" sdb_build SDB_NO_TRIVY=1
+expect_pass "scanner-db: build with a database missing does not reach crane" bash -c "$(declare -f sdb_build); SDB='$SDB' SDB_NOW=$SDB_NOW; ! sdb_build SDB_NO_TRIVY=1 >/dev/null 2>&1; ! grep -q crane '$SDB/log'"
+
+# A pull request cannot write a shared cache (DX.7): its code runs on the
+# runner, so no job a pull request can start holds packages: write, and only
+# scanner-db.yaml, on main, runs scanner-db.sh build.
+shared_cache_writers() { # <workflow files...>
+  local f bad=0 triggers job runs cond perm sec grp queue
+  for f in "$@"; do
+    triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { sub(/:.*/, ""); sub(/^ +/, ""); print }' "$f")
+    if grep -qxE 'pull_request|pull_request_target|workflow_call' <<<"$triggers"; then
+      while IFS='|' read -r job runs cond perm sec grp queue; do
+        [[ "$perm" == *packages:write* ]] || continue
+        if [[ "$cond" != *"github.event_name != 'pull_request'"* || "$cond" != *"github.ref == 'refs/heads/main'"* ]]; then
+          echo "$f: job $job holds packages: write in a workflow a pull request can start, without refusing pull requests and every ref but main in its if:"
+          bad=1
+        fi
+      done < <(workflow_jobs "$f")
+      if grep -vE '^[[:space:]]*#' "$f" | grep -q 'scanner-db.sh build'; then
+        echo "$f: runs scanner-db.sh build in a workflow a pull request can start"
+        bad=1
+      fi
+    fi
+    if grep -vE '^[[:space:]]*#' "$f" | grep -q 'scanner-db.sh build' && [ "$(basename "$f")" != scanner-db.yaml ]; then
+      echo "$f: runs scanner-db.sh build; only scanner-db.yaml may"
+      bad=1
+    fi
+    if [ "$(basename "$f")" = scanner-db.yaml ]; then
+      [ "$(printf '%s\n' "$triggers" | sort | paste -sd' ' -)" = "schedule workflow_dispatch" ] || {
+        echo "$f: triggers '$(paste -sd' ' - <<<"$triggers")': only schedule and workflow_dispatch"
+        bad=1
+      }
+      while IFS='|' read -r job runs cond perm sec grp queue; do
+        [[ "$cond" == *"github.ref == 'refs/heads/main'"* ]] || { echo "$f: job $job does not refuse every ref but main in its if:"; bad=1; }
+      done < <(workflow_jobs "$f")
+    fi
+  done
+  return $bad
+}
+expect_pass "workflows: a pull request cannot write a shared cache (no packages: write, no scanner-db.sh build)" \
+  shared_cache_writers "${WORKFLOW_FILES[@]}"
+mkdir -p "$TMP/cache-wf"
+awk '{ print } /^  workflow_dispatch:$/ { print "  pull_request:" }' .github/workflows/scanner-db.yaml >"$TMP/cache-wf/scanner-db.yaml"
+expect_fail "workflows: scanner-db.yaml with a pull_request trigger is rejected" "only schedule and workflow_dispatch" \
+  shared_cache_writers "$TMP/cache-wf/scanner-db.yaml"
+expect_fail "workflows: and its build in a workflow pull requests start is rejected" "runs scanner-db.sh build in a workflow a pull request can start" \
+  shared_cache_writers "$TMP/cache-wf/scanner-db.yaml"
+mkdir -p "$TMP/cache-wf/noguard"
+grep -v "^    if: \${{ github.ref == 'refs/heads/main' }}$" .github/workflows/scanner-db.yaml >"$TMP/cache-wf/noguard/scanner-db.yaml"
+expect_fail "workflows: scanner-db.yaml without its main-only guard is rejected" "does not refuse every ref but main" \
+  shared_cache_writers "$TMP/cache-wf/noguard/scanner-db.yaml"
+sed -e 's/^name: scanner-db$/name: other/' "$TMP/cache-wf/noguard/scanner-db.yaml" >"$TMP/cache-wf/other.yaml"
+expect_fail "workflows: another workflow that runs scanner-db.sh build is rejected" "only scanner-db.yaml may" \
+  shared_cache_writers "$TMP/cache-wf/other.yaml"
+sed -e 's/^    if: .*images.yaml.*//' -e 's/      packages: read # the tags.*/      packages: write/' .github/workflows/images.yaml >"$TMP/cache-wf/images.yaml"
+expect_fail "workflows: a pull-request job with packages: write is rejected" "job image holds packages: write" \
+  shared_cache_writers "$TMP/cache-wf/images.yaml"
+
+# ------------------------------------------------------------ test-gate.sh
+# SA-10710: when the control (zlib v1.4 on UBI minimal) does not pass the
+# gate, the message names the packages the scanners found and the usual
+# cause: a branch that pins UBI minimal older than main does. A stub engine
+# and a stub scan-image.sh play the build and the scanners.
+TG="$TMP/test-gate"
+tg_repo() { # <control's trivy report> <control's grype report>: a checkout whose scanners report these for the control
+  rm -rf "$TG" && mkdir -p "$TG/scripts" "$TG/tests/fixtures" "$TG/bin"
+  cp scripts/test-gate.sh scripts/lib.sh "$TG/scripts/" && cp tools.env "$TG/"
+  cp -R "$FIX/gate-zlib" "$TG/tests/fixtures/"
+  # shellcheck disable=SC2016 # the stub's own argument
+  printf '#!/usr/bin/env bash\necho "{}" >"$2"\n' >"$TG/scripts/sources-sbom.sh"
+  printf '%s\n' "$1" >"$TG/control-trivy.txt" && printf '%s\n' "$2" >"$TG/control-grype.txt"
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf '#!/usr/bin/env bash\nev="$3/evidence"; mkdir -p "$ev"\ncase "$1" in\n  *:vulnerable) echo "CVE-2026-22184 zlib" >"$ev/trivy.txt"; : >"$ev/grype.txt"; echo "zlib  1.3  1.4  binary  CVE-2026-22184  High" >"$ev/grype-sources.txt"; exit 1 ;;\n  *) cp "%s/control-trivy.txt" "$ev/trivy.txt"; cp "%s/control-grype.txt" "$ev/grype.txt"; echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found"; exit 1 ;;\nesac\n' "$TG" "$TG" >"$TG/scripts/scan-image.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$TG/bin/engine"
+  chmod +x "$TG"/scripts/*.sh "$TG/bin/engine"
+}
+tg() { ENGINE="$TG/bin/engine" GATE_OUT="$TG/out" "$TG/scripts/test-gate.sh"; }
+TG_TRIVY='┌──────────────┬─────────────────┬──────────┬────────┬───────────────────┬───────────────┬───────┐
+│   Library    │  Vulnerability  │ Severity │ Status │ Installed Version │ Fixed Version │ Title │
+├──────────────┼─────────────────┼──────────┼────────┼───────────────────┼───────────────┼───────┤
+│ shadow-utils │ CVE-2026-150246 │ HIGH     │ fixed  │ 2:4.9-12.el9      │ 2:4.9-13.el9  │ x     │
+│              │ CVE-2026-150247 │          │        │                   │               │       │
+├──────────────┼─────────────────┼──────────┼────────┼───────────────────┼───────────────┼───────┤
+│ libxml2      │ CVE-2026-1111   │ HIGH     │ fixed  │ 2.9.13-9.el9      │ 2.9.13-10.el9 │ y     │
+└──────────────┴─────────────────┴──────────┴────────┴───────────────────┴───────────────┴───────┘'
+TG_GRYPE='NAME          INSTALLED     FIXED IN      TYPE  VULNERABILITY    SEVERITY  EPSS  RISK
+shadow-utils  2:4.9-12.el9  2:4.9-13.el9  rpm   CVE-2026-150246  High      0.1%  0.1
+openssl-libs  1:3.2.2-6     1:3.2.2-7     rpm   CVE-2026-2222    High      0.1%  0.1'
+tg_repo "$TG_TRIVY" "$TG_GRYPE"
+expect_fail "test-gate: a control that is not clean names the packages the scanners found (SA-10710)" \
+  "control is not clean.*shadow-utils, libxml2, openssl-libs|control is not clean.*libxml2, openssl-libs, shadow-utils" tg
+expect_fail "test-gate: and says a base pin older than main's is the usual cause, and the fix (SA-10710)" \
+  "older than main.*merge main, or move UBI_MINIMAL_IMAGE" tg
+expect_pass "test-gate: the control's packages are its own, not the vulnerable case's (zlib) (SA-10710)" \
+  bash -c "$(declare -f tg); TG='$TG'; ! tg 2>&1 | grep -q 'In the control:.*zlib'"
+tg_repo "" ""
+expect_fail "test-gate: a control that failed with no package in the reports says so, and still fails (SA-10710)" \
+  "control is not clean.*no package named in the scanners' reports" tg
+
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red
 # Hat lookups. Three images: one public with a deviation, one not declared
@@ -6843,6 +7258,26 @@ sd_private_history() {
     ! grep -q 'ghcr\.io/stakater/ubi/priv' "$SD/out-h/details/priv.json" "$SD/out-h/catalog.json"
 }
 expect_pass "site-data: a private image's test history keeps the digest, not its address" sd_private_history
+# A case may name an address inside its text (xpkg-smoke.sh: "installed as
+# <address>:<tag>", "its dependency <address>:<tag>@<digest> ..."; SA-10840):
+# a private image's address is taken out of every image's history, its name
+# and tag kept; a public image's address, and a longer name, stay.
+SDH2="$SD/history2"
+rm -rf "$SDH2" && cp -R "$SD/history" "$SDH2" && mkdir -p "$SDH2/runs/listed/a" "$SD/out-h2"
+printf '[{"name":"smoke: serves","result":"passed"},{"name":"smoke: installed as ghcr.io/stakater/ubi/priv:v1.2.3","result":"passed"}]' >"$SDH2/runs/priv/a/cases.json"
+printf '{"timestamp":%s,"image":"listed","trigger":"retest","ref":"ghcr.io/stakater/ubi/listed@sha256:cc","tag":"v1.2.3-1"}' $((now - 600)) >"$SDH2/runs/listed/a/started.json"
+printf '{"timestamp":%s,"passed":true,"result":"SUCCESS","metadata":{"platform":"kind"}}' $((now - 500)) >"$SDH2/runs/listed/a/finished.json"
+printf '[{"name":"smoke: its dependency ghcr.io/stakater/ubi/priv:v1.2.3-1@sha256:aa is in the registry","result":"passed"},{"name":"smoke: up (ghcr.io/stakater/ubi/pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1","result":"passed"}]' >"$SDH2/runs/listed/a/cases.json"
+expect_pass "site-data: a history naming a private address inside a case's text still writes catalog.json" \
+  env SITE_HISTORY_DIR="$SDH2" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-h2"
+sd_private_in_text() {
+  jq -e '[.history[0].cases[].name] == ["smoke: serves", "smoke: installed as priv:v1.2.3"]' "$SD/out-h2/details/priv.json" >/dev/null &&
+    jq -e '[.history[0].cases[].name] == ["smoke: its dependency priv:v1.2.3-1@sha256:aa is in the registry",
+      "smoke: up (ghcr.io/stakater/ubi/pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1"]
+      and .history[0].ref == "ghcr.io/stakater/ubi/listed@sha256:cc"' "$SD/out-h2/details/listed.json" >/dev/null &&
+    ! grep -rqE 'ghcr\.io/stakater/ubi/priv[:@"]' "$SD/out-h2"
+}
+expect_pass "site-data: a private address inside a case's text goes, from every image's history; a public one stays" sd_private_in_text
 sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
@@ -7960,10 +8395,10 @@ sw_repo() { # <name> <base stub body> <head stub body>: base commit, then head
   git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m head
   echo "$d"
 }
-sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images
+sw() { # <repo> [env...]: the sweep of check-image.sh over the repository's images, with no pause between attempts
   local d=$1
   shift
-  (cd "$d" && env SWEEP_CHECKS=check-image.sh "$@" scripts/check-sweep.sh HEAD~1)
+  (cd "$d" && env SWEEP_CHECKS=check-image.sh SWEEP_BACKOFF=0 "$@" scripts/check-sweep.sh HEAD~1)
 }
 # shellcheck disable=SC2016 # stub bodies: they expand in the stub
 ALL='for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
@@ -7985,6 +8420,28 @@ d=$(sw_repo broken "$ALL" 'echo "could not read $1/image.yaml" >&2; exit 1')
 expect_fail "check sweep: an image the new check could not read fails, never passes" "could not run.*images/a" sw "$d"
 d=$(sw_repo crash "$ALL" 'exit 3')
 expect_fail "check sweep: a check that exits with neither 0 nor 1 could not run, and fails" "could not run" sw "$d"
+# SA-10622: a registry that is busy for a moment (TOOMANYREQUESTS, a timeout)
+# is read again, with a pause, before the image counts as "could not run"; a
+# read that still fails fails the sweep, and says when the image is not one
+# this pull request changes.
+# shellcheck disable=SC2016 # a stub body
+FLAKY='n=$(cat "$1/tries" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$1/tries"; [ "$n" -gt 2 ] || { echo "FAIL - parity: could not read upstream'"'"'s image: TOOMANYREQUESTS"; exit 1; }; for w in $(cat "$1/findings"); do echo "FAIL - $w"; done; exit 1'
+d=$(sw_repo flaky "$ALL" "$FLAKY")
+expect_pass "check sweep: a registry read that fails twice, then succeeds, passes (SA-10622)" sw "$d"
+# shellcheck disable=SC2016 # a stub body
+DOWN='n=$(cat "$1/tries" 2>/dev/null || echo 0); echo $((n + 1)) >"$1/tries"; echo "FAIL - parity: could not read upstream'"'"'s image: TOOMANYREQUESTS"; exit 1'
+d=$(sw_repo down "$ALL" "$DOWN")
+expect_fail "check sweep: a registry read that always fails still fails the sweep, after every attempt (SA-10622)" \
+  "check-image.sh on images/a, after 4 attempts" sw "$d"
+expect_pass "check sweep: a read that always fails is tried 4 times, no more (SA-10622)" bash -c "[ \"\$(cat '$d/images/a/tries')\" = 4 ]"
+rm -f "$d/images/a/tries" "$d/images/b/tries"
+expect_fail "check sweep: an image that could not run and that the pull request does not change is named as such (SA-10622)" \
+  "images/a.*not changed by this pull request" sw "$d"
+printf 'changed\n' >"$d/images/a/note" && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -q --amend --no-edit
+expect_fail "check sweep: an image that could not run and that the pull request changes is named as changed (SA-10622)" \
+  "images/a, after 4 attempts \\(changed by this pull request\\)" sw "$d"
+expect_pass "check sweep: a changed image that could not run is not called unchanged (SA-10622)" \
+  bash -c "! (cd '$d' && SWEEP_CHECKS=check-image.sh SWEEP_BACKOFF=0 scripts/check-sweep.sh HEAD~1 2>&1) | grep -q 'images/a.*not changed'"
 # SA-10509 (#565): a side that pulls a tool image prints the engine's
 # progress; that is not a finding, and the other side, cached, prints none.
 # shellcheck disable=SC2016 # a stub body
@@ -8001,6 +8458,24 @@ expect_pass "check sweep: an image new in the pull request is skipped by the pub
 d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
+# SA-10763: one push started the sweep twice on the same commit, once for
+# 'synchronize' and once for 'edited' (the body edited just after the push),
+# and the concurrency group cancelled one: a CANCELLED check on the pull
+# request. One event per push: no 'edited'. The body is read when the job
+# runs, not from the event, so a re-run after adding 'intended:' sees it.
+# shellcheck disable=SC2016 # the workflow's own text, not expanded here
+sweep_triggers() { # <workflow>: started by pull_request without 'edited', and reads the body when it runs
+  local f=$1 types
+  types=$(sed -n '/^on:/,/^[a-z]/p' "$f" | grep -E '^ +types:') || return 1
+  ! grep -q edited <<<"$types" && grep -q synchronize <<<"$types" &&
+    ! grep -q 'github.event.pull_request.body' "$f" &&
+    grep -q 'gh api "repos/$REPO/pulls/$PR" --jq' "$f"
+}
+expect_pass "check sweep: one push starts the workflow once, and the body is read when it runs (SA-10763)" \
+  sweep_triggers .github/workflows/check-sweep.yaml
+printf 'on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs: {}\n' >"$SW/edited.yaml"
+expect_fail "check sweep: a workflow started by 'edited' as well as by a push fails the trigger rule (SA-10763)" "" \
+  sweep_triggers "$SW/edited.yaml"
 
 # ------------------------------------------- private images (story DS.3)
 # The factory's packages become private. Every workflow that reads a published

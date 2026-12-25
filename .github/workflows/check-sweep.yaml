@@ -2,12 +2,16 @@
 # scripts/check-sweep.sh on pull requests that change a check it sweeps. A
 # finding the new version lost fails, unless the pull request's body lists it
 # as "intended: <text>"; an image it could not check fails.
+# One push starts it once (SA-10763): it does not listen to 'edited', which
+# fired a second run whenever the body was edited just after a push, and the
+# concurrency group cancelled one of the two. The body is read when the job
+# runs, so after adding an "intended:" line, re-run the failed job.
 # Reads the repo and public packages only: no secrets, no push, no publish.
 name: check-sweep
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited] # edited: the body lists what is intended
+    types: [opened, synchronize, reopened]
     paths:
       - scripts/check-image.sh
       - scripts/check-labels.sh
@@ -33,6 +37,7 @@ jobs:
     permissions:
       contents: read
       packages: read # the newest release of each image, once private (story DS.3)
+      pull-requests: read # the body as it is when the job runs (intended: lines)
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -51,7 +56,14 @@ jobs:
       - name: Every image, old check and new
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          INTENDED: ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
           ENGINE: docker
           CI: "true"
-        run: scripts/check-sweep.sh "$BASE"
+        run: |
+          # the body now, not the event's copy: a re-run sees an edited body
+          INTENDED=$(gh api "repos/$REPO/pulls/$PR" --jq '.body // ""')
+          export INTENDED
+          unset GH_TOKEN
+          scripts/check-sweep.sh "$BASE"

@@ -152,6 +152,16 @@ closed product, is generally treated as separate from that product. Compiling
 GPL code **into** a Stakater product would put the product under the GPL. The
 first needs sign-off; the second is not something this factory does.
 
+**GPL-2.0 with the Classpath Exception** (`GPL-2.0-only WITH Classpath-exception-2.0`,
+OpenJDK). The GPL-2.0, plus an exception in the files that carry it: code
+linked with them (a Java program run on the JDK or JRE, its classes and
+libraries) does not fall under the GPL. The JDK itself stays GPL-2.0: we owe
+its complete source, which is upstream's at the pinned tag plus what this
+repository records. It is listed on its own in `docs/licences.yaml`, as
+ask-first like the GPL-2.0, because rule 37 looks up the exact expression an
+image declares (Jira SA-10604, SA-10605; checked against `LICENSE` at
+openjdk/jdk25u `jdk-25.0.5.1-ga`, 2026-12-25).
+
 Signed off so far: **Hermeto** (GPL-3.0), the factory's own patched build at
 `ghcr.io/stakater/tools/hermeto`, public by the owner's decision of
 2026-12-04 (ADR-003 decision 12). It is a build tool, never part of an image.

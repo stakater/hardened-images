@@ -1,0 +1,19 @@
+# Hermeto's generic fetcher (ADR-003 decision 16, check-image rule 29): the
+# build tool MariaDB needs and UBI does not carry, as its release tarball
+# with its signature, pinned by sha256. Declared, with its key's
+# fingerprint, in image.yaml build.buildTools; the tools stage checks the
+# signature with gpgv against keys/ before building. Nothing of it is
+# shipped. The same tarball, signature, checksums and key as
+# images/postgresql-17 (checked by hand there on 2026-12-15: signed by Akim
+# Demaille's key), from UC Berkeley's GNU mirror for the reason given there
+# (SA-10395). The sha256 is pinned, and the signature, not the host, is what
+# is trusted.
+metadata:
+  version: "1.0"
+artifacts:
+  - download_url: https://mirrors.ocf.berkeley.edu/gnu/bison/bison-3.8.2.tar.xz
+    checksum: sha256:9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2
+    filename: bison-3.8.2.tar.xz
+  - download_url: https://mirrors.ocf.berkeley.edu/gnu/bison/bison-3.8.2.tar.xz.sig
+    checksum: sha256:aeff6fd7d7d7cad905ba3bc5228a2ccb95500c0f51fb4483e229c47c7c50f835
+    filename: bison-3.8.2.tar.xz.sig
