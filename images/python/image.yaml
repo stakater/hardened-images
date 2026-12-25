@@ -70,9 +70,14 @@ build:
   # from its dist-info, and the UBI packages from the RPM database. CPython
   # itself and the code it vendors are not in the compiled-in sources list:
   # scripts/sources-sbom.sh lists build.extraSources only, not the main
-  # source (SA-10699, SA-10719) or vendored code (SA-10170). ⚠️ Whether
-  # grype's binary classifier matches /usr/local/bin/python3.15 by its
-  # version is not checked yet: read the evidence of the PR's run.
+  # source (SA-10699, SA-10719) or vendored code (SA-10170). grype's binary
+  # classifier does find the interpreter as python 3.15.3 and matches
+  # CPython's advisories against it (PR #850's run, 2026-12-25: only Medium
+  # and Low ones, fixed in 3.16); trivy does not, and neither sees what
+  # CPython vendors (SA-10803).
+  # trivy reports pip's vendored setuptools 70.3.0 (pip/_vendor/vendor.txt)
+  # for CVE-2025-47273; pip carries only pkg_resources of it:
+  # vex.openvex.json.
   prefetch: '[]'
 
 # Differences from upstream's image (docker.io/library/python, slim, Debian),

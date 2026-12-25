@@ -1,0 +1,26 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/python/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-25T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2025-47273"
+      },
+      "products": [
+        {
+          "@id": "pkg:pypi/setuptools@70.3.0"
+        },
+        {
+          "@id": "pkg:github/python/cpython@v3.15.3"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The vulnerability is a path traversal in setuptools' PackageIndex (setuptools/package_index.py, fixed in 78.1.1). This image has no setuptools: trivy reports setuptools 70.3.0 because pip 26.3, from the wheel CPython v3.15.3 carries (Lib/ensurepip/_bundled/pip-26.3-py3-none-any.whl), names setuptools==70.3.0 in pip/_vendor/vendor.txt. pip vendors only pkg_resources from it (pip/_vendor/pkg_resources/__init__.py); the wheel has no package_index.py and no setuptools package (its file list, read 2026-12-25). grype does not report it. Re-check on every CPython bump: a new pip may vendor more of setuptools.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
