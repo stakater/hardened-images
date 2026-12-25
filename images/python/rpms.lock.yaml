@@ -21,13 +21,6 @@ arches:
     name: cpp
     evr: 11.5.0-17.el9_9
     sourcerpm: gcc-11.5.0-17.el9_9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/e/expat-devel-2.5.0-9.el9_9.11.x86_64.rpm
-    repoid: ubi-9-appstream-rpms
-    size: 61984
-    checksum: sha256:72ee153c6b3aa06efd4e31263f215f96f14f921cb166872e5460e9321b808e42
-    name: expat-devel
-    evr: 2.5.0-9.el9_9.11
-    sourcerpm: expat-2.5.0-9.el9_9.11.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/g/gcc-11.5.0-17.el9_9.x86_64.rpm
     repoid: ubi-9-appstream-rpms
     size: 33982315
@@ -196,13 +189,6 @@ arches:
     name: elfutils-libs
     evr: 0.195-1.el9
     sourcerpm: elfutils-0.195-1.el9.src.rpm
-  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/e/expat-2.5.0-9.el9_9.11.x86_64.rpm
-    repoid: ubi-9-baseos-rpms
-    size: 133111
-    checksum: sha256:e3e3460ef658d0d867275ffd2a1a7d1f886bb8d92ce769a0f755410d0628f800
-    name: expat
-    evr: 2.5.0-9.el9_9.11
-    sourcerpm: expat-2.5.0-9.el9_9.11.src.rpm
   - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/baseos/os/Packages/l/libedit-3.1-39.20210216cvs.el9.x86_64.rpm
     repoid: ubi-9-baseos-rpms
     size: 112056
