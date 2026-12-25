@@ -1028,6 +1028,12 @@ images:
     repository: ghcr.io/stakater/ubi/mariadb-11-8
     dmap:
       "sha256:48b0e4f55f911e0ee74610990e4e667245050cd3ebbe6d875d7649f3827839db": ["11.8.10-1"]
+  - name: provider-aws-ec2
+    purpose: "Crossplane provider-aws-ec2 rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-ec2
+    dmap:
+      "sha256:c6d567ac6f7c8427ef135dd49fb3b41bd28d25a17ec457aa6d171adafdfa1d02": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
