@@ -4,7 +4,7 @@
 # SA-10501): Erlang/OTP, rebuilt from source on UBI 9 minimal. It is
 # RabbitMQ's toolchain and runtime base (images/rabbitmq builds FROM it by
 # digest), and a catalogue image of its own. C build, ADR-003 decisions 14 to
-# 16 and 19 (a).
+# 16 and 20 (a).
 #
 # Admission (ADR-002 rule 1), checked 2026-12-25:
 #   (a) Red Hat ships no Erlang image: registry.access.redhat.com/hi/erlang
