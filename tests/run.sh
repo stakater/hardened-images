@@ -8506,6 +8506,12 @@ d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" 
   'tests/run.sh:#!/usr/bin/env bash
 grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
 expect_pass "regression test: a fix whose new test fails on the base passes" rg "$d" RUN_ON_BASE=1
+# 2026-12-25, PR #873: hundreds of failures on the base broke the pipe of
+# the list it prints (grep | head, with pipefail), and the check failed.
+d=$(rg_repo fix-test-many-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  'tests/run.sh:#!/usr/bin/env bash
+grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { for i in $(seq 1 20000); do echo "FAIL - case $i"; done; exit 1; }')
+expect_pass "regression test: a fix whose new tests fail on the base by the thousand passes, listing ten" rg "$d" RUN_ON_BASE=1
 d=$(rg_repo fix-test-green fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
   'tests/run.sh:#!/usr/bin/env bash
 echo "2 passed, 0 failed"')
