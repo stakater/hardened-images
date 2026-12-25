@@ -37,7 +37,7 @@ upstream:
   # Upstream's published image of this version (scripts/check-parity.sh): the
   # default of the Valkey chart's metrics sidecar (charts/valkey); the same
   # build is on Docker Hub and quay.io as oliver006/redis_exporter.
-  image: ghcr.io/oliver006/redis_exporter:{version}
+  image: ghcr.io/oliver006/redis_exporter:v{version}
   license: MIT
 
 build:
