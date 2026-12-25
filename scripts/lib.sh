@@ -18,6 +18,21 @@ while IFS='=' read -r _key _value; do
 done <"$_lib_root/tools.env"
 unset _lib_root _key _value
 
+# load_image_pins <images/<name> or stacks/<name>>: export the test-fixture
+# pins in its test-pins.env, the way tools.env is loaded above: a variable
+# already set wins. A pin only one image's or stack's tests use lives there,
+# not in tools.env, so an admission edits only its own directory (story DX.6,
+# SA-10697). No file: nothing to load. Every script that runs one image's or
+# stack's tests calls it (tests/run.sh checks that).
+load_image_pins() {
+  local f="${1%/}/test-pins.env" k v
+  [ -f "$f" ] || return 0
+  while IFS='=' read -r k v; do
+    case "$k" in '' | \#*) continue ;; esac
+    [ -n "${!k:-}" ] || export "$k=$v"
+  done <"$f"
+}
+
 # crane <args...>: run crane from its pinned image, with the registry
 # credentials of the current container-engine login if there is one
 # (~/.docker/config.json, or the file named by REGISTRY_AUTH_FILE).

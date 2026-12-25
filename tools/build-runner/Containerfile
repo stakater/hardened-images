@@ -12,7 +12,7 @@
 # patches/, and TOOL_VERSION names the release, GitHub's runner version.
 #
 # What upstream's image already has (actions/runner images/Dockerfile, read
-# 2026-12-24, docs/references.md section 34): bash, coreutils, curl, git, jq,
+# 2026-12-24, docs/references.md section 35): bash, coreutils, curl, git, jq,
 # sudo, tar, unzip, the Docker CLI and buildx, user runner (1001) in group
 # docker (123).
 ARG TOOL_VERSION=2.339.1

@@ -5,7 +5,7 @@
 #       the Red Hat Ecosystem Catalog has no repository matching "mimir"
 #       (catalog API, 2026-12-20);
 #   (b) AGPL-3.0-only (LICENSE and LICENSING.md at mimir-3.2.7), signed off by
-#       the owner (docs/licences.yaml, signoffs.mimir);
+#       the owner (docs/licences/images/mimir.yaml);
 #   (c) maintained: mimir-3.2.7 released 2026-11-30, the newest release that
 #       is not a release candidate;
 #   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the

@@ -72,7 +72,7 @@ OpenShift test cluster. Each line is a requirement of ADR-007 revision 7.
 | Requirement | Value |
 |---|---|
 | Label (`runs-on`) | `hardened-images-build`, and no other label shared with another repository's runners |
-| Repository | `stakater/hardened-images` only. Preferred: an organisation runner group `hardened-images-build` that only this repository may use, with public repositories allowed, so the registering credential needs no Administration right on the repository (§34) |
+| Repository | `stakater/hardened-images` only. Preferred: an organisation runner group `hardened-images-build` that only this repository may use, with public repositories allowed, so the registering credential needs no Administration right on the repository (§35) |
 | Ephemeral | Yes: one job per runner pod, then the pod is deleted (`ephemeral: true` in a runner deployment; the controller's default, ⚠️ to confirm in the configuration) |
 | Replicas | None idle when no job waits, if the controller autoscales (a HorizontalRunnerAutoscaler with `minReplicas: 0`); at most **4** at once (`maxReplicas`, or `replicas` without an autoscaler). The same number as `maxRunners` in `.github/build-runners.yaml`: change both together |
 | Runner image | `tools/build-runner`, published by `tools.yaml`, by digest (`BUILD_RUNNER_IMAGE` in `tools.env` once published). The controller's default runner image lacks make, gawk, column, kind and kubectl (below) |
