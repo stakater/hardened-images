@@ -98,7 +98,7 @@ test:
 # source (deploy/charts/mariadb-operator-crds and deploy/charts/mariadb-operator)
 # with this image, in the chart's namespaced mode (currentNamespaceOnly: a Role,
 # no webhook, no cert-controller), and RELATED_IMAGE_MARIADB set to a MariaDB
-# server pinned by digest (MARIADB_IMAGE, tools.env). functional/test.bats then
+# server pinned by digest (MARIADB_IMAGE, test-pins.env). functional/test.bats then
 # has it run a MariaDB, create a database and a user in it, and refuse a user
 # for a MariaDB that does not exist.
 
@@ -118,3 +118,9 @@ chartsWaiver:
 # Staged to ghcr.io/stakater/ubi/mariadb-operator, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []
+notes: >-
+  One Go binary (`cmd/controller`, also the agent, init and backup commands);
+  SA-10533. Tested with upstream's chart, namespaced, running Docker's
+  official MariaDB 12.3.3 by digest (factory MariaDB is SA-10534): a MariaDB
+  becomes Ready, a Database, User and Grant appear, the user signs in over the
+  Service; a User for a missing MariaDB is never Ready.

@@ -90,11 +90,16 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
   per-image pull requests it replaces and starts `verify` and `images` once.
   Then `rescan` is enabled again (by a person, after the merge).
-- **Later:** a hard cap for the whole repository: its own runner group with a
-  maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
-  a concurrency limit). A person sets it up.
+- **Step 3 (planned):** a hard cap for the whole repository, on runners of its
+  own: ephemeral runner pods on the OpenShift test cluster, on nodes of their
+  own, with a privileged SCC and no RBAC (owner, 2026-12-24: "use the
+  OpenShift test cluster, privileged SCC is fine"). GitHub's larger runners
+  were ruled out because they are billed per minute. ADR-007 revision 7 comes
+  first; then a pilot, then the move. Planning:
+  [dx5-runners-openshift](planning/dx5-runners-openshift.md); Jira SA-10627.
+  A person sets up the nodes and the runner set.
 
-**Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
+**Story DX.6 — an image's pull request changes only that image's files** ✅ *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md); done 2026-12-25)*
 *As an engineer adding or changing an image, I want my pull request to touch
 only `images/<name>/`, so that merging another image's pull request never
 makes mine conflict, go stale, or need its checks run again.*
@@ -141,6 +146,46 @@ makes mine conflict, go stale, or need its checks run again.*
   is not checked yet: Homebrew keeps one file per formula and has no
   hand-kept central list. A reference goes in `docs/references.md` before
   step 1 (ADR-002 rule 7).
+- **Done (2026-12-25), in five pull requests:** the story and plan (#802);
+  the README lists no image and points to the catalogue site (#808); each
+  image's licence facts and the owner's sign-off in
+  `docs/licences/images/<name>.yaml`, which rule 37 reads, and
+  `docs/licences.yaml` keeps only the policy (#817); a test-fixture pin only
+  one image's tests use in its `images/<name>/test-pins.env`, loaded by
+  `lib.sh` `load_image_pins` and kept current by Renovate, with a name set in
+  one place only: 22 pins left `tools.env` (#821); `new-image.sh`, the
+  templates and the `/add-image` and `/pick-up-ticket` skills write nothing
+  shared, and `tests/run.sh` ("admissions") proves it: two admissions from
+  the same commit, each with a fixture pin and one with an ask-first
+  sign-off, merge into each other in both orders with no conflict, and
+  `new-image.sh` changes nothing outside `images/<name>/` and
+  `docs/licences/images/`; its controls show two pins appended to
+  `tools.env` conflict and a scaffold that writes the README is refused
+  (steps 4 and 5, #825). Prior art: `docs/references.md` §33, with its
+  ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
+
+**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 👍 *(raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
+*As an engineer waiting on a pull request, I want each job to stop
+downloading what the last job already downloaded, so that CI is faster and
+Docker Hub's refusals stop failing jobs, without a pull request being able to
+change what another job reads.*
+- **Why:** no workflow caches anything. Measured 2026-12-25 on four image
+  jobs (memcached, kopia, keycloak, operaton), the scanner databases, tool
+  and base image pulls, the kind node image and Hermeto's downloads take
+  132–188 seconds of a 7–19 minute job (17–31 %), on every one of thousands
+  of jobs a week. On our own runners (DX.5 step 3) each pod starts empty, so
+  without a cache they get slower.
+- **Proposal:** (1) one snapshot of the trivy and grype databases, built
+  every 6 hours by a job on `main` only, pushed to GHCR, read by digest and
+  its age checked by every scan, and named in the evidence; (2) pull-through
+  registry caches on the test cluster for every image pulled by digest; (3)
+  Hermeto's downloads through package caches, still checked against the
+  lockfiles. A compile cache into the offline build is left out (ADR-003;
+  decision SA-10765).
+- **Done when:** the three steps are merged with their checks (a pull
+  request cannot write a shared cache; a cached prefetch writes the same
+  SBOM; `make test-hermetic` still passes), and before and after times for
+  memcached, kopia and keycloak are recorded in the plan.
 
 ## Phase 1 — walking skeleton: OpenCost
 

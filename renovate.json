@@ -23,8 +23,8 @@
     },
     {
       "customType": "regex",
-      "description": "Tool images in tools.env: the only place a tool is pinned",
-      "managerFilePatterns": ["/^tools\\.env$/"],
+      "description": "Tool images in tools.env: the only place a shared tool is pinned; and the test-fixture pins only one image's or stack's tests use, in its test-pins.env (story DX.6)",
+      "managerFilePatterns": ["/^tools\\.env$/", "/^(images|stacks)/[^/]+/test-pins\\.env$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+_IMAGE=\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
@@ -158,6 +158,13 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["kubernetes-sigs/external-dns"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "One image per Redis release line (SA-10541): images/redis-8-4 follows only 8.4.x patch releases (not 8.12, nor upstream's 8.4-rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-4/**"],
+      "allowedVersions": "/^8\\.4\\.[0-9]+$/"
     },
     {
       "description": "One image per Redis release line (SA-10543): images/redis-7-2 follows only 7.2.x patch releases (not 7.4, which is RSALv2 or SSPLv1 only and never admissible, nor a newer line, nor upstream's -rc tags); a newer line is its own image",

@@ -110,3 +110,8 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a Helm chart of its own; its charts, if any, are declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Grafana's Terraform provider and HashiCorp plugin libraries (MPL-2.0)
+  compiled in; SCO deploys it (SA-10336); no Terraform program. Tested
+  creating and deleting a folder in a Grafana in the test namespace; a wrong
+  login makes nothing.

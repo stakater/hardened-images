@@ -29,6 +29,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 REF=${1:?usage: smoke-kind.sh <local-image-ref> images/<name>}
 DIR=${2:?usage: smoke-kind.sh <local-image-ref> images/<name>}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 CLUSTER=${SMOKE_CLUSTER:-certified-images-smoke}
 
 for tool in kind kubectl; do
