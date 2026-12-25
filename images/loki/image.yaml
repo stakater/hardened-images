@@ -5,7 +5,7 @@
 #       registry.access.redhat.com/hi/loki (its tags/list answered 200 on
 #       2026-12-20), and the owner builds ours all the same;
 #   (b) AGPL-3.0-only (LICENSE and LICENSING.md at v3.7.11), signed off by the
-#       owner (docs/licences.yaml, signoffs.loki);
+#       owner (docs/licences/images/loki.yaml);
 #   (c) maintained: v3.7.11 released 2026-11-27, the newest release that is
 #       not a release candidate (v4.0.0-rc.7, 2026-12-14, is one);
 #   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the

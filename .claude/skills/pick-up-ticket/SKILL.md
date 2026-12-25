@@ -79,7 +79,7 @@ records the owner's decision, with the date, settles that condition: building
 ours although Red Hat ships one (`admission.redHat`), admitting it to the
 catalogue with no product deploying it (`admission.catalogue`), a licence
 sign-off, or an exception to (c) (`admission.exception`). Copy the owner's
-words and date into `image.yaml`. Nothing else settles one, and you never
+words and date into `image.yaml`; a licence sign-off into `docs/licences/images/<name>.yaml` (`signoff`, rule 37, story DX.6). Nothing else settles one, and you never
 decide one yourself (ADR-002 rule 1, revision 22).
 
 **If admission fails** (a Red Hat image we can ship and no decision to build

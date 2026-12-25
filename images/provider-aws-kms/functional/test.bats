@@ -6,7 +6,7 @@
 # (story X.2).
 #
 # Proves the provider does its job, which is to manage AWS KMS keys from
-# Kubernetes resources, without AWS: Moto (MOTO_IMAGE in tools.env), an AWS
+# Kubernetes resources, without AWS: Moto (MOTO_IMAGE in test-pins.env), an AWS
 # API emulator, runs in this namespace with its IAM authentication on
 # (moto.bash, a copy of provider-aws-ec2's), and a ProviderConfig points the
 # provider at it (endpoint.url for kms and sts, no STS call, no metadata or

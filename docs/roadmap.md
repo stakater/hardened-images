@@ -90,9 +90,14 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   `auto/fix-base` (`base-fix-pr.sh`, job `base-fix`), which closes the
   per-image pull requests it replaces and starts `verify` and `images` once.
   Then `rescan` is enabled again (by a person, after the merge).
-- **Later:** a hard cap for the whole repository: its own runner group with a
-  maximum (a self-hosted autoscaling runner set, or a GitHub runner group with
-  a concurrency limit). A person sets it up.
+- **Step 3 (planned):** a hard cap for the whole repository, on runners of its
+  own: ephemeral runner pods on the OpenShift test cluster, on nodes of their
+  own, with a privileged SCC and no RBAC (owner, 2026-12-24: "use the
+  OpenShift test cluster, privileged SCC is fine"). GitHub's larger runners
+  were ruled out because they are billed per minute. ADR-007 revision 7 comes
+  first; then a pilot, then the move. Planning:
+  [dx5-runners-openshift](planning/dx5-runners-openshift.md); Jira SA-10627.
+  A person sets up the nodes and the runner set.
 
 **Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
 *As an engineer adding or changing an image, I want my pull request to touch
