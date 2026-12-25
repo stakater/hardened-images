@@ -84,7 +84,7 @@ echo "test-hermetic: UBI packages install from the lock, offline"
 #      pkg:pypi/markupsafe
 #   7. the fixture builds with --network=none and imports markupsafe._speedups,
 #      so it was compiled here, from the sdist
-#   8. the same lock with one character of a sha256 changed fails the
+#   8. the same lock with one character of each sha256 changed fails the
 #      prefetch (Hermeto checks every download against the lock)
 #   9. control: the same build without the prefetched sdists fails offline, so
 #      the prefetch is what makes it work
@@ -126,10 +126,12 @@ printf '%s\n' "$out" | grep -q 'markupsafe._speedups:' || {
 }
 echo "ok   - with --network=none MarkupSafe builds from its sdist, and its C extension imports"
 
-# 8: one character of one sha256 of the runtime lock changed.
+# 8: one character of each sha256 of the runtime lock changed. Every one: a
+# requirement lists the hash of each file its version publishes (wheels too),
+# and Hermeto checks the sdist against any of them.
 BAD_FIXTURE="$PIP_CTX-bad-fixture"
 rm -rf "$BAD_FIXTURE" && mkdir -p "$BAD_FIXTURE" && cp -R "$PIP_FIXTURE/." "$BAD_FIXTURE/"
-awk '!done && /--hash=sha256:/ { n = index($0, "sha256:") + 7; c = substr($0, n, 1); $0 = substr($0, 1, n - 1) (c == "0" ? "1" : "0") substr($0, n + 1); done = 1 } { print }' \
+awk '/--hash=sha256:/ { n = index($0, "sha256:") + 7; c = substr($0, n, 1); $0 = substr($0, 1, n - 1) (c == "0" ? "1" : "0") substr($0, n + 1) } { print }' \
   "$PIP_FIXTURE/pip/requirements.txt" >"$BAD_FIXTURE/pip/requirements.txt"
 cmp -s "$PIP_FIXTURE/pip/requirements.txt" "$BAD_FIXTURE/pip/requirements.txt" && {
   echo "FAIL - the test did not change a hash" >&2
@@ -140,7 +142,7 @@ if "$ROOT/scripts/prefetch.sh" "$BAD_FIXTURE" "$PIP_CTX-bad" >/dev/null 2>&1; th
   echo "FAIL - a lock with a wrong sha256 prefetched: Hermeto did not check the download" >&2
   exit 1
 fi
-echo "ok   - a lock with one sha256 changed fails the prefetch"
+echo "ok   - a lock whose sha256s are changed by one character fails the prefetch"
 
 # 9: the prefetched sdists left out.
 rm -rf "$PIP_CTX-empty" && mkdir -p "$PIP_CTX-empty/hermeto-output/deps/pip" "$PIP_CTX-empty/src/.hermeto-pip"
