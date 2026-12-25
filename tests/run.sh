@@ -8257,6 +8257,24 @@ expect_pass "check sweep: an image new in the pull request is skipped by the pub
 d=$(sw_repo unchanged "$ALL" "$ALL")
 expect_pass "check sweep: no check changed, nothing to sweep" \
   bash -c "cd '$d' && scripts/check-sweep.sh HEAD | grep -q 'no check changed'"
+# SA-10763: one push started the sweep twice on the same commit, once for
+# 'synchronize' and once for 'edited' (the body edited just after the push),
+# and the concurrency group cancelled one: a CANCELLED check on the pull
+# request. One event per push: no 'edited'. The body is read when the job
+# runs, not from the event, so a re-run after adding 'intended:' sees it.
+# shellcheck disable=SC2016 # the workflow's own text, not expanded here
+sweep_triggers() { # <workflow>: started by pull_request without 'edited', and reads the body when it runs
+  local f=$1 types
+  types=$(sed -n '/^on:/,/^[a-z]/p' "$f" | grep -E '^ +types:') || return 1
+  ! grep -q edited <<<"$types" && grep -q synchronize <<<"$types" &&
+    ! grep -q 'github.event.pull_request.body' "$f" &&
+    grep -q 'gh api "repos/$REPO/pulls/$PR" --jq' "$f"
+}
+expect_pass "check sweep: one push starts the workflow once, and the body is read when it runs (SA-10763)" \
+  sweep_triggers .github/workflows/check-sweep.yaml
+printf 'on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs: {}\n' >"$SW/edited.yaml"
+expect_fail "check sweep: a workflow started by 'edited' as well as by a push fails the trigger rule (SA-10763)" "" \
+  sweep_triggers "$SW/edited.yaml"
 
 # ------------------------------------------- private images (story DS.3)
 # The factory's packages become private. Every workflow that reads a published
