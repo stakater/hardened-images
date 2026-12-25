@@ -57,7 +57,7 @@ incident that motivated it.
 
 | Gate | What it stops | The incident | Enforced by |
 |---|---|---|---|
-| 1. Check sweep | a changed check that loses a real finding its unit tests do not cover | the parity check missed every path ko writes (#492) | `scripts/check-sweep.sh`, workflow `check-sweep`: old and new check over every image; a lost finding fails unless the PR says `intended:` |
+| 1. Check sweep | a changed check that loses a real finding its unit tests do not cover | the parity check missed every path ko writes (#492) | `scripts/check-sweep.sh`, workflow `check-sweep`: old and new check over every image; a lost finding fails unless the PR says `intended:` (added after a push: re-run the failed job, which reads the body as it is then) |
 | 2. Regression test | a fix with no test that fails without it | incident fixes merged without one | `scripts/check-regression-test.sh`, workflow `regression-test`; escape: the label `no-regression-test`, added by a person |
 | 3. Scripts say where they fail | a script that stops silently | two new scripts ended with no message (2026-12-18) | `scripts/check-scripts.sh` (in `make verify`): `set -Eeuo pipefail` and an ERR trap |
 | 4. Fresh checkout | a publish decision made on a stale checkout | decisions taken behind `origin/main` | `scripts/freshness-lib.sh`, used by `changed-images.sh`, `pr-images.sh`, `publish-plan.sh` |
