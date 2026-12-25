@@ -4390,8 +4390,10 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
-  # The pull-request gates' own scripts: only their workflows run them.
-  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  # The pull-request gates' own scripts: only their workflows run them. And
+  # the CVE gate's self-test, which runs in its own job on every image pull
+  # request, and builds only its own fixture (SA-10710).
+  for s in check-regression-test check-sweep advisory-review test-gate; do echo x >"scripts/$s.sh"; done
   git add . && git commit -qm "the gates' scripts" && git tag gates
   # h deploys a chart the factory builds (charts/hc); i waives the chart test.
   mkdir -p images/h images/i charts/hc/chart
@@ -6843,6 +6845,47 @@ expect_pass "scan-image: an image with no compiled-in source makes no sources pa
 gvs=$(vex_image gate-vex-src "$gv_stmt") && cp "$SG/src-img/image.yaml" "$SG/src-img/Containerfile" "$gvs/"
 expect_pass "scan-image: an image's VEX file is given to the compiled-in sources pass too" \
   bash -c "$(declare -f gate srcgate); SG='$SG'; NOW=$VEX_NOW srcgate 0 '$gvs' >/dev/null 2>&1; grep 'sbom:' '$SG/log' | grep -q -- '--vex'"
+
+# ------------------------------------------------------------ test-gate.sh
+# SA-10710: when the control (zlib v1.4 on UBI minimal) does not pass the
+# gate, the message names the packages the scanners found and the usual
+# cause: a branch that pins UBI minimal older than main does. A stub engine
+# and a stub scan-image.sh play the build and the scanners.
+TG="$TMP/test-gate"
+tg_repo() { # <control's trivy report> <control's grype report>: a checkout whose scanners report these for the control
+  rm -rf "$TG" && mkdir -p "$TG/scripts" "$TG/tests/fixtures" "$TG/bin"
+  cp scripts/test-gate.sh scripts/lib.sh "$TG/scripts/" && cp tools.env "$TG/"
+  cp -R "$FIX/gate-zlib" "$TG/tests/fixtures/"
+  # shellcheck disable=SC2016 # the stub's own argument
+  printf '#!/usr/bin/env bash\necho "{}" >"$2"\n' >"$TG/scripts/sources-sbom.sh"
+  printf '%s\n' "$1" >"$TG/control-trivy.txt" && printf '%s\n' "$2" >"$TG/control-grype.txt"
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf '#!/usr/bin/env bash\nev="$3/evidence"; mkdir -p "$ev"\ncase "$1" in\n  *:vulnerable) echo "CVE-2026-22184 zlib" >"$ev/trivy.txt"; : >"$ev/grype.txt"; echo "zlib  1.3  1.4  binary  CVE-2026-22184  High" >"$ev/grype-sources.txt"; exit 1 ;;\n  *) cp "%s/control-trivy.txt" "$ev/trivy.txt"; cp "%s/control-grype.txt" "$ev/grype.txt"; echo "scan-image: fixable CRITICAL or HIGH vulnerabilities found"; exit 1 ;;\nesac\n' "$TG" "$TG" >"$TG/scripts/scan-image.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$TG/bin/engine"
+  chmod +x "$TG"/scripts/*.sh "$TG/bin/engine"
+}
+tg() { ENGINE="$TG/bin/engine" GATE_OUT="$TG/out" "$TG/scripts/test-gate.sh"; }
+TG_TRIVY='┌──────────────┬─────────────────┬──────────┬────────┬───────────────────┬───────────────┬───────┐
+│   Library    │  Vulnerability  │ Severity │ Status │ Installed Version │ Fixed Version │ Title │
+├──────────────┼─────────────────┼──────────┼────────┼───────────────────┼───────────────┼───────┤
+│ shadow-utils │ CVE-2026-150246 │ HIGH     │ fixed  │ 2:4.9-12.el9      │ 2:4.9-13.el9  │ x     │
+│              │ CVE-2026-150247 │          │        │                   │               │       │
+├──────────────┼─────────────────┼──────────┼────────┼───────────────────┼───────────────┼───────┤
+│ libxml2      │ CVE-2026-1111   │ HIGH     │ fixed  │ 2.9.13-9.el9      │ 2.9.13-10.el9 │ y     │
+└──────────────┴─────────────────┴──────────┴────────┴───────────────────┴───────────────┴───────┘'
+TG_GRYPE='NAME          INSTALLED     FIXED IN      TYPE  VULNERABILITY    SEVERITY  EPSS  RISK
+shadow-utils  2:4.9-12.el9  2:4.9-13.el9  rpm   CVE-2026-150246  High      0.1%  0.1
+openssl-libs  1:3.2.2-6     1:3.2.2-7     rpm   CVE-2026-2222    High      0.1%  0.1'
+tg_repo "$TG_TRIVY" "$TG_GRYPE"
+expect_fail "test-gate: a control that is not clean names the packages the scanners found (SA-10710)" \
+  "control is not clean.*shadow-utils, libxml2, openssl-libs|control is not clean.*libxml2, openssl-libs, shadow-utils" tg
+expect_fail "test-gate: and says a base pin older than main's is the usual cause, and the fix (SA-10710)" \
+  "older than main.*merge main, or move UBI_MINIMAL_IMAGE" tg
+expect_pass "test-gate: the control's packages are its own, not the vulnerable case's (zlib) (SA-10710)" \
+  bash -c "$(declare -f tg); TG='$TG'; ! tg 2>&1 | grep -q 'In the control:.*zlib'"
+tg_repo "" ""
+expect_fail "test-gate: a control that failed with no package in the reports says so, and still fails (SA-10710)" \
+  "control is not clean.*no package named in the scanners' reports" tg
 
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red
