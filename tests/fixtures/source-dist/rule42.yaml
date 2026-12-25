@@ -1,0 +1,8 @@
+  sourceDist:
+    file: demo-v1.2.3.tar.xz
+    key: keys/demo.asc
+    fingerprint: 0123456789ABCDEF0123456789ABCDEF01234567
+    lock: lock.mk
+    generated:
+      - {path: lock.mk, reason: erlang.mk's dependency lock}
+      - {path: 'LICENSE-*', reason: licence texts of bundled code}
