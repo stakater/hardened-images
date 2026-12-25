@@ -141,8 +141,16 @@ any job does; the signing and publishing path.
 
 - Moving signing and publishing off GitHub's runners (they stay there).
 - Fixed names that would collide if two jobs shared one Docker (SA-10722):
-  each runner pod has its own Docker, so they do not; that ticket stays for
-  local runs.
+  each runner pod has its own Docker, so they do not. SA-10722 removed them
+  anyway, for local runs in parallel and any runner that does share an
+  engine: each kind cluster, local registry (and its network and host port)
+  and self-test tag is the run's own (`run_name` in `scripts/lib.sh`), and a
+  cleanup deletes only what its run made. Still shared: the build's own tag,
+  `localhost/stakater/<name>:build`, which `build-certify.yaml`, the Makefile
+  and the stack test hand on between steps; two jobs building the same image
+  on one engine at once would still overwrite it (SA-10834). And a run
+  killed before its cleanup leaves its cluster or registry behind, which
+  nothing reclaims on a long-lived engine any more (SA-10835).
 - Autoscaling the cluster's nodes: `maxRunners` is bounded by the build
   nodes the owners provide.
 

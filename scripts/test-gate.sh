@@ -25,7 +25,9 @@ SCAN="$OUT/scan" # one context for both, so the databases download once
 # gate <case> <sed expression for image.yaml>: builds and scans; sets
 # gate_rc to the gate's exit status. Anything else that fails stops the test.
 gate() {
-  local dir="$OUT/$1" ref="localhost/stakater/gate-zlib:$1"
+  local dir="$OUT/$1" ref
+  # this run's own tag (SA-10722: several jobs may share one engine)
+  ref="localhost/stakater/gate-zlib:$(run_name "$1")"
   gate_rc=0
   rm -rf "$dir" && mkdir -p "$dir/img" "$dir/build" "$SCAN/hermeto-output"
   sed -e "$2" "$FIXTURE/image.yaml" >"$dir/img/image.yaml"

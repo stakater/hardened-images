@@ -97,7 +97,7 @@ fi
 [ -z "${RETEST_SMOKE:-}" ] || smoke[0]=$RETEST_SMOKE
 run_test() {
   run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" \
-    SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1
+    "${smoke[@]}" >"$OUT/test.log" 2>&1
 }
 # An outside outage (a registry's or signature server's 5xx, rate limiting, a
 # timeout: scripts/test-infra-cause.sh) is not the image failing (SA-10522):

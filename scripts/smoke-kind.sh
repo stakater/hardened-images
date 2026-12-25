@@ -6,6 +6,11 @@
 # test, and deletes the cluster. Needs kind and kubectl on the machine; the
 # node image is pinned in tools.env.
 #
+# The cluster is this run's own: SMOKE_CLUSTER names it, by default a name no
+# other run uses (run_name in lib.sh), and only a cluster this run created is
+# deleted. A cluster of that name already there is another run's: the run
+# fails and leaves it alone (SA-10722: several jobs may share one engine).
+#
 # SMOKE_PLATFORM_OUT, if set, receives the platform it ran on, as JSON
 # (scripts/platform-info.sh), for the test record and result (T.2 step 6).
 #
@@ -31,7 +36,7 @@ REF=${1:?usage: smoke-kind.sh <local-image-ref> images/<name>}
 DIR=${2:?usage: smoke-kind.sh <local-image-ref> images/<name>}
 # Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
 load_image_pins "$DIR"
-CLUSTER=${SMOKE_CLUSTER:-certified-images-smoke}
+CLUSTER=${SMOKE_CLUSTER:-$(run_name smoke)}
 
 for tool in kind kubectl; do
   command -v "$tool" >/dev/null || {
@@ -42,12 +47,13 @@ done
 
 KUBECONFIG=$(mktemp)
 export KUBECONFIG
+created=""
 cleanup() {
-  kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+  [ -z "$created" ] || kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
   rm -f "$KUBECONFIG" "${KIND_CONFIG:-}"
 }
 trap cleanup EXIT
-kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+kind_name_free "$CLUSTER" SMOKE_CLUSTER
 
 AUTH=${SMOKE_REGISTRY_AUTH:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
 config=()
@@ -57,6 +63,8 @@ if [ -f "$AUTH" ] && jq -e '(.credsStore // .credHelpers) == null and ((.auths["
   config=(--config "$KIND_CONFIG")
   echo "smoke-kind: the node pulls from GHCR with the engine's login ($AUTH)" >&2
 fi
+echo "smoke-kind: cluster $CLUSTER" >&2
+created=1
 kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" ${config[@]+"${config[@]}"} --wait 120s >&2
 if [ -n "${SMOKE_PLATFORM_OUT:-}" ]; then
   "$ROOT/scripts/platform-info.sh" --kind "$KIND_NODE_IMAGE" >"$SMOKE_PLATFORM_OUT"

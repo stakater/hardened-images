@@ -9,8 +9,10 @@
 # tools.env (POSTGRESQL_IMAGE, ...).
 #
 # E2E_IMAGE_<NAME> overrides an approved image, only to show a test fails
-# against a broken one. E2E_CLUSTER names the cluster (default
-# hardened-images-e2e); E2E_KEEP=1 keeps it afterwards.
+# against a broken one. E2E_CLUSTER names the cluster (default: a name no
+# other run uses, run_name in lib.sh, printed at the start); E2E_KEEP=1 keeps
+# it afterwards. Only a cluster this run created is deleted; one of that name
+# already there is another run's, and the run fails (SA-10722).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -18,19 +20,23 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 . "$(dirname "$0")/lib.sh"
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-CLUSTER=${E2E_CLUSTER:-hardened-images-e2e}
+CLUSTER=${E2E_CLUSTER:-$(run_name e2e)}
 command -v kind >/dev/null || {
   echo "e2e: kind is required" >&2
   exit 1
 }
 
 work=$(mktemp -d)
+created=""
 cleanup() {
-  [ -n "${E2E_KEEP:-}" ] || kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+  [ -z "$created" ] || [ -n "${E2E_KEEP:-}" ] || kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
+kind_name_free "$CLUSTER" E2E_CLUSTER
+echo "e2e: cluster $CLUSTER" >&2
+created=1
 kind create cluster --name "$CLUSTER" --wait 180s >/dev/null
 kind get kubeconfig --internal --name "$CLUSTER" >"$work/kubeconfig"
 
