@@ -1,0 +1,113 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10601. Admission (ADR-002 rule 1), checked 2026-12-23:
+#   (a) no Red Hat image of this project we may ship as an operand:
+#       registry.access.redhat.com/hi/rabbitmq-cluster-operator (and
+#       hi/cluster-operator, hi/rabbitmq-operator) answers 404; hi/rabbitmq
+#       is the broker, not the operator. The Red Hat Ecosystem Catalog (API,
+#       repository ~ rabbitmq-cluster) lists rhoso-operators/
+#       rabbitmq-cluster-rhel9-operator, and the same under
+#       rhoso-podified-beta/ and rhosp-dev-preview/, with their bundles: Red
+#       Hat OpenStack Services on OpenShift's build, licensed only as part of
+#       that product, every one "Deprecated" and past its end of life
+#       (2026-07-15 the latest);
+#   (b) MPL-2.0: LICENSE.txt at v2.23.3, and GitHub's licence for the
+#       repository. Ask-first: signed off by the owner on 2026-12-21
+#       (SA-10601; docs/licences/images/rabbitmq-cluster-operator.yaml). go.sum is committed; no
+#       vendor/ directory;
+#   (c) maintained: v2.23.3 released 2026-11-11 (the newest release), after
+#       v2.23.2 (2026-10-27) and v2.23.1 (2026-10-13); not archived;
+#   (d) by the owner's decision: admission.catalogue below.
+kind: container
+name: rabbitmq-cluster-operator
+displayName: Stakater build of rabbitmq-cluster-operator
+summary: "RabbitMQ Cluster Operator, which runs RabbitMQ clusters on Kubernetes from RabbitmqCluster resources, rebuilt from source on Red Hat UBI"
+description: >-
+  The RabbitMQ Cluster Kubernetes Operator runs RabbitMQ brokers on Kubernetes declaratively: each RabbitmqCluster resource becomes a StatefulSet of RabbitMQ nodes with their services, configuration, default user and Erlang cookie, kept in step with the resource as it changes. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [rabbitmq, rabbitmq-cluster-operator, messaging, amqp, operator]
+
+admission:
+  # ADR-002 rule 1 (d) by decision (revision 22): the owner's words and date,
+  # from SA-10601.
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/rabbitmq/cluster-operator
+  # renovate: datasource=github-tags depName=rabbitmq/cluster-operator
+  version: v2.23.3
+  commit: a8f37ba004f76f9503f53de8365c7e6a379394cb   # tag must point at this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # one its release manifest (cluster-operator.yml) deploys. Its tags are the
+  # bare number. Upstream's Docker Hub repository (rabbitmqoperator/
+  # cluster-operator) stopped at 2.19.2 (2026-03-11).
+  image: ghcr.io/rabbitmq/cluster-operator:{version}
+  license: MPL-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/rabbitmq/cluster-operator/v2).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Vulnerabilities with a fix in two Go modules, found by OSV against
+      go.mod at v2.23.3 before the first build (2026-12-23), not fixed in
+      v2.23.3, the newest release: klauspost/compress (zstd panic, HIGH) and
+      golang.org/x/net (the two net/http fixes mariadb-operator's patch also
+      carries). Made with "go get" of exactly those two modules with Go
+      1.27.5 (no "go mod tidy"); x/crypto v0.60.0 is what x/net v0.64.0
+      requires. The operator builds with it.
+    fixes: [CVE-2026-116591, GHSA-fpmh-frq8-7rj8, CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - github.com/klauspost/compress v1.20.1 -> v1.20.2
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+    upstreamPR: none yet   # opening one upstream is a human step
+
+# Differences from upstream's image (built from its Dockerfile on scratch),
+# on purpose: UBI minimal, USER 1001 in place of 1000:1000. The binary is at
+# upstream's path, /manager, and is the entrypoint as upstream's.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  version:
+    none: >-
+      The operator has no version flag or command (cmd/main.go at the pinned
+      commit defines only the metrics, probe, HTTP/2 and zap flags), and
+      upstream's Dockerfile and Makefile compile no version in.
+
+# Smoke test: smoke/deploy.sh installs the operator from upstream's own
+# manifests in the pinned source (config/crd, config/rbac, config/manager),
+# with this image, watching only the test namespace (OPERATOR_SCOPE_NAMESPACE)
+# with a Role in place of upstream's ClusterRole, and without its webhook
+# (ENABLE_WEBHOOKS=false, so no cert-manager). functional/test.bats then has
+# it run a RabbitMQ broker (RABBITMQ_IMAGE, tools.env: Red Hat's hi/rabbitmq
+# until the factory's own, story L.4, SA-10501), publish a message to a
+# queue and consume it, and report a cluster with a broken spec as failed.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36.
+chartsWaiver:
+  reason: "No chart deploys rabbitmq-cluster-operator yet: upstream publishes none (it installs from its release manifest, cluster-operator.yml), and it is admitted to the catalogue with no product deploying it (SA-10601). Declare one here when a chart deploys it."
+  until: 2027-01-22
+
+# Staged to ghcr.io/stakater/ubi/rabbitmq-cluster-operator, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+notes: >-
+  One Go binary (`cmd`, at upstream's path `/manager`); SA-10601. Tested from
+  upstream's manifests, namespace-only Role, no webhook, running Red Hat's
+  hi/rabbitmq 4.4.2 by digest (factory RabbitMQ is story L.4, SA-10501): a
+  RabbitmqCluster becomes Ready, a message published is consumed as the
+  default user, a wrong password is refused, a broken spec is reported and
+  never Ready.

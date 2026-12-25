@@ -1,0 +1,21 @@
+# redis-8-12: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-12-23
+  version: 8.12.2
+  ticket: SA-10461
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Redis 8's `LICENSE.txt` at 8.12.2 (read 2026-12-23) offers RSALv2, SSPLv1 or AGPLv3, the user's choice; we take AGPL-3.0-only (`upstream.licenseChoice`, story Q.2). Code before Redis 8 stays BSD-3-Clause (`REDISCONTRIBUTIONS.txt`); what `deps/` vendors and the build compiles in is permissive (jemalloc's BSD-2, Lua's MIT, hiredis, linenoise, hdr_histogram, xxhash, tre, CRoaring, and fpconv's BSL-1.0). The image carries `LICENSE.txt`, `REDISCONTRIBUTIONS.txt`, each `deps/` licence, and where the source of its exact build is (`/licenses/SOURCE`). Server only: the modules are not built.
+notes: |-
+  docs/licences.md, "Where we stand": Redis (`redis-8-12`), 8.12.2.
+
+  Status: Approved by the owner on 2026-12-23 (SA-10461). Admitted to the catalogue; no Stakater product deploys it yet.
+
+  docs/licences-tldr.md, "Who said yes to what": Redis 8.12 (built here); AGPL-3.0 (the AGPLv3 option of RSALv2, SSPLv1 or AGPLv3): ⚠️ Approved by the owner, 2026-12-23 (SA-10461).
+
+  docs/licences-tldr.md, "Who said yes to what": Compiled into Redis 8: fpconv (`deps/fpconv`); BSL-1.0 (Boost): ✅ Fine: permissive, approved by the owner with story Q.2, 2026-12-21 (SA-10507).

@@ -1,0 +1,163 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10543: Redis 7.2, the server, rebuilt from source on UBI 9 minimal.
+# One image per release line (as postgresql-16/17/18): redis-7-2 follows
+# 7.2.x only; the newest line is images/redis-8-12 (SA-10461), and the build
+# of redis-8-2 (SA-10542) is copied here. Enterprise tier (the newest line is
+# the free one, SA-10540). Redis 7.4 is not admissible (RSALv2 or SSPLv1
+# only, both 'never' in docs/licences.yaml), so 7.2 is the last BSD line.
+#
+# Owner decisions (SA-10543, recorded word for word):
+#   - description, 2026-12-20: "split Redis by line"; licence "BSD-3-Clause,
+#     no sign-off needed"; admission (d): "owner, 2026-12-20, admitted to the
+#     catalogue as a product of its own" (admission.catalogue {reason,
+#     owner: Rasheed Amir, decided: 2026-12-20}, consumers: []);
+#   - comment, 2026-12-23: "approved ("all approved and get it built"), with
+#     the same decisions as SA-10461 (admission.catalogue; for an AGPLv3
+#     line the AGPL-3.0-only sign-off). Build after SA-10461, copying its
+#     pattern." 7.2 is not an AGPLv3 line, so it has no sign-off.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-24:
+#   (a) no Red Hat image we may ship that pulls without a login. The
+#       catalogue has no hi/redis (its API returns total 0 for
+#       repository==hi/redis, and registry.access.redhat.com/hi/redis
+#       answers 404). It has rhel9/redis-7 ("Redis 7", a RHEL 9 application
+#       stream), but the catalogue marks it requires_terms, its only product
+#       listing is Red Hat Enterprise Linux 9, its label
+#       com.redhat.license_terms points at the RHEL end-user licence, and
+#       registry.access.redhat.com answers 403, "This repo requires terms
+#       acceptance and is only available on registry.redhat.io": an image
+#       licensed as part of another Red Hat product, which does not count
+#       (as for images/external-dns, velero and prometheus-config-reloader;
+#       rhel9/postgresql-16 for postgresql-16). There is no rhel10/redis-7.
+#       So no admission.redHat;
+#   (b) BSD-3-Clause: COPYING at 7.2.17 (read 2026-12-24), the only licence
+#       file at the top of the tree; 'allowed' in docs/licences.yaml, so no
+#       sign-off (as memcached). What it compiles in from deps/ is allowed
+#       too: jemalloc (BSD-2-Clause), Lua (MIT), hiredis (BSD-3-Clause),
+#       linenoise (BSD-2-Clause, in linenoise.c's header), hdr_histogram
+#       (CC0-1.0) and fpconv (BSL-1.0);
+#   (c) maintained: 7.2.17 released 2026-10-26 (GitHub release), the newest
+#       7.2.x; 7.2.16 on 2026-08-17;
+#   (d) no Stakater product deploys it: admission.catalogue (above).
+#
+# What it ships: the server only, as `make` builds it from the source tree:
+# redis-server (with TLS), redis-cli, redis-benchmark, and the
+# redis-sentinel, redis-check-aof and redis-check-rdb links. Upstream's
+# docker.io/library/redis:7.2.17 adds no modules (its Dockerfile,
+# redis/docker-library-redis branch 7.2.17, builds none, read 2026-12-24).
+#
+# How 7.2 differs from 8.x (redis-8-2, redis-8-4, redis-8-12), and so what
+# differs here:
+#   - licence: BSD-3-Clause in COPYING; Redis 8's LICENSE.txt and
+#     REDISCONTRIBUTIONS.txt do not exist at 7.2.17, so there is no
+#     upstream.licenseChoice and no signoffs entry;
+#   - deps/ at 7.2.17 holds fpconv, hdr_histogram, hiredis, jemalloc,
+#     linenoise and lua only: no fast_float (C++), so the build stage locks
+#     no gcc-c++ and nothing links libstdc++; no xxhash, tre or CRoaring;
+#   - no vector sets (8.0 added them; there is no modules/ directory), so
+#     the functional test has no vector case; and no replication
+#     compression (no zstd), as 8.2 and 8.4;
+#   - no modules in upstream's image, so there is nothing left out;
+#   - the rest is the same: BUILD_TLS=yes, USE_SYSTEMD=no, deps/Makefile
+#     takes JEMALLOC_CONFIGURE_OPTS as in 8.x, and upstream's Dockerfile
+#     edits deps/Makefile for the same jemalloc page sizes and turns
+#     protected mode off in src/config.c, as for 8.x.
+kind: container
+name: redis-7-2
+displayName: Stakater build of Redis 7.2
+summary: "Redis 7.2, the server, rebuilt from source on UBI"
+description: >-
+  Redis 7.2, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, under its BSD 3-Clause licence: redis-server with TLS, redis-cli, redis-benchmark and redis-sentinel, in /usr/local/bin as in upstream's image. Runs as UID 1001 in group 0, with its data in /data; protected mode stays on, as Redis itself defaults, so set a password or bind for clients from other pods.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [redis, database, cache, key-value, in-memory]
+
+upstream:
+  repo: https://github.com/redis/redis
+  # renovate: datasource=github-tags depName=redis/redis
+  version: 7.2.17
+  commit: 83937c51afb53e1c69661c8e1533e0e19b896fe1   # lightweight tag
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/library/redis:{version}
+  # COPYING at 7.2.17 (read 2026-12-24): "Copyright (c) 2006-2020, Salvatore
+  # Sanfilippo", the three BSD clauses. No licence choice.
+  license: BSD-3-Clause
+
+admission:
+  # ADR-002 revision 22, (d) by decision: the owner's words and date, from
+  # Jira SA-10543 (description of 2026-12-20; confirmed in the comment of
+  # 2026-12-23).
+  catalogue:
+    reason: "Admitted to the catalogue as a product of its own (owner, 2026-12-20; the same decisions as SA-10461, owner, 2026-12-23)"
+    owner: Rasheed Amir
+    decided: 2026-12-20
+
+build:
+  # Nothing for a typed package-manager fetcher: Redis vendors its C
+  # dependencies in deps/ (jemalloc, Lua, hiredis, linenoise, hdr_histogram,
+  # fpconv), and the build stage's UBI packages come
+  # from rpms.lock.yaml. ⚠️ The CVE gate sees neither the server nor what
+  # deps/ vendors: no scanner reads a package list out of a C binary, and
+  # code vendored in upstream's tree has no sources-SBOM entry yet (SA-10699,
+  # SA-10170).
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/redis, Debian), on
+# purpose:
+#   - UBI 9 minimal; built with make from the source tree, as upstream's
+#     image builds it (BUILD_TLS=yes, jemalloc with upstream's own
+#     JEMALLOC_CONFIGURE_OPTS for 4 KiB pages and 2 MiB huge pages, as its
+#     Dockerfile gives for amd64), but without systemd support
+#     (USE_SYSTEMD=no; nothing in a container uses it);
+#   - protected mode is Redis's own default, on: upstream's image edits
+#     src/config.c to turn it off, a change to the source this factory does
+#     not make (ADR-002 rule 2). Without a password, a client from another
+#     pod is refused until the pod sets --protected-mode no or a password;
+
+test:
+  # Start-up test: no entrypoint, as upstream's command (see parity).
+  command: ["redis-server", "--version"]
+  version:
+    entrypoint: redis-server
+    command: ["--version"]
+  badConfig:
+    command: ["redis-server", "/no/such/redis.conf"]
+    message: "Fatal error, can't open config file"
+
+# Smoke test: smoke/deploy.sh runs the image as one pod with its default
+# command under restricted pod security, with an emptyDir for /data, and
+# asks it for PING and INFO server.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/redis-7-2, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      None: upstream's docker-entrypoint.sh is a script of another
+      repository (redis/docker-library-redis) that drops root, fixes the
+      ownership of /data and sets a umask, none of which applies to ours
+      (non-root). Its command, redis-server,
+      is kept, so a pod spec that passes 'redis-server ...' as args or as
+      its command runs the same here. Arguments that start with an option
+      ('--port 7000' alone), which upstream's script prefixes with
+      redis-server, must name redis-server here.
+  - difference: /usr/local/bin/docker-entrypoint.sh
+    reason: >-
+      See entrypoint.
+
+# Story T.3, rule 36. No chart deploys this image yet: a Redis Helm chart,
+# built by the factory and tested in depth, follows as its own story (owner,
+# 2026-12-23).
+chartsWaiver:
+  reason: "No chart deploys it yet: a Redis Helm chart, built by the factory and tested in depth, follows as its own story (owner, SA-10461, 2026-12-23)."
+  until: 2027-01-22

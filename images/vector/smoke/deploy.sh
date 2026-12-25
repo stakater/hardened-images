@@ -6,7 +6,7 @@
 #   internal_metrics -> prometheus_exporter
 #
 # The S3 sink writes to an S3-compatible store in the same namespace: Versity's
-# S3 gateway (VERSITYGW_IMAGE, tools.env), which keeps each object as a plain
+# S3 gateway (VERSITYGW_IMAGE, test-pins.env), which keeps each object as a plain
 # file, so the functional test reads them back with kubectl exec. The sink has
 # end-to-end acknowledgements: the HTTP source answers only once its buffer
 # has the events. With a persistent volume (VECTOR_DATA_CLAIM,
@@ -34,7 +34,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
-STORE_IMAGE=${VERSITYGW_IMAGE:?VERSITYGW_IMAGE must be set (tools.env)}
+STORE_IMAGE=${VERSITYGW_IMAGE:?VERSITYGW_IMAGE must be set (test-pins.env)}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
 NAME=${VECTOR_SMOKE_NAME:-vector-smoke}

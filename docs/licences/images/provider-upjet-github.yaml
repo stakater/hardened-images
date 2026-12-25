@@ -1,0 +1,11 @@
+# provider-upjet-github: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (`LICENSE` at v0.24.0, read 2026-12-21), with GitHub's Terraform provider (`integrations/terraform-provider-github` v6.13.0, MIT, `LICENSE` at v6.13.0) and HashiCorp's plugin libraries (`hashicorp/terraform-plugin-sdk` v2.40.1 and others, MPL-2.0) compiled in, unchanged: the same case as provider-vault, except that the Terraform provider itself is MIT.
+notes: |-
+  docs/licences.md, "Where we stand": provider-upjet-github (Crossplane), v0.24.0.
+
+  Status: Admitted on its own licence (SA-10351, SCO deploys it). ⚠️ The owner signed off provider-vault, which compiles in the same MPL-2.0 HashiCorp libraries; whether that covers this one is for the owner to say in review.
