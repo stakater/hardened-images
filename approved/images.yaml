@@ -1064,6 +1064,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-organizations
     dmap:
       "sha256:9295390dda90bdf99d2ab04041b570cdcc21c91fdd2d01c41f1b3409f3dc2638": ["v2.10.0-1"]
+  - name: grafana
+    purpose: "Grafana, the dashboards and visualisation server for metrics, logs and traces, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/grafana
+    dmap:
+      "sha256:5ac4b1943da3d4bc89b0c35ce6d4bd1e7794d6dcb138d76d525b2f3e6e9bc2f7": ["v13.1.13-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
