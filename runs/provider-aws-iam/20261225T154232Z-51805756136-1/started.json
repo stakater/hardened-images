@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798213352,
+  "image": "provider-aws-iam",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/provider-aws-iam@sha256:bae5c2dc6a614a3ddc9461f6bd85b82e63217e6cc0a41719ecf8f11bc36ebfb8",
+  "tag": "v2.10.0-1",
+  "commit": "04100253fde66c4b6a238bbbceb92b56a9672d70",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51805756136"
+}
