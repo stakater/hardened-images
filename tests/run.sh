@@ -657,6 +657,7 @@ licence-not-in-policy|image.yaml|s/license: Apache-2.0/license: WTFPL/|37
 licence-never|image.yaml|s/license: Apache-2.0/license: BUSL-1.1/|37
 licence-ask-first-no-signoff|image.yaml|s/license: Apache-2.0/license: AGPL-3.0-only/|37
 CASES
+# -------------------------------------- check-image.sh: licences (rule 37)
 # rule 37 (story Q.1, gate 6): the licence policy is data, docs/licences.yaml.
 # An ask-first licence passes only with the owner's sign-off for this image,
 # in the image's own file docs/licences/images/<name>.yaml (story DX.6: one
@@ -827,6 +828,7 @@ expect_pass "build-image.sh checks the source's licences after the fetch, before
 dir=$(mutate upstream-no-image image.yaml 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-image: no upstream image, with the reason, passes rule 35" scripts/check-image.sh "$dir"
 
+# ----------------------------- check-image.sh: rules 26, 2, 12, 39, 21, 36
 # rule 26 (ADR-004 rev 4): a Red Hat hardened image is a runtime base only for
 # the image that is that product (hi/<name>), from Red Hat's registry, by digest.
 dir=$(mutate base-hardened-image-of-this-product Containerfile 's#^ARG BASE_IMAGE=.*#ARG BASE_IMAGE=hi/image-good#')
@@ -995,6 +997,7 @@ expect_fail "check-image: a preInstall script that is not executable fails rule 
 dir=$(mutate chart-preinstall-escapes image.yaml 's/^    helmTest: true/    preInstall: ..\/..\/pre.sh/')
 expect_fail "check-image: a preInstall script outside the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# --------------------- check-image.sh: rule 25 (OpenShift) and the re-test
 # rule 25 (ADR-007 rev 5): an image whose test needs rights the shared
 # OpenShift cluster does not give says so with test.openshiftWaiver, a reason
 # and a date at most 30 days ahead. The daily OpenShift re-test then does not
@@ -1157,6 +1160,7 @@ expect_fail "check-image: an OpenShift waiver whose date has passed fails rule 2
 dir=$(os_waived os-too-far later 2027-03-01)
 expect_fail "check-image: an OpenShift waiver more than 30 days ahead fails rule 25" "rule 25:.*30 days" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
+# ------------------------- check-image.sh: rules 28, 22, 23, 19, 25 (Rust)
 # rule 28 (ADR-002 rev 16): an upstream with no release in the last 6 months
 # is admitted only by an exception in image.yaml (reason, owner, decided, and
 # a review date at most 6 months ahead). An upstream with no release at all is
@@ -1341,6 +1345,7 @@ expect_fail "check-image: a Rust image built without cargo-auditable fails rule 
 dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
 expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
 
+# ------------------------------------------ check-image.sh: rules 27 to 32
 # rule 27 (story U.1, ADR-003 decision 15): UBI packages from a lockfile,
 # installed from the prefetched repositories only, with signature checks on.
 # The lock records the base it was resolved against; it must be this base.
@@ -1506,6 +1511,7 @@ expect_fail "check-image: the shipped stage reading the generic artifacts fails 
 dir=$(gen_image gen-tools-no-lock) && rm "$dir/artifacts.lock.yaml"
 expect_fail "check-image: build.buildTools without artifacts.lock.yaml fails rule 29" "rule 29:.*artifacts.lock.yaml" scripts/check-image.sh "$dir"
 
+# ------------------------------------- check-image.sh: Crossplane packages
 # check-package.sh: what Crossplane's own specification asks of package.yaml
 # (story X.1). A package Crossplane would refuse must not get as far as a push.
 PKG="$TMP/pkg" && mkdir -p "$PKG"
@@ -2275,6 +2281,7 @@ printf 'build:\n  extraSources:\n    - path: _sources/parent\n      repo: file:/
 expect_fail "fetch-source: without submoduleOf, an extra source on an existing path still fails" "already exists" \
   scripts/fetch-source.sh "$d" "$TMP/fs/sub-undeclared/src"
 
+# ------------------ fetch-source.sh: prefetch.sh, and image.yaml's sources
 # prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
 # not run. It writes an empty dependency SBOM and environment, so the steps
 # after it find theirs, and still removes .git. A stub engine answers the
@@ -8822,7 +8829,7 @@ sx_file() { # <name> <section text>...: the prelude, then one section per argume
 }
 sx_run() { # <file> [args]: the runner, with a root of its own (never this checkout's tests/.tmp)
   rm -rf "$SX/root" && mkdir -p "$SX/root"
-  TESTS_ROOT="$SX/root" TEST_JOBS=${SX_JOBS:-3} bash tests/sections.sh "$@"
+  TESTS_ROOT="$SX/root" TEST_JOBS=${SX_JOBS:-3} TEST_TIMES= bash tests/sections.sh "$@"
 }
 sx_is() { # <expected output> <runner args...>: the run passes and prints exactly this
   local want=$1 got
