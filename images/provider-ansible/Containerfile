@@ -162,7 +162,14 @@ COPY --from=deps --chmod=0444 /src/cluster/images/provider-ansible/.gitconfig /e
 # The provider's working directory and HOME, writable by group 0 for an
 # arbitrary UID (OpenShift); volumes there under a read-only root.
 USER 0
-RUN mkdir -p /ansibleDir /home/ansible && chgrp 0 /ansibleDir /home/ansible && chmod 0775 /ansibleDir /home/ansible
+RUN mkdir -p /ansibleDir /home/ansible && chgrp 0 /ansibleDir /home/ansible && chmod 0775 /ansibleDir /home/ansible && \
+    for c in ansible ansible-config ansible-console ansible-doc ansible-galaxy ansible-inventory ansible-playbook \
+      ansible-pull ansible-runner ansible-test ansible-vault python python3; do \
+      test -x "/opt/provider-ansible/venv/bin/$c" || { echo "no $c in the venv" >&2; exit 1; }; \
+      ln -s "/opt/provider-ansible/venv/bin/$c" "/usr/local/bin/$c"; \
+    done
+# Upstream's commands at upstream's paths (/usr/local/bin), as links into the
+# venv: a playbook or a script that names them finds them (check-parity.sh).
 ENV HOME=/home/ansible \
     PATH=/opt/provider-ansible/venv/bin:/usr/local/bin:/usr/bin:/bin \
     ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections
