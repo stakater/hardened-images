@@ -55,7 +55,7 @@ upstream:
   # TODO upstream's published image of this version, with {version} for the
   # number in its tag (scripts/check-parity.sh compares ours with it), or noImage: <why none>
   image: TODO
-  license: TODO   # ADR-002 rule 1: Apache-2.0/MIT/BSD, else legal sign-off
+  license: TODO   # ADR-002 rule 1: docs/licences.yaml; ask-first needs the owner's sign-off in docs/licences/images/${NAME}.yaml (rule 37)
 $(cat "$TEMPLATES/build.yaml")
 test:
   command: []   # TODO arguments that make the image start and exit 0, e.g. ["--help"]
@@ -82,4 +82,5 @@ sed -e "s#__NAME__#${NAME}#g" -e "s#__REPO__#${REPO}#g" \
 echo "Scaffolded $DIR (${VERSION} @ ${COMMIT})."
 echo "Now fill in every TODO in $DIR/image.yaml and $DIR/Containerfile:"
 echo "  licence, tags, test.command, smoke (port and path), the toolchain tag (GO_TAG or RUST_TAG, as upstream builds), main package or binary and build flags, labels, /licenses files, build.prefetch."
+echo "An ask-first licence (docs/licences.yaml): the owner's sign-off goes in docs/licences/images/${NAME}.yaml, from scripts/templates/licence.yaml (rule 37, story DX.6)."
 echo "Then run: make verify"

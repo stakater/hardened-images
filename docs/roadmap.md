@@ -147,6 +147,29 @@ makes mine conflict, go stale, or need its checks run again.*
   hand-kept central list. A reference goes in `docs/references.md` before
   step 1 (ADR-002 rule 7).
 
+**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 👍 *(raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
+*As an engineer waiting on a pull request, I want each job to stop
+downloading what the last job already downloaded, so that CI is faster and
+Docker Hub's refusals stop failing jobs, without a pull request being able to
+change what another job reads.*
+- **Why:** no workflow caches anything. Measured 2026-12-25 on four image
+  jobs (memcached, kopia, keycloak, operaton), the scanner databases, tool
+  and base image pulls, the kind node image and Hermeto's downloads take
+  132–188 seconds of a 7–19 minute job (17–31 %), on every one of thousands
+  of jobs a week. On our own runners (DX.5 step 3) each pod starts empty, so
+  without a cache they get slower.
+- **Proposal:** (1) one snapshot of the trivy and grype databases, built
+  every 6 hours by a job on `main` only, pushed to GHCR, read by digest and
+  its age checked by every scan, and named in the evidence; (2) pull-through
+  registry caches on the test cluster for every image pulled by digest; (3)
+  Hermeto's downloads through package caches, still checked against the
+  lockfiles. A compile cache into the offline build is left out (ADR-003;
+  decision SA-10765).
+- **Done when:** the three steps are merged with their checks (a pull
+  request cannot write a shared cache; a cached prefetch writes the same
+  SBOM; `make test-hermetic` still passes), and before and after times for
+  memcached, kopia and keycloak are recorded in the plan.
+
 ## Phase 1 — walking skeleton: OpenCost
 
 **Story P.1 — a pull request builds OpenCost hermetically** 🔨 *(planning: [p1-opencost-pr-build](planning/p1-opencost-pr-build.md))*

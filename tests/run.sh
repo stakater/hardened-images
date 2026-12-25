@@ -90,6 +90,96 @@ tools_env_unique() { # [file]: fails naming each variable set twice
 expect_pass "tool pins: tools.env sets each name once" tools_env_unique
 printf 'A_IMAGE=x@sha256:00\nB_IMAGE=y@sha256:11\nA_IMAGE=x@sha256:00\n' >"$TMP/tools-dup.env"
 expect_fail "tool pins: a name set twice fails, naming it" "A_IMAGE" tools_env_unique "$TMP/tools-dup.env"
+# A test-fixture pin only one image's or stack's tests use lives with it, in
+# images/<name>/test-pins.env or stacks/<name>/test-pins.env (story DX.6,
+# check 3), so an admission does not edit tools.env. The same shape as
+# tools.env; Renovate keeps both current.
+test_pins_files() { # [root]: every test-pins.env
+  ls "${1:-.}"/images/*/test-pins.env "${1:-.}"/stacks/*/test-pins.env 2>/dev/null || true
+}
+test_pins_shape() {
+  local f rc=0
+  for f in $(test_pins_files); do tools_env_shape "$f" || { echo "in $f"; rc=1; }; done
+  return $rc
+}
+expect_pass "tool pins: every test-pins.env entry is tag@digest with a renovate comment" test_pins_shape
+# pins_once [root]: a name is set once in each file; never in both tools.env
+# and a test-pins.env (which one would win?); and two images that pin the same
+# name pin it at the same digest, or the pin belongs in tools.env.
+pins_once() {
+  local root=${1:-.} f d rc=0 shared name vals
+  for f in "$root/tools.env" $(test_pins_files "$root"); do
+    d=$(grep -oE '^[A-Z0-9_]+=' "$f" | sort | uniq -d | tr -d =)
+    [ -z "$d" ] || { echo "set twice in ${f#"$root"/}: $(tr '\n' ' ' <<<"$d")"; rc=1; }
+  done
+  for f in $(test_pins_files "$root"); do
+    shared=$(grep -oE '^[A-Z0-9_]+=' "$f" | grep -xF -f <(grep -oE '^[A-Z0-9_]+=' "$root/tools.env") || true)
+    [ -z "$shared" ] || { echo "set in both tools.env and ${f#"$root"/}: $(tr -d = <<<"$shared" | tr '\n' ' ')"; rc=1; }
+  done
+  # shellcheck disable=SC2046 # one path per test-pins.env
+  for name in $(cat /dev/null $(test_pins_files "$root") | grep -oE '^[A-Z0-9_]+=' | sort | uniq -d | tr -d =); do
+    # shellcheck disable=SC2046
+    vals=$(grep -h "^$name=" /dev/null $(test_pins_files "$root") | sort -u | wc -l | tr -d ' ')
+    [ "$vals" = 1 ] || { echo "$name is pinned at different digests in two images' test-pins.env: pin it once, in tools.env"; rc=1; }
+  done
+  return $rc
+}
+expect_pass "tool pins: each name is set once, in tools.env or test-pins.env files at one digest" pins_once
+PO="$TMP/pins-once"
+po_case() { # <case> <tools.env line> <images/a line> <images/b line>
+  rm -rf "${PO:?}/$1" && mkdir -p "$PO/$1/images/a" "$PO/$1/images/b"
+  printf '%s\n' "$2" >"$PO/$1/tools.env"
+  [ -z "$3" ] || printf '%s\n' "$3" >"$PO/$1/images/a/test-pins.env"
+  [ -z "$4" ] || printf '%s\n' "$4" >"$PO/$1/images/b/test-pins.env"
+  echo "$PO/$1"
+}
+expect_pass "tool pins: one name in two images' test-pins.env at the same digest passes" \
+  pins_once "$(po_case same 'T_IMAGE=t:1@sha256:00' 'FOO_IMAGE=f:1@sha256:11' 'FOO_IMAGE=f:1@sha256:11')"
+expect_fail "tool pins: a name in both tools.env and a test-pins.env fails, naming both" "both tools.env and images/a/test-pins.env: FOO_IMAGE" \
+  pins_once "$(po_case both 'FOO_IMAGE=f:1@sha256:11' 'FOO_IMAGE=f:1@sha256:11' '')"
+expect_fail "tool pins: one name pinned at two digests in two images' files fails" "FOO_IMAGE is pinned at different digests" \
+  pins_once "$(po_case two-digests 'T_IMAGE=t:1@sha256:00' 'FOO_IMAGE=f:1@sha256:11' 'FOO_IMAGE=f:2@sha256:22')"
+expect_fail "tool pins: a name set twice in one test-pins.env fails" "set twice in images/a/test-pins.env: FOO_IMAGE" \
+  pins_once "$(po_case twice 'T_IMAGE=t:1@sha256:00' "$(printf 'FOO_IMAGE=f:1@sha256:11\nFOO_IMAGE=f:1@sha256:11')" '')"
+# load_image_pins <dir> (scripts/lib.sh) exports a test-pins.env the way
+# tools.env is loaded: a variable already set wins; no file, nothing.
+mkdir -p "$TMP/lip/images/x"
+printf '# renovate: datasource=docker depName=example.com/foo\nFOO_IMAGE=example.com/foo:1@sha256:11\n' >"$TMP/lip/images/x/test-pins.env"
+# shellcheck disable=SC2016 # expanded by the bash it runs in
+LIP='. scripts/lib.sh && load_image_pins "$1" && bash -c "echo \"\${FOO_IMAGE:-}\""'
+lip() { # <preset FOO_IMAGE or empty> <dir>: FOO_IMAGE as a child process of the caller sees it
+  if [ -n "$1" ]; then FOO_IMAGE=$1 bash -c "$LIP" _ "$2"; else env -u FOO_IMAGE bash -c "$LIP" _ "$2"; fi
+}
+lip_export() { [ "$(lip "" "$TMP/lip/images/x")" = example.com/foo:1@sha256:11 ]; }
+expect_pass "load_image_pins: exports each pin of the image's test-pins.env" lip_export
+lip_preset() { [ "$(lip example.com/foo:0@sha256:00 "$TMP/lip/images/x")" = example.com/foo:0@sha256:00 ]; }
+expect_pass "load_image_pins: a variable already set wins" lip_preset
+lip_none() { [ -z "$(lip "" "$TMP/lip/images")" ]; }
+expect_pass "load_image_pins: a directory with no test-pins.env loads nothing, and passes" lip_none
+# Every script that runs one image's or one stack's tests loads its pins.
+runs_tests_load_pins() {
+  local s rc=0
+  for s in smoke-test smoke-kind smoke-openshift retest-image chart-test chart-deploy xpkg-smoke stack-test; do
+    grep -q 'load_image_pins "' "scripts/$s.sh" || { echo "scripts/$s.sh does not call load_image_pins"; rc=1; }
+  done
+  return $rc
+}
+expect_pass "load_image_pins: every script that runs one image's or stack's tests calls it" runs_tests_load_pins
+# Renovate reads test-pins.env with the same manager as tools.env.
+renovate_reads_test_pins() {
+  local pats p f ok
+  pats=$(jq -r '.customManagers[] | select(.description | startswith("Tool images in tools.env")) | .managerFilePatterns[]' renovate.json)
+  for f in tools.env images/x/test-pins.env stacks/x/test-pins.env; do
+    ok=0
+    while IFS= read -r p; do
+      p=${p#/} p=${p%/}
+      printf '%s\n' "$f" | grep -qE "$p" && ok=1
+    done <<<"$pats"
+    [ "$ok" = 1 ] || { echo "renovate's tool-pin manager does not read $f"; return 1; }
+  done
+  ! printf 'images/x/tools.env\n' | grep -qE "$(sed 's#^/##; s#/$##' <<<"$pats" | paste -sd'|' -)" || { echo "it reads images/x/tools.env"; return 1; }
+}
+expect_pass "renovate: the tool-pin manager reads tools.env and every test-pins.env" renovate_reads_test_pins
 # The RPM lock generator (story U.1) is pinned here like every tool: the image
 # it runs in by digest, the tool by tag and commit.
 generator_pinned() {
@@ -252,35 +342,68 @@ licence-never|image.yaml|s/license: Apache-2.0/license: BUSL-1.1/|37
 licence-ask-first-no-signoff|image.yaml|s/license: Apache-2.0/license: AGPL-3.0-only/|37
 CASES
 # rule 37 (story Q.1, gate 6): the licence policy is data, docs/licences.yaml.
-# An ask-first licence passes only with the owner's sign-off for this image.
-lic_policy() { # <case-name> <sign-off lines for image-good, or empty>: a policy file
+# An ask-first licence passes only with the owner's sign-off for this image,
+# in the image's own file docs/licences/images/<name>.yaml (story DX.6: one
+# file per image, so two admissions never edit the same file).
+# LICENCE_SIGNOFFS=<dir> reads the sign-offs from another directory (tests).
+lic_policy() { # <case-name> [extra lines]: a policy file
   local f="$TMP/$1.licences.yaml"
-  { printf 'licences:\n  Apache-2.0: allowed\n  AGPL-3.0-only: ask-first\n  BUSL-1.1: never\nsignoffs:\n'
-    [ -z "$2" ] || printf '  image-good:\n%s\n' "$2"; } >"$f"
+  { printf 'licences:\n  Apache-2.0: allowed\n  AGPL-3.0-only: ask-first\n  BUSL-1.1: never\n'
+    [ -z "${2:-}" ] || printf '%s\n' "$2"; } >"$f"
   echo "$f"
 }
-SIGNOFF='    license: AGPL-3.0-only
-    by: Rasheed Amir (owner)
-    date: 2026-11-28
-    version: v1.2.3'
+lic_signoffs() { # <case-name> <sign-off lines for image-good, or empty>: a sign-off directory
+  local d="$TMP/$1.signoffs"
+  mkdir -p "$d"
+  [ -z "$2" ] || printf 'signoff:\n%s\n' "$2" >"$d/image-good.yaml"
+  echo "$d"
+}
+SIGNOFF='  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-11-28
+  version: v1.2.3'
+SIGNED="$(lic_signoffs signed "$SIGNOFF")"
 dir=$(mutate licence-ask-first-signed image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')
 expect_pass "check-image: an ask-first licence with the owner's sign-off passes rule 37" \
-  env LICENCE_POLICY="$(lic_policy signed "$SIGNOFF")" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$(lic_policy signed)" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
+expect_fail "check-image: an ask-first licence with no sign-off file fails rule 37, naming the file" \
+  "rule 37:.*docs/licences/images/image-good.yaml" \
+  env LICENCE_POLICY="$(lic_policy unsigned)" LICENCE_SIGNOFFS="$(lic_signoffs unsigned "")" scripts/check-image.sh "$dir"
+mkdir -p "$TMP/notes-only.signoffs"
+printf 'notes: |\n  compiled in: nothing\n' >"$TMP/notes-only.signoffs/image-good.yaml"
+expect_fail "check-image: a licence file with notes but no signoff fails rule 37" "rule 37:.*sign-off" \
+  env LICENCE_POLICY="$(lic_policy notes-only)" LICENCE_SIGNOFFS="$TMP/notes-only.signoffs" scripts/check-image.sh "$dir"
 expect_fail "check-image: a sign-off for another licence fails rule 37" "rule 37:.*MPL-2.0" \
-  env LICENCE_POLICY="$(lic_policy other-licence "${SIGNOFF/AGPL-3.0-only/MPL-2.0}")" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$(lic_policy other-licence)" LICENCE_SIGNOFFS="$(lic_signoffs other-licence "${SIGNOFF/AGPL-3.0-only/MPL-2.0}")" scripts/check-image.sh "$dir"
 expect_fail "check-image: a sign-off without a date fails rule 37" "rule 37:.*date" \
-  env LICENCE_POLICY="$(lic_policy no-date "$(grep -v date <<<"$SIGNOFF")")" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$(lic_policy no-date)" LICENCE_SIGNOFFS="$(lic_signoffs no-date "$(grep -v date <<<"$SIGNOFF")")" scripts/check-image.sh "$dir"
+expect_fail "check-image: a sign-off left in docs/licences.yaml (signoffs) fails and says where it moved" \
+  "signoffs.*docs/licences/images/" \
+  env LICENCE_POLICY="$(lic_policy old-place "signoffs:
+  image-good:
+  ${SIGNOFF//$'\n'/$'\n'  }")" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$FIX/image-good"
 expect_fail "check-image: a policy it cannot read fails, never passes" "licences" \
   env LICENCE_POLICY="$TMP/no-such-licences.yaml" scripts/check-image.sh "$FIX/image-good"
-signoffs_match() { # every sign-off in docs/licences.yaml names an image with that licence
-  local rc=0 name lic
-  while IFS=$'\t' read -r name lic; do
-    [ -f "images/$name/image.yaml" ] || { echo "sign-off for $name: no images/$name"; rc=1; continue; }
-    grep -qE "^  license: $lic\$" "images/$name/image.yaml" || { echo "sign-off for $name: its licence is not $lic"; rc=1; }
-  done < <("${ENGINE:-docker}" run --rm -i "$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)" -r '.signoffs | to_entries | .[] | .key + "\t" + .value.license' <docs/licences.yaml)
+expect_pass "licences.yaml: holds only the policy, no sign-offs (they are in docs/licences/images/)" \
+  bash -c "! grep -qE '^signoffs:' docs/licences.yaml"
+licence_files_match() { # every docs/licences/images/<name>.yaml names an image, holds only known keys, and a sign-off with that image's licence
+  local rc=0 f name lic keys yq
+  yq=$(grep '^YQ_IMAGE=' tools.env | cut -d= -f2-)
+  for f in docs/licences/images/*.yaml; do
+    [ -f "$f" ] || { echo "no files in docs/licences/images"; return 1; }
+    name=$(basename "$f" .yaml)
+    [ -f "images/$name/image.yaml" ] || { echo "$f: no images/$name"; rc=1; continue; }
+    keys=$("${ENGINE:-docker}" run --rm -i "$yq" -r 'keys | .[]' <"$f") || { echo "$f: not YAML"; rc=1; continue; }
+    while IFS= read -r k; do
+      case "$k" in signoff | compiledIn | notes) ;; *) echo "$f: unknown key $k (signoff, compiledIn, notes)"; rc=1 ;; esac
+    done <<<"$keys"
+    grep -qx signoff <<<"$keys" || continue
+    lic=$("${ENGINE:-docker}" run --rm -i "$yq" -r '.signoff.license' <"$f")
+    grep -qE "^  license: $lic\$" "images/$name/image.yaml" || { echo "$f: the sign-off is for $lic, not the image's licence"; rc=1; }
+  done
   return $rc
 }
-expect_pass "licences.yaml: every sign-off names an image of this repository, with that licence" signoffs_match
+expect_pass "licences: every docs/licences/images file names an image of this repository, with that licence" licence_files_match
 
 # check-source-licence.sh (story Q.1, gate 6): the upstream source's licence
 # scan finds upstream.license and nothing in 'never'. Fixture reports stand in
@@ -328,7 +451,7 @@ expect_pass "source licence: the evidence lists each licence and its file" \
 # or AGPLv3, and trivy 0.76.2 reports AGPL-3.0 and SSPL-1.0 in it.
 CHOICE_POLICY="$TMP/choice.licences.yaml"
 printf '%s\n' 'licences:' '  Apache-2.0: allowed' '  BSD-3-Clause: allowed' '  AGPL-3.0-only: ask-first' \
-  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' 'signoffs:' '  image-good:' "$SIGNOFF" >"$CHOICE_POLICY"
+  '  BUSL-1.1: never' '  SSPL-1.0: never' '  LicenseRef-RSALv2: never' >"$CHOICE_POLICY"
 choice_dir() { # <case> <license> <licenseChoice lines, two-space indented under upstream>: an image directory
   local dir
   dir=$(mutate "$1" image.yaml "s/license: Apache-2.0/license: $2/")
@@ -341,26 +464,26 @@ REDIS_CHOICE='  licenseChoice:
     statedIn: LICENSE.txt'
 choice=$(choice_dir choice-ok AGPL-3.0-only "$REDIS_CHOICE")
 expect_pass "check-image: a licence choice that takes one of the offers passes rules 37 and 38" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$choice"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$choice"
 dir=$(choice_dir choice-not-taken AGPL-3.0-only "${REDIS_CHOICE/, AGPL-3.0-only/}")
 expect_fail "check-image: upstream.license not among the offers fails rule 38" "rule 38:.*AGPL-3.0-only.*offers" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-unknown-offer AGPL-3.0-only "${REDIS_CHOICE/SSPL-1.0/WTFPL}")
 expect_fail "check-image: an offer docs/licences.yaml does not list fails rule 38" "rule 38:.*WTFPL" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-one-offer AGPL-3.0-only '  licenseChoice:
     offers: [AGPL-3.0-only]
     statedIn: LICENSE.txt')
 expect_fail "check-image: a choice of one licence fails rule 38" "rule 38:.*at least two" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-no-file AGPL-3.0-only "$(grep -v statedIn <<<"$REDIS_CHOICE")")
 expect_fail "check-image: a choice that does not name the file stating it fails rule 38" "rule 38:.*statedIn" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 dir=$(choice_dir choice-file-outside AGPL-3.0-only "${REDIS_CHOICE/statedIn: LICENSE.txt/statedIn: ../LICENSE.txt}")
 expect_fail "check-image: statedIn outside the source fails rule 38" "rule 38:.*statedIn" \
-  env LICENCE_POLICY="$CHOICE_POLICY" scripts/check-image.sh "$dir"
+  env LICENCE_POLICY="$CHOICE_POLICY" LICENCE_SIGNOFFS="$SIGNED" scripts/check-image.sh "$dir"
 expect_fail "check-image: the licence taken from a choice still needs its sign-off (rule 37)" "rule 37:.*sign-off" \
-  env LICENCE_POLICY="$(lic_policy choice-unsigned "")" scripts/check-image.sh "$choice"
+  env LICENCE_POLICY="$(lic_policy choice-unsigned)" LICENCE_SIGNOFFS="$(lic_signoffs choice-unsigned "")" scripts/check-image.sh "$choice"
 dir=$(mutate licence-boost image.yaml 's/license: Apache-2.0/license: BSL-1.0/')
 expect_pass "check-image: BSL-1.0 (Boost) is allowed in docs/licences.yaml (SA-10507)" scripts/check-image.sh "$dir"
 expect_pass "licences.yaml: RSALv2, an offer of Redis 8, is classified 'never'" \
@@ -3636,6 +3759,8 @@ cp scripts/changed-images.sh scripts/freshness-lib.sh "$CT/scripts/" 2>/dev/null
   git add . && git commit -q -m "tests only"
   echo t3 >images/a/functional/test.bats && echo a2 >images/a/image.yaml
   git add . && git commit -q -m "tests and the image"
+  echo 'FOO_IMAGE=f:1@sha256:11' >images/a/test-pins.env
+  git add . && git commit -q -m "a test pin"
 ) >/dev/null 2>&1
 ctested() { # <before> <after> <expected-json>
   local got
@@ -3646,9 +3771,11 @@ ctested() { # <before> <after> <expected-json>
   }
 }
 expect_pass "changed-images: a change to an image's tests only (functional/, smoke/) lists nothing" \
-  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '[]'
+  ctested "$(git -C "$CT" rev-parse HEAD~3)" "$(git -C "$CT" rev-parse HEAD~2)" '[]'
 expect_pass "changed-images: a change to the tests and the image lists the image" \
-  ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '["images/a"]'
+  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '["images/a"]'
+expect_pass "changed-images: a change to an image's test pins only (test-pins.env, DX.6) lists nothing" \
+  ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '[]'
 
 # Nor does adding or renewing a waiver (test.functionalWaiver,
 # test.openshiftWaiver): it changes what is tested, not the image (owner,
@@ -3804,6 +3931,23 @@ expect_fail "workflows: a matrix with no cap is refused" "max-parallel unset" ma
 printf 'jobs:\n  a:\n    strategy:\n      max-parallel: 20\n      matrix:\n        x: [1]\n' >"$TMP/overcap.yaml"
 expect_fail "workflows: a cap over 6 is refused" "max-parallel 20" matrix_caps "$TMP/overcap.yaml"
 
+# image_job_timeout <workflow>: the image job's default time limit (the value
+# after the last "||" of its timeout-minutes) is at least 60 minutes. At 45, a
+# provider-upjet-aws build with its functional test run twice and the stand-in
+# check was cancelled on a busy runner (#793, 2026-12-24; SA-10621).
+image_job_timeout() {
+  local line default
+  line=$(grep -E '^[[:space:]]*timeout-minutes:.*image-dir' "$1" | head -1)
+  default=$(printf '%s' "$line" | sed -E 's/.*\|\|[[:space:]]*([0-9]+)[[:space:]]*\}\}.*/\1/')
+  case "$default" in '' | *[!0-9]*) echo "$1: no default timeout-minutes for the image job" && return 1 ;; esac
+  [ "$default" -ge 60 ] || { echo "$1: the image job's default timeout-minutes is $default (at least 60)"; return 1; }
+}
+expect_pass "workflows: the image job may run at least 60 minutes" image_job_timeout .github/workflows/build-certify.yaml
+cat >"$TMP/timeout45.yaml" <<'YAML'
+    timeout-minutes: ${{ inputs.image-dir == 'images/x' && 240 || 45 }}
+YAML
+expect_fail "workflows: a 45-minute image job is refused" "timeout-minutes is 45" image_job_timeout "$TMP/timeout45.yaml"
+
 # ------------------------------------------------------------- re-scan fixes
 # The re-scan pushes a fix branch only when its fix changed, and puts every
 # base-only fix on one rolling branch, auto/fix-base (story DX.5, step 2).
@@ -3948,6 +4092,8 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh "$PR/scripts/" 2>/dev/null
   for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
   git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
   echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
+  echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
+  echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -3981,6 +4127,10 @@ expect_pass "pr-images: the rules, their tests, the Go tests and other workflows
 expect_pass "pr-images: a pin in tools.env lists what names it" pr_images pins bump-e '{"dirs":["images/d"],"stacks":[]}'
 expect_pass "pr-images: a pin no image, stack or shared script names lists nothing" pr_images bump-e bump-u '{"dirs":[],"stacks":[]}'
 expect_pass "pr-images: a pin a pipeline script names lists every image and stack" pr_images bump-u bump-s "$PR_ALL2"
+expect_pass "pr-images: an image's test-pins.env lists that image only (DX.6)" \
+  pr_images chart-dir test-pins '{"dirs":["images/d"],"stacks":[]}'
+expect_pass "pr-images: a stack's test-pins.env lists that stack and its images (DX.6)" \
+  pr_images test-pins stack-pins '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
 expect_pass "pr-images: the test library lists the images whose tests use it" pr_images lib lib2 '{"dirs":["images/f"],"stacks":[]}'
 expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[]}'
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
@@ -6724,6 +6874,19 @@ printf 'const clean = 1;\n["CVE gate", "No fixable critical or high vulnerabilit
 expect_fail "site: an unguarded claim is caught" "CVE gate" site_clean_claims_guarded "$SX/unguarded.js"
 expect_pass "site: the pages show exceptions and a scan that was not assessed" \
   bash -c "grep -q 'under a temporary exception' site/app.js && grep -q 'not-assessed' site/app.js"
+# site_headline <app.js>: the catalogue's headline names both images and Helm
+# charts, since the site lists charts too (the Charts page, 2026-12-23).
+site_headline() {
+  grep -E 'el\("h1", \{\}, "[^"]*images[^"]*Helm charts' "$1" >/dev/null || {
+    echo "$1: the catalogue's h1 does not name images and Helm charts"
+    return 1
+  }
+}
+expect_pass "site: the headline names images and Helm charts" site_headline site/app.js
+cat >"$TMP/old-headline.js" <<'JS'
+      el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
+JS
+expect_fail "site: a headline that names only images is refused" "does not name images and Helm charts" site_headline "$TMP/old-headline.js"
 # Both scanners on the pages (Jira SA-10230). clean() must also ask allRan():
 # zero findings from one scanner while the other did not run, or was not given
 # the compiled-in sources list, is not agreement.
@@ -7403,7 +7566,7 @@ hook_runs() {
 }
 hook_skips() { ! hook_runs "$1"; }
 
-for f in images/opencost/Containerfile images/opencost/image.yaml scripts/new-image.sh \
+for f in images/opencost/Containerfile images/opencost/image.yaml scripts/new-image.sh images/lego/test-pins.env docs/licences/images/openbao.yaml \
   renovate.json Makefile .github/workflows/verify.yaml tests/run.sh .hadolint.yaml \
   approved/images.yaml approved/in-use/sco.yaml; do
   expect_pass "hook: runs verify after editing $f" hook_runs "$f"
