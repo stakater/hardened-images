@@ -71,10 +71,12 @@ setup() {
 # checks it only when asked: include/sslopt-vars.h,
 # opt_ssl_verify_server_cert= 0). The password goes as an option, as for
 # 11.4 and later (SA-10764), not in MYSQL_PWD. A throwaway password, in a
-# throwaway pod.
+# throwaway pod. The client pod has an init container (the no-internet
+# wait), so the exec names its container: kubectl would otherwise print which
+# one it chose, into the output the cases compare.
 sql() { mariadb_in "$NS" "$POD" "$PW" "$@"; }
 remote_to() {
-  kubectl -n "$NS" exec "$CLIENT" -- mariadb -h "$1" -P 3306 -uroot --password="$PW" \
+  kubectl -n "$NS" exec "$CLIENT" -c client -- mariadb -h "$1" -P 3306 -uroot --password="$PW" \
     --ssl-ca=/etc/mysql/ca/ca.crt --ssl-verify-server-cert -N -B -e "$2" ${3:+"$3"}
 }
 remote() { remote_to "$POD" "$@"; }
