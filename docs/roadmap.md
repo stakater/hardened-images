@@ -894,31 +894,33 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Where it shows:** the release notes of story R.1 and the catalogue site, per release; the bump pull request (SA-10472, which moves such pins forward) waits for a person when anything is breaking.
 - **Done:** step 0's convention chosen and recorded (ADR-002 revision); ratelimit and the other three rebuilt under it, old tags kept (rule 3); the compatibility checks run on a bump, red first on a CRD field removal and a proto field removal; their findings on the site.
 
-**Story Y.1 — Python images: the barman-cloud sidecar of plugin-barman-cloud** 📝 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own)*
-*As SCO, which backs its PostgreSQL databases up with the Barman Cloud plugin,
-I want the plugin's sidecar image built here too, so that every image the
-plugin puts into a PostgreSQL pod is rebuilt from source and gated like the
-rest, not pulled from upstream.*
-- **Today:** `images/plugin-barman-cloud` is the plugin's operator-side image
-  (Go). The plugin injects a second image into every PostgreSQL pod,
-  upstream's `plugin-barman-cloud-sidecar`: the same Go binary plus Barman
-  Cloud, a Python program, in a Python virtual environment. The factory has
-  no Python build, so the functional test uses upstream's sidecar as a
-  fixture (`BARMAN_CLOUD_SIDECAR_IMAGE` in `tools.env`), and SCO would pull it
-  from upstream.
-- **Needed:** Hermeto's `pip` fetcher with hashes (`--require-hashes`; ADR-003
-  names the fetcher, nothing uses it yet), and a test that a requirement
-  without a hash fails the prefetch; a Python template in `scripts/templates/`
-  (a build stage that installs into a virtual environment offline, a UBI
-  runtime with Python); the sidecar's requirements as a lock with hashes
-  (upstream's `containers/sidecar-requirements.txt` pins versions, ⚠️ hashes
-  not checked); its native libraries (libpq, lz4, snappy) from UBI RPMs, which
-  needs the `rpm` fetcher (story U.1) or a base that has them; and a scanner that sees the
-  Python packages, which trivy and grype both read from a virtual
-  environment (⚠️ not tried here).
-- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically, passes
-  both scanners and preflight, and replaces upstream's sidecar in the
-  plugin's functional test; the fixture pin is removed.
+**Story Y.1 — Python applications built from source, with Hermeto's pip prefetch and hashes, and a Python template** 👍 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own; re-scoped 2026-12-21 when provider-ansible stopped on the same gap; approved by the owner 2026-12-25: "approve all four"; Jira SA-10623; unblocks SA-10332 and SA-10337; base: the factory's Python, SA-10607; planning: [y1-python-apps](planning/y1-python-apps.md))*
+*As SCO, which runs Barman Cloud in every PostgreSQL pod and Ansible through
+a Crossplane provider, I want the factory to build Python applications from
+source like every other image, so that no Python package in them is
+someone else's binary or pulled unpinned from PyPI.*
+- **Today:** the factory has no Python build. `images/plugin-barman-cloud`
+  is the plugin's Go image; the sidecar the plugin injects into every
+  PostgreSQL pod (the same Go binary plus Barman Cloud in a virtual
+  environment) is upstream's, a test fixture (`BARMAN_CLOUD_SIDECAR_IMAGE`
+  in `test-pins.env`). provider-ansible's upstream runs `pip wheel ansible
+  ansible-runner distlib` with no versions and no hashes. `/add-image` stops
+  for Python. Hermeto's `pip` fetcher is named in ADR-003 and unused, and it
+  does not require hashes by itself (`main.py` at 0.64.0, read 2026-12-25).
+- **Needed:** a hashed lock in `images/<name>/pip/` (runtime and build
+  requirements, `--require-hashes`), upstream's own where it commits one,
+  otherwise written by `scripts/pip-lock.sh` (`pip-compile
+  --generate-hashes`, `pybuild-deps`; networked, never in a build, by a
+  manual workflow like U.2's) and recorded as a `kind: lockfile` deviation;
+  sdists only, every wheel built here offline (no `binary` prefetch, rule
+  40); a fixture that builds offline from one sdist and fails on a wrong
+  hash; both scanners shown to see a venv's packages; every package's
+  licence checked from its own source; `scripts/templates/python/`;
+  ADR-003 revision 17.
+- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically,
+  passes both scanners and preflight, and replaces upstream's sidecar in the
+  plugin's functional test, with the fixture pin removed; provider-ansible
+  admitted the same way, or its stop recorded with the owner's decision.
 
 **Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 👍 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; approved by the owner 2026-12-14; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
 *As SCO, which runs every tenant database under our CloudNativePG, I want its
