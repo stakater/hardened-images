@@ -6846,6 +6846,187 @@ gvs=$(vex_image gate-vex-src "$gv_stmt") && cp "$SG/src-img/image.yaml" "$SG/src
 expect_pass "scan-image: an image's VEX file is given to the compiled-in sources pass too" \
   bash -c "$(declare -f gate srcgate); SG='$SG'; NOW=$VEX_NOW srcgate 0 '$gvs' >/dev/null 2>&1; grep 'sbom:' '$SG/log' | grep -q -- '--vex'"
 
+# ------------------------------------------------------------ scanner-db.sh
+# The trivy and grype databases as one snapshot of our own (story DX.7 step 1,
+# SA-10753): written only by scanner-db.yaml on main, read by every scan by
+# digest. A stub engine plays crane, by subcommand, from a fixture registry
+# directory: its tags, the digest a tag resolves to, the manifest, the layer.
+SDB="$TMP/scanner-db"
+mkdir -p "$SDB"
+cat >"$SDB/engine" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SDB_LOG"
+case " $* " in
+  *" ls "*) [ -z "${SDB_LS_FAIL:-}" ] || { echo "dial tcp: connection refused" >&2; exit 1; }; cat "$SDB_REG/tags" ;;
+  *" digest "*) cat "$SDB_REG/digest" ;;
+  *" manifest "*) cat "$SDB_REG/manifest.json" ;;
+  *" blob "*) cat "$SDB_REG/layer" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$SDB/engine"
+sdb_sha() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
+SDB_NOW=1798200000 # the time "now" in these cases
+SDB_TAG=20261225T120000Z
+sdb_registry() { # <name> [<created epoch> [<tag the snapshot says it is>]]: a registry holding one good snapshot
+  local d="$SDB/$1" s="$SDB/$1/src"
+  rm -rf "$d" && mkdir -p "$s/trivy/db" "$s/grype/6"
+  echo trivy-db >"$s/trivy/db/trivy.db" && echo '{"UpdatedAt":"T"}' >"$s/trivy/db/metadata.json"
+  echo grype-db >"$s/grype/6/vulnerability.db"
+  jq -n --arg tag "${3:-$SDB_TAG}" --argjson e "${2:-$((SDB_NOW - 3600))}" \
+    '{tag: $tag, created: "C", createdEpoch: $e, trivy: {image: "trivy@sha256:1", built: "TB"}, grype: {image: "grype@sha256:2", built: "GB"}}' >"$s/scanner-db.json"
+  tar -C "$s" -czf "$d/layer" scanner-db.json trivy grype
+  jq -nc --arg l "sha256:$(sdb_sha "$d/layer")" '{schemaVersion: 2, layers: [{digest: $l}]}' >"$d/manifest.json"
+  echo "sha256:$(sdb_sha "$d/manifest.json")" >"$d/digest"
+  printf 'latest\n20261224T000000Z\n%s\n' "$SDB_TAG" >"$d/tags"
+  echo "$d"
+}
+sdb() { # <registry dir> <command> [VAR=value...]: scanner-db.sh <command> "$SDB/out"
+  local reg=$1 cmd=$2
+  shift 2
+  rm -f "$SDB/log"
+  env SDB_REG="$reg" SDB_LOG="$SDB/log" ENGINE="$SDB/engine" REGISTRY_AUTH_FILE=/nonexistent \
+    SCANNER_DB_REPOSITORY=reg.example/scanner-db SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh "$cmd" "$SDB/out"
+}
+sdb_pull_ok() { # <registry dir>: pull prints the digest, unpacks both databases, records the digest
+  local out want
+  want="reg.example/scanner-db@$(cat "$1/digest")"
+  out=$(sdb "$1" pull 2>/dev/null) || return 1
+  [ "$out" = "$want" ] || { echo "printed '$out', expected $want"; return 1; }
+  [ -s "$SDB/out/trivy/db/trivy.db" ] && [ -s "$SDB/out/grype/6/vulnerability.db" ] || { echo "databases not unpacked"; return 1; }
+  if ! { grep -qx "snapshot=$want" "$SDB/out/scanner-db.txt" && grep -qx "tag=$SDB_TAG" "$SDB/out/scanner-db.txt" &&
+    grep -qx 'trivy_db_built=TB' "$SDB/out/scanner-db.txt" && grep -qx 'grype_db_built=GB' "$SDB/out/scanner-db.txt"; }; then
+    cat "$SDB/out/scanner-db.txt"
+    return 1
+  fi
+  # By digest, never by the tag alone, for the manifest and the layer.
+  grep ' manifest ' "$SDB/log" | grep -q "reg.example/scanner-db@sha256:" && grep ' blob ' "$SDB/log" | grep -q "@sha256:"
+}
+sdb_refused() { # <pattern> <registry dir> [VAR=value...]: pull fails with the pattern and leaves no database
+  local pattern=$1 out
+  shift
+  if out=$(sdb "$1" pull "${@:2}" 2>&1); then echo "pull passed: $out"; return 1; fi
+  printf '%s' "$out" | grep -Eq -- "$pattern" || { echo "output did not match /$pattern/: $out"; return 1; }
+  [ ! -e "$SDB/out/trivy" ] && [ ! -e "$SDB/out/grype" ] || { echo "a database was left in $SDB/out"; return 1; }
+}
+r=$(sdb_registry good)
+expect_pass "scanner-db: pull fetches the newest snapshot by digest, unpacks both databases and records the digest" sdb_pull_ok "$r"
+expect_pass "scanner-db: check on a pulled snapshot says use it" bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull >/dev/null 2>&1 && [ \"\$(sdb '$r' check 2>/dev/null)\" = snapshot ]"
+r=$(sdb_registry old $((SDB_NOW - 31 * 3600)))
+expect_pass "scanner-db: pull refuses a snapshot older than SCANNER_DB_MAX_AGE (30 hours)" sdb_refused "31 hours old: older than SCANNER_DB_MAX_AGE \(30 hours\)" "$r"
+expect_pass "scanner-db: SCANNER_DB_MAX_AGE is the limit" bash -c "$(declare -f sdb sdb_pull_ok); SDB='$SDB' SDB_NOW=$SDB_NOW SDB_TAG=$SDB_TAG; SCANNER_DB_MAX_AGE=40 sdb_pull_ok '$r'"
+r=$(sdb_registry aging)
+expect_fail "scanner-db: check refuses a snapshot that has grown too old since it was pulled" "older than SCANNER_DB_MAX_AGE" \
+  bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull >/dev/null 2>&1 || exit 0; SDB_NOW=$((SDB_NOW + 30 * 3600)) sdb '$r' check"
+r=$(sdb_registry mismatch) && echo "sha256:$(printf other | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)" >"$r/digest"
+expect_pass "scanner-db: pull refuses a manifest that does not match the digest its tag resolved to" sdb_refused "manifest of .* does not match its digest" "$r"
+expect_pass "scanner-db: a digest mismatch is refused even when the fallback is on" sdb_refused "does not match its digest" "$r" SCANNER_DB_ON_MISSING=download
+r=$(sdb_registry badlayer) && echo tampered >>"$r/layer"
+expect_pass "scanner-db: pull refuses a layer that does not match the manifest" sdb_refused "layer of .* does not match its digest" "$r"
+r=$(sdb_registry retagged "" 20261201T000000Z)
+expect_pass "scanner-db: pull refuses a snapshot that says it is another tag" sdb_refused "says it is snapshot '20261201T000000Z'" "$r"
+r=$(sdb_registry unreachable)
+expect_pass "scanner-db: pull fails when the registry cannot be reached, and never falls back by default" \
+  sdb_refused "could not list the snapshots.*SCANNER_DB_ON_MISSING=fail" "$r" SDB_LS_FAIL=1
+r=$(sdb_registry empty) && echo latest >"$r/tags"
+expect_pass "scanner-db: pull fails when the package holds no snapshot tag" sdb_refused "holds no snapshot" "$r"
+r=$(sdb_registry fallback)
+expect_pass "scanner-db: with SCANNER_DB_ON_MISSING=download a missing snapshot is said, and the scan downloads" \
+  bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull SDB_LS_FAIL=1 SCANNER_DB_ON_MISSING=download >/dev/null 2>&1 &&
+    grep -qx snapshot=none '$SDB/out/scanner-db.txt' && grep -q '^reason=could not list' '$SDB/out/scanner-db.txt' &&
+    [ \"\$(sdb '$r' check SCANNER_DB_ON_MISSING=download 2>/dev/null)\" = download ] && [ ! -e '$SDB/out/trivy' ]"
+expect_fail "scanner-db: a fallback record is refused once the setting says fail" "SCANNER_DB_ON_MISSING=fail" \
+  bash -c "$(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' pull SDB_LS_FAIL=1 SCANNER_DB_ON_MISSING=download >/dev/null 2>&1; sdb '$r' check"
+expect_fail "scanner-db: SCANNER_DB_ON_MISSING takes fail or download only" "must be fail or download" sdb "$r" pull SCANNER_DB_ON_MISSING=maybe
+expect_fail "scanner-db: check without a pulled snapshot fails" "run scripts/scanner-db.sh pull" \
+  bash -c "rm -rf '$SDB/out'; mkdir -p '$SDB/out'; $(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' check"
+# build, with the scanners played by the stub: what scanner-db.yaml runs.
+cat >"$SDB/build-engine" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SDB_LOG"
+mount() { for a in "$@"; do case "$a" in *:"$MP") echo "${a%:"$MP"}" ;; esac; done; }
+case " $* " in
+  *" --download-db-only "*) [ -n "${SDB_NO_TRIVY:-}" ] && exit 0; d=$(MP=/cache mount "$@"); mkdir -p "$d/db"; echo t >"$d/db/trivy.db"; echo '{"UpdatedAt":"TB"}' >"$d/db/metadata.json" ;;
+  *" db update "*) d=$(MP=/db mount "$@"); mkdir -p "$d/6"; echo g >"$d/6/vulnerability.db"; echo now >"$d/6/last_update_check" ;;
+  *" db status "*) echo '{"schemaVersion":"v6","built":"GB"}' ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$SDB/build-engine"
+sdb_build() { # [VAR=value...]: scanner-db.sh build with no repository
+  rm -f "$SDB/log"
+  env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build"
+}
+sdb_build_ok() {
+  local out tag
+  out=$(sdb_build SDB_NO_TRIVY= 2>/dev/null) || return 1
+  tag=$(sed -n 's/^tag=//p' <<<"$out")
+  [[ "$tag" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo "tag '$tag'"; return 1; }
+  rm -rf "$SDB/unpacked" && mkdir -p "$SDB/unpacked" && tar -xzf "$SDB/build/out/layer.tar.gz" -C "$SDB/unpacked" || return 1
+  [ "$(jq -r .tag "$SDB/unpacked/scanner-db.json")" = "$tag" ] && [ "$(jq -r .createdEpoch "$SDB/unpacked/scanner-db.json")" = "$SDB_NOW" ] &&
+    [ "$(jq -r '.trivy.built + " " + .grype.built' "$SDB/unpacked/scanner-db.json")" = "TB GB" ] &&
+    [ -s "$SDB/unpacked/trivy/db/trivy.db" ] && [ -s "$SDB/unpacked/grype/6/vulnerability.db" ] &&
+    [ ! -e "$SDB/unpacked/grype/6/last_update_check" ] || { find "$SDB/unpacked"; cat "$SDB/unpacked/scanner-db.json"; return 1; }
+}
+expect_pass "scanner-db: build packs both databases and their build times, under a tag of its UTC time" sdb_build_ok
+expect_fail "scanner-db: build with a database missing fails and pushes nothing" "wrote no database" sdb_build SDB_NO_TRIVY=1
+expect_pass "scanner-db: build with a database missing does not reach crane" bash -c "$(declare -f sdb_build); SDB='$SDB' SDB_NOW=$SDB_NOW; ! sdb_build SDB_NO_TRIVY=1 >/dev/null 2>&1; ! grep -q crane '$SDB/log'"
+
+# A pull request cannot write a shared cache (DX.7): its code runs on the
+# runner, so no job a pull request can start holds packages: write, and only
+# scanner-db.yaml, on main, runs scanner-db.sh build.
+shared_cache_writers() { # <workflow files...>
+  local f bad=0 triggers job runs cond perm sec grp queue
+  for f in "$@"; do
+    triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { sub(/:.*/, ""); sub(/^ +/, ""); print }' "$f")
+    if grep -qxE 'pull_request|pull_request_target|workflow_call' <<<"$triggers"; then
+      while IFS='|' read -r job runs cond perm sec grp queue; do
+        [[ "$perm" == *packages:write* ]] || continue
+        if [[ "$cond" != *"github.event_name != 'pull_request'"* || "$cond" != *"github.ref == 'refs/heads/main'"* ]]; then
+          echo "$f: job $job holds packages: write in a workflow a pull request can start, without refusing pull requests and every ref but main in its if:"
+          bad=1
+        fi
+      done < <(workflow_jobs "$f")
+      if grep -vE '^[[:space:]]*#' "$f" | grep -q 'scanner-db.sh build'; then
+        echo "$f: runs scanner-db.sh build in a workflow a pull request can start"
+        bad=1
+      fi
+    fi
+    if grep -vE '^[[:space:]]*#' "$f" | grep -q 'scanner-db.sh build' && [ "$(basename "$f")" != scanner-db.yaml ]; then
+      echo "$f: runs scanner-db.sh build; only scanner-db.yaml may"
+      bad=1
+    fi
+    if [ "$(basename "$f")" = scanner-db.yaml ]; then
+      [ "$(printf '%s\n' "$triggers" | sort | paste -sd' ' -)" = "schedule workflow_dispatch" ] || {
+        echo "$f: triggers '$(paste -sd' ' - <<<"$triggers")': only schedule and workflow_dispatch"
+        bad=1
+      }
+      while IFS='|' read -r job runs cond perm sec grp queue; do
+        [[ "$cond" == *"github.ref == 'refs/heads/main'"* ]] || { echo "$f: job $job does not refuse every ref but main in its if:"; bad=1; }
+      done < <(workflow_jobs "$f")
+    fi
+  done
+  return $bad
+}
+expect_pass "workflows: a pull request cannot write a shared cache (no packages: write, no scanner-db.sh build)" \
+  shared_cache_writers "${WORKFLOW_FILES[@]}"
+mkdir -p "$TMP/cache-wf"
+awk '{ print } /^  workflow_dispatch:$/ { print "  pull_request:" }' .github/workflows/scanner-db.yaml >"$TMP/cache-wf/scanner-db.yaml"
+expect_fail "workflows: scanner-db.yaml with a pull_request trigger is rejected" "only schedule and workflow_dispatch" \
+  shared_cache_writers "$TMP/cache-wf/scanner-db.yaml"
+expect_fail "workflows: and its build in a workflow pull requests start is rejected" "runs scanner-db.sh build in a workflow a pull request can start" \
+  shared_cache_writers "$TMP/cache-wf/scanner-db.yaml"
+mkdir -p "$TMP/cache-wf/noguard"
+grep -v "^    if: \${{ github.ref == 'refs/heads/main' }}$" .github/workflows/scanner-db.yaml >"$TMP/cache-wf/noguard/scanner-db.yaml"
+expect_fail "workflows: scanner-db.yaml without its main-only guard is rejected" "does not refuse every ref but main" \
+  shared_cache_writers "$TMP/cache-wf/noguard/scanner-db.yaml"
+sed -e 's/^name: scanner-db$/name: other/' "$TMP/cache-wf/noguard/scanner-db.yaml" >"$TMP/cache-wf/other.yaml"
+expect_fail "workflows: another workflow that runs scanner-db.sh build is rejected" "only scanner-db.yaml may" \
+  shared_cache_writers "$TMP/cache-wf/other.yaml"
+sed -e 's/^    if: .*images.yaml.*//' -e 's/      packages: read # the tags.*/      packages: write/' .github/workflows/images.yaml >"$TMP/cache-wf/images.yaml"
+expect_fail "workflows: a pull-request job with packages: write is rejected" "job image holds packages: write" \
+  shared_cache_writers "$TMP/cache-wf/images.yaml"
+
 # ------------------------------------------------------------ test-gate.sh
 # SA-10710: when the control (zlib v1.4 on UBI minimal) does not pass the
 # gate, the message names the packages the scanners found and the usual
