@@ -35,7 +35,7 @@ build:
   # More pinned sources (ADR-003 decision 10). No renovate comment on purpose:
   # each follows its own image's pin (images/openbao, images/rclone) and its
   # patch below is re-pathed from that image's; bump them together, by hand.
-  # The Containerfile's OPENBAO_* and RCLONE_* arguments name the same pins,
+  # The Containerfile's OPENBAO_* and RCLONE_TAG arguments name the same pins,
   # and the build checks the versions against the sources.
   extraSources:
     - path: _sources/openbao
