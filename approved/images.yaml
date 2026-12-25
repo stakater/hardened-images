@@ -986,6 +986,90 @@ images:
     repository: ghcr.io/stakater/ubi/csi-snapshotter
     dmap:
       "sha256:bf4d1877e175ccad0d98a0eb17d9fcf40634d6162ebd0e672787acc429608ef8": ["v8.7.1-1"]
+  - name: redis-7-2
+    purpose: "Redis 7.2, the server, rebuilt from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-7-2
+    dmap:
+      "sha256:144bf13e29d5f6e867c64480ccdf13fe7773171f68b0efb376fd4d790f740a63": ["7.2.17-1"]
+  - name: mariadb-13-1
+    purpose: "MariaDB server 13.1, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-13-1
+    dmap:
+      "sha256:4d091dfc35abece94258868ce78f7764aa471b04f8716d0f8484c1774f932fd8": ["13.1.2-1"]
+  - name: mariadb-12-3
+    purpose: "MariaDB server 12.3, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-12-3
+    dmap:
+      "sha256:cf3dd4aae20cc02769fe0be13eb7f965618730bb06d1a7bb7db6507a10e0e6f8": ["12.3.4-1"]
+  - name: mariadb-11-4
+    purpose: "MariaDB server 11.4, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-11-4
+    dmap:
+      "sha256:5b5d1da21ef10b0fb69597ea6206ca5dc8d9cf7b7e7b8e1ba7cbb2f99d340cc2": ["11.4.14-1"]
+  - name: redis-exporter
+    purpose: "Prometheus Redis exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-exporter
+    dmap:
+      "sha256:17d5975a12ea594d2a505cc8c3ee82ae34b542d0a100fc3a0597d19837d838db": ["v1.100.0-1"]
+  - name: mysqld-exporter
+    purpose: "Prometheus MySQL server exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mysqld-exporter
+    dmap:
+      "sha256:fb0792b79942999400deb4b1d62f64db6d5d2b522a0d374b801e61d7ce9890dd": ["v0.21.0-1"]
+  - name: mariadb-11-8
+    purpose: "MariaDB server 11.8, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-11-8
+    dmap:
+      "sha256:48b0e4f55f911e0ee74610990e4e667245050cd3ebbe6d875d7649f3827839db": ["11.8.10-1"]
+  - name: provider-aws-ec2
+    purpose: "Crossplane provider-aws-ec2 rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-ec2
+    dmap:
+      "sha256:c6d567ac6f7c8427ef135dd49fb3b41bd28d25a17ec457aa6d171adafdfa1d02": ["v2.10.0-1"]
+  - name: mariadb-10-11
+    purpose: "MariaDB server 10.11, the relational database, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mariadb-10-11
+    dmap:
+      "sha256:b226c4c34cf408d8ca2a269ae6076c4de6b57c4be99944cbf8769da62a0651b0": ["10.11.20-1"]
+  - name: provider-aws-kms
+    purpose: "Crossplane provider-aws-kms rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-kms
+    dmap:
+      "sha256:773df9ba24cb18088ad0a9bb0edd436bdfb2a56cba4a5a818fe9814e73065827": ["v2.10.0-1"]
+  - name: provider-aws-iam
+    purpose: "Crossplane provider-aws-iam rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-iam
+    dmap:
+      "sha256:bae5c2dc6a614a3ddc9461f6bd85b82e63217e6cc0a41719ecf8f11bc36ebfb8": ["v2.10.0-1"]
+  - name: pvc-autoresizer
+    purpose: "pvc-autoresizer, which raises a PersistentVolumeClaim's storage request when its volume fills, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/pvc-autoresizer
+    dmap:
+      "sha256:8961897092343c7f1a374ba5cac085cda64e35e41726d827e2a5cb49ba89568a": ["v0.23.0-1"]
+  - name: provider-aws-organizations
+    purpose: "Crossplane provider-aws-organizations rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-organizations
+    dmap:
+      "sha256:9295390dda90bdf99d2ab04041b570cdcc21c91fdd2d01c41f1b3409f3dc2638": ["v2.10.0-1"]
+  - name: grafana
+    purpose: "Grafana, the dashboards and visualisation server for metrics, logs and traces, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/grafana
+    dmap:
+      "sha256:5ac4b1943da3d4bc89b0c35ce6d4bd1e7794d6dcb138d76d525b2f3e6e9bc2f7": ["v13.1.13-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

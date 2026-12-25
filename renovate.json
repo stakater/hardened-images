@@ -5,12 +5,21 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Upstream tag + pinned commit in images/*/image.yaml (ADR-003)",
+      "description": "Upstream tag + pinned commit in images/*/image.yaml (ADR-003), an unquoted version",
       "managerFilePatterns": ["/^images/[^/]+/image\\.yaml$/"],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*version: (?<currentValue>\\S+)\\n\\s*commit: (?<currentDigest>[a-f0-9]{40})"
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*version: (?<currentValue>[^\"\\s]\\S*)\\n\\s*commit: (?<currentDigest>[a-f0-9]{40})"
       ],
       "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}\n  version: {{{newValue}}}\n  commit: {{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "The same, for a quoted version (version: \"25.0.5.1\"; YAML needs the quotes for 4.60 or 17.10): read without the quotes, written back with them (SA-10807)",
+      "managerFilePatterns": ["/^images/[^/]+/image\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*version: \"(?<currentValue>[^\"\\s]+)\"\\n\\s*commit: (?<currentDigest>[a-f0-9]{40})"
+      ],
+      "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}\n  version: \"{{{newValue}}}\"\n  commit: {{{newDigest}}}"
     },
     {
       "customType": "regex",
@@ -173,6 +182,13 @@
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
+      "description": "One image per Redis release line (SA-10542): images/redis-8-2 follows only 8.2.x patch releases (not a newer line, nor upstream's 8.2-rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-2/**"],
+      "allowedVersions": "/^8\\.2\\.[0-9]+$/"
+    },
+    {
       "description": "One image per Redis release line (SA-10541): images/redis-8-4 follows only 8.4.x patch releases (not 8.12, nor upstream's 8.4-rc and -int tags); a newer line is its own image",
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["redis/redis"],
@@ -185,6 +201,35 @@
       "matchPackageNames": ["redis/redis"],
       "matchFileNames": ["images/redis-7-2/**"],
       "allowedVersions": "/^7\\.2\\.[0-9]+$/"
+    },
+    {
+      "description": "Grafana 13.1.x (owner, 2026-12-25, SA-10334): images/grafana follows only 13.1.x patch releases. From 13.2 its core data sources are catalogue plugins upstream downloads prebuilt (SA-10772), and 13.4 builds its web UI with pnpm 12 (story H.2); moving to a newer line is a decision, not a Renovate bump",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["grafana/grafana"],
+      "matchFileNames": ["images/grafana/**"],
+      "allowedVersions": "/^v13\\.1\\.[0-9]+$/"
+    },
+    {
+      "description": "One image per Redis release line (SA-10728): images/redis-8-12 follows only 8.12.x patch releases (not 8.14, nor upstream's -rc and -int tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-8-12/**"],
+      "allowedVersions": "/^8\\.12\\.[0-9]+$/"
+    },
+    {
+      "description": "One image per Node.js release line (SA-10787): images/nodejs-26 follows only v26.x releases (not v27, nor upstream's -rc tags); a new LTS line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["nodejs/node"],
+      "matchFileNames": ["images/nodejs-26/**"],
+      "allowedVersions": "/^v26\\.[0-9]+\\.[0-9]+$/"
+    },
+    {
+      "description": "openjdk/jdk25u tags each GA build jdk-<version>-ga (and each build jdk-<version>+<n>). images/java-jdk and images/java-jre keep the bare version in upstream.version (25.0.5.1: four parts, so loose versioning) and the GA tag in upstream.tag (SA-10807); only GA tags are read, as their version, and both images move in one pull request (one depName). A bump must move upstream.tag by hand: fetch-source.sh fails until it does",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["openjdk/jdk25u"],
+      "matchFileNames": ["images/java-jdk/**", "images/java-jre/**"],
+      "extractVersion": "^jdk-(?<version>\\d+(?:\\.\\d+)*)-ga$",
+      "versioning": "loose"
     },
     {
       "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",
@@ -206,6 +251,11 @@
       "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql", "docker.io/library/postgres"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "A name pinned in more than one test-pins.env holds one digest in all of them (tests/run.sh, pins_once), so every copy moves in one pull request: one group per depName (SA-10777)",
+      "matchFileNames": ["images/*/test-pins.env", "stacks/*/test-pins.env"],
+      "groupName": "test pin {{{depName}}}"
     }
   ]
 }
