@@ -191,14 +191,25 @@ everywhere() {
   old=$(settled "$TIMEOUT") || fail "no settled master"
   write "before-delete:$RUN" kept || fail "write before the delete"
   uid=$(kubectl -n "$NS" get pod "$old" -o jsonpath='{.metadata.uid}')
+  local since grace
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  grace=$(kubectl -n "$NS" get pod "$old" -o jsonpath='{.spec.terminationGracePeriodSeconds}')
   kubectl -n "$NS" delete pod "$old" --wait=false >/dev/null
-  # The hand-over happens while the pod stops, well before Sentinel's own
-  # down-after-milliseconds would notice it gone.
-  local deadline=$(($(date +%s) + DOWN_S))
+  # The hand-over happens while the pod stops, within its grace period
+  # (the preStop hook's bound). A Sentinel may still be in the delay it
+  # keeps between two failovers of one master, so the bound is the grace
+  # period, not down-after-milliseconds; that it was the hook, and not
+  # Sentinel noticing the pod gone, is in the Sentinels' own logs.
+  local deadline=$(($(date +%s) + ${grace:-30}))
   until m=$(master_by 0) && [ "$m" != "$old" ]; do
-    [ "$(date +%s)" -lt "$deadline" ] || fail "the master was not handed over within ${DOWN_S}s of the delete"
+    [ "$(date +%s)" -lt "$deadline" ] || fail "the master was not handed over within the ${grace}s grace period of the delete"
     sleep 1
   done
+  local n asked=""
+  for n in $(seq 0 $((NSEN - 1))); do
+    if kubectl -n "$NS" logs "$SEN-$n" -c sentinel --since-time="$since" | grep -q "Executing user requested FAILOVER of '$SET'"; then asked=$n; fi
+  done
+  [ -n "$asked" ] || fail "no Sentinel logged the preStop hook's FAILOVER after the delete"
   kubectl -n "$NS" wait --for=delete "pod/$old" --timeout=60s >/dev/null 2>&1 || true
   deadline=$(($(date +%s) + TIMEOUT * 2))
   until [ "$(kubectl -n "$NS" get pod "$old" -o jsonpath='{.metadata.uid}' 2>/dev/null)" != "$uid" ] &&
