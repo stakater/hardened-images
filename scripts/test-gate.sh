@@ -21,13 +21,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 FIXTURE="$ROOT/tests/fixtures/gate-zlib"
 OUT=${GATE_OUT:-$ROOT/.ctx/test-gate}
 SCAN="$OUT/scan" # one context for both, so the databases download once
+# This run's own image name (SA-10722: several jobs may share one engine);
+# the tag stays the case's name.
+GATE_REPO=localhost/stakater/$(run_name gate-zlib)
 
 # gate <case> <sed expression for image.yaml>: builds and scans; sets
 # gate_rc to the gate's exit status. Anything else that fails stops the test.
 gate() {
-  local dir="$OUT/$1" ref
-  # this run's own tag (SA-10722: several jobs may share one engine)
-  ref="localhost/stakater/gate-zlib:$(run_name "$1")"
+  local dir="$OUT/$1" ref="$GATE_REPO:$1"
   gate_rc=0
   rm -rf "$dir" && mkdir -p "$dir/img" "$dir/build" "$SCAN/hermeto-output"
   sed -e "$2" "$FIXTURE/image.yaml" >"$dir/img/image.yaml"
