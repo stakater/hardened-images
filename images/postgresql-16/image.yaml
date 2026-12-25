@@ -143,3 +143,7 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  pgvector 1.0.0; Bison and Flex from their signed release tarballs, built and
+  not shipped (ADR-003 decision 16; story D.2). Proven with our CloudNativePG
+  by `stacks/cnpg-factory-postgres`.

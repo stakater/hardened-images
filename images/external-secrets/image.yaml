@@ -6,7 +6,8 @@
 #       external-secrets-operator-rhel9), but pulling it needs a Red Hat login,
 #       which SCO on vanilla Kubernetes must not need. So, as for cert-manager:
 #       on OpenShift SCO uses Red Hat's operator, on vanilla Kubernetes this
-#       build (proposed; ⚠️ owner to confirm);
+#       build, which also replaces the archived community OLM operator
+#       (confirmed by the owner 2026-12-25, Jira SA-10596);
 #   (b) Apache-2.0: LICENSE at v2.15.0, for every Go module in the tree it
 #       builds (the root, apis, runtime, providers/*, generators/*). Two other
 #       licence files in that tree, both permissive and shipped in /licenses:
@@ -86,9 +87,19 @@ deviations:
       - golang.org/x/net v0.62.0 -> v0.64.0
     upstreamPR: none yet
 
-# Story T.3, rule 36: the Helm charts that deploy this image are declared in
-# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
-# gives. Until then, this waiver (the rule fails after the date).
+# Story T.3, rule 36: the Helm charts that deploy this image. Not declared
+# yet: upstream's chart (external-secrets 2.15.0) takes this one image at three
+# values paths (image, webhook.image and certController.image, each with its
+# own repository and tag), and a charts entry names one. Declared with only
+# image.*, the webhook and the cert-controller would run upstream's image, and
+# chart-deploy.sh rightly fails a chart pod on upstream's image. Draft story in
+# docs/roadmap.md (backlog, "one image at several values paths"). Until then,
+# this waiver (the rule fails after the date). The smoke test already installs
+# upstream's chart 2.15.0 with this image for all three (smoke/deploy.sh), and
+# SCO's wrapper chart has its own install test with this image.
 chartsWaiver:
-  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  reason: "Story T.3: rule 36 names one values path per image, and upstream's chart takes this image at three (image, webhook.image, certController.image); needs the draft story 'one image at several values paths' (docs/roadmap.md backlog). The smoke test installs upstream's chart with this image for all three meanwhile."
   until: 2027-01-18
+notes: >-
+  For SCO on vanilla Kubernetes, and in place of the archived community OLM
+  operator; on OpenShift SCO uses Red Hat's operator (owner, 2026-12-25).

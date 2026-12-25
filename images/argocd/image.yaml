@@ -165,3 +165,9 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  git and ssh from UBI's packages (`rpms.lock.yaml`, the first image to use
+  story U.1); Helm, Kustomize, Git LFS and tini built from pinned sources;
+  SCO's back-office deployer (story B). Tested syncing Applications (plain,
+  Kustomize, Helm, ApplicationSet) from a git server in the namespace, a
+  change in git applied, and its cache in our Valkey, never Redis.

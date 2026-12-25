@@ -165,3 +165,8 @@ parity:
 chartsWaiver:
   reason: "No chart deploys it yet: a Redis Helm chart, built by the factory and tested in depth, follows as its own story (owner, SA-10461, 2026-12-23)."
   until: 2027-01-22
+notes: >-
+  SA-10542; story Q.2. The 8.2 line, enterprise tier, built as redis-8-12 is
+  (8.2 has no replication compression). Admitted to the catalogue with no
+  product deploying it, by the owner's decision (ADR-002 revision 22). Same
+  functional test as redis-8-12.

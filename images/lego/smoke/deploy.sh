@@ -5,7 +5,7 @@
 # probed over HTTP. This runs, in the test namespace and under restricted pod
 # security (an arbitrary UID in group 0, read-only root filesystem, no
 # capabilities, no route to the internet):
-#   - Pebble, Let's Encrypt's ACME test server (PEBBLE_IMAGE in tools.env),
+#   - Pebble, Let's Encrypt's ACME test server (PEBBLE_IMAGE in test-pins.env),
 #     with the configuration and test certificate its image ships, behind the
 #     Service "pebble" (its certificate names "pebble");
 #   - lego, as a pod that waits, with a writable /tmp, behind the Service
@@ -19,7 +19,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
-PEBBLE=${PEBBLE_IMAGE:?PEBBLE_IMAGE must be set (tools.env): the ACME server lego is tested against}
+PEBBLE=${PEBBLE_IMAGE:?PEBBLE_IMAGE must be set (test-pins.env): the ACME server lego is tested against}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
 init=${TEST_NO_INTERNET_INIT:-}

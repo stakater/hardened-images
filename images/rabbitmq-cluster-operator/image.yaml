@@ -13,7 +13,7 @@
 #       (2026-07-15 the latest);
 #   (b) MPL-2.0: LICENSE.txt at v2.23.3, and GitHub's licence for the
 #       repository. Ask-first: signed off by the owner on 2026-12-21
-#       (SA-10601; docs/licences.yaml signoffs). go.sum is committed; no
+#       (SA-10601; docs/licences/images/rabbitmq-cluster-operator.yaml). go.sum is committed; no
 #       vendor/ directory;
 #   (c) maintained: v2.23.3 released 2026-11-11 (the newest release), after
 #       v2.23.2 (2026-10-27) and v2.23.1 (2026-10-13); not archived;
@@ -104,3 +104,10 @@ chartsWaiver:
 # Staged to ghcr.io/stakater/ubi/rabbitmq-cluster-operator, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []
+notes: >-
+  One Go binary (`cmd`, at upstream's path `/manager`); SA-10601. Tested from
+  upstream's manifests, namespace-only Role, no webhook, running Red Hat's
+  hi/rabbitmq 4.4.2 by digest (factory RabbitMQ is story L.4, SA-10501): a
+  RabbitmqCluster becomes Ready, a message published is consumed as the
+  default user, a wrong password is refused, a broken spec is reported and
+  never Ready.

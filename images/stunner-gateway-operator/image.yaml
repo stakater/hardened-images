@@ -60,7 +60,7 @@ test:
 # functional/test.sh then makes a Gateway of a GatewayClass it owns and a
 # UDPRoute to a UDP echo server, and relays through the stunnerd it starts with
 # a TURN client. The dataplane there is upstream's stunnerd
-# (STUNNERD_UPSTREAM_IMAGE in tools.env); stacks/stunner runs ours.
+# (STUNNERD_UPSTREAM_IMAGE in test-pins.env); stacks/stunner runs ours.
 
 redhat:
   # Partner Connect container component, created by the owner (ID given
@@ -95,3 +95,6 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  2.x; tested relaying UDP through a Gateway once a UDPRoute allows it, with
+  our `stunnerd` in the `stunner` stack. SCO runs 1.2.1.

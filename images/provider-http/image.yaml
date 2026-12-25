@@ -107,3 +107,7 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a chart of its own; this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  SA-10349. Tested against an HTTP server in the test namespace: a Request
+  creates, reads back and deletes an item, a DisposableRequest is sent once;
+  (control) one to a host that does not exist is an error, never Ready.

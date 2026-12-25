@@ -101,3 +101,7 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Kustomize remote bases do not work (no git binary); SOPS with PGP runs UBI's
+  gpg. For SCO's headless GitOps; runs with the other three Flux controllers
+  in the `flux` stack, at the versions Flux v2.10.2 runs.

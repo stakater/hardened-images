@@ -102,3 +102,10 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  SCO's SeaweedFS CSI driver runs it and must pull it without a Red Hat login,
+  which Red Hat's `ose-csi-external-provisioner` needs (SA-10617);
+  `golang.org/x/net` v0.64.0 (CVE-2026-97044, CVE-2026-97047). Tested as the
+  hostpath driver's provisioner sidecar under restricted pod security: a claim
+  is Bound to a volume made through the driver, deleting it deletes the
+  volume; (control) a claim of a class with no provisioner stays Pending.
