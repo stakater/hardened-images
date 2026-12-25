@@ -986,6 +986,12 @@ images:
     repository: ghcr.io/stakater/ubi/csi-snapshotter
     dmap:
       "sha256:bf4d1877e175ccad0d98a0eb17d9fcf40634d6162ebd0e672787acc429608ef8": ["v8.7.1-1"]
+  - name: redis-7-2
+    purpose: "Redis 7.2, the server, rebuilt from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-7-2
+    dmap:
+      "sha256:144bf13e29d5f6e867c64480ccdf13fe7773171f68b0efb376fd4d790f740a63": ["7.2.17-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
