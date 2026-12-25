@@ -1088,6 +1088,12 @@ images:
     repository: ghcr.io/stakater/ubi/java-jre
     dmap:
       "sha256:54ce9e121e25a5df522e2a1119d6f04ed5f640893ed13c00702d4c2bdeb3fe4e": ["25.0.5.1-1"]
+  - name: provider-aws-route53
+    purpose: "Crossplane provider-aws-route53 rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-route53
+    dmap:
+      "sha256:5cc3aecb4dcf7a2d35a75680f4265389f885af65056d19254ff0b4d79ee67cc1": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
