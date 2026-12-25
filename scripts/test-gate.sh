@@ -124,7 +124,7 @@ go_gate() {
   cid=$("$ENGINE" create "$ref")
   "$ENGINE" cp "$cid:/usr/local/bin/app" "$dir/app" >/dev/null
   "$ENGINE" rm "$cid" >/dev/null
-  go_version=$("$ENGINE" run --rm -v "$dir/app:/app:ro" "$GO_IMAGE" go version -m /app | awk '$1 == "mod" { print $3; exit }')
+  go_version=$("$ENGINE" run --rm -v "$dir/app:/app:ro" "$GO_IMAGE" go version -m /app | awk '$1 == "mod" { print $3 }')
   echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SCAN/hermeto-output/bom.json"
   rm -rf "$SCAN/evidence"
   "$ROOT/scripts/scan-image.sh" "$ref" "$dir/img" "$SCAN" >"$dir/scan.log" 2>&1 || gate_rc=$?
