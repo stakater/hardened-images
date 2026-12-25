@@ -33,6 +33,9 @@ setup_file() {
   export EXPAND=pvc-autoresizer-$NS-expand FIXED=pvc-autoresizer-$NS-fixed
   export CLAIMS="full nolimit roomy fixed"
   delete_objects
+  # shellcheck disable=SC2086 # CLAIMS is a list of names
+  gone() { [ -z "$(kubectl -n "$NS" get pvc $CLAIMS --ignore-not-found -o name 2>/dev/null)" ]; }
+  gone || { echo "the claims of an earlier run are still there: $(kubectl -n "$NS" get pvc 2>&1)" >&2; return 1; }
   make_prometheus
   make_objects
 }
@@ -142,12 +145,10 @@ all_bound() {
 }
 raised() { [ "$(request full)" = 2Gi ]; }
 
-@test "every claim is Bound to its static volume, at 1Gi" {
+# Only Bound is checked here: the autoresizer may raise the full claim as
+# soon as it is Bound, before this case reads its request.
+@test "every claim is Bound to its static volume" {
   eventually "$TIMEOUT" all_bound || fail "not every claim became Bound: $(kubectl -n "$NS" get pvc 2>&1)"
-  for c in $CLAIMS; do
-    run request "$c"
-    assert_output 1Gi
-  done
 }
 
 @test "a full claim with a limit, on a class that allows expansion, has its request raised to 2Gi" {
