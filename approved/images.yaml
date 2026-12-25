@@ -1016,6 +1016,12 @@ images:
     repository: ghcr.io/stakater/ubi/redis-exporter
     dmap:
       "sha256:17d5975a12ea594d2a505cc8c3ee82ae34b542d0a100fc3a0597d19837d838db": ["v1.100.0-1"]
+  - name: mysqld-exporter
+    purpose: "Prometheus MySQL server exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/mysqld-exporter
+    dmap:
+      "sha256:fb0792b79942999400deb4b1d62f64db6d5d2b522a0d374b801e61d7ce9890dd": ["v0.21.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
