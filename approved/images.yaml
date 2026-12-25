@@ -781,6 +781,7 @@ images:
       "sha256:dc5b2737a1c1b9d5006a132231dfd21b5e5dcaa58fb308dd8aa2206238d2b52d": ["v1.4.0_git20261215.1a27121-1"]
       "sha256:b5238ba5bdace9f75905189f01e1db4a5e15eb04a4ad8bec2362cab42a4176bb": ["v1.4.0_git20261215.1a27121-2"]
       "sha256:55ec59ce717f5774c6669145df9ccd1c1d97baca9e2c0003255ce24de322f2b7": ["v1.4.0_git20261215.1a27121-3"]
+      "sha256:e53445e681dbdede6025f6d5670068b52126e6e1325b69738557c4b2caa90cb0": ["v1.4.0_git20261215.1a27121-4"]
   - name: tempo
     purpose: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
     source: factory
