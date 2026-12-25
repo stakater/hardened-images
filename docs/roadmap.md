@@ -1070,6 +1070,82 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
   the prefetched repository fails; ADR-003 revision 12 accepted. Not done
   here: the Argo CD image (story B).
 
+**Story U.2 — an image's UBI package lockfile is written by a workflow, not on a workstation** 📝 *(raised by the owner 2026-12-25: "draft the rpm-lock story"; Jira SA-10521; extends story U.1; precedent: story L.3's `maven-lockfile.yaml`. Not approved; no planning doc yet)*
+*As an engineer adding or bumping an image that installs UBI packages, I want
+to start a workflow that writes its `rpms.lock.yaml` and commits it to my
+branch, so that the lockfile does not depend on my machine's network and an
+image is not left on a branch with check-image rules 6 and 27 failing.*
+- **Why:** `scripts/rpm-lock.sh` is the only way to write `rpms.lock.yaml`
+  (a lock is never written by hand), and nothing runs it for a new image:
+  `bump-base.sh` runs it only from the re-scan's auto-fix, for images already
+  published. It needs the network inside the container engine at six separate
+  steps (the UBI image, the generator's dependencies from UBI's repositories,
+  two wheels from PyPI, the generator's source from GitHub, the runtime base,
+  UBI's repository metadata), and a container VM that drops outbound
+  connections fails at any of them. It has happened twice to the same
+  colleague:
+  - **redis-8-4** (SA-10541, 2026-12-24): six failed runs on his machine; the
+    image was committed "lockfile still to write", with rules 6 and 27
+    failing, and the lock was written from another machine and pushed to the
+    branch the same day before PR #810 could merge.
+  - **redis-7-2** (SA-10543, 2026-12-24): committed "lockfile pending",
+    because `rpm-lock.sh` could not reach UBI's repositories from his machine;
+    the branch waits on the lockfile.
+  - Before both, on 2026-12-20 (SA-10468, nginx), 42 attempts over about 2.5
+    hours each failed at a different step, while the host itself reached
+    every URL; one ran to the end and said "the generator wrote no lockfile"
+    (SA-10521).
+- **Proposal:** a manual workflow, `.github/workflows/rpm-lock.yaml`
+  (`workflow_dispatch`), with inputs `image` (the directory under `images/`)
+  and `branch`. One job on a GitHub runner (`linux/amd64`, what the image is
+  built on):
+  - refuses `main` and every `auto/*` branch (the re-scan's and the approved
+    list's, which their workflows rebuild and force-push), and an `image`
+    that is not `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$` with an `rpms.in.yaml`;
+  - checks out `branch` with `persist-credentials: false`, runs
+    `scripts/rpm-lock.sh images/<image>`, and fails if it exits non-zero or
+    leaves no `rpms.lock.yaml` (the "wrote no lockfile" case);
+  - fails if anything but `images/<image>/rpms.lock.yaml` changed, and does
+    nothing when the lock is unchanged;
+  - otherwise commits that one file, with a message naming the run, the base
+    digest and the generator's pin, and pushes it to `branch` (a fast-forward,
+    never `--force`): a branch that moved meanwhile fails the push, and the
+    engineer starts the workflow again;
+  - uses only `stakater/actions` pinned by SHA (harden-runner first, as
+    `maven-lockfile.yaml`), with `permissions: contents: read` at the top and
+    `contents: write` on the one job, nothing else; the token is given only to
+    the push step, never to the step that runs the branch's script;
+  - writes the diff and the generator's log to the run's summary and
+    artifact.
+- **What it must not do:** run inside a build, or be called by
+  `build-certify.yaml`, `images.yaml` or `publish.yaml` (ADR-003: the build
+  has no network; the lock is an input, reviewed in the pull request); change
+  any file but the one lockfile; write a lock by any means but
+  `rpm-lock.sh`; push to `main` or an `auto/*` branch; open, approve or merge
+  a pull request.
+- **Done when:** the workflow and its guards (the branch refusals, the
+  one-file rule, the missing-lockfile case) are checked by cases in
+  `tests/run.sh`, which fail without them; actionlint and zizmor pass; and one
+  real run writes the lockfile of an image waiting on one (redis-7-2 if it
+  still is) to its branch, and that branch's checks then pass rules 6 and 27.
+  `docs/setup.md` or the `/add-image` skill says to run it, with
+  `gh workflow run rpm-lock.yaml -f image=<name> -f branch=<branch>`.
+- **Open questions (for the owner):**
+  - A push with the workflow's own token starts no pull-request checks. The
+    re-scan starts `verify` and `images` itself, which needs `actions: write`
+    as well. Add that, or leave the engineer to start them (or push again)?
+  - Run the branch's `rpm-lock.sh` and `tools.env`, or `main`'s? The branch's
+    lets a pull request that changes the generator lock with it; `main`'s
+    keeps a write token away from code not yet reviewed. The proposal above
+    runs the branch's, with the token kept out of that step.
+  - Should the re-scan's auto-fix (`bump-base.sh`) call this workflow rather
+    than run `rpm-lock.sh` itself? It already runs on a GitHub runner, so it
+    has no network problem; one way of writing a lock would be simpler, but a
+    dispatch from a run is one more moving part.
+  - Should `/add-image` and `/pick-up-ticket` start it themselves when an
+    image has `rpms.in.yaml` and no lock, instead of trying locally first?
+  - On which runners: GitHub's, or the factory's own once DX.5 step 3 lands?
+
 **Story A.4 — admit upstreams that do not release, by a recorded exception** 👍 *(approved by the owner 2026-12-13: "we use them regularly and need all 3"; decision: ADR-002 revision 16, rule 1(c); Jira SA-10292, SA-10293, SA-10294)*
 *As a product team that runs an upstream which no longer cuts releases, I want the factory to admit it by an exception the owner records and reviews, and to pin it at a default-branch commit when it has no release at all, so that we can ship it rebuilt and patched instead of pulling an unpatched upstream image by tag.*
 - **Shape:** `admission.exception` in `image.yaml` (reason, owner, decided, review at most 6 months ahead), checked by `check-image.sh` rule 28; an untagged upstream's `upstream.version` is its Go pseudo-version, and `fetch-source.sh` checks the commit's time and that it is on the default branch.
