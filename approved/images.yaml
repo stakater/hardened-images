@@ -1052,6 +1052,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-iam
     dmap:
       "sha256:bae5c2dc6a614a3ddc9461f6bd85b82e63217e6cc0a41719ecf8f11bc36ebfb8": ["v2.10.0-1"]
+  - name: pvc-autoresizer
+    purpose: "pvc-autoresizer, which raises a PersistentVolumeClaim's storage request when its volume fills, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/pvc-autoresizer
+    dmap:
+      "sha256:8961897092343c7f1a374ba5cac085cda64e35e41726d827e2a5cb49ba89568a": ["v0.23.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
