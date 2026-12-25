@@ -6,13 +6,29 @@
 # (story X.2).
 #
 # Proves the provider does its job, which is to manage Amazon Route 53 DNS
-# from Kubernetes resources, without AWS: Moto (MOTO_IMAGE in test-pins.env),
-# an AWS API emulator, runs in this namespace with its IAM authentication on
-# (moto.bash, the same file as provider-aws-ec2's), and a ProviderConfig
-# points the provider at it (endpoint.url for route53 and sts, no STS call, no
-# metadata or region check: the provider's own settings for another endpoint,
-# as provider-aws-ec2's test does for EC2). Nothing in this test reaches the
-# internet; the provider's pod has no route there.
+# from Kubernetes resources, without AWS, against Moto (MOTO_IMAGE in
+# test-pins.env), an AWS API emulator, in this namespace. Nothing in this test
+# reaches the internet; the provider's pod has no route there.
+#
+# Two Motos, because Moto 5.2.7 cannot check the signature of a request with
+# no body: with its IAM authentication on, it refuses every Route 53 GET and
+# DELETE (ListHostedZones, GetHostedZone, GetChange, ListResourceRecordSets,
+# DeleteHostedZone) as SignatureDoesNotMatch, whatever the secret. It signs
+# the request again with its query parameters, or with no query its headers,
+# as the body (moto/core/responses.py, "querystring.update(headers)", and
+# moto/iam/access_control.py, "data=self._body or self._data", at 5.2.7 and on
+# master, read 2026-12-25; seen in this test's first CI run and again with
+# the AWS CLI against Moto 5.2.7 locally, the same day). A POST, which has a
+# body, is checked correctly (SA-10847). So:
+#   - "moto" (moto.bash, the same file as provider-aws-ec2's), with its
+#     authentication on, is the endpoint of the control's ProviderConfig. The
+#     provider's first call for a new Zone is CreateHostedZone, a POST;
+#   - "moto-open" (below), the same image with authentication off (Moto's
+#     default), is the endpoint of the ProviderConfig the provider does its
+#     job under.
+# Each ProviderConfig sets endpoint.url for route53 and sts, makes no STS
+# call and checks no metadata or region: the provider's own settings for
+# another endpoint, as provider-aws-ec2's test does for EC2.
 #   - given a Zone, the provider creates the public hosted zone: Moto has a
 #     zone of the run's domain, with the ID the Zone reports and the comment
 #     it was given, and it is Synced and Ready;
@@ -21,29 +37,32 @@
 #     with the TTL and the address it was given;
 #   - when they are deleted, the provider deletes the record, then the zone,
 #     in Moto.
-# Controls: Moto starts empty each run (moto.bash), and has no hosted zone
-# before the Zone exists; and a Zone under a ProviderConfig whose secret is
-# wrong never becomes Ready, the provider says Moto refused it (403:
-# SignatureDoesNotMatch or InvalidClientTokenId), and no zone appears. Moto's
-# refusal is checked first (moto.bash): a Moto that accepted any secret fails
-# the test, so the control cannot pass for the wrong reason.
+# Controls: each Moto starts empty each run, and has no hosted zone before
+# the Zone exists; and a Zone under a ProviderConfig whose secret is wrong
+# never becomes Ready, the provider says Moto refused its CreateHostedZone,
+# and no zone appears in either Moto. That the refusal is the secret's is
+# checked first: the authenticating Moto refuses a wrong secret and accepts
+# the right one (moto.bash, with STS), and does the same for a Route 53 POST
+# (ChangeTagsForResource on a zone that does not exist: NoSuchHostedZone with
+# the right secret, refused with the wrong one). What the authenticating Moto
+# holds is read from Moto's own state (/moto-api/data.json, which needs no
+# signature), as its Route 53 GETs cannot be used.
 #
 # Moto 5.2.7 serves every Route 53 call these two kinds make (read in Moto's
 # moto/route53/responses.py at 5.2.7 and the Terraform resource the provider
 # compiles in, internal/service/route53/zone.go at the fork commit go.mod
 # pins, e5323c8b4a6e, 2026-12-25): CreateHostedZone, GetChange (Moto answers
 # INSYNC at once), ChangeTagsForResource, GetHostedZone, ListTagsForResource,
-# ChangeResourceRecordSets, ListResourceRecordSets and DeleteHostedZone; and
-# Route 53 requests go through Moto's authentication like any other service's
-# (BaseResponse.call_action). A Zone and a Record both take their external
-# name from AWS (config/externalname.go at v2.10.0), so the run's names are
-# in forProvider, and the Record is found in Moto by name and type.
+# ChangeResourceRecordSets, ListResourceRecordSets and DeleteHostedZone. A
+# Zone and a Record both take their external name from AWS
+# (config/externalname.go at v2.10.0), so the run's names are in forProvider,
+# and the Record is found in Moto by name and type.
 #
 # The ProviderConfig kinds come from the dependency, provider-family-aws: the
-# test waits for its CRDs. The access key is one Moto makes in each run. Each
-# run uses its own names, and Moto is replaced each run, so a second run on
-# the same namespace passes. bats runs the cases in this order; each starts
-# from what the last left.
+# test waits for its CRDs. The access key is one the authenticating Moto
+# makes in each run. Each run uses its own names, and both Motos are replaced
+# each run, so a second run on the same namespace passes. bats runs the cases
+# in this order; each starts from what the last left.
 
 setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
@@ -72,6 +91,7 @@ setup_file() {
   # shellcheck source=images/provider-aws-route53/functional/moto.bash
   . "$BATS_TEST_DIRNAME/moto.bash"
   moto_start
+  open_moto_start
 }
 
 teardown_file() {
@@ -95,15 +115,69 @@ setup() {
   . "$BATS_TEST_DIRNAME/moto.bash"
 }
 
-# zones: "<ID> <name>" of every hosted zone Moto has, one per line, the ID
-# without its /hostedzone/ prefix and the name without its trailing dot.
+# open_moto_start: Moto with its authentication off (its default), as the
+# pod moto-open and the Service of that name, under restricted pod security
+# like moto.bash's; replaced each run, so it starts empty. Exports
+# OPEN_MOTO_URL.
+open_moto_start() {
+  local uid=${TEST_RUN_AS_USER:-}
+  kubectl -n "$NS" delete pod moto-open --ignore-not-found --wait=true --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
+    echo "the moto-open pod of an earlier run was not gone within $((TIMEOUT * 2))s" >&2
+    return 1
+  }
+  jq -n --arg image "${MOTO_IMAGE:?}" --arg uid "$uid" --argjson port "$MOTO_PORT" '{ apiVersion: "v1", kind: "List", items: [
+    { apiVersion: "v1", kind: "Pod",
+      metadata: { name: "moto-open", labels: { "stakater.com/functional": "moto-open" } },
+      spec: {
+        automountServiceAccountToken: false, enableServiceLinks: false,
+        securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+          + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+        containers: [ {
+          name: "moto", image: $image, args: [ "-p", ($port | tostring) ],
+          env: [ { name: "MOTO_PORT", value: ($port | tostring) }, { name: "HOME", value: "/tmp" } ],
+          ports: [ { containerPort: $port } ],
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+          readinessProbe: { tcpSocket: { port: $port }, periodSeconds: 2 },
+          volumeMounts: [ { name: "tmp", mountPath: "/tmp" } ]
+        } ],
+        volumes: [ { name: "tmp", emptyDir: {} } ]
+      } },
+    { apiVersion: "v1", kind: "Service", metadata: { name: "moto-open" },
+      spec: { selector: { "stakater.com/functional": "moto-open" }, ports: [ { port: $port } ] } }
+  ] }' | kubectl -n "$NS" apply -f - >/dev/null || return 1
+  kubectl -n "$NS" wait --for=condition=Ready pod/moto-open --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
+    echo "the Moto with authentication off did not start within $((TIMEOUT * 2))s" >&2
+    kubectl -n "$NS" logs moto-open --tail=20 >&2 || true
+    return 1
+  }
+  export OPEN_MOTO_URL="http://moto-open.${NS}.svc:${MOTO_PORT}"
+}
+# open_aws <aws CLI arguments...>: the AWS CLI against moto-open, from the
+# client pod moto.bash starts, the same way moto_aws asks the other one.
+open_aws() {
+  kubectl -n "$NS" exec moto-client -- timeout 60 env \
+    AWS_ACCESS_KEY_ID="${MOTO_KEY:?}" AWS_SECRET_ACCESS_KEY="${MOTO_SECRET:?}" \
+    AWS_DEFAULT_REGION=us-east-1 AWS_MAX_ATTEMPTS=1 AWS_PAGER= \
+    aws --endpoint-url "$OPEN_MOTO_URL" --cli-connect-timeout 5 --cli-read-timeout 30 \
+    "$@" </dev/null
+}
+# auth_moto_zones: the name of every hosted zone the authenticating Moto has,
+# without its trailing dot, one per line, from Moto's own state. Fails if
+# Moto does not answer.
+auth_moto_zones() {
+  local out
+  out=$(kubectl -n "$NS" exec moto-client -- timeout 30 curl -sf --max-time 20 "${MOTO_URL:?}/moto-api/data.json" </dev/null) || return 1
+  jq -r '(.route53.FakeZone // [])[] | .name | sub("\\.$"; "")' <<<"$out"
+}
+# zones: "<ID> <name>" of every hosted zone moto-open has, one per line, the
+# ID without its /hostedzone/ prefix and the name without its trailing dot.
 # Fails if Moto does not answer.
 zones() {
   local out
-  out=$(moto_aws route53 list-hosted-zones --output json) || return 1
+  out=$(open_aws route53 list-hosted-zones --output json) || return 1
   jq -r '.HostedZones[] | "\(.Id | sub("^/hostedzone/"; "")) \(.Name | sub("\\.$"; ""))"' <<<"$out"
 }
-# zone_id <domain>: the ID of Moto's hosted zone of that domain, or nothing.
+# zone_id <domain>: the ID of moto-open's hosted zone of that domain, or nothing.
 zone_id() {
   local out
   out=$(zones) || return 1
@@ -119,7 +193,7 @@ zone_absent() {
 # of that name in that zone, or nothing.
 a_record() {
   local out
-  out=$(moto_aws route53 list-resource-record-sets --hosted-zone-id "$1" --output json) || return 1
+  out=$(open_aws route53 list-resource-record-sets --hosted-zone-id "$1" --output json) || return 1
   jq -r --arg n "$2" '.ResourceRecordSets[] | select(.Type == "A" and (.Name | sub("\\.$"; "")) == $n) |
     "\(.TTL) \([.ResourceRecords[].Value] | join(","))"' <<<"$out"
 }
@@ -137,6 +211,13 @@ a_record_absent() {
 condition() {
   kubectl -n "$NS" get "$1" -o json |
     jq -r --arg t "$2" '.status.conditions[]? | select(.type == $t) | "\(.status) \(.message // .reason // "")"'
+}
+# failed_conditions <resource>: "False <message>" of its Synced and
+# LastAsyncOperation conditions that are False; fails if neither is.
+failed_conditions() {
+  local out
+  out=$( { condition "$1" Synced; condition "$1" LastAsyncOperation; } | grep '^False ') || return 1
+  printf '%s\n' "$out"
 }
 # diagnose <resource>: what the provider did with it, for a failure message:
 # its conditions and events, the provider's log, and the provider's own
@@ -170,10 +251,23 @@ wait_ready() {
   done
 }
 
-@test "control: Moto answers, and has no hosted zone yet" {
+@test "control: both Motos answer, and neither has a hosted zone yet" {
   run zones
   assert_success
   assert_output ""
+  run auth_moto_zones
+  assert_success
+  assert_output ""
+}
+
+@test "control: the authenticating Moto checks a Route 53 POST's secret: the right one passes, a wrong one is refused" {
+  # On a zone that does not exist: past authentication, Route 53 says so.
+  run moto_aws route53 change-tags-for-resource --resource-type hostedzone --resource-id ZNOSUCHZONE --add-tags Key=k,Value=v
+  assert_failure
+  assert_output --partial NoSuchHostedZone
+  MOTO_AWS_SECRET=not-the-secret run moto_aws route53 change-tags-for-resource --resource-type hostedzone --resource-id ZNOSUCHZONE --add-tags Key=k,Value=v
+  assert_failure
+  refute_output --partial NoSuchHostedZone
 }
 
 @test "control: a Zone under a ProviderConfig with a wrong secret never becomes Ready; Moto refused it; no zone appears" {
@@ -189,11 +283,11 @@ wait_ready() {
     done
   done
 
-  # Two ProviderConfigs for the same endpoint, the same settings and the same
-  # access key; only the secret differs.
-  jq -n --arg ns "$NS" --arg url "$MOTO_URL" --arg good "$(moto_credentials "$MOTO_SECRET")" \
+  # Two ProviderConfigs with the same settings and the same access key; the
+  # control's has a wrong secret, for the Moto that checks it (see the top).
+  jq -n --arg ns "$NS" --arg open "$OPEN_MOTO_URL" --arg auth "$MOTO_URL" --arg good "$(moto_credentials "$MOTO_SECRET")" \
     --arg bad "$(moto_credentials not-the-secret)" '
-    def pc($name): { apiVersion: "aws.m.upbound.io/v1beta1", kind: "ProviderConfig",
+    def pc($name; $url): { apiVersion: "aws.m.upbound.io/v1beta1", kind: "ProviderConfig",
       metadata: { name: $name, namespace: $ns },
       spec: {
         credentials: { source: "Secret", secretRef: { name: ("functional-" + $name), namespace: $ns, key: "credentials" } },
@@ -207,7 +301,7 @@ wait_ready() {
         stringData: { credentials: $good } },
       { apiVersion: "v1", kind: "Secret", metadata: { name: "functional-wrong-credentials", namespace: $ns },
         stringData: { credentials: $bad } },
-      pc("functional"), pc("wrong-credentials")
+      pc("functional"; $open), pc("wrong-credentials"; $auth)
     ] }' | kubectl apply -f - >/dev/null
 
   jq -n --arg ns "$NS" --arg domain "$REFUSED_DOMAIN" '
@@ -221,18 +315,27 @@ wait_ready() {
         forProvider: { name: $domain } } }' |
     kubectl apply -f - >/dev/null
 
-  # The provider reports it: Synced False, with Moto's refusal. A stand-in
-  # reports nothing.
-  kubectl -n "$NS" wait "$CONTROL" --for=condition=Synced=false --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 || {
+  # The provider reports it, with Moto's refusal: a Zone is created
+  # asynchronously (config/namespaced/route53/config.go, UseAsync), so the
+  # refusal may show first as LastAsyncOperation False, then as Synced False.
+  # A stand-in reports nothing.
+  eventually "$((TIMEOUT * 2))" failed_conditions "$CONTROL" || {
     diagnose "$CONTROL"
     fail "the provider did not report the Zone under the wrong secret as failing within $((TIMEOUT * 2))s"
   }
-  run condition "$CONTROL" Synced
+  # Moto answers a refused Route 53 request in the query protocol's error
+  # form, which a Route 53 client does not parse: the code may be missing,
+  # the status 403 is not.
+  run failed_conditions "$CONTROL"
   assert_output --regexp '^False .*(SignatureDoesNotMatch|InvalidClientTokenId|403)'
+  assert_output --partial 'Hosted Zone'
   # And it stays so: never Ready while the provider keeps reconciling it.
   sleep 15
   run condition "$CONTROL" Ready
   refute_output --regexp '^True'
+  run auth_moto_zones
+  assert_success
+  assert_output ""
   run zones
   assert_success
   assert_output ""
@@ -253,7 +356,7 @@ wait_ready() {
   run zones
   assert_success
   assert_output "$id $DOMAIN"
-  run moto_aws route53 get-hosted-zone --id "$id" --query 'HostedZone.Config.Comment' --output text
+  run open_aws route53 get-hosted-zone --id "$id" --query 'HostedZone.Config.Comment' --output text
   assert_success
   assert_output "$COMMENT"
 }

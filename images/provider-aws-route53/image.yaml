@@ -98,11 +98,13 @@ test:
 # pinned as PROVIDER_FAMILY_AWS_IMAGE in tools.env (story X.2,
 # scripts/xpkg-deps.sh); a bump of that pin re-tests this image (SA-10695).
 # functional/test.sh then runs Moto (MOTO_IMAGE in test-pins.env), an AWS API
-# emulator, in the namespace as the Route53 endpoint, with its IAM
-# authentication on, points a ProviderConfig at it, and has the provider
-# create a hosted Zone and an A Record in it, and delete them again; a Zone
-# under a ProviderConfig with a wrong secret is the control. Nothing reaches
-# AWS.
+# emulator, twice in the namespace as the Route53 endpoint: Moto 5.2.7 with
+# its IAM authentication on refuses every Route 53 request that has no body
+# (GET, DELETE) whatever the secret (SA-10847), so the provider does its job
+# against one with authentication off, and the control runs against one with
+# it on. The provider creates a hosted Zone and an A Record in it, and deletes
+# them again; a Zone under a ProviderConfig with a wrong secret is refused by
+# the authenticating Moto and is the control. Nothing reaches AWS.
 
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
@@ -130,4 +132,4 @@ chartsWaiver:
 
 notes: >-
   The Route53 member of Crossplane's AWS provider family (provider-upjet-aws), deployed by SCO in production. It needs our provider-family-aws, which holds the ProviderConfig, and is installed in that package's registry and organisation so that Crossplane grants it the family's permissions.
-  Its functional test runs Moto, an AWS API emulator, in the test's namespace with Moto's IAM authentication on: the provider creates a public hosted Zone and an A Record in it (the Record finds the Zone by a reference), each Synced and Ready, Moto has both with the values given, and deleting them deletes them in Moto. A Zone under a ProviderConfig with a wrong secret never becomes Ready, Moto refuses it, and no zone appears. Nothing in the test reaches AWS.
+  Its functional test runs Moto, an AWS API emulator, in the test's namespace: the provider creates a public hosted Zone and an A Record in it (the Record finds the Zone by a reference), each Synced and Ready, Moto has both with the values given, and deleting them deletes them in Moto. A Zone under a ProviderConfig with a wrong secret never becomes Ready, a Moto with its IAM authentication on refuses it, and no zone appears. Those cases run against a second Moto with authentication off, because Moto 5.2.7 refuses every Route 53 GET and DELETE when authentication is on (SA-10847). Nothing in the test reaches AWS.
