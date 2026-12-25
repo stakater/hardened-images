@@ -375,8 +375,8 @@ flowchart LR
    once step 3 has landed (or a ⚠️ in `image.yaml` naming the gap until it
    has). Needs the owner's `admission.catalogue` (question 2).
 3. **The pipeline:** red first, then `scripts/check-source-dist.sh`, the
-   `upstream.sourceDist` rule (called 41 here: the next free number after
-   Y.1's 40 when written; take the next free one), rule 29's change,
+   `upstream.sourceDist` rule (called 42 here: after B.1's 40 and Y.1's 41,
+   which both claim 40 today; take the next free one at merge), rule 29's change,
    `build-image.sh`'s new step, `check-source-licence.sh` over the archive,
    `sources-sbom.sh`'s three inputs (rule 42 here, likewise), `make test-gate`'s Erlang case.
    Swept over every image by Q.1 gate 1 (the changed checks must lose no
