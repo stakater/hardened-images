@@ -1072,6 +1072,20 @@ if [ -n "$has_pip" ] || [ -n "$has_python" ]; then
     bad=$(get '(.build.python.replace // [])[] | select((.package // "") == "" or (.reason // "") == "" or ((.requirement // "") | test("^[A-Za-z0-9][A-Za-z0-9._-]* @ https://[^[:space:]]+ --hash=sha256:[a-f0-9]{64}$") | not)) | .package // "?"')
     [ -z "$bad" ] || err 40 "build.python.replace $(echo "$bad" | tr '\n' ' ')needs package, reason, and requirement '<package> @ https://<source archive> --hash=sha256:<64 hex>' (a sdist that cannot be used, ADR-003 decision 19)"
   fi
+  # A replaced package's sdist is not usable: neither lock may pin it by
+  # version (the build lock too, where it is a build dependency).
+  while IFS= read -r rp; do
+    [ -n "$rp" ] || continue
+    for f in requirements.txt requirements-build.txt; do
+      [ -f "$DIR/pip/$f" ] || continue
+      if awk -v p="$rp" 'function norm(s) { s = tolower(s); gsub(/[-_.]+/, "-", s); return s }
+        /^[A-Za-z0-9]/ { n = $0; sub(/[^A-Za-z0-9._-].*$/, "", n); rest = substr($0, length(n) + 1)
+          if (norm(n) == norm(p) && rest ~ /^[[:space:]]*(\[[^]]*\])?[[:space:]]*==/) found = 1 }
+        END { exit !found }' "$DIR/pip/$f"; then
+        err 40 "pip/$f pins $rp by version, but build.python.replace takes it from its source archive: run scripts/pip-lock.sh $DIR"
+      fi
+    done
+  done < <(get '(.build.python.replace // [])[] | .package // empty')
   venv=$(get .build.python.venv)
   [[ "$venv" =~ ^/opt/[a-z0-9][a-z0-9-]*/venv$ ]] || err 40 "build.python.venv must be /opt/<name>/venv, where the application is installed, got '$venv'"
   # Which files are ours: the build lock always; the runtime lock unless it

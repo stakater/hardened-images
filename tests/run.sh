@@ -6452,6 +6452,13 @@ dir=$(py_image py-upstream-replaced "    upstreamLock: requirements.txt
         requirement: cramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:$H0
         reason: the sdist's Cargo.lock does not match its Cargo.toml") && py_sed "$dir/image.yaml" 's#files: \[pip/requirements.txt, pip/requirements-build.txt\]#files: [pip/requirements-build.txt]#'
 expect_fail "check-image: upstream's lock with a replacement is ours too, and needs it listed in the deviation" "rule 40:.*pip/requirements.txt is a lock of our own" scripts/check-image.sh "$dir"
+dir=$(py_image py-replaced-still-pinned "    upstreamLock: requirements.txt
+    replace:
+      - package: cramjam
+        requirement: cramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:$H0
+        reason: the sdist's Cargo.lock does not match its Cargo.toml") &&
+  printf 'Cramjam==2.14.0 --hash=sha256:%s\n' "$H0" >>"$dir/pip/requirements-build.txt"
+expect_fail "check-image: a replaced package still pinned by version in the build lock fails rule 40" "rule 40:.*requirements-build.txt pins cramjam by version" scripts/check-image.sh "$dir"
 dir=$(py_image py-replace-bad "    upstreamLock: requirements.txt
     replace:
       - package: cramjam
@@ -6577,6 +6584,7 @@ if [ -n "$out" ]; then
   h=$(printf '%064d' 0)
   [ ! -f "$out/requirements.in" ] || printf 'markupsafe==3.0.3 \\\n    --hash=sha256:%s\n' "$h" >"$out/runtime.txt"
   printf 'setuptools==84.2.1 \\\n    --hash=sha256:%s\n' "$h" >"$out/build.txt"
+  [ -z "${PIP_STUB_BUILD_CRAMJAM:-}" ] || printf 'cramjam==2.14.0 \\\n    --hash=sha256:%s\n    # via python-snappy\n' "$h" >>"$out/build.txt"
   exit 0
 fi
 exec docker "$@"
@@ -6612,12 +6620,14 @@ pl_upstream() {
       - package: cramjam
         requirement: cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0
         reason: r
-") && PIP_LOG="$TMP/pip-lock/upstream/log" ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d" >/dev/null 2>&1 || return 1
+") && PIP_STUB_BUILD_CRAMJAM=1 PIP_LOG="$TMP/pip-lock/upstream/log" ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d" >/dev/null 2>&1 || return 1
   grep -qx "cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0" "$d/pip/requirements.txt" &&
+    grep -qx "cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0" "$d/pip/requirements-build.txt" &&
+    ! grep -q '^cramjam==' "$d/pip/requirements-build.txt" && grep -q '^setuptools==' "$d/pip/requirements-build.txt" &&
     grep -q '^alpha==1.0' "$d/pip/requirements.txt" && ! grep -q '^markupsafe' "$d/pip/requirements.txt" &&
     mkdir -p "$TMP/pip-lock/upstream/fs" && scripts/fetch-source.sh "$d" "$TMP/pip-lock/upstream/fs/src" >/dev/null 2>&1
 }
-expect_pass "pip-lock: upstreamLock is copied with its replacement, not compiled, and fetch-source.sh accepts the copy" pl_upstream
+expect_pass "pip-lock: upstreamLock is copied with its replacement, not compiled, the build lock gets the same replacement, and fetch-source.sh accepts the copy" pl_upstream
 pl_none() { local d; d=$(pl_dir none "") && ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d"; }
 expect_fail "pip-lock: an image without build.python is refused" "no build.python" pl_none
 pl_genfail() {

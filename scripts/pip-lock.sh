@@ -14,7 +14,8 @@
 #     pip-compile --generate-hashes.
 # The build lock is pybuild-deps compile --generate-hashes of the runtime
 # lock (of upstream's file as upstream has it, when a requirement is
-# replaced: the replacement is the same project from its source archive).
+# replaced: the replacement is the same project from its source archive),
+# with the same replacements where a replaced package is a build dependency.
 #
 # It runs in the Python the Containerfile's build stage names (ARG
 # PYTHON_REGISTRY/PYTHON_IMAGE/PYTHON_TAG, pinned by digest), so environment
@@ -111,6 +112,28 @@ echo "pip-lock: locking $DIR from $FROM in $PY ($GENERATOR)" >&2
 for f in runtime.txt build.txt; do
   [ -s "$OUT/$f" ] || die "the generator wrote no $f; $DIR/pip is unchanged"
 done
+# A replaced package may be a build dependency too (cramjam: python-snappy's
+# setup_requires): its sdist is no more usable there, so the build lock gets
+# the same replacement (check-image rule 40 fails on a replaced package still
+# pinned by version).
+if [ -n "$UP" ] && [ "${#repl[@]}" -gt 0 ]; then
+  brepl=()
+  i=0
+  while [ "$i" -lt "${#repl[@]}" ]; do
+    p=${repl[$i]} r=${repl[$((i + 1))]}
+    if awk -v p="$p" 'function norm(s) { s = tolower(s); gsub(/[-_.]+/, "-", s); return s }
+      /^[A-Za-z0-9]/ { n = $0; sub(/[^A-Za-z0-9._-].*$/, "", n); if (norm(n) == norm(p)) found = 1 }
+      END { exit !found }' "$OUT/build.txt"; then
+      brepl+=("$p" "$r")
+    fi
+    i=$((i + 2))
+  done
+  if [ "${#brepl[@]}" -gt 0 ]; then
+    "$SCRIPTS/pip-upstream-lock.sh" "$OUT/build.txt" "${brepl[@]}" >"$OUT/build-replaced.txt" ||
+      die "could not apply build.python.replace to the build lock"
+    mv "$OUT/build-replaced.txt" "$OUT/build.txt"
+  fi
+fi
 
 header() { # <what the file is>
   echo "# Written by scripts/pip-lock.sh; do not edit (ADR-003 decision 19, story Y.1)."

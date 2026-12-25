@@ -422,6 +422,16 @@ design above:
   source archive, with the same build backend.
 - **One checker for a requirements file**, `scripts/pip-req-check.sh`, run
   by rule 40 and by `prefetch.sh` before Hermeto.
+- **A replaced package may be a build dependency too** (found on the
+  sidecar, 2026-12-25: python-snappy 0.7.3's `setup_requires` names
+  cramjam, so `pybuild-deps` put `cramjam==2.14.0`, the refused sdist, in
+  the build lock). `pip-lock.sh` applies `build.python.replace` to the build
+  lock as well, and rule 40 fails on a replaced package still pinned by
+  version in either file. Hermeto stores an external archive flat in
+  `deps/pip/` as `<package>-<sha256>.tar.gz` (Hermeto's `docs/pip.md`), a
+  name pip's find-links cannot read a version from, so an image whose
+  isolated builds ask for a replaced package by name links the same file
+  under `<package>-<version>.tar.gz` for them (the sidecar's Containerfile).
 
 ### Not changing
 
