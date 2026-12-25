@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798215810,
+  "image": "pvc-autoresizer",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/pvc-autoresizer@sha256:8961897092343c7f1a374ba5cac085cda64e35e41726d827e2a5cb49ba89568a",
+  "tag": "v0.23.0-1",
+  "commit": "5c2d944ff9ee77f559465fd1972aacbf64aed815",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51810938994"
+}
