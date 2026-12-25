@@ -6368,7 +6368,7 @@ expect_fail "lock-guard: an unknown kind fails" "usage" scripts/lock-guard.sh np
 PIPF="$FIX/pip-rules"
 H0=$(printf '%064d' 0)
 prq() { # <case> <file content, printf format>: a requirements file
-  mkdir -p "$TMP/prq" && printf -- "$2" >"$TMP/prq/$1.txt" && echo "$TMP/prq/$1.txt"
+  mkdir -p "$TMP/prq" && printf '%b' "$2" >"$TMP/prq/$1.txt" && echo "$TMP/prq/$1.txt"
 }
 expect_pass "pip-req-check: the fixture's runtime and build locks pass" \
   bash -c "scripts/pip-req-check.sh '$PIPF/requirements.txt' && scripts/pip-req-check.sh '$PIPF/requirements-build.txt'"
@@ -6442,7 +6442,7 @@ dir=$(py_image py-neither "    replace: []")
 expect_fail "check-image: neither upstreamLock nor requires fails rule 40" "rule 40:.*upstreamLock .*or requires" scripts/check-image.sh "$dir"
 dir=$(py_image py-no-python) && py_sed "$dir/image.yaml" '/^  python:/,/^    requires:/d'
 expect_fail "check-image: pip/ without build.python fails rule 40" "rule 40:.*needs build.python" scripts/check-image.sh "$dir"
-dir=$(py_image py-no-deviation) && py_sed "$dir/image.yaml" '/^deviations:/,$d'
+dir=$(py_image py-no-deviation) && py_sed "$dir/image.yaml" "/^deviations:/,\$d"
 expect_fail "check-image: a lock of our own with no kind: lockfile deviation fails rule 40" "rule 40:.*kind: lockfile deviation" scripts/check-image.sh "$dir"
 dir=$(py_image py-upstream "    upstreamLock: requirements.txt") && py_sed "$dir/image.yaml" 's#files: \[pip/requirements.txt, pip/requirements-build.txt\]#files: [pip/requirements-build.txt]#'
 expect_pass "check-image: upstream's own lock, unchanged, needs a deviation for the build lock only" scripts/check-image.sh "$dir"
@@ -6535,7 +6535,7 @@ expect_fail "pip-upstream-lock: a package not in upstream's lock fails" "not onc
 # upstream's file at the pinned commit with only build.python.replace.
 FSP="$TMP/fs-pip"
 fsp_setup() { # a throwaway upstream with the lock committed and tagged v1.0.0; prints its commit
-  rm -rf "$FSP" && mkdir -p "$FSP/up/containers" && cp "$PIPF/upstream-requirements.txt" "$FSP/up/containers/req.txt" &&
+  rm -rf "${FSP:?}" && mkdir -p "$FSP/up/containers" && cp "$PIPF/upstream-requirements.txt" "$FSP/up/containers/req.txt" &&
     git -C "$FSP/up" init -q && git -C "$FSP/up" add . &&
     git -C "$FSP/up" -c user.name=t -c user.email=t@t commit -q -m init && git -C "$FSP/up" tag v1.0.0 &&
     git -C "$FSP/up" rev-parse HEAD
@@ -6584,7 +6584,7 @@ STUB
 chmod +x "$PIP_ENGINE"
 pl_dir() { # <case> [build.python lines]: a Python image directory for pip-lock.sh
   local d="$TMP/pip-lock/$1/img"
-  rm -rf "$TMP/pip-lock/$1" && mkdir -p "$d" &&
+  rm -rf "${TMP:?}/pip-lock/$1" && mkdir -p "$d" &&
     printf 'ARG PYTHON_REGISTRY=registry.access.redhat.com\nARG PYTHON_IMAGE=ubi9/python-312\nARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c\nFROM scratch\n' >"$d/Containerfile" &&
     printf 'upstream:\n  repo: file://%s\n  version: v1.0.0\n  commit: %s\nbuild:\n  prefetch: "[]"\n%s' "$FSP/up" "$FSP_C" "${2-  python:
     requires: [\"markupsafe==3.0.3\"]
@@ -6639,14 +6639,14 @@ expect_pass "pip-lock: no build step runs it (a lock is an input, never written 
 # sign-off file. Throwaway sdists: <name>-<version>.tar.gz with a PKG-INFO.
 PL="$TMP/pip-licence"
 pl_sdist() { # <deps dir> <name> <version> <PKG-INFO licence lines>
-  local d="$PL/sd/$2-$3"
+  local d="${PL:?}/sd/$2-$3"
   rm -rf "$d" && mkdir -p "$d" "$1" &&
     printf 'Metadata-Version: 2.4\nName: %s\nVersion: %s\n%b\nThe long description.\nLicense: not a field here\n' "$2" "$3" "$4" >"$d/PKG-INFO" &&
     tar -czf "$1/$2-$3.tar.gz" -C "$PL/sd" "$2-$3"
 }
 pl_case() { # <case> <runtime packages, space-separated>: an image dir with pip/requirements.txt
   local d="$PL/$1/img"
-  rm -rf "$PL/$1" && mkdir -p "$d/pip" "$PL/$1/signoffs" &&
+  rm -rf "${PL:?}/$1" && mkdir -p "$d/pip" "$PL/$1/signoffs" &&
     { echo --require-hashes; for p in $2; do echo "$p==1.0 --hash=sha256:$(printf '%064d' 0)"; done; } >"$d/pip/requirements.txt"
   echo "$d"
 }
@@ -6685,6 +6685,16 @@ expect_fail "check-pip-licence: PIP_LICENCE_BUILD=check checks build-only packag
   env PIP_LICENCE_BUILD=check LICENCE_SIGNOFFS="$PL/build/signoffs" scripts/check-pip-licence.sh "$PL/build/img" "$PL/build/deps"
 d=$(pl_case missing "alpha ghost") && pl_sdist "$PL/missing/deps" alpha 1.0 'License-Expression: MIT\n'
 expect_fail "check-pip-licence: a shipped package with no prefetched sdist fails" "ghost is in pip/requirements.txt but no sdist" pl_run missing
+# Regressions found on the barman-cloud sidecar's 41 sdists (2026-12-25): a
+# PKG-INFO with CRLF line endings (google-crc32c 1.9.0), a licence name that
+# maps to no identifier, and a long PKG-INFO that once broke the pipe.
+d=$(pl_case crlf "crlfpkg odd") && mkdir -p "$PL/sd/crlfpkg-1.0" "$PL/crlf/deps" &&
+  printf 'Metadata-Version: 2.4\r\nName: crlfpkg\r\nVersion: 1.0\r\nLicense: Apache-2.0\r\n\r\nbody\r\n' >"$PL/sd/crlfpkg-1.0/PKG-INFO" &&
+  tar -czf "$PL/crlf/deps/crlfpkg-1.0.tar.gz" -C "$PL/sd" crlfpkg-1.0 &&
+  pl_sdist "$PL/crlf/deps" odd 1.0 "License: BSD\nClassifier: License :: OSI Approved :: BSD License\n\n$(awk 'BEGIN { for (i = 0; i < 4000; i++) print "a long description line, after the blank line" }')\n"
+expect_fail "check-pip-licence: a CRLF PKG-INFO is read (crlfpkg is Apache-2.0), and a bare 'BSD' is not found, without breaking the run" "odd 1.0: licence \(not found\)" pl_run crlf
+expect_pass "check-pip-licence: the CRLF package was read as runtime Apache-2.0" \
+  bash -c "grep -q \"\$(printf 'crlfpkg\t1.0\truntime\tApache-2.0')\" '$PL/crlf/ev/pip-licences.txt'"
 expect_pass "build-image: the licence pass runs after the prefetch, for an image with pip/" \
   bash -c "grep -n 'prefetch.sh\|check-pip-licence.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'prefetch.sh.*check-pip-licence.sh'"
 

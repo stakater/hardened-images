@@ -63,16 +63,17 @@ RUNTIME=$(awk '/^[A-Za-z0-9]/ { n = $0; sub(/[^A-Za-z0-9._-].*$/, "", n); print 
 meta() {
   local f=$1 top pkginfo pyproject
   case "$f" in
-    *.zip) top=$(unzip -Z1 "$f" | head -n 1 | cut -d/ -f1)
-      pkginfo=$(unzip -p "$f" "$top/PKG-INFO" 2>/dev/null || true)
+    *.zip) top=$(unzip -Z1 "$f" | awk -F/ 'NR == 1 { print $1 }')
+      pkginfo=$(unzip -p "$f" "$top/PKG-INFO" 2>/dev/null | tr -d '\r' || true)
       pyproject=$(unzip -p "$f" "$top/pyproject.toml" 2>/dev/null || true) ;;
-    *) top=$(tar -tzf "$f" | head -n 1 | cut -d/ -f1)
-      pkginfo=$(tar -xzOf "$f" "$top/PKG-INFO" 2>/dev/null || true)
+    *) top=$(tar -tzf "$f" | awk -F/ 'NR == 1 { print $1 }')
+      pkginfo=$(tar -xzOf "$f" "$top/PKG-INFO" 2>/dev/null | tr -d '\r' || true)
       pyproject=$(tar -xzOf "$f" "$top/pyproject.toml" 2>/dev/null || true) ;;
   esac
   if [ -n "$pkginfo" ]; then
     printf '%s\n' "$pkginfo" | awk '
-      /^$/ { exit }  # the body (the long description) starts after a blank line
+      /^$/ { body = 1 }  # the body (the long description) starts after a blank line
+      body { next }      # read to the end: an early exit would break the pipe (pipefail)
       /^Name: / { sub(/^Name: /, ""); name = $0 }
       /^Version: / { sub(/^Version: /, ""); ver = $0 }
       /^License-Expression: / { sub(/^License-Expression: /, ""); e = $0 }
@@ -106,7 +107,7 @@ spdx() {
     MPL-2.0 | "MPL 2.0" | "Mozilla Public License 2.0 (MPL 2.0)") echo MPL-2.0 ;;
     *)
       # An identifier the policy already lists is taken as it is.
-      [ "$(printf '%s' "$POLICY" | jq -r --arg l "$1" 'has($l)')" = true ] && echo "$1" ;;
+      if [ "$(printf '%s' "$POLICY" | jq -r --arg l "$1" 'has($l)')" = true ]; then echo "$1"; fi ;;
   esac
 }
 group() { printf '%s' "$POLICY" | jq -r --arg l "$1" '.[$l] // "unknown"'; }
@@ -215,4 +216,6 @@ if [ -n "$EV" ]; then
   { printf 'package\tversion\trole\tlicence\tread from\tresult\n'; printf '%s' "$report" | sort -f; } >"$EV/pip-licences.txt"
 fi
 [ "$errors" -eq 0 ] || exit 1
-echo "check-pip-licence: $NAME: every shipped Python package's licence is allowed or signed off ($(printf '%s' "$report" | grep -c $'\truntime\t') shipped, $(printf '%s' "$report" | grep -c $'\tbuild\t') build-only listed)"
+nrun=$(printf '%s' "$report" | awk -F'\t' '$3 == "runtime"' | wc -l | tr -d ' ')
+nbuild=$(printf '%s' "$report" | awk -F'\t' '$3 == "build"' | wc -l | tr -d ' ')
+echo "check-pip-licence: $NAME: every shipped Python package's licence is allowed or signed off ($nrun shipped, $nbuild build-only listed)"
