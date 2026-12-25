@@ -145,6 +145,10 @@ LABEL name="stakater/plugin-barman-cloud-sidecar" \
 COPY --from=deps /src/LICENSE /licenses/LICENSE
 COPY --from=deps /out/licenses/ /licenses/python/
 COPY --from=deps /opt/plugin-barman-cloud-sidecar/venv /opt/plugin-barman-cloud-sidecar/venv
+# Upstream's venv path, /venv, as a link: what calls it finds it (the plugin's
+# own test runs /venv/bin/python3 in this container).
+USER 0
+RUN ln -s /opt/plugin-barman-cloud-sidecar/venv /venv
 COPY --from=deps /out/cargo/ /usr/share/plugin-barman-cloud-sidecar/cargo/
 # The compiled-in sources list the CVE gate scans (zstandard's zstd).
 COPY sources.spdx.json /usr/share/plugin-barman-cloud-sidecar/sources.spdx.json
