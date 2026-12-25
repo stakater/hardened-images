@@ -104,3 +104,10 @@ chartsWaiver:
 # Staged to ghcr.io/stakater/ubi/rabbitmq-cluster-operator, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []
+notes: >-
+  One Go binary (`cmd`, at upstream's path `/manager`); SA-10601. Tested from
+  upstream's manifests, namespace-only Role, no webhook, running Red Hat's
+  hi/rabbitmq 4.4.2 by digest (factory RabbitMQ is story L.4, SA-10501): a
+  RabbitmqCluster becomes Ready, a message published is consumed as the
+  default user, a wrong password is refused, a broken spec is reported and
+  never Ready.

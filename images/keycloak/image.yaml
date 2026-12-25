@@ -123,3 +123,7 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  The source of Red Hat's 26.6 stream (story L.3, SA-10081). Tested against
+  PostgreSQL: realm, client and user, tokens, refused passwords, a restart,
+  the admin console.
