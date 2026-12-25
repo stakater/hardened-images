@@ -44,7 +44,7 @@ ARG OPENBAO_VERSION=v2.7.3
 ARG OPENBAO_COMMIT=0439ef5812538733afb277b4445a54706edc1db7
 # Not RCLONE_VERSION: rclone reads every RCLONE_* variable as a flag, and
 # RCLONE_VERSION as --version (the first build failed on it, 2026-12-25).
-ARG RCLONE_TAG=v1.76.1
+ARG RCLONE_RELEASE=v1.76.1
 COPY src/ /src/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
@@ -68,8 +68,8 @@ RUN [ "$(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' CHANGELOG.md | head -n 1)" = "${OPE
 # upstream's prebuilt dist.zip (the build fails unless dist.tag names the
 # rclone-web built here), no cgo, -s, the version as fs.Version.
 WORKDIR /src/_sources/rclone
-RUN [ "$(cat VERSION)" = "${RCLONE_TAG}" ] || \
-      { echo "RCLONE_TAG ${RCLONE_TAG} is not _sources/rclone/VERSION: move both pins together" >&2; exit 1; } && \
+RUN [ "$(cat VERSION)" = "${RCLONE_RELEASE}" ] || \
+      { echo "RCLONE_RELEASE ${RCLONE_RELEASE} is not _sources/rclone/VERSION: move both pins together" >&2; exit 1; } && \
     gui=$(cat cmd/gui/dist.tag) && \
     built=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' ../rclone-web/package.json | head -n 1) && \
     [ -n "${gui}" ] && [ "${gui}" = "${built}" ] || { echo "rclone's cmd/gui/dist.tag says '${gui}', the rclone-web built here is '${built}': bump build.extraSources" >&2; exit 1; } && \
@@ -77,9 +77,9 @@ RUN [ "$(cat VERSION)" = "${RCLONE_TAG}" ] || \
     cp /out/dist.zip cmd/gui/dist.zip && \
     . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-      -ldflags "-s -X github.com/rclone/rclone/fs.Version=${RCLONE_TAG}" \
+      -ldflags "-s -X github.com/rclone/rclone/fs.Version=${RCLONE_RELEASE}" \
       -o /out/rclone . && \
-    /out/rclone version | head -n 1 | grep -qx "rclone ${RCLONE_TAG}"
+    /out/rclone version | head -n 1 | grep -qx "rclone ${RCLONE_RELEASE}"
 # Upstream's script, as patch 0003 changed it to upload with rclone. The
 # build fails if it still calls s3cmd. /bao-snapshots: where it writes the
 # snapshot (upstream's cronjob mounts a volume there).
