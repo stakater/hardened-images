@@ -1,8 +1,12 @@
-# hardened-images — agent & contributor guide
+# Stakater Hardened Artifacts — agent & contributor guide
 
 ## What this repo is
 
-The Stakater **image factory**. It takes an upstream open-source project that a
+The Stakater **image factory**, which makes the product **Stakater Hardened
+Artifacts** (Hardened Artifacts for short; owner, 2026-12-25). The repository
+keeps the name `hardened-images` for history, as do the GHCR paths, the site's
+address and every script and path: the rename is of the name only. The factory
+takes an upstream open-source project that a
 Stakater product deploys and turns it into an image that product can ship:
 
 1. **rebuilt from source** at a pinned commit, on a Red Hat UBI base, with no
