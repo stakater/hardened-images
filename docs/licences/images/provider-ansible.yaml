@@ -1,0 +1,45 @@
+# provider-ansible: its licence facts and the owner's sign-offs.
+# upstream.license is Apache-2.0 (allowed, so no signoff). The image ships
+# Python packages, an Ansible collection and dumb-init under their own
+# licences. Python packages are read from their own sdists by
+# scripts/check-pip-licence.sh in every build (story Y.1). packages: the
+# owner's sign-offs (owner, 2026-12-25, SA-10337: "sign off barman and
+# ansible-core licences" and "sign off kubernetes.core and certifi for
+# provider-ansible"), and licences whose package metadata names none
+# precisely, read by hand from the package's own files at its locked version.
+packages:
+  - name: ansible-core
+    version: 2.20.3
+    license: GPL-3.0-or-later
+    read: "COPYING at 2.20.3 (sdist, read 2026-12-25), the GPLv3 text, and PKG-INFO's classifier 'GNU General Public License v3 or later (GPLv3+)'; it names no License field"
+    by: Rasheed Amir (owner)
+    date: 2026-12-25
+    ticket: SA-10337
+  - name: certifi
+    version: 2026.11.20
+    license: MPL-2.0
+    by: Rasheed Amir (owner)
+    date: 2026-12-25
+    ticket: SA-10337
+  # Not a Python package (check-pip-licence.sh reads none for it): the Ansible
+  # collection, a pinned extra source (image.yaml), recorded here with the
+  # owner's sign-off.
+  - name: kubernetes.core
+    version: 6.3.0
+    license: GPL-3.0-or-later
+    read: "LICENSE at tag 6.3.0 is the GPLv3 text; module headers say 'GNU General Public License v3.0+' (github.com/ansible-collections/kubernetes.core, read 2026-12-25)"
+    by: Rasheed Amir (owner)
+    date: 2026-12-25
+    ticket: SA-10337
+  - name: Jinja2
+    version: 3.1.6
+    license: BSD-3-Clause
+    read: "LICENSE.txt at 3.1.6 (sdist, read 2026-12-25): three clauses; PKG-INFO's classifier says only BSD"
+  - name: ptyprocess
+    version: 0.7.0
+    license: ISC
+    read: "LICENSE at 0.7.0 (sdist, read 2026-12-25): 'Ptyprocess is under the ISC license'; PKG-INFO names none"
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (the repository, LICENSE at v0.8.0). Ships ansible-core 2.20.3 and the collection kubernetes.core 6.3.0 (both GPL-3.0-or-later) and certifi 2026.11.20 (MPL-2.0), signed off by the owner on 2026-12-25 (SA-10337); dumb-init 1.2.5 (MIT, LICENSE at v1.2.5); every other shipped Python package is MIT, BSD, Apache-2.0, ISC, PSF-2.0 or MIT-0, read 2026-12-25 from each sdist (scripts/check-pip-licence.sh's report, pip-licences.txt, in each build's evidence). sshpass (GPL-2.0-or-later) is not shipped. /licenses has the repository's licence, each package's licence files, kubernetes.core's and dumb-init's.
+notes: |-
+  Story Y.1, step 7. Build-only Python packages are listed in pip-licences.txt and not checked (owner, 2026-12-25).

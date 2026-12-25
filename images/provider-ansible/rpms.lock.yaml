@@ -1,0 +1,32 @@
+# Written by scripts/rpm-lock.sh from rpms.in.yaml; do not edit (ADR-003 decision 15).
+# base: registry.access.redhat.com/ubi9/python-312:latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+# generator: rpm-lockfile-prototype v0.31.0
+---
+lockfileVersion: 1
+lockfileVendor: redhat
+arches:
+- arch: x86_64
+  packages:
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/c/cargo-1.97.1-4.el9_9.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 9444468
+    checksum: sha256:b83132795bbb1f32549eed32cab98516dbcbe0cc2af53d4e4b3041f655554190
+    name: cargo
+    evr: 1.97.1-4.el9_9
+    sourcerpm: rust-1.97.1-4.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/r/rust-1.97.1-4.el9_9.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 32262540
+    checksum: sha256:64b70a911b21538e942ebe19ff7587254a7316976cefbcaf475486a841da090c
+    name: rust
+    evr: 1.97.1-4.el9_9
+    sourcerpm: rust-1.97.1-4.el9_9.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/r/rust-std-static-1.97.1-4.el9_9.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 41516237
+    checksum: sha256:f27fc202de4af5894d83d054fcf0402a546a5a5505027ea84cb6844c22c38e2a
+    name: rust-std-static
+    evr: 1.97.1-4.el9_9
+    sourcerpm: rust-1.97.1-4.el9_9.src.rpm
+  source: []
+  module_metadata: []
