@@ -199,6 +199,12 @@ Do not add the image to `README.md`: it lists no image, and `make verify`
 fails if it gets a row (story DX.6). The catalogue site lists it from
 `images/<name>/`.
 
+What a reader should know about the image that no other field says (what
+its functional test proves, who deploys it, a caveat) goes in `image.yaml`
+`notes:`, free text (rule 39). Not in `description`: that is an image label,
+so changing it rebuilds and releases the image; a change to `notes` alone
+does neither (SA-10730). Write only what is true at the pinned version.
+
 ## 5. Open a PR and read the CI run
 
 The `images` workflow builds and checks the new image. Read each stage:

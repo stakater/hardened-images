@@ -11,6 +11,9 @@
 #     listed: a source change does not change what its test runs, and a
 #     tools.env bump tests everything;
 #   - a file under stacks/<name>/: that stack and the images it lists;
+#   - images/<name>/image.yaml changed only in notes (free text, never built
+#     into the image; SA-10730, DX.6), compared parsed with yq: nothing. If yq
+#     cannot run, the image, as for any other change;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
 #   - what cannot change a built image or what its tests run: nothing. The rules
 #     (check-image.sh), tests/, renovate.json, the other workflows, and the
@@ -108,11 +111,23 @@ tool_pins() {
   sed -E 's/^.([A-Z0-9_]+)=.*/\1/' <<<"$lines" | sort -u
 }
 
+# notes_only <dir>: its image.yaml at BASE and at HEAD, parsed with one yq run,
+# are equal once notes is deleted. Fails if yq cannot run, so the image is
+# listed: unknown means test it.
+# shellcheck source=scripts/lib.sh
+notes_only() {
+  { git show "$BASE:$1/image.yaml" && printf '\n---\n' && git show "$HEAD:$1/image.yaml"; } 2>/dev/null |
+    (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
+    jq -e 'length == 2 and .[0] == .[1]' >/dev/null
+}
+
 images='' stacks='' stack_imgs=''
 if [ "$everything" = 0 ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if [[ "$f" =~ ^images/($SLUG)/ ]]; then
+    if [[ "$f" =~ ^images/($SLUG)/image\.yaml$ ]] && notes_only "images/${BASH_REMATCH[1]}"; then
+      :
+    elif [[ "$f" =~ ^images/($SLUG)/ ]]; then
       images+="images/${BASH_REMATCH[1]}"$'\n'
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
