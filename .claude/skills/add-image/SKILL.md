@@ -52,6 +52,16 @@ A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
 (corepack, `packageManager`), is covered too (ADR-003 §11): see `images/traefik`
 for the lockfile of our own that brings Yarn, and the checksum check.
 
+**Changing upstream's behaviour** is a deviation only in one case: a
+`kind: script` deviation (ADR-002 rev 26, story B.1) changes an existing,
+non-compiled upstream file (a shell script) that the owner has decided to
+change, named file by file. Never write one the owner has not decided; stop
+and ask. It needs `owner`, `decided`, `reason`, `files`, `offer` (`by`,
+`where`, `aiPolicy`) and a DEP-3 header in the patch (check-image rule 40). If
+upstream forbids AI-written contributions, write nothing for upstream: say in
+the PR what a person could propose. Any other change to upstream's code is
+still refused.
+
 ## 2. Scaffold
 
 ```
