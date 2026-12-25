@@ -2195,6 +2195,7 @@ expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log'
 # grep -q): go is killed by SIGPIPE, and under pipefail the build fails at
 # random, more often for a binary with a long dependency list (story V.4).
 # There is one "mod" line, so a reader that reads to the end costs nothing.
+# shellcheck disable=SC2016 # the $ belongs to the Containerfile, not this shell
 printf 'RUN v=$(go version -m /b | awk '"'"'$1 == "mod" { print $3; exit }'"'"')\nRUN go version -m /b | head -n1\nRUN go version -m /b | grep -q mod\n' >"$TMP/early-exit.Containerfile"
 expect_pass "go version -m: a pipe into awk's exit, head or grep -q is found" \
   bash -c "[ \"\$(grep -nE 'go version -m[^|]*\\|.*(\\bexit\\b|\\bhead\\b|grep -q)' '$TMP/early-exit.Containerfile' | wc -l | tr -d ' ')\" = 3 ]"
