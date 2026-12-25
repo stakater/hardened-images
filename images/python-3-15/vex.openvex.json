@@ -1,6 +1,6 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "https://github.com/stakater/hardened-images/images/python/vex",
+  "@id": "https://github.com/stakater/hardened-images/images/python-3-15/vex",
   "author": "Stakater hardened-images maintainers",
   "timestamp": "2026-12-25T00:00:00Z",
   "version": 1,

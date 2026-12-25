@@ -1,7 +1,9 @@
 # One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
 #
-# Jira SA-10607: Python (CPython), the newest release line, rebuilt from
-# source on UBI 9 minimal. Not story Y.1 (SA-10623), which is about building
+# Jira SA-10607: Python 3.15 (CPython), rebuilt from source on UBI 9
+# minimal. One image per release line (owner, 2026-12-25, SA-10806):
+# python-3-15 follows 3.15.x only (renovate.json); another line is its own
+# image. Not story Y.1 (SA-10623), which is about building
 # Python applications with Hermeto's pip fetcher: this is the interpreter
 # itself, a C build, covered by ADR-003 decisions 14 to 17.
 #
@@ -18,12 +20,12 @@
 #       BSD-0-Clause), SPDX's identifier for that whole text, so that is
 #       upstream.license. The owner classified the PSF licence as allowed
 #       (SA-10607, 2026-12-21; docs/licences.md). What it compiles in and
-#       bundles: docs/licences/images/python.yaml;
+#       bundles: docs/licences/images/python-3-15.yaml;
 #   (c) maintained: v3.15.3 tagged 2026-12-08;
 #   (d) no Stakater product deploys it: admission.catalogue below.
 kind: container
-name: python
-displayName: Stakater build of Python
+name: python-3-15
+displayName: Stakater build of Python 3.15
 summary: "Python 3.15 (CPython) with pip, rebuilt from source on Red Hat UBI"
 description: >-
   Python 3.15, the CPython interpreter and its standard library, with pip, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, in /usr/local as in upstream's image: python3, pip3, pydoc3 and python3-config, with the python, pip and pydoc links. ssl, hashlib, sqlite3, ctypes, decimal, lzma, bz2, zlib, zstd, curses and readline (libedit) are built in; tkinter and dbm.gnu are not. Runs as UID 1001 in group 0; with a read-only root filesystem, give pip and venv a writable volume.
@@ -130,7 +132,7 @@ redhat:
   # ADR-002). Not set by the implementer.
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
-# Staged to ghcr.io/stakater/ubi/python, private. Never public: customers get
+# Staged to ghcr.io/stakater/ubi/python-3-15, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []
 
@@ -148,5 +150,5 @@ notes: >-
   environment with pip in it, offline, on a writable volume; (controls) a
   script that raises exits 1 with its traceback, and importing a module that
   does not exist fails. As PID 1, a Python program stops on SIGTERM only if it
-  handles it (the smoke test's server does). One image follows the newest line: a new minor
-  release (3.16) is a bump of this image.
+  handles it (the smoke test's server does). One image per release line:
+  python-3-15 follows 3.15.x only (owner, SA-10806).

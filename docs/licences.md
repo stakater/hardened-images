@@ -96,9 +96,8 @@ What the factory does with every image, and what each licence has to permit:
   grants no use of PSF trademarks. The same file carries the licences of the
   versions before it (BeOpen, CNRI, CWI), all permissive, and SPDX names that
   whole text `Python-2.0`; the pinned trivy (0.76.2) reports it so, which is
-  why the Python image declares `Python-2.0`. ⚠️ The owner's decision named
-  PSF-2.0; that it covers `Python-2.0`, the same file under SPDX's name for
-  it, is read from the decision, not stated in it: confirm in review.
+  why the Python image declares `Python-2.0`. The owner confirmed that his
+  decision covers `Python-2.0` (2026-12-25, SA-10805, PR #850).
 
 ## Ask first: licences with conditions
 

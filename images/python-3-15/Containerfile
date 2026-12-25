@@ -1,4 +1,5 @@
-# Stakater build of Python (CPython), Jira SA-10607. CPython from its pinned
+# Stakater build of Python 3.15 (CPython), Jira SA-10607; one image per
+# release line (owner, 2026-12-25). CPython from its pinned
 # commit on UBI 9 minimal, with the network off: scripts/build-image.sh
 # fetches the source, Hermeto prefetches the UBI packages of rpms.lock.yaml.
 #
@@ -78,7 +79,7 @@ RUN grep -q "^#define PY_VERSION *\"${UPSTREAM_VERSION#v}\"$" Include/patchlevel
       "from the upstream source, unmodified." \
       "" \
       "Source: https://github.com/python/cpython at commit ${UPSTREAM_COMMIT} (tag ${UPSTREAM_VERSION})" \
-      "How it was built: https://github.com/stakater/hardened-images/tree/main/images/python" \
+      "How it was built: https://github.com/stakater/hardened-images/tree/main/images/python-3-15" \
       >/licenses/SOURCE
 
 ########## runtime stage (certified) ##########
@@ -99,17 +100,17 @@ ARG BASE_IMAGE
 
 # Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
 # and the build.
-LABEL name="stakater/python" \
+LABEL name="stakater/python-3-15" \
       vendor="Stakater AB" \
       maintainer="Stakater AB <support@stakater.com>" \
       version="${UPSTREAM_VERSION}" \
       release="${RELEASE}" \
       summary="Python 3.15 (CPython) with pip, rebuilt from source on Red Hat UBI" \
       description="Python 3.15, the CPython interpreter and its standard library, with pip, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, in /usr/local as in upstream's image: python3, pip3, pydoc3 and python3-config, with the python, pip and pydoc links. ssl, hashlib, sqlite3, ctypes, decimal, lzma, bz2, zlib, zstd, curses and readline (libedit) are built in; tkinter and dbm.gnu are not. Runs as UID 1001 in group 0; with a read-only root filesystem, give pip and venv a writable volume." \
-      io.k8s.display-name="Stakater build of Python" \
+      io.k8s.display-name="Stakater build of Python 3.15" \
       io.k8s.description="Python 3.15, the CPython interpreter and its standard library, with pip, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, in /usr/local as in upstream's image: python3, pip3, pydoc3 and python3-config, with the python, pip and pydoc links. ssl, hashlib, sqlite3, ctypes, decimal, lzma, bz2, zlib, zstd, curses and readline (libedit) are built in; tkinter and dbm.gnu are not. Runs as UID 1001 in group 0; with a read-only root filesystem, give pip and venv a writable volume." \
       io.openshift.tags="python,python3,cpython,pip,runtime,interpreter" \
-      org.opencontainers.image.title="Stakater build of Python" \
+      org.opencontainers.image.title="Stakater build of Python 3.15" \
       org.opencontainers.image.description="Python 3.15, the CPython interpreter and its standard library, with pip, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, in /usr/local as in upstream's image: python3, pip3, pydoc3 and python3-config, with the python, pip and pydoc links. ssl, hashlib, sqlite3, ctypes, decimal, lzma, bz2, zlib, zstd, curses and readline (libedit) are built in; tkinter and dbm.gnu are not. Runs as UID 1001 in group 0; with a read-only root filesystem, give pip and venv a writable volume." \
       org.opencontainers.image.vendor="Stakater AB" \
       org.opencontainers.image.version="${UPSTREAM_VERSION}" \
@@ -117,13 +118,13 @@ LABEL name="stakater/python" \
       org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/python" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/python-3-15" \
       org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
       org.opencontainers.image.base.digest="${BASE_DIGEST}" \
       vcs-ref="${VCS_REF}" \
       vcs-type="git" \
       build-date="${BUILD_DATE}" \
-      url="https://github.com/stakater/hardened-images/tree/main/images/python" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/python-3-15" \
       com.stakater.upstream.repo="https://github.com/python/cpython" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
