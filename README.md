@@ -1,6 +1,6 @@
-# hardened-images
+# Stakater Hardened Artifacts
 
-Hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. Some are also certified by Red Hat; the [catalogue site](https://stakater.github.io/hardened-images/) says which, and no other is called certified.
+**Stakater Hardened Artifacts** (Hardened Artifacts for short): hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each image is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. Some are also certified by Red Hat; the [catalogue site](https://stakater.github.io/hardened-images/) says which, and no other is called certified.
 
 ## What "hardened" means here
 
@@ -14,7 +14,7 @@ Hardened images of the upstream open-source software that Stakater products (MTO
 - is **tested again every day as published**, and scanned again every day;
 - is **signed**, with two SBOMs, build provenance and a signed list of the tests it passed attached.
 
-The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most are not yet.
+The product is called Hardened Artifacts since 2026-12-25 (owner's decision: name only). The repository keeps the name `hardened-images` for history, and so do the GHCR paths (`ghcr.io/stakater/ubi/<name>`), the catalogue site's address, and every script and path in it. The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most are not yet.
 
 **We build on existing, proven implementations rather than inventing our own:** Iron Bank, OpenShift ART, Konflux/Hermeto, Chainguard, Crossplane packaging. See [docs/references.md](docs/references.md).
 
@@ -407,7 +407,8 @@ You need docker or podman, `make`, `git` and `jq`. Every other tool runs from a 
 make verify                  # checks on the repo: lint, image.yaml rules, script tests
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
-scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
+scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15; on a branch, the manual workflow rpm-lock.yaml runs it and commits the lock, story U.2)
+scripts/rpm-lock-guard.sh inputs|changes ...  # the rpm-lock workflow's guards: which branch and image, and that only the lock changed (story U.2)
 scripts/maven-lockfile.sh images/<name> <out>  # record a Maven image's lockfile from one build, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)

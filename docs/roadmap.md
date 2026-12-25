@@ -99,7 +99,7 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   [dx5-runners-openshift](planning/dx5-runners-openshift.md); Jira SA-10627.
   A person sets up the nodes and the runner set.
 
-**Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
+**Story DX.6 — an image's pull request changes only that image's files** ✅ *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md); done 2026-12-25)*
 *As an engineer adding or changing an image, I want my pull request to touch
 only `images/<name>/`, so that merging another image's pull request never
 makes mine conflict, go stale, or need its checks run again.*
@@ -146,6 +146,46 @@ makes mine conflict, go stale, or need its checks run again.*
   is not checked yet: Homebrew keeps one file per formula and has no
   hand-kept central list. A reference goes in `docs/references.md` before
   step 1 (ADR-002 rule 7).
+- **Done (2026-12-25), in five pull requests:** the story and plan (#802);
+  the README lists no image and points to the catalogue site (#808); each
+  image's licence facts and the owner's sign-off in
+  `docs/licences/images/<name>.yaml`, which rule 37 reads, and
+  `docs/licences.yaml` keeps only the policy (#817); a test-fixture pin only
+  one image's tests use in its `images/<name>/test-pins.env`, loaded by
+  `lib.sh` `load_image_pins` and kept current by Renovate, with a name set in
+  one place only: 22 pins left `tools.env` (#821); `new-image.sh`, the
+  templates and the `/add-image` and `/pick-up-ticket` skills write nothing
+  shared, and `tests/run.sh` ("admissions") proves it: two admissions from
+  the same commit, each with a fixture pin and one with an ask-first
+  sign-off, merge into each other in both orders with no conflict, and
+  `new-image.sh` changes nothing outside `images/<name>/` and
+  `docs/licences/images/`; its controls show two pins appended to
+  `tools.env` conflict and a scaffold that writes the README is refused
+  (steps 4 and 5, #825). Prior art: `docs/references.md` §33, with its
+  ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
+
+**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 👍 *(raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
+*As an engineer waiting on a pull request, I want each job to stop
+downloading what the last job already downloaded, so that CI is faster and
+Docker Hub's refusals stop failing jobs, without a pull request being able to
+change what another job reads.*
+- **Why:** no workflow caches anything. Measured 2026-12-25 on four image
+  jobs (memcached, kopia, keycloak, operaton), the scanner databases, tool
+  and base image pulls, the kind node image and Hermeto's downloads take
+  132–188 seconds of a 7–19 minute job (17–31 %), on every one of thousands
+  of jobs a week. On our own runners (DX.5 step 3) each pod starts empty, so
+  without a cache they get slower.
+- **Proposal:** (1) one snapshot of the trivy and grype databases, built
+  every 6 hours by a job on `main` only, pushed to GHCR, read by digest and
+  its age checked by every scan, and named in the evidence; (2) pull-through
+  registry caches on the test cluster for every image pulled by digest; (3)
+  Hermeto's downloads through package caches, still checked against the
+  lockfiles. A compile cache into the offline build is left out (ADR-003;
+  decision SA-10765).
+- **Done when:** the three steps are merged with their checks (a pull
+  request cannot write a shared cache; a cached prefetch writes the same
+  SBOM; `make test-hermetic` still passes), and before and after times for
+  memcached, kopia and keycloak are recorded in the plan.
 
 ## Phase 1 — walking skeleton: OpenCost
 
@@ -983,7 +1023,7 @@ mirror, so that showback works without internet access.*
 
 **Story C.2 — a hardened chart we publish ourselves, for a service no product deploys** 🔨 *(raised and approved by the owner on 2026-12-20, in progress since 2026-12-21; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 4, proposed; commercial decision on the sales side, ADR-S004, kept private; Jira: epic SA-10535, with SA-10544 to SA-10553. Nothing is built)*
 
-*As a customer buying Stakater's hardened images for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
+*As a customer buying Stakater Hardened Artifacts for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
 
 - **Why this is not story C.1.** C.1 hardens the wrapper charts a product already ships, and ADR-012 revision 2 settled that the factory publishes none of its own. Revision 2's decision 4 left one door open, for "an upstream chart that no product repository wraps, or if Stakater ever offers hardened charts outside a product". Valkey is both at once, so revision 4 re-opens revision 1's archived `kind: chart` design for that third case, and changes nothing about C.1.
 - **Cheaper than revision 1 priced it:** story T.3 already installs an image's chart with no route to the internet, on kind and on OpenShift, with an upgrade and a do-nothing control (`scripts/chart-test.sh`). The chart this story publishes becomes the entry in `images/valkey`'s `charts:`, so the factory tests exactly what it ships. Only two checks are still unwritten: the image list checked both ways, and the offline policy gate.
@@ -997,7 +1037,7 @@ mirror, so that showback works without internet access.*
 
 **Story C.3 — a Redis chart written by the factory, on our own Redis image, proven at every level** 🔨 *(approved by the owner on 2026-12-23: "we need to build Redis! some customers want Redis and that's it! all approved and get it built! i want redis helm chart which is battle tested and which works perfectly and has tons of automated tests on different levels so, its becomes the most well known helm chart for redis in the market and it will be for our hardened image! you should look into existing implementations; find their short comings; and then build on top the best possible helm chart which works perfectly"; published private, the same as the packages (owner, 2026-12-23, ADR-012 revision 5, PR #790); decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 6 (proposed: the third case, rules 35 to 48); planning: [c3-redis-chart](planning/c3-redis-chart.md); prior art: `docs/references.md` §32; Jira: epic SA-10535; the image: SA-10461; the exporter: SA-10696. Nothing is built)*
 
-*As a customer buying Stakater's hardened images who wants Redis itself, not Valkey, I want a Redis chart that installs our Redis image by digest, runs under OpenShift's `restricted-v2` and Kubernetes' `restricted` with no route to the internet, fails over without split brain, keeps acknowledged writes within a bound it states, and carries the test evidence for all of it, so that I am not left choosing between a chart that pulls `:latest`, one with authentication off, and one that nobody has ever failed over in public.*
+*As a customer buying Stakater Hardened Artifacts who wants Redis itself, not Valkey, I want a Redis chart that installs our Redis image by digest, runs under OpenShift's `restricted-v2` and Kubernetes' `restricted` with no route to the internet, fails over without split brain, keeps acknowledged writes within a bound it states, and carries the test evidence for all of it, so that I am not left choosing between a chart that pulls `:latest`, one with authentication off, and one that nobody has ever failed over in public.*
 
 - **Why this is not story C.2.** C.2 wraps an upstream chart (`valkey-io/valkey-helm`), ADR-012's second case. Redis has no official chart for Redis Open Source, and none of the community charts is good enough to wrap (research of 2026-12-23, summarised in the plan): Bitnami's free chart now defaults to `:latest` images, its public tests were deleted on 2025-10-01 and its Sentinel runs as a sidecar, the design behind most of its failover bugs; `redis-ha` ships authentication off and has one maintainer; CloudPirates' chart is 0.x, with one maintainer and an open "fully stopped Cluster never comes up again" bug. So the chart is **written here, from scratch**: ADR-012's third case, which revision 4 left undecided and names Redis 8 as its first instance. Revision 6 decides it.
 - **What makes it the best chart, each traced to a shortcoming found:** only factory images, by digest (no `kubectl`, `busybox` or `os-shell`); Sentinel as its own StatefulSet with hostnames, not IPs; a bootstrap that cannot elect two masters; Cluster that survives a full stop; authentication on by default with ACL users per job; no fixed UID; NetworkPolicy on; durability guards that refuse persistence off with replicas; failover before a master restarts; non-empty alert rules; backup and restore. The tests are the larger half: none of the seven charts studied tests failover, durability, upgrade or OpenShift in public CI.
@@ -1029,6 +1069,92 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
   off, shows it in the dependency SBOM, and shows that the same build without
   the prefetched repository fails; ADR-003 revision 12 accepted. Not done
   here: the Argo CD image (story B).
+
+**Story U.2 — an image's UBI package lockfile is written by a workflow, not on a workstation** 👍 *(raised by the owner 2026-12-25: "draft the rpm-lock story"; approved by the owner 2026-12-25: "allow actions: write for U.2, approve it"; Jira SA-10521; extends story U.1; precedent: story L.3's `maven-lockfile.yaml`; planning: [u2-rpm-lock-workflow](planning/u2-rpm-lock-workflow.md))*
+*As an engineer adding or bumping an image that installs UBI packages, I want
+to start a workflow that writes its `rpms.lock.yaml` and commits it to my
+branch, so that the lockfile does not depend on my machine's network and an
+image is not left on a branch with check-image rules 6 and 27 failing.*
+- **Why:** `scripts/rpm-lock.sh` is the only way to write `rpms.lock.yaml`
+  (a lock is never written by hand), and nothing runs it for a new image:
+  `bump-base.sh` runs it only from the re-scan's auto-fix, for images already
+  published. It needs the network inside the container engine at six separate
+  steps (the UBI image, the generator's dependencies from UBI's repositories,
+  two wheels from PyPI, the generator's source from GitHub, the runtime base,
+  UBI's repository metadata), and a container VM that drops outbound
+  connections fails at any of them. It has happened twice to the same
+  colleague:
+  - **redis-8-4** (SA-10541, 2026-12-24): six failed runs on his machine; the
+    image was committed "lockfile still to write", with rules 6 and 27
+    failing, and the lock was written from another machine and pushed to the
+    branch the same day before PR #810 could merge.
+  - **redis-7-2** (SA-10543, 2026-12-24): committed "lockfile pending",
+    because `rpm-lock.sh` could not reach UBI's repositories from his machine;
+    the branch waits on the lockfile.
+  - Before both, on 2026-12-20 (SA-10468, nginx), 42 attempts over about 2.5
+    hours each failed at a different step, while the host itself reached
+    every URL; one ran to the end and said "the generator wrote no lockfile"
+    (SA-10521).
+- **Proposal:** a manual workflow, `.github/workflows/rpm-lock.yaml`
+  (`workflow_dispatch`), with inputs `image` (the directory under `images/`)
+  and `branch`. One job on a GitHub runner (`linux/amd64`, what the image is
+  built on):
+  - refuses `main` and every `auto/*` branch (the re-scan's and the approved
+    list's, which their workflows rebuild and force-push), and an `image`
+    that is not `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$` with an `rpms.in.yaml`;
+  - checks out `branch` with `persist-credentials: false` beside `main`'s
+    checkout, runs `main`'s `scripts/rpm-lock.sh` on the branch's
+    `images/<image>` (decided below), and fails if it exits non-zero or
+    leaves no `rpms.lock.yaml` (the "wrote no lockfile" case);
+  - fails if anything but `images/<image>/rpms.lock.yaml` changed, and does
+    nothing when the lock is unchanged;
+  - otherwise commits that one file, with a message naming the run, the base
+    digest and the generator's pin, and pushes it to `branch` (a fast-forward,
+    never `--force`): a branch that moved meanwhile fails the push, and the
+    engineer starts the workflow again; then starts `verify` and `images`
+    on `branch` (decided below);
+  - uses only `stakater/actions` pinned by SHA (harden-runner first, as
+    `maven-lockfile.yaml`), with `permissions: contents: read` at the top and
+    `contents: write` and `actions: write` on the one job, nothing else; the
+    token is given only to the push step and the step that starts the checks,
+    never to the step that runs the generator;
+  - writes the diff and the generator's log to the run's summary and
+    artifact.
+- **What it must not do:** run inside a build, or be called by
+  `build-certify.yaml`, `images.yaml` or `publish.yaml` (ADR-003: the build
+  has no network; the lock is an input, reviewed in the pull request); change
+  any file but the one lockfile; write a lock by any means but
+  `rpm-lock.sh`; push to `main` or an `auto/*` branch; open, approve or merge
+  a pull request.
+- **Done when:** the workflow and its guards (the branch refusals, the
+  one-file rule, the missing-lockfile case) are checked by cases in
+  `tests/run.sh`, which fail without them; actionlint and zizmor pass; and one
+  real run writes the lockfile of an image waiting on one (redis-7-2 if it
+  still is) to its branch, and that branch's checks then pass rules 6 and 27.
+  `docs/setup.md` or the `/add-image` skill says to run it, with
+  `gh workflow run rpm-lock.yaml -f image=<name> -f branch=<branch>`.
+- **Decided:**
+  - **`actions: write`: yes** (owner, 2026-12-25: "allow actions: write for
+    U.2"). A push with the workflow's own token starts no pull-request checks,
+    so after pushing the lockfile the job starts `verify` and `images` on the
+    branch itself, as the re-scan does (`rescan.yaml`). The job holds
+    `contents: write` and `actions: write`, nothing else.
+  - **`main`'s `rpm-lock.sh` and `tools.env`, not the branch's** (the
+    planning doc's default, 2026-12-25). The scripts that run in a job with a
+    write token are the reviewed ones; the branch gives only data (its
+    `rpms.in.yaml` and its Containerfile's base). The workflow runs only when
+    dispatched from `main`. A branch that changes the generator's pin merges
+    that first, then relocks.
+  - The rest (GitHub-hosted runner; `/add-image` tells authors to run it; the
+    re-scan keeps its own relock path through `bump-base.sh`) are in the
+    planning doc.
+  - Should the re-scan's auto-fix (`bump-base.sh`) call this workflow rather
+    than run `rpm-lock.sh` itself? It already runs on a GitHub runner, so it
+    has no network problem; one way of writing a lock would be simpler, but a
+    dispatch from a run is one more moving part.
+  - Should `/add-image` and `/pick-up-ticket` start it themselves when an
+    image has `rpms.in.yaml` and no lock, instead of trying locally first?
+  - On which runners: GitHub's, or the factory's own once DX.5 step 3 lands?
 
 **Story A.4 — admit upstreams that do not release, by a recorded exception** 👍 *(approved by the owner 2026-12-13: "we use them regularly and need all 3"; decision: ADR-002 revision 16, rule 1(c); Jira SA-10292, SA-10293, SA-10294)*
 *As a product team that runs an upstream which no longer cuts releases, I want the factory to admit it by an exception the owner records and reviews, and to pin it at a default-branch commit when it has no release at all, so that we can ship it rebuilt and patched instead of pulling an unpatched upstream image by tag.*

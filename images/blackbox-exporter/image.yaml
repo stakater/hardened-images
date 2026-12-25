@@ -103,3 +103,7 @@ consumers:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  SCO deploys it; SA-10338. Tested probing targets in its namespace only: HTTP
+  200 and a listening TCP port succeed; (control) HTTP 400 and a closed port
+  report `probe_success 0`, an unknown module is refused.
