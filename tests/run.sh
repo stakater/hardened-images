@@ -4346,6 +4346,14 @@ cat >"$TMP/timeout45.yaml" <<'YAML'
     timeout-minutes: ${{ inputs.image-dir == 'images/x' && 240 || 45 }}
 YAML
 expect_fail "workflows: a 45-minute image job is refused" "timeout-minutes is 45" image_job_timeout "$TMP/timeout45.yaml"
+# image_job_long <workflow> <image-dir>: that image is named for the 240-minute
+# limit. Node.js 26 from source was cancelled at 60 minutes (#843, SA-10809).
+image_job_long() {
+  grep -E '^[[:space:]]*timeout-minutes:.*image-dir' "$1" | head -1 | grep -qE "inputs\.image-dir == '$2'[^&]*&& 240" ||
+    { echo "$1: $2 is not given the 240-minute image job"; return 1; }
+}
+expect_pass "workflows: nodejs-26 gets the 240-minute image job" image_job_long .github/workflows/build-certify.yaml images/nodejs-26
+expect_fail "workflows: an image not named keeps the default" "is not given the 240-minute" image_job_long "$TMP/timeout45.yaml" images/nodejs-26
 
 # ------------------------------------------------------------- re-scan fixes
 # The re-scan pushes a fix branch only when its fix changed, and puts every
