@@ -157,6 +157,7 @@ fi
 if [ "$gate_rc" != 0 ]; then
   tail -n 30 "$OUT/go-fixed/scan.log" >&2
   echo "FAIL - kopia's module at v0.23.1 failed the gate: the control is not clean, so case 3 proves nothing. In the control: $(packages "$OUT/go-fixed/evidence")" >&2
+  echo "       The control is the Go template (scripts/templates/go/Containerfile) as it is. A finding in stdlib means its GO_TAG is behind the Go images': move it to theirs" >&2
   exit 1
 fi
 echo "ok   - a Go binary built from tag v0.23.1 names v0.23.1+dirty, and passes the gate"
