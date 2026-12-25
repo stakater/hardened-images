@@ -83,6 +83,20 @@ build:
 #   - the applications' src/ and examples/ are removed; include/ is kept
 #     (RabbitMQ compiles against it);
 #   - numeric user 1001 in group 0, not root.
+# The paths check-parity.sh finds in upstream's image and not in ours (rule 35):
+parity:
+  - difference: /usr/local/bin/ct_run
+    reason: >-
+      common_test is not built (--without-common_test, Docker's RabbitMQ image's list), so ct_run would start an application that is not there; the build removes it. Upstream's erlang image builds all of OTP.
+  - difference: /usr/local/bin/dialyzer
+    reason: >-
+      dialyzer is not built (--without-dialyzer, Docker's RabbitMQ image's list); the build removes the program, which would fail with no application behind it.
+  - difference: /usr/local/bin/typer
+    reason: >-
+      typer is part of dialyzer, which is not built (--without-dialyzer); the build removes the program.
+  - difference: /usr/local/bin/rebar3
+    reason: >-
+      rebar3 is a separate project (erlang/rebar3), not part of OTP; upstream's image adds a build of it. Ours is OTP alone. RabbitMQ builds with erlang.mk, not rebar3. A product that needs rebar3 gets it as its own pinned build input.
 
 test:
   # Start-up test: no entrypoint, as upstream's; erl evaluates and halts.
