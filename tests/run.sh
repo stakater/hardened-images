@@ -4208,8 +4208,10 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   sed -i.bak 's/^E_IMAGE=.*/E_IMAGE=ghcr.io\/stakater\/ubi\/e:v1-3@sha256:22/' tools.env && rm -f tools.env.bak && git commit -qam "bump e again" && git tag bump-e2
   echo x >.github/workflows/images.yaml && git add . && git commit -qm "the workflow itself" && git tag workflow
   mkdir -p tools/t/patches && echo x >tools/t/Containerfile && echo x >tools/t/patches/1.patch && git add . && git commit -qm "a pipeline tool's source" && git tag tool-src
-  # The pull-request gates' own scripts: only their workflows run them.
-  for s in check-regression-test check-sweep advisory-review; do echo x >"scripts/$s.sh"; done
+  # The pull-request gates' own scripts: only their workflows run them. And
+  # the CVE gate's self-test, which runs in its own job on every image pull
+  # request, and builds only its own fixture (SA-10710).
+  for s in check-regression-test check-sweep advisory-review test-gate; do echo x >"scripts/$s.sh"; done
   git add . && git commit -qm "the gates' scripts" && git tag gates
   # h deploys a chart the factory builds (charts/hc); i waives the chart test.
   mkdir -p images/h images/i charts/hc/chart
