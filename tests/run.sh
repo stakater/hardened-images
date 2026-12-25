@@ -4420,6 +4420,25 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   git add . && git commit -qm "a Crossplane package" && git tag xpkg-img
   for s in xpkg-smoke xpkg-smoke-cleanup xpkg-deps; do echo y >>"scripts/$s.sh"; done
   git commit -qam "the xpkg smoke scripts" && git tag xpkg-scripts
+  # The Makefile holds the image jobs' targets; verify.mk the rest, which no
+  # image job reads (SA-10773). L: a pin only verify.mk names; M: one the
+  # Makefile names.
+  printf 'include tools.env\nexport M_IMAGE\n' >Makefile && printf "lint:\n\t\$(L_IMAGE)\n" >verify.mk
+  printf 'L_IMAGE=l:1\nM_IMAGE=m:1\n' >>tools.env && git add . && git commit -qm "make" && git tag make
+  echo '# a lint target' >>verify.mk && git commit -qam "verify.mk" && git tag verify-mk
+  sed -i.bak 's/^L_IMAGE=.*/L_IMAGE=l:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump l" && git tag bump-l
+  sed -i.bak 's/^M_IMAGE=.*/M_IMAGE=m:2/' tools.env && rm -f tools.env.bak && git commit -qam "bump m" && git tag bump-m
+  echo '# an image target' >>Makefile && git commit -qam "Makefile" && git tag makefile
+  # The network and smoke self-tests: their own fixtures, in their own jobs
+  # (SA-10836). smoke-kind.sh, which test-smoke.sh calls, every image job runs.
+  for s in test-hermetic test-smoke smoke-kind; do echo x >"scripts/$s.sh"; done
+  git add . && git commit -qm "the self-tests' scripts" && git tag selftests-img
+  for s in test-hermetic test-smoke; do echo y >>"scripts/$s.sh"; done
+  git commit -qam "the self-tests" && git tag selftests
+  echo y >>scripts/smoke-kind.sh && git commit -qam "the smoke test" && git tag smoke-kind
+  # The checks the sweep runs over published releases, which every image job
+  # also runs on the image it builds (SA-10782).
+  echo x >scripts/check-labels.sh && echo x >scripts/check-parity.sh && git add . && git commit -qm "the swept checks" && git tag swept
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -4470,6 +4489,42 @@ expect_pass "pr-images: a chart the factory builds lists the images that deploy 
   pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
 expect_pass "pr-images: the xpkg smoke scripts list only the Crossplane packages (kind: xpkg)" \
   pr_images xpkg-img xpkg-scripts '{"dirs":["images/x"],"stacks":[]}'
+PR_ALL3=$(jq -c '.dirs = (.dirs + ["images/h","images/i","images/n","images/x"] | sort)' <<<"$PR_ALL2")
+expect_pass "pr-images: verify.mk, which no image job reads, lists nothing (SA-10773)" \
+  pr_images make verify-mk '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a pin only verify.mk names lists nothing (SA-10773)" \
+  pr_images verify-mk bump-l '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: a pin the Makefile names lists every image and stack" pr_images bump-l bump-m "$PR_ALL3"
+expect_pass "pr-images: the Makefile, which holds the image jobs' targets, lists every image and stack" \
+  pr_images bump-m makefile "$PR_ALL3"
+expect_pass "pr-images: the network and smoke self-tests list nothing (SA-10836)" \
+  pr_images selftests-img selftests '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: smoke-kind.sh, which the smoke self-test and every image job run, lists every image and stack" \
+  pr_images selftests smoke-kind "$PR_ALL3"
+# The sweep fails only on a finding the new version lost, on published
+# releases, and does not sweep how check-parity reads an image: an image job
+# runs these checks on the image it builds, which the sweep does not see.
+expect_pass "pr-images: a check the sweep runs, check-labels or check-parity, lists every image and stack (SA-10782)" \
+  pr_images smoke-kind swept "$PR_ALL3"
+# The image and stack jobs call only the Makefile's IMAGE_GOALS, and for those
+# make does not read verify.mk: a change to it cannot reach them (SA-10773).
+image_goals_skip_verify_mk() {
+  local goals called g d
+  goals=$(sed -n 's/^IMAGE_GOALS := //p' Makefile)
+  [ -n "$goals" ] || { echo "no IMAGE_GOALS in the Makefile"; return 1; }
+  called=$(grep -hoE 'run: make [a-z][a-z-]*' .github/workflows/images.yaml .github/workflows/build-certify.yaml | awk '{print $3}' | sort -u)
+  [ -n "$called" ] || { echo "no make goal found in the image workflows"; return 1; }
+  for g in $called; do
+    grep -qw -- "$g" <<<"$goals" || { echo "the image workflows call make $g, which is not in IMAGE_GOALS"; return 1; }
+  done
+  d="$TMP/image-goals" && rm -rf "$d" && mkdir -p "$d" && cp Makefile tools.env "$d/"
+  echo "\$(error verify.mk was read)" >"$d/verify.mk"
+  # shellcheck disable=SC2086 # one word per goal
+  make -s -n -C "$d" $goals >/dev/null || { echo "an image goal read verify.mk"; return 1; }
+  ! make -s -n -C "$d" verify >/dev/null 2>&1 || { echo "control: make verify did not read verify.mk"; return 1; }
+  ! make -s -n -C "$d" >/dev/null 2>&1 || { echo "control: make with no goal did not read verify.mk"; return 1; }
+}
+expect_pass "pr-images: the image jobs call only the Makefile's image goals, and those never read verify.mk" image_goals_skip_verify_mk
 # The fixture's tools.env has no yq pin; the repository's is the one CI uses.
 PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
 with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
@@ -8004,7 +8059,7 @@ hook_runs() {
 hook_skips() { ! hook_runs "$1"; }
 
 for f in images/opencost/Containerfile images/opencost/image.yaml scripts/new-image.sh images/lego/test-pins.env docs/licences/images/openbao.yaml \
-  renovate.json Makefile .github/workflows/verify.yaml tests/run.sh .hadolint.yaml \
+  renovate.json Makefile verify.mk .github/workflows/verify.yaml tests/run.sh .hadolint.yaml \
   approved/images.yaml approved/in-use/sco.yaml; do
   expect_pass "hook: runs verify after editing $f" hook_runs "$f"
 done

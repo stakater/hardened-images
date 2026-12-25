@@ -18,7 +18,7 @@ file="$(printf '%s' "$payload" |
 
 case "$file" in
   */Containerfile | */Containerfile.ubi | */image.yaml | */vex.openvex.json | *.patch | \
-    *.sh | */tools.env | tools.env | */test-pins.env | */docs/licences/images/*.yaml | */renovate.json | renovate.json | */Makefile | Makefile | \
+    *.sh | */tools.env | tools.env | */test-pins.env | */docs/licences/images/*.yaml | */renovate.json | renovate.json | */Makefile | Makefile | */verify.mk | verify.mk | \
     */.github/workflows/* | .github/workflows/* | */.hadolint.yaml | .hadolint.yaml | \
     */tests/fixtures/* | */approved/*.yaml)
     # Verify the tree the file lives in, which may be a git worktree and not
