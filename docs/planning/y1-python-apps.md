@@ -295,14 +295,103 @@ later Python image is routine `/add-image` work.
    pinned upstream (the lock generator, decision 3's parity rule, is exercised
    here for the first time on a real image), it is a Crossplane package (story
    X.1's `kind: xpkg` path, its smoke test is a real Crossplane), its runtime
-   needs `openssh-clients`, `git-core`, `sshpass` and `dumb-init` (⚠️ not
-   checked that UBI 9 ships `sshpass` or `dumb-init`; if not, a parity
-   difference or a build from source), and its scope is the owner's decision
-   (open question 2). Air-gap note from SA-10337: the provider runs
+   needs `openssh-clients`, `git-core` and `dumb-init` (⚠️ not checked that
+   UBI 9 ships `dumb-init`; if not, a parity difference or a build from
+   source). **Scope, owner 2026-12-25** ("use ansible-core with pinned
+   collections, drop sshpass", SA-10337): `ansible-core` plus a pinned list
+   of the Ansible collections SCO uses, each a `build.python.requires` entry
+   (or a pinned collection source), not the full community `ansible`
+   package; `sshpass` is not shipped. Both are recorded `parity` differences
+   from upstream's image (which ships `ansible` and `sshpass`). ansible-core's
+   GPL-3.0-or-later is signed off (owner, 2026-12-25, SA-10337); each
+   collection's licence is listed for the owner when the list is chosen, and
+   the step stops there for any licence not already allowed or signed off.
+   Air-gap note from SA-10337: the provider runs
    `ansible-galaxy` at reconcile time for collections a resource needs that
    are not in the image; the functional test must run with no route to the
    internet anyway (the smoke test's rule), so it will show which collections
    must be in the image.
+
+### Step 0 findings (2026-12-25): the stop rule holds
+
+Spike by hand, nothing merged but this section. Inputs: upstream's
+`containers/sidecar-requirements.txt` at plugin-barman-cloud v0.16.0
+(`cd3b9fae`, 41 packages); a build lock written by `pybuild-deps 0.6.2`
+(`compile --generate-hashes`) with pip-tools 7.7.0, in
+`registry.access.redhat.com/ubi9/python-312@sha256:9c7e6a5e…` (Python
+3.12.16), 28 build packages; Hermeto from `tools.env` (`0.64.0-1`), one pip
+entry exactly as decision 1 describes. The offline build ran on arm64 (the
+Mac, natively, for speed); x86_64 is not tried, and the CVE scanners were not
+run on the venv (step 3's gate case does that).
+
+- **Stop: cramjam 2.14.0's sdist is refused by Hermeto.** `hermeto
+  fetch-deps` fails: `PackageWithCorruptLockfileRejected: …/cramjam-2.14.0
+  contains a Cargo.lock that does not match the corresponding Cargo.toml`
+  (`cargo vendor --locked` would have to rewrite the lock). Cause, checked
+  with cargo 1.100.1: upstream's repository is a workspace (`members =
+  ["cramjam-js", "."]` at tag `v2.14.0`); the sdist keeps the root crate
+  only (`[workspace]` with no members) but ships the whole workspace's
+  `Cargo.lock`. The lock has 47 entries the sdist's `Cargo.toml` does not
+  need (cramjam-js's: wasm-bindgen, clap, cbindgen, libcramjam 0.7.0, …) and
+  none missing or changed; cargo would prune them, `--locked` refuses.
+  cramjam is required: python-snappy 0.7.3 (barman's `snappy` extra) depends
+  on it. Hermeto's only fix is `--mode permissive`, which the plan rules out,
+  so by the stop rule steps 1 to 6 wait for the owner.
+- **Options for the owner** (none taken; each needs the owner's word):
+  (a) **cramjam from its release source archive**, decision 2 (a) applied to
+  a sdist that is unusable rather than missing:
+  `cramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:d554c4f16111460c0feabeeb4d25169564245533644b285e16d1302fb32ee4b8`.
+  Tried: its `Cargo.lock` matches (`cargo metadata --locked` passes),
+  Hermeto fetches it and its crates, and it builds offline with maturin
+  from sdist and imports (snappy round trip), 167 s. Cost: the runtime
+  lock is no longer a byte copy of upstream's (one line differs), so
+  `upstreamLock` needs a recorded replacement (a `kind: lockfile`
+  deviation naming the line), and decision 2 (a) is widened in the ADR.
+  (b) **drop barman's `snappy` extra**: no python-snappy or cramjam; the
+  sidecar cannot read or write snappy-compressed backups; a lock of our
+  own (pip-compile), a `parity` difference. (c) a patched Hermeto (ADR-003
+  decision 12) that prunes stale lock entries instead of refusing: Hermeto
+  changes, offered upstream. (d) a person asks cramjam upstream to ship a
+  matching `Cargo.lock` in its sdist (after reading its contribution and AI
+  policy); fixes future releases only. Recommendation: (a), the nearest to
+  the plan, already shown to work; (d) as well, so (a) is temporary.
+- **Everything else built offline** (cramjam and python-snappy left out of
+  a second run, to see past the stop): `--network=none`, `pip --no-index
+  --require-hashes --no-binary :all:` into a `--without-pip` venv, 39
+  packages in 610 s on a loaded machine. Built here from sdist:
+  cryptography 50.0.2 (Rust, `_rust.abi3.so`; its crates fetched by
+  Hermeto's cargo backend), maturin 1.17.0 and uv_build 0.12.24 (Rust build
+  backends, from sdist), setuptools-rust, setuptools and flit-core (they
+  bootstrap themselves), cffi, protobuf 7.36.2 (C extension, `upb`),
+  psycopg2 2.9.13, lz4 4.4.5, zstandard 0.25.0. Hermeto logs `setup kwarg
+  'setup_requires' is an unsupported expression: BinOp` for one setup.py
+  and goes on (harmless here).
+- **pybuild-deps** writes some packages at two versions (setuptools 84.0.0
+  and 84.2.1, cffi 1.17.1 and 2.1.1, flit-core, setuptools-scm); Hermeto
+  fetches both and pip picks per build. It reports `Unable to parse setup.py
+  for package lz4==4.4.5` but still lists lz4's build requirements.
+- **UBI 9 carries the toolchain** (repoquery, 2026-12-25): `rust` and
+  `cargo` 1.97.1 (above cryptography's and cramjam's minimum, 1.85), so no
+  Rust image is needed (decision 6's ⚠️ resolved); `libpq-devel` 13.23,
+  `lz4-devel`, `libzstd-devel`, `libffi-devel`, `python3.12-devel`.
+  **UBI 9 has no `snappy` or `snappy-devel`**; python-snappy 0.7 does not
+  need them (it uses cramjam).
+- **What links to what** (`ldd`): psycopg2 → `libpq.so.5` (UBI's libpq,
+  runtime); lz4 → system `liblz4.so.1` (`lz4-libs`, runtime); zstandard
+  links no libzstd, so it **bundles zstd's C source** (a `compiledIn` entry,
+  decision 7); google-crc32c 1.9.0 has no libcrc32c and falls back to its
+  pure-Python implementation (slower, warned at import; works).
+- **pip**: the spike used the base image's pip (24.2, Red Hat's package).
+  Whether the factory's Python ships pip from `ensurepip`'s bundled wheel
+  (decision 6's ⚠️) is for SA-10607's image and still open.
+- **The dependency SBOM is usable** (decision 1's ⚠️): 761 packages, 65
+  `pkg:pypi/...@<version>` (barman 3.20.1, psycopg2 2.9.13, ...) and the
+  Rust crates of the Rust sdists as `pkg:cargo`. The directory with no
+  metadata gets a root entry with no purl (Hermeto warns `No purls found
+  for SPDXRef-DocumentRoot-File-`); the app's own purl comes from
+  `image.yaml`, as planned.
+- **Not answered by step 0:** both scanners on the venv (decision 7),
+  x86_64.
 
 ### Not changing
 
@@ -411,18 +500,19 @@ Each is written and seen to fail before the change that makes it pass.
 1. **barman sidecar licences** (SA-10332): barman 3.20.1 is GPL-3.0-only
    (`pyproject.toml` at `release/3.20.1`, read 2026-12-21), psycopg2 2.9.13
    "LGPL with exceptions" and certifi MPL-2.0 (PyPI metadata), all
-   `ask-first` in `docs/licences.yaml`. Sign-off needed before step 6. The
-   pipeline steps 0 to 5 do not wait on it.
-2. **provider-ansible scope and licences** (SA-10337): (a) the full community
-   `ansible` package (ansible-core plus about 100 collections, as upstream
-   ships, parity) or (b) `ansible-core` plus a pinned list of the collections
-   SCO uses (smaller, fewer licences and CVEs, a recorded parity difference);
-   and the GPL-3.0-or-later sign-off for ansible-core (and GPL-2.0-or-later
-   for `sshpass`, or dropping it as a parity difference). Needed before
-   step 7.
+   `ask-first` in `docs/licences.yaml`. **Decided, owner 2026-12-25** ("sign
+   off barman and ansible-core licences"): signed off; recorded in the
+   image's sign-off file at step 6, each package at the version read.
+2. **provider-ansible scope and licences** (SA-10337). **Decided, owner
+   2026-12-25**: `ansible-core` plus a pinned list of collections, no
+   `sshpass` (step 7); ansible-core's GPL-3.0-or-later signed off. Still
+   open: each collection's licence, listed when the list is chosen.
 3. **Build-only Python packages' licences**: listed but not gated (they are
-   not shipped), as the Maven and Go build tools are today. Say if they
-   should be gated too.
+   not shipped), as the Maven and Go build tools are today. **Decided, owner
+   2026-12-25**: listed, not checked. Step 4 keeps a switch to gate them.
+4. **cramjam 2.14.0's sdist is refused by Hermeto (step 0, 2026-12-25).**
+   The stop rule of step 0 holds (Jira SA-10825); see *Step 0 findings*.
+   The owner chooses one of the options listed there before steps 1 to 6.
 
 ## Done means
 
