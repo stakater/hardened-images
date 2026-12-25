@@ -98,7 +98,7 @@ test:
 # source (deploy/charts/mariadb-operator-crds and deploy/charts/mariadb-operator)
 # with this image, in the chart's namespaced mode (currentNamespaceOnly: a Role,
 # no webhook, no cert-controller), and RELATED_IMAGE_MARIADB set to a MariaDB
-# server pinned by digest (MARIADB_IMAGE, tools.env). functional/test.bats then
+# server pinned by digest (MARIADB_IMAGE, test-pins.env). functional/test.bats then
 # has it run a MariaDB, create a database and a user in it, and refuse a user
 # for a MariaDB that does not exist.
 

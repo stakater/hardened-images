@@ -1,0 +1,19 @@
+# postgresql-17: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: PostgreSQL
+  by: Rasheed Amir (owner)
+  date: 2026-12-15
+  version: REL_17_12
+  ticket: SA-10362
+notes: |-
+  docs/licences.md, "Where we stand": PostgreSQL, pgvector, pgaudit (`postgresql-16`, `postgresql-17`, `postgresql-18`).
+
+  Licence: PostgreSQL License.
+
+  Status: Approved by the owner on 2026-12-15 (SA-10362), story D.2. Red Hat's `hi/postgresql` is still used where D.1 decided.
+
+  docs/licences-tldr.md, "Who said yes to what": PostgreSQL, pgvector, pgaudit (built here, story D.2); PostgreSQL: ⚠️ Approved by the owner, 2026-12-15 (SA-10362).

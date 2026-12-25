@@ -23,7 +23,7 @@ setup_file() {
   export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
   export TIMEOUT=${TEST_TIMEOUT:-90}
   export PG=${POSTGRESQL_IMAGE:?POSTGRESQL_IMAGE must be set (tools.env)}
-  export SIDECAR=${BARMAN_CLOUD_SIDECAR_IMAGE:?BARMAN_CLOUD_SIDECAR_IMAGE must be set (tools.env)}
+  export SIDECAR=${BARMAN_CLOUD_SIDECAR_IMAGE:?BARMAN_CLOUD_SIDECAR_IMAGE must be set (test-pins.env)}
   VERSION=${TEST_PACKAGE_VERSION:?TEST_PACKAGE_VERSION must be set (the upstream version)}
   export VERSION=${VERSION#v}
   run_id=$(date +%s)

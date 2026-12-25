@@ -29,7 +29,7 @@ NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 SRC=${TEST_SOURCE:?TEST_SOURCE must point at the pinned upstream source}
-SIDECAR=${BARMAN_CLOUD_SIDECAR_IMAGE:?BARMAN_CLOUD_SIDECAR_IMAGE must be set (tools.env)}
+SIDECAR=${BARMAN_CLOUD_SIDECAR_IMAGE:?BARMAN_CLOUD_SIDECAR_IMAGE must be set (test-pins.env)}
 uid=${TEST_RUN_AS_USER:-}
 init=${TEST_NO_INTERNET_INIT:-}
 init_list=$(if [ -n "$init" ]; then printf '[%s]' "$init"; else echo '[]'; fi)
@@ -93,7 +93,7 @@ echo "ok   - CloudNativePG is up (fixture: $cnpg_image)"
 # 3. The S3 store (a fixture): one RustFS pod, data on an emptyDir. Its own
 # entrypoint script is skipped, as upstream's tests do. The credentials are
 # test-only; the functional test reads them from the Secret.
-jq -n --arg image "${RUSTFS_IMAGE:?RUSTFS_IMAGE must be set (tools.env)}" --arg uid "$uid" \
+jq -n --arg image "${RUSTFS_IMAGE:?RUSTFS_IMAGE must be set (test-pins.env)}" --arg uid "$uid" \
   --argjson sc "$container_security" '{ apiVersion: "v1", kind: "List", items: [
   { apiVersion: "v1", kind: "Secret", metadata: { name: "s3" },
     stringData: { ACCESS_KEY_ID: "functional-test", ACCESS_SECRET_KEY: "functional-test-secret" } },
