@@ -226,6 +226,14 @@ name: the comparison's allowed differences are found in step 0, not known.
    `hex_metadata.config` = `metadata.config`, erlang.mk's `include` line);
    for each git entry, the directory equals the commit's tree under the same
    rules. It writes what it compared to the evidence (`check-source-dist.txt`).
+   **As built (step 3, 2026-12-26):** rather than name erlang.mk's changes one
+   by one, the script has the archive's own `erlang.mk` fetch every lock entry
+   again (from the checked Hex packages and the git commits, in a pinned
+   Elixir image) and compares byte for byte. On RabbitMQ 4.4.2 every file of
+   the 30 lock directories matched; erlang.mk's result had only `.git*`,
+   `test/`, `doc/` and `Makefile.bak` more, which upstream's source-dist rsync
+   leaves out. Those four are the only allowed differences (ADR-003 decision
+   20 (c)).
    (d) *The build.* The Containerfile's build stage runs `gpgv` on the
    archive again (offline, decision 16 (b), so the build itself refuses an
    unsigned archive), unpacks it, and runs upstream's packaging commands:
@@ -293,7 +301,7 @@ name: the comparison's allowed differences are found in step 0, not known.
    NVD's CPE dictionary for both). This is the gap SA-10699 names for Redis
    and PostgreSQL; L.4 builds it for every image.
    (b) `vendor.info` files: for an image that declares
-   `build.sourcesSbom.vendorInfo: true`, every `vendor.info` the build
+   `build.sourcesSbom.vendorInfo: [<path>, ...]`, every `vendor.info` the build
    compiles in (OTP: `erts/emulator/{pcre,zstd,asmjit,ryu}`; not `zlib`,
    which comes from UBI by decision 1 (b)) becomes an entry with its own
    `name`, `versionInfo`, `purl` and licence. That is the mechanism SA-10170
@@ -470,7 +478,7 @@ Static and unit, in `tests/run.sh`, each written failing before its code:
 - **`sources-sbom.sh`** and rule 42: `upstream.purl`/`cpe` appear as an
   entry; a `vendor.info` fixture yields its entry with its version and
   purl; a `lock.mk` fixture yields one `pkg:hex` entry per Hex line and one
-  `pkg:github` per git line; `vendorInfo: true` with no `vendor.info` in the
+  `pkg:github` per git line; a listed `vendorInfo` path with no `vendor.info` in the
   source fails.
 - **`make test-gate`, Erlang case:** an image whose sources list holds a Hex
   package at a version with a published advisory, and one holding an
