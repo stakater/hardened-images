@@ -70,12 +70,12 @@ kind_name_free() {
 # engine chooses a free port unless one is given, and the port is read back,
 # never assumed (SA-10722). Remove both with stop_registry <name>.
 start_registry() {
-  local name=$1 want=${2:-} got
+  local name=$1 asked=${2:-} got
   "$ENGINE" network create "$name" >/dev/null || return 1
-  "$ENGINE" run -d --name "$name" --network "$name" -p "127.0.0.1:$want:5000" "$REGISTRY_IMAGE" >/dev/null || return 1
+  "$ENGINE" run -d --name "$name" --network "$name" -p "127.0.0.1:$asked:5000" "$REGISTRY_IMAGE" >/dev/null || return 1
   got=$("$ENGINE" port "$name" 5000/tcp 2>/dev/null | sed -n 's/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -n 1)
-  if [ -z "$got" ] || { [ -n "$want" ] && [ "$got" != "$want" ]; }; then
-    echo "${0##*/}: could not read back the host port of registry $name (asked for '${want:-any}', the engine said '$got')" >&2
+  if [ -z "$got" ] || { [ -n "$asked" ] && [ "$got" != "$asked" ]; }; then
+    echo "${0##*/}: could not read back the host port of registry $name (asked for '${asked:-any}', the engine said '$got')" >&2
     return 1
   fi
   echo "$got"
