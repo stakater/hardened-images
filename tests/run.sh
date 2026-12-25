@@ -2281,38 +2281,6 @@ printf 'build:\n  extraSources:\n    - path: _sources/parent\n      repo: file:/
 expect_fail "fetch-source: without submoduleOf, an extra source on an existing path still fails" "already exists" \
   scripts/fetch-source.sh "$d" "$TMP/fs/sub-undeclared/src"
 
-# ------------------ fetch-source.sh: prefetch.sh, and image.yaml's sources
-# prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
-# not run. It writes an empty dependency SBOM and environment, so the steps
-# after it find theirs, and still moves .git out of the source. A stub engine answers the
-# image.yaml read with '[]' and records every call.
-PF="$TMP/prefetch-empty"
-mkdir -p "$PF/bin" "$PF/ctx/src" "$PF/img"
-git -C "$PF/ctx/src" init -q
-printf 'build:\n  prefetch: "[]"\n' >"$PF/img/image.yaml"
-cat >"$PF/bin/engine" <<'STUB'
-#!/usr/bin/env bash
-echo "$*" >>"$PF_LOG"
-printf '[]\n'
-STUB
-chmod +x "$PF/bin/engine"
-expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and moves .git out of the source" \
-  bash -c "PF_LOG='$PF/log' ENGINE='$PF/bin/engine' scripts/prefetch.sh '$PF/img' '$PF/ctx' &&
-    jq -e '.spdxVersion == \"SPDX-2.3\" and (.packages | length) == 0' '$PF/ctx/hermeto-output/bom.json' >/dev/null &&
-    [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
-expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
-
-# go version -m piped into a reader that can stop early (awk's exit, head,
-# grep -q): go is killed by SIGPIPE, and under pipefail the build fails at
-# random, more often for a binary with a long dependency list (story V.4).
-# There is one "mod" line, so a reader that reads to the end costs nothing.
-# shellcheck disable=SC2016 # the $ belongs to the Containerfile, not this shell
-printf 'RUN v=$(go version -m /b | awk '"'"'$1 == "mod" { print $3; exit }'"'"')\nRUN go version -m /b | head -n1\nRUN go version -m /b | grep -q mod\n' >"$TMP/early-exit.Containerfile"
-expect_pass "go version -m: a pipe into awk's exit, head or grep -q is found" \
-  bash -c "[ \"\$(grep -nE 'go version -m[^|]*\\|.*(\\bexit\\b|\\bhead\\b|grep -q)' '$TMP/early-exit.Containerfile' | wc -l | tr -d ' ')\" = 3 ]"
-expect_pass "go version -m: no Containerfile, template or gate test pipes it into a reader that stops early" \
-  bash -c "! grep -nE 'go version -m[^|]*\\|.*(\\bexit\\b|\\bhead\\b|grep -q)' images/*/Containerfile scripts/templates/*/Containerfile scripts/test-gate.sh"
-
 # prefetch.sh keeps the checkout's git metadata beside the source, at
 # src.git, tagged with the release tag fetch-source.sh checked, and tells git
 # to leave out what the pipeline put there (an extra source): a Go build that
@@ -2349,6 +2317,38 @@ expect_fail "prefetch: a release tag in the checkout at another commit fails" "t
 mkdir -p "$PV/untagged/src" && git -C "$PV/untagged/src" init -q
 expect_pass "prefetch: a checkout without a release tag (an untagged pin) gets none" \
   bash -c "ENGINE='$PV/bin/engine' scripts/prefetch.sh '$d' '$PV/untagged' && tags=\$(git --git-dir='$PV/untagged/src.git' tag) && [ -z \"\$tags\" ]"
+
+# ------------------ fetch-source.sh: prefetch.sh, and image.yaml's sources
+# prefetch.sh with '[]' (story L.2): nothing for Hermeto to fetch, so it does
+# not run. It writes an empty dependency SBOM and environment, so the steps
+# after it find theirs, and still moves .git out of the source. A stub engine answers the
+# image.yaml read with '[]' and records every call.
+PF="$TMP/prefetch-empty"
+mkdir -p "$PF/bin" "$PF/ctx/src" "$PF/img"
+git -C "$PF/ctx/src" init -q
+printf 'build:\n  prefetch: "[]"\n' >"$PF/img/image.yaml"
+cat >"$PF/bin/engine" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$PF_LOG"
+printf '[]\n'
+STUB
+chmod +x "$PF/bin/engine"
+expect_pass "prefetch: '[]' writes an empty SPDX dependency SBOM and hermeto.env, and moves .git out of the source" \
+  bash -c "PF_LOG='$PF/log' ENGINE='$PF/bin/engine' scripts/prefetch.sh '$PF/img' '$PF/ctx' &&
+    jq -e '.spdxVersion == \"SPDX-2.3\" and (.packages | length) == 0' '$PF/ctx/hermeto-output/bom.json' >/dev/null &&
+    [ -f '$PF/ctx/hermeto.env' ] && [ ! -e '$PF/ctx/src/.git' ]"
+expect_pass "prefetch: '[]' never runs Hermeto" bash -c "[ \"\$(wc -l <'$PF/log')\" -eq 1 ] && ! grep -q hermeto '$PF/log'"
+
+# go version -m piped into a reader that can stop early (awk's exit, head,
+# grep -q): go is killed by SIGPIPE, and under pipefail the build fails at
+# random, more often for a binary with a long dependency list (story V.4).
+# There is one "mod" line, so a reader that reads to the end costs nothing.
+# shellcheck disable=SC2016 # the $ belongs to the Containerfile, not this shell
+printf 'RUN v=$(go version -m /b | awk '"'"'$1 == "mod" { print $3; exit }'"'"')\nRUN go version -m /b | head -n1\nRUN go version -m /b | grep -q mod\n' >"$TMP/early-exit.Containerfile"
+expect_pass "go version -m: a pipe into awk's exit, head or grep -q is found" \
+  bash -c "[ \"\$(grep -nE 'go version -m[^|]*\\|.*(\\bexit\\b|\\bhead\\b|grep -q)' '$TMP/early-exit.Containerfile' | wc -l | tr -d ' ')\" = 3 ]"
+expect_pass "go version -m: no Containerfile, template or gate test pipes it into a reader that stops early" \
+  bash -c "! grep -nE 'go version -m[^|]*\\|.*(\\bexit\\b|\\bhead\\b|grep -q)' images/*/Containerfile scripts/templates/*/Containerfile scripts/test-gate.sh"
 
 # prefetch.sh with artifacts.lock.yaml (story D.2, ADR-003 decision 16): the
 # lock goes into the source as .hermeto-generic/, and Hermeto runs with a
