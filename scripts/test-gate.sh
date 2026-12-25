@@ -10,8 +10,10 @@
 #      a fixable HIGH it files under zlib itself;
 #   2. zlib v1.4 (the fixed version): the gate must pass (control: the base
 #      and the method are clean, so the failure in 1 is zlib's).
-# Needs the network for the base and the vulnerability databases. Each
-# case's evidence is kept in GATE_OUT (default .ctx/test-gate/<case>).
+# Needs the network for the base and the vulnerability databases (or, with
+# SCANNER_DB_DIR, the snapshot every image job reads: CI's gate-selftest job,
+# story DX.7). Each case's evidence is kept in GATE_OUT (default
+# .ctx/test-gate/<case>).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 

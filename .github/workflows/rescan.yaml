@@ -97,8 +97,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The vulnerability database the gate uses: our snapshot, by digest
+      # (story DX.7 step 1). Missing or too old: the step fails.
+      - name: Scanner databases (our snapshot, by digest)
+        run: scripts/scanner-db.sh pull "$RUNNER_TEMP/scanner-db"
+
       - name: Scan the newest published release
         id: scan
+        env:
+          SCANNER_DB_DIR: ${{ runner.temp }}/scanner-db
         run: scripts/rescan-image.sh "$IMAGE_DIR" "$RUNNER_TEMP/rescan" | tee -a "$GITHUB_OUTPUT"
 
       - name: Report (one issue per image)

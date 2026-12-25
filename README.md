@@ -142,6 +142,9 @@ sequenceDiagram
 ### What a pull request runs
 
 Nothing here needs a secret, and nothing leaves the runner except downloads.
+The job reads, and never writes, the scanner database snapshot: one OCI image
+of the trivy and grype databases that only `scanner-db.yaml` on `main` writes,
+every 6 hours (story DX.7 step 1, `docs/setup.md` §1c).
 
 ```mermaid
 sequenceDiagram
@@ -151,7 +154,8 @@ sequenceDiagram
   participant HE as Hermeto
   participant BLD as Container build
   participant IMG as Built image
-  participant SC as syft and trivy
+  participant SC as syft, trivy and grype
+  participant DB as Scanner database snapshot (GHCR)
   participant PF as preflight
   participant LR as Local throwaway registry
 
@@ -165,8 +169,10 @@ sequenceDiagram
   BLD-->>IMG: linux/amd64 image
   WF->>IMG: test-image.sh checks labels, licences, non-root, starts
   WF->>IMG: smoke-kind.sh runs it as a pod under restricted pod security
-  WF->>SC: scan-image.sh
-  SC-->>WF: Image SBOM. Fails on fixable CRITICAL or HIGH
+  WF->>DB: scanner-db.sh pull, the newest snapshot by digest
+  DB-->>WF: Both databases. Fails if a digest does not match, or older than 30 hours
+  WF->>SC: scan-image.sh, databases read-only, no download
+  SC-->>WF: Image SBOM. Fails on fixable CRITICAL or HIGH. The evidence names the snapshot
   WF->>LR: Push a copy for the dry run
   WF->>PF: preflight-dry-run.sh, Red Hat's checks, nothing submitted
   PF-->>WF: Pass or fail per check

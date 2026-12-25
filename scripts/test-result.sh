@@ -17,6 +17,10 @@
 #   failedTests     always empty: a failure stops the pipeline before this
 #   x-stakater-platform  where it ran (platform.json from scripts/platform-info.sh),
 #                   or {"platform": "unknown"}: the standard has no field for it
+#   x-stakater-scanner-db  the vulnerability database snapshot the CVE gate
+#                   used (scanner-db.txt from scripts/scan-image.sh, story
+#                   DX.7), its key=value lines as an object; absent when the
+#                   gate ran without one
 #
 # It invents nothing: a check is listed only if its "ok   - " line is in a
 # log. It refuses to write a predicate if a log is missing, holds a failure,
@@ -86,7 +90,12 @@ if [ -s "$EVIDENCE/platform.json" ] && jq -e 'type == "object" and has("platform
   platform=$(jq -c . "$EVIDENCE/platform.json")
 fi
 
-jq -n --arg url "$URL" --arg waiver "$waiver" --argjson platform "$platform" \
+scanner_db=null
+if [ -s "$EVIDENCE/scanner-db.txt" ]; then
+  scanner_db=$(jq -Rn '[inputs | capture("^(?<key>[a-z_]+)=(?<value>.*)$")] | from_entries' "$EVIDENCE/scanner-db.txt") ||
+    die "$EVIDENCE/scanner-db.txt is not key=value lines"
+fi
+jq -n --arg url "$URL" --arg waiver "$waiver" --argjson platform "$platform" --argjson scannerdb "$scanner_db" \
   --slurpfile configuration "$config" --rawfile passed "$passed" '
   { result: (if $waiver == "" then "PASSED" else "WARNED" end),
     configuration: $configuration,
@@ -94,6 +103,7 @@ jq -n --arg url "$URL" --arg waiver "$waiver" --argjson platform "$platform" \
     warnedTests: (if $waiver == "" then [] else [$waiver] end),
     failedTests: [],
     "x-stakater-platform": $platform }
-  + (if $url == "" then {} else { url: $url } end)' >"$EVIDENCE/test-result.json"
+  + (if $url == "" then {} else { url: $url } end)
+  + (if $scannerdb == null then {} else { "x-stakater-scanner-db": $scannerdb } end)' >"$EVIDENCE/test-result.json"
 
 echo "test-result: $(jq -r '"\(.result), \(.passedTests | length) check(s) passed, \(.warnedTests | length) warning(s)"' "$EVIDENCE/test-result.json") -> $EVIDENCE/test-result.json"

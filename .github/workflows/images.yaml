@@ -92,10 +92,14 @@ jobs:
 
   # ADR-008 rev 4 (story L.2): the gate fails an image whose compiled-in
   # sources list has zlib v1.3, and passes one with v1.4. Real scanners.
+  # With the scanner database snapshot every image job uses (story DX.7).
   gate-selftest:
     name: the CVE gate sees compiled-in sources
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read # the scanner database snapshot, a private package (DX.7)
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -103,7 +107,17 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
-      - run: make test-gate
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scanner databases (our snapshot, by digest)
+        run: scripts/scanner-db.sh pull "$RUNNER_TEMP/scanner-db"
+      - env:
+          SCANNER_DB_DIR: ${{ runner.temp }}/scanner-db
+        run: make test-gate
 
   smoke-selftest:
     name: the smoke test can fail

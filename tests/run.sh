@@ -6051,6 +6051,10 @@ expect_pass "test-result: a bats test's cases file is named with its checksum (T
   bash -c "scripts/test-result.sh '$d/images/example' '$d/evidence' >/dev/null && jq -e '[.configuration[].name] | index(\"images/example/functional/test.bats\")' '$d/evidence/test-result.json' >/dev/null"
 expect_pass "test-result: it says the platform it ran on (T.2 step 6)" \
   trq "$d" '."x-stakater-platform".platform == "kind" and ."x-stakater-platform"."kubernetes-version" == "v1.36.4"'
+expect_pass "test-result: without a scanner database record, it names none" trq "$d" 'has("x-stakater-scanner-db") | not'
+d=$(tr_case scannerdb) && printf 'snapshot=ghcr.io/stakater/tools/scanner-db@sha256:%064d\ntag=20261225T062300Z\ntrivy_db_built=TB\n' 0 >"$d/evidence/scanner-db.txt"
+expect_pass "test-result: it names the scanner database snapshot the CVE gate used (DX.7)" \
+  bash -c "scripts/test-result.sh '$d/images/example' '$d/evidence' >/dev/null && jq -e '.\"x-stakater-scanner-db\" | (.snapshot | endswith(\"@sha256:$(printf '%064d' 0)\")) and .tag == \"20261225T062300Z\" and .trivy_db_built == \"TB\"' '$d/evidence/test-result.json' >/dev/null"
 d=$(tr_case waived) && rm -rf "$d/images/example/functional" && awk '{ print } /^  command: \["--help"\]/ { print "  functionalWaiver:"; print "    reason: needs two peers"; print "    until: 2026-12-20" }' "$d/images/example/image.yaml" >"$d/x" && mv "$d/x" "$d/images/example/image.yaml"
 expect_pass "test-result: an image under a waiver still gets a predicate" tr_run "$d"
 expect_pass "test-result: and the result says WARNED, naming the waiver" \
@@ -6903,6 +6907,59 @@ expect_fail "workflows: another workflow that runs scanner-db.sh build is reject
 sed -e 's/^    if: .*images.yaml.*//' -e 's/      packages: read # the tags.*/      packages: write/' .github/workflows/images.yaml >"$TMP/cache-wf/images.yaml"
 expect_fail "workflows: a pull-request job with packages: write is rejected" "job image holds packages: write" \
   shared_cache_writers "$TMP/cache-wf/images.yaml"
+
+# The CVE gate with the scanner database snapshot (story DX.7 step 1): both
+# scanners read it, read-only, and download nothing; the evidence names it.
+SGDB="$SG/db"
+sg_snapshot() { # [<created epoch>]: a snapshot as scanner-db.sh pull leaves it, in $SGDB
+  rm -rf "$SGDB" && mkdir -p "$SGDB/trivy/db" "$SGDB/grype/6"
+  echo t >"$SGDB/trivy/db/trivy.db" && echo '{}' >"$SGDB/trivy/db/metadata.json" && echo g >"$SGDB/grype/6/vulnerability.db"
+  jq -n --argjson e "${1:-$(date -u +%s)}" '{tag: "20261225T062300Z", createdEpoch: $e}' >"$SGDB/scanner-db.json"
+  printf 'snapshot=ghcr.io/stakater/tools/scanner-db@sha256:%064d\ntag=20261225T062300Z\n' 0 >"$SGDB/scanner-db.txt"
+}
+sgdb() { # [VAR=value...]: gate 0 0 with SCANNER_DB_DIR=$SGDB
+  env SCANNER_DB_DIR="$SGDB" "$@" bash -c "$(declare -f gate); SG='$SG'; gate 0 0"
+}
+sg_snapshot
+expect_pass "scan-image: with the snapshot, trivy reads it read-only with --skip-db-update" \
+  bash -c "$(declare -f gate sgdb); SG='$SG' SGDB='$SGDB'; sgdb >/dev/null 2>&1 && grep trivy '$SG/log' | grep -q -- '--skip-db-update' &&
+    grep trivy '$SG/log' | grep -q -- '$SGDB/trivy/db:/root/.cache/trivy/db:ro'"
+expect_pass "scan-image: with the snapshot, grype reads it read-only with GRYPE_DB_AUTO_UPDATE=false, the sources pass too" \
+  bash -c "$(declare -f gate srcgate); SG='$SG'; SCANNER_DB_DIR='$SGDB' srcgate 0 >/dev/null 2>&1 &&
+    [ \$(grep grype '$SG/log' | grep -c -- '-e GRYPE_DB_AUTO_UPDATE=false') = 2 ] && [ \$(grep grype '$SG/log' | grep -c -- '$SGDB/grype:/db:ro') = 2 ] &&
+    ! grep grype '$SG/log' | grep -q -- '.grype-cache'"
+expect_pass "scan-image: the snapshot's digest is in the evidence" \
+  bash -c "$(declare -f gate sgdb); SG='$SG' SGDB='$SGDB'; sgdb >/dev/null 2>&1 && grep -qx 'snapshot=ghcr.io/stakater/tools/scanner-db@sha256:$(printf '%064d' 0)' '$SG/ctx/evidence/scanner-db.txt'"
+expect_pass "scan-image: without SCANNER_DB_DIR the scanners download their own, as before" \
+  bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1 && ! grep -q -- '--skip-db-update' '$SG/log' && ! grep -q GRYPE_DB_AUTO_UPDATE '$SG/log' &&
+    grep trivy '$SG/log' | grep -q -- '.trivy-cache:/root/.cache/trivy' && [ ! -e '$SG/ctx/evidence/scanner-db.txt' ]"
+sg_snapshot $(($(date -u +%s) - 31 * 3600))
+expect_fail "scan-image: a snapshot older than 30 hours fails the gate" "older than SCANNER_DB_MAX_AGE" sgdb
+expect_pass "scan-image: and no scanner runs on it" bash -c "$(declare -f gate sgdb); SG='$SG' SGDB='$SGDB'; ! sgdb >/dev/null 2>&1; ! grep -qE 'trivy|grype' '$SG/log'"
+rm -rf "$SGDB" && mkdir -p "$SGDB"
+expect_fail "scan-image: SCANNER_DB_DIR with no snapshot in it fails the gate" "run scripts/scanner-db.sh pull" sgdb
+printf 'snapshot=none\nreason=could not list the snapshots\non_missing=download\n' >"$SGDB/scanner-db.txt"
+expect_fail "scan-image: a fallback record fails the gate while SCANNER_DB_ON_MISSING=fail" "SCANNER_DB_ON_MISSING=fail" sgdb
+expect_pass "scan-image: with SCANNER_DB_ON_MISSING=download the scanners download, and the evidence says the snapshot was not used" \
+  bash -c "$(declare -f gate sgdb); SG='$SG' SGDB='$SGDB'; sgdb SCANNER_DB_ON_MISSING=download >/dev/null 2>&1 && ! grep -q -- '--skip-db-update' '$SG/log' &&
+    grep -qx snapshot=none '$SG/ctx/evidence/scanner-db.txt'"
+# Every job that runs the gate or the re-scan reads the snapshot first, and
+# hands it to the scan; and the gate's own test runs with it.
+scans_read_snapshot() {
+  local f
+  for f in .github/workflows/build-certify.yaml .github/workflows/rescan.yaml .github/workflows/images.yaml; do
+    # shellcheck disable=SC2016 # the workflow's own text, not shell
+    if ! grep -q 'scripts/scanner-db.sh pull "$RUNNER_TEMP/scanner-db"' "$f" || ! grep -q 'SCANNER_DB_DIR: ${{ runner.temp }}/scanner-db' "$f"; then
+      echo "$f does not pull the snapshot and hand it to the scan"
+      return 1
+    fi
+  done
+  awk '/^  gate-selftest:/ { g = 1 } g && /^  [a-z-]+:$/ && !/gate-selftest/ { exit } g' .github/workflows/images.yaml | grep -q 'packages: read' || {
+    echo "images.yaml gate-selftest cannot read the snapshot (no packages: read)"
+    return 1
+  }
+}
+expect_pass "workflows: the gate, its self-test and the re-scan read the scanner database snapshot" scans_read_snapshot
 
 # ------------------------------------------------------------ site-data.sh
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red

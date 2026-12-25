@@ -205,7 +205,15 @@ jobs:
           PREVIOUS: ${{ steps.previous.outputs.image }}
         run: make smoke IMAGE_DIR="$IMAGE_DIR" PREVIOUS="$PREVIOUS"
 
+      # The vulnerability databases: our snapshot, by digest, its age checked
+      # (story DX.7 step 1; scanner-db.yaml writes it on main only). This job
+      # only reads it, with packages: read. Missing or too old: the step fails.
+      - name: Scanner databases (our snapshot, by digest)
+        run: scripts/scanner-db.sh pull "$RUNNER_TEMP/scanner-db"
+
       - name: SBOMs and CVE gate
+        env:
+          SCANNER_DB_DIR: ${{ runner.temp }}/scanner-db
         run: make scan IMAGE_DIR="$IMAGE_DIR"
 
       - name: Certification dry run (preflight)

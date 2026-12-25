@@ -6,6 +6,8 @@
 #   sbom.image.spdx.json   syft scan of the final image (OS packages + binary)
 #   sbom.deps.spdx.json    Hermeto's SBOM of the build inputs (from prefetch)
 #   trivy.txt, grype.txt   the two scan reports
+#   scanner-db.txt         with SCANNER_DB_DIR: the database snapshot both
+#                          used (its digest and build times), or why none
 #   vex-temporary.trivyignore, vex-temporary.grype.yaml
 #                          only when the VEX file has unexpired temporary
 #                          exceptions: generated from it for this run, never
@@ -26,6 +28,15 @@
 # A scanner that could not run (say, its database download failed) is retried
 # three times with backoff, then fails the gate as "could not run", apart from
 # findings (SA-9931). The VEX file itself is checked first (scripts/check-vex.sh).
+#
+# The vulnerability databases (story DX.7 step 1): with SCANNER_DB_DIR set to
+# a snapshot scripts/scanner-db.sh pull wrote, both scanners read it, mounted
+# read-only, and download nothing (trivy --skip-db-update, grype
+# GRYPE_DB_AUTO_UPDATE=false); evidence/scanner-db.txt names its digest and
+# both databases' build times. A snapshot that is missing or too old fails
+# the gate (scanner-db.sh check), unless SCANNER_DB_ON_MISSING=download, when
+# they download as without SCANNER_DB_DIR and the evidence says so. Unset (a
+# person's laptop), they download their own, as before.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -39,10 +50,33 @@ DIR=$(cd "${DIR%/}" && pwd)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 "$ROOT/scripts/check-vex.sh" "$DIR"
+db_mode=""
+if [ -n "${SCANNER_DB_DIR:-}" ]; then
+  db_mode=$("$ROOT/scripts/scanner-db.sh" check "$SCANNER_DB_DIR")
+  SCANNER_DB_DIR=$(cd "$SCANNER_DB_DIR" && pwd)
+fi
 
 mkdir -p "$CTX/evidence" "$CTX/.trivy-cache" "$CTX/.grype-cache"
 CTX=$(cd "$CTX" && pwd)
 EV="$CTX/evidence"
+
+# Where each scanner's database comes from: its own download into this
+# context, or the snapshot, read-only. trivy's cache stays writable for what
+# it writes besides the database (its layer cache, and the Java database it
+# downloads for an image with Java archives, SA-10841).
+rm -f "$EV/scanner-db.txt"
+trivy_db=(-v "$CTX/.trivy-cache:/root/.cache/trivy") trivy_db_flag=()
+grype_db=(-v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db)
+if [ -n "$db_mode" ]; then
+  cp "$SCANNER_DB_DIR/scanner-db.txt" "$EV/scanner-db.txt"
+  if [ "$db_mode" = snapshot ]; then
+    trivy_db+=(-v "$SCANNER_DB_DIR/trivy/db:/root/.cache/trivy/db:ro") trivy_db_flag=(--skip-db-update)
+    grype_db=(-v "$SCANNER_DB_DIR/grype:/db:ro" -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false)
+    echo "scan-image: vulnerability databases from $(sed -n 's/^snapshot=//p' "$EV/scanner-db.txt"), no download" >&2
+  else
+    echo "scan-image: WARNING - no scanner database snapshot ($(sed -n 's/^reason=//p' "$EV/scanner-db.txt")); the scanners download their own (SCANNER_DB_ON_MISSING=download)" >&2
+  fi
+fi
 
 # Scan a saved archive, so the scanners need no access to the container engine.
 "$ENGINE" save "$REF" -o "$EV/image.tar"
@@ -127,12 +161,12 @@ if [ -n "$temporary" ]; then
 fi
 
 trivy_rc=0
-scan "$EV/trivy.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.trivy-cache:/root/.cache/trivy" ${vex[@]+"${vex[@]}"} "$TRIVY_IMAGE" \
+scan "$EV/trivy.txt" "$ENGINE" run --rm -v "$EV:/ev" "${trivy_db[@]}" ${vex[@]+"${vex[@]}"} "$TRIVY_IMAGE" \
   image --input /ev/image.tar --scanners vuln --ignore-unfixed --severity CRITICAL,HIGH \
-  --exit-code 2 --no-progress ${vex_flag[@]+"${vex_flag[@]}"} ${trivy_temp[@]+"${trivy_temp[@]}"} || trivy_rc=$?
+  --exit-code 2 --no-progress ${trivy_db_flag[@]+"${trivy_db_flag[@]}"} ${vex_flag[@]+"${vex_flag[@]}"} ${trivy_temp[@]+"${trivy_temp[@]}"} || trivy_rc=$?
 # grype: fixable findings only, failing from high upwards (high and critical).
 grype_rc=0
-scan "$EV/grype.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
+scan "$EV/grype.txt" "$ENGINE" run --rm -v "$EV:/ev" "${grype_db[@]}" ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
   docker-archive:/ev/image.tar --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} ${grype_temp[@]+"${grype_temp[@]}"} || grype_rc=$?
 # grype again, on the compiled-in sources list: syft's image catalogers do not
 # read an SBOM file inside the image, so grype is given it (matched by CPE).
@@ -140,7 +174,7 @@ results="trivy:$trivy_rc:trivy
 grype:$grype_rc:grype"
 if [ "$sources" = 1 ]; then
   sources_rc=0
-  scan "$EV/grype-sources.txt" "$ENGINE" run --rm -v "$EV:/ev" -v "$CTX/.grype-cache:/db" -e GRYPE_DB_CACHE_DIR=/db ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
+  scan "$EV/grype-sources.txt" "$ENGINE" run --rm -v "$EV:/ev" "${grype_db[@]}" ${vex[@]+"${vex[@]}"} "$GRYPE_IMAGE" \
     sbom:/ev/sources.spdx.json --only-fixed --fail-on high -o table ${vex_flag[@]+"${vex_flag[@]}"} ${grype_temp[@]+"${grype_temp[@]}"} || sources_rc=$?
   results="$results
 grype-sources:$sources_rc:grype (compiled-in sources)"
