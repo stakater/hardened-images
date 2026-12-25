@@ -84,7 +84,7 @@ test:
 
 # Smoke test (scripts/smoke-test.sh): it serves nothing alone; it needs a CSI
 # driver beside it. smoke/deploy.sh runs it as the provisioner sidecar of the
-# CSI hostpath driver (CSI_HOSTPATH_IMAGE in test-pins.env), under restricted pod
+# CSI hostpath driver (CSI_HOSTPATH_IMAGE in tools.env), under restricted pod
 # security; smoke/cleanup.sh removes what that makes outside the namespace.
 # functional/test.bats has it provision and delete volumes.
 
