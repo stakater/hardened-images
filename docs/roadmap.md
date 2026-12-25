@@ -894,31 +894,33 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Where it shows:** the release notes of story R.1 and the catalogue site, per release; the bump pull request (SA-10472, which moves such pins forward) waits for a person when anything is breaking.
 - **Done:** step 0's convention chosen and recorded (ADR-002 revision); ratelimit and the other three rebuilt under it, old tags kept (rule 3); the compatibility checks run on a bump, red first on a CRD field removal and a proto field removal; their findings on the site.
 
-**Story Y.1 — Python images: the barman-cloud sidecar of plugin-barman-cloud** 📝 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own)*
-*As SCO, which backs its PostgreSQL databases up with the Barman Cloud plugin,
-I want the plugin's sidecar image built here too, so that every image the
-plugin puts into a PostgreSQL pod is rebuilt from source and gated like the
-rest, not pulled from upstream.*
-- **Today:** `images/plugin-barman-cloud` is the plugin's operator-side image
-  (Go). The plugin injects a second image into every PostgreSQL pod,
-  upstream's `plugin-barman-cloud-sidecar`: the same Go binary plus Barman
-  Cloud, a Python program, in a Python virtual environment. The factory has
-  no Python build, so the functional test uses upstream's sidecar as a
-  fixture (`BARMAN_CLOUD_SIDECAR_IMAGE` in `tools.env`), and SCO would pull it
-  from upstream.
-- **Needed:** Hermeto's `pip` fetcher with hashes (`--require-hashes`; ADR-003
-  names the fetcher, nothing uses it yet), and a test that a requirement
-  without a hash fails the prefetch; a Python template in `scripts/templates/`
-  (a build stage that installs into a virtual environment offline, a UBI
-  runtime with Python); the sidecar's requirements as a lock with hashes
-  (upstream's `containers/sidecar-requirements.txt` pins versions, ⚠️ hashes
-  not checked); its native libraries (libpq, lz4, snappy) from UBI RPMs, which
-  needs the `rpm` fetcher (story U.1) or a base that has them; and a scanner that sees the
-  Python packages, which trivy and grype both read from a virtual
-  environment (⚠️ not tried here).
-- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically, passes
-  both scanners and preflight, and replaces upstream's sidecar in the
-  plugin's functional test; the fixture pin is removed.
+**Story Y.1 — Python applications built from source, with Hermeto's pip prefetch and hashes, and a Python template** 👍 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own; re-scoped 2026-12-21 when provider-ansible stopped on the same gap; approved by the owner 2026-12-25: "approve all four"; Jira SA-10623; unblocks SA-10332 and SA-10337; base: the factory's Python, SA-10607; planning: [y1-python-apps](planning/y1-python-apps.md))*
+*As SCO, which runs Barman Cloud in every PostgreSQL pod and Ansible through
+a Crossplane provider, I want the factory to build Python applications from
+source like every other image, so that no Python package in them is
+someone else's binary or pulled unpinned from PyPI.*
+- **Today:** the factory has no Python build. `images/plugin-barman-cloud`
+  is the plugin's Go image; the sidecar the plugin injects into every
+  PostgreSQL pod (the same Go binary plus Barman Cloud in a virtual
+  environment) is upstream's, a test fixture (`BARMAN_CLOUD_SIDECAR_IMAGE`
+  in `test-pins.env`). provider-ansible's upstream runs `pip wheel ansible
+  ansible-runner distlib` with no versions and no hashes. `/add-image` stops
+  for Python. Hermeto's `pip` fetcher is named in ADR-003 and unused, and it
+  does not require hashes by itself (`main.py` at 0.64.0, read 2026-12-25).
+- **Needed:** a hashed lock in `images/<name>/pip/` (runtime and build
+  requirements, `--require-hashes`), upstream's own where it commits one,
+  otherwise written by `scripts/pip-lock.sh` (`pip-compile
+  --generate-hashes`, `pybuild-deps`; networked, never in a build, by a
+  manual workflow like U.2's) and recorded as a `kind: lockfile` deviation;
+  sdists only, every wheel built here offline (no `binary` prefetch, rule
+  40); a fixture that builds offline from one sdist and fails on a wrong
+  hash; both scanners shown to see a venv's packages; every package's
+  licence checked from its own source; `scripts/templates/python/`;
+  ADR-003 revision 17.
+- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically,
+  passes both scanners and preflight, and replaces upstream's sidecar in the
+  plugin's functional test, with the fixture pin removed; provider-ansible
+  admitted the same way, or its stop recorded with the owner's decision.
 
 **Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 👍 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; approved by the owner 2026-12-14; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
 *As SCO, which runs every tenant database under our CloudNativePG, I want its
@@ -1254,6 +1256,7 @@ clusters from images we patch, and never pulls Redis.*
 
 ## Backlog (one line each, all 📝 Draft)
 
+- **Story T.3, one image at several values paths** (drafted 2026-12-25, found while declaring the charts of `images/external-secrets`, Jira SA-10596): rule 36 and `scripts/chart-deploy.sh` set the image under test at one values path (`image.repository`/`tag`, or `reference`). Upstream's External Secrets chart takes the same image at three (`image`, `webhook.image`, `certController.image`), so its webhook and cert-controller would stay on upstream's image and the chart test fails, as it should. Shape: `image` may also be a list of such path sets, each set to the image under test; rule 36 checks each; the do-nothing control replaces them all. Until then `images/external-secrets` keeps its dated `chartsWaiver`.
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
   - More than one scenario per image, compared with Hummingbird's lists (`docs/references.md` §10). Started with Prometheus (data survives a restart and a kill). Done since: Dex (it issues a token; its SQLite storage is not in our build) and NetBird management (its data survives a restart and a kill). Next, in this order: the etcd pair (a restart; snapshot and restore), OpenBao (not in development mode: initialise, unseal, restart), kube-state-metrics (a bad kubeconfig fails loudly), a configuration reload and TLS for Prometheus.
   - A bad configuration gives a non-zero exit and a message: built as an optional check (`test.badConfig`, rule 23) and declared for kube-state-metrics, prometheus, dex, openbao and netbird-management. Left: the other images that take a configuration file (opencost, etcd-backup-restore, etcd-wrapper, kcp, netbird-signal, netbird-relay), and deciding whether it becomes required.
@@ -1305,7 +1308,7 @@ clusters from images we patch, and never pulls Redis.*
 - NetBird: the signal and relay servers are added (`images/netbird-signal`, `images/netbird-relay`). AGPL-3.0, approved by the owner on 2026-11-28; for SCO's private networks. The **management server** (`images/netbird-management`) was added on 2026-11-29: the first image compiled with cgo (it embeds SQLite; ADR-003 decision 9). Its functional test creates the first user through the API. ⚠️ For an air-gapped install it needs `NB_DISABLE_GEOLOCATION=true`, or it tries to download a geolocation database at start-up and exits. ⚠️ Not shown working together yet. Next: a NetBird stack test with a client, the three servers and two peers. ⚠️ The signal and relay servers have no functional test. ⚠️ NetBird ships its own UBI images of all three and has its client certified with Red Hat; if it certifies the servers too, re-check whether we still need to build them. ⚠️ Ask NetBird about a commercial or partner licence before SCO installs these at customers.
 - Crossplane packages are story X.1, built as `kind: xpkg` without the Crossplane CLI (ADR-005, second spike). Added 2026-11-29: `provider-kubernetes` (with a functional test), `provider-keycloak`, `function-auto-ready`, `function-environment-configs` (⚠️ these three are only shown to install and become healthy; no functional test). `provider-helm` followed the same day, with a functional test (it installs a chart): upstream's package build adds a conversion webhook to one CRD with kustomize and a plugin; ours adds the same block in the Containerfile, and the result was compared with upstream's published package. ⚠️ Re-compare on every bump. It needs `/tmp` writable (`smoke.writable`). `provider-vault` was added on the owner's word (2026-11-29): it compiles in HashiCorp's Terraform provider for Vault, MPL-2.0, unchanged; ⚠️ no functional test yet, our OpenBao image is the one to test it against. `function-kcl` is story K.1: its KCL engine is a Rust library upstream ships prebuilt, so the image is built from two sources (the function, and `kcl-lang/kcl` at an untagged commit, with a lockfile of ours). With it, all seven packages the owner asked for on 2026-11-29 are built. ⚠️ provider-keycloak compiles in HashiCorp's Terraform plugin libraries (MPL-2.0) as dependencies. Next after these: a Crossplane stack test that runs our Crossplane, the providers and the functions together through one composition.
 - cert-manager (issue #119): the controller, CA injector and webhook are added (`images/cert-manager-controller`, `-cainjector`, `-webhook`), all three from v1.21.3 at one commit, for SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator (owner, 2026-12-02). Admission 2026-12-04: (a) by that decision, (b) Apache-2.0, (c) released 2026-10-23, (d) SCO. Not built: `startupapicheck` (SCO's values turn it off) and `acmesolver` (HTTP-01 only; SCO's issuers are DNS-01). Each image's smoke test installs upstream's chart (pinned by checksum) with upstream's images for the other two; the stack `stacks/cert-manager` runs our three together. The **ACME HTTP-01 solver** (`images/cert-manager-acmesolver`) was added on 2026-12-11, on the owner's decision of that day, from the same commit: the chart always hands its reference to the controller (`--acme-http01-solver-image`), so without ours an HTTP-01 issuer pulls upstream's image by tag (ADR-012, story C.1). Admission is the siblings'. It runs as one bare pod; its functional test asks it for the challenge key (controls: another token, another domain and another path get 404). ⚠️ It is not in `stacks/cert-manager`: the controller starts a solver only for a challenge of a registered ACME account, which needs an ACME server in the cluster (for example Pebble), and none is pinned yet. `startupapicheck` is still not built.
-- External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (⚠️ owner to confirm). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
+- External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (confirmed by the owner 2026-12-25, Jira SA-10596: this build also replaces the archived community OLM operator, through SCO's wrapper chart). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
 - ExternalDNS (`images/external-dns`) is added from v0.24.0, at the owner's request of 2026-12-12. Admission that day: (a) Red Hat ships it only as the operand of its ExternalDNS Operator for OpenShift (`edo/external-dns-rhel9`), which needs a Red Hat login to pull; (b) Apache-2.0; (c) released 2026-10-23; (d) consumer SCO (owner, 2026-12-12). Its smoke pod reads only its own namespace (a Role, no cluster-scoped object) and writes through the CoreDNS provider to an etcd fixture; the functional test checks the records in etcd: a Service's and an Ingress's A records, the TXT ownership record, an update, a deletion, and (control) nothing for a host outside the domain filter. ⚠️ Not tested: the Gateway API sources (`gateway-httproute`), the CRD source (`DNSEndpoint`), and any cloud provider.
 - The Amazon EKS Pod Identity Webhook (`images/amazon-eks-pod-identity-webhook`) is added from v0.6.20, at the owner's request of 2026-12-13. Admission that day: (a) Red Hat ships it only as part of OpenShift (`openshift4/ose-aws-pod-identity-webhook-rhel9`), which needs a Red Hat login to pull; (b) Apache-2.0; (c) released 2026-12-08; (d) ⚠️ consumer SCO assumed, the owner to confirm. Its smoke test runs it with a serving certificate made by the test (no cert-manager) and a ClusterRole to watch service accounts; the functional test registers a MutatingWebhookConfiguration for its own pods only and checks the role, the token file and the projected token (audience `sts.amazonaws.com`) are injected, and (control) that a pod whose service account names no role is not changed. ⚠️ Not tested: an exchange of the token with AWS STS (no AWS, no internet), the in-cluster certificate mode (a CertificateSigningRequest), and the container-credentials (EKS Pod Identity) mode.
 - First SCO Crossplane provider (ADR-005), after its open questions are answered.
