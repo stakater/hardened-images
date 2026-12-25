@@ -1418,6 +1418,89 @@ $scaffold_out"
   fi
 done
 
+# ------------------------------------- admissions in parallel (DX.6 check 4)
+# Two admissions made from the same commit merge into each other, in either
+# order, with no conflict: each writes only its own images/<name>/ (the
+# scaffold, a test-fixture pin in its test-pins.env) and, for an ask-first
+# licence, its docs/licences/images/<name>.yaml (story DX.6 step 5,
+# SA-10697). A throwaway repository holds the files admissions used to edit
+# (README.md, tools.env, the licence pages and policy), so a scaffold that
+# wrote one again would be seen. new-image.sh runs with the stub git of the
+# sandbox above (only ls-remote); the merges run with the real git.
+ADM="$TMP/admissions"
+mkdir -p "$ADM/scripts" "$ADM/images" "$ADM/docs/licences/images"
+cp scripts/new-image.sh "$ADM/scripts/"
+cp -R scripts/templates "$ADM/scripts/"
+cp README.md tools.env "$ADM/"
+cp docs/licences.yaml docs/licences.md docs/licences-tldr.md "$ADM/docs/"
+touch "$ADM/images/.keep" "$ADM/docs/licences/images/.keep"
+adm_git() { git -C "$ADM" -c user.email=test@example.com -c user.name=test "$@"; }
+adm_git init -q -b main . && adm_git add -A && adm_git commit -q -m base
+# adm_scaffold <name>: new-image.sh on a clean tree; every path it changed or
+# added must be under images/<name>/ or docs/licences/images/.
+adm_scaffold() {
+  local name=$1 stray
+  (cd "$ADM" && PATH="$SANDBOX/bin:$PATH" scripts/new-image.sh "$name" "example/$name" v1.0.0) >/dev/null || return 1
+  stray=$(adm_git status --porcelain --untracked-files=all |
+    cut -c4- | grep -Ev "^(images/$name/|docs/licences/images/)" || true)
+  [ -z "$stray" ] || { echo "new-image.sh changed files outside images/$name/ and docs/licences/images/: $(printf '%s\n' "$stray" | tr '\n' ' ')"; return 1; }
+}
+# adm_pin <name> <VAR>: a test-fixture pin, the way /add-image says (its own
+# test-pins.env, the format of tools.env).
+adm_pin() {
+  printf '# renovate: datasource=docker depName=example.com/%s\n%s=example.com/%s:1.0@sha256:%064d\n' \
+    "$1" "$2" "$1" 0 >"$ADM/images/$1/test-pins.env"
+}
+# adm_signoff <name>: an ask-first sign-off, from scripts/templates/licence.yaml.
+adm_signoff() {
+  sed -e 's/license: TODO/license: MPL-2.0/' -e 's/by: TODO (owner)/by: Owner (owner)/' \
+    -e 's/date: TODO /date: 2026-12-25 /' -e 's/version: TODO/version: v1.0.0/' \
+    -e 's/ticket: TODO/ticket: SA-0000/' scripts/templates/licence.yaml >"$ADM/docs/licences/images/$1.yaml"
+}
+# adm_branch <branch> <name> <VAR> [signoff]: one admission on its own branch
+# from main, committed.
+adm_branch() {
+  adm_git checkout -q -b "$1" main &&
+    adm_scaffold "$2" && adm_pin "$2" "$3" &&
+    { [ -z "${4:-}" ] || adm_signoff "$2"; } &&
+    adm_git add -A && adm_git commit -q -m "admit $2"
+}
+# adm_merges <a> <b>: <b> merges into <a>, and <a> into <b>, each with git
+# merge exit status 0, from throwaway branches (the two stay as they were).
+adm_merges() {
+  local into from
+  for into in "$1" "$2"; do
+    from=$1; [ "$into" = "$1" ] && from=$2
+    adm_git checkout -q -B "try-$into" "$into" || return 1
+    adm_git merge -q --no-edit "$from" || { echo "merging $from into $into conflicted"; adm_git merge --abort; return 1; }
+  done
+}
+expect_pass "admissions: new-image.sh writes only images/<name>/ (first admission)" adm_branch adm-a alpha ALPHA_FIXTURE_IMAGE
+expect_pass "admissions: a second admission from the same commit, with an ask-first sign-off" adm_branch adm-b bravo BRAVO_FIXTURE_IMAGE signoff
+expect_pass "admissions: the two merge into each other in both orders with no conflict" adm_merges adm-a adm-b
+expect_pass "admissions: the merge holds both images, both pins and the sign-off" \
+  bash -c "cd '$ADM' && git checkout -q try-adm-a && [ -f images/alpha/image.yaml ] && [ -f images/bravo/image.yaml ] &&
+    grep -q ALPHA_FIXTURE_IMAGE images/alpha/test-pins.env && grep -q BRAVO_FIXTURE_IMAGE images/bravo/test-pins.env &&
+    grep -q 'license: MPL-2.0' docs/licences/images/bravo.yaml"
+# The controls: the check sees a conflict and a stray file. Two admissions
+# that each add a pin at the end of tools.env (as before DX.6) conflict, and
+# a scaffold that adds a README row is refused.
+adm_shared_pin() {
+  adm_git checkout -q -b "$1" main && printf '%s=example.com/x:1.0@sha256:%064d\n' "$2" 0 >>"$ADM/tools.env" &&
+    adm_git commit -q -am "pin $2 in tools.env"
+}
+expect_pass "admissions (control): a pin in tools.env on one branch" adm_shared_pin adm-c CHARLIE_FIXTURE_IMAGE
+expect_pass "admissions (control): a pin in tools.env on another" adm_shared_pin adm-d DELTA_FIXTURE_IMAGE
+expect_fail "admissions (control): two admissions that both pin in tools.env conflict" "conflicted" adm_merges adm-c adm-d
+adm_git checkout -q -f main
+cat >>"$ADM/scripts/new-image.sh" <<'STRAY'
+echo "| $1 |" >>README.md
+STRAY
+adm_git commit -q -am "a scaffold that writes the README"
+expect_fail "admissions (control): a scaffold that edits README.md is refused, naming it" "outside images/echo/.*README.md" \
+  adm_scaffold echo
+adm_git checkout -q -f main && adm_git clean -qfd
+
 # -------------------------------------------------------- fetch-source.sh
 # A throwaway local repository plays the upstream, so no network is needed.
 UP="$TMP/upstream"
