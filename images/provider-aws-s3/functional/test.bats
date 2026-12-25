@@ -116,9 +116,12 @@ condition() {
 }
 
 @test "control: SeaweedFS answers, and has no bucket named made-by-provider-<run> yet" {
-  run buckets
+  # Not refute_line: a fresh SeaweedFS lists no bucket, and bats-assert's
+  # refute_line fails on empty output under set -u ("lines: parameter not
+  # set", SA-10808). bucket_absent asks the same and fails if SeaweedFS does
+  # not answer.
+  run bucket_absent "$BUCKET"
   assert_success
-  refute_line "$BUCKET"
 }
 
 @test "control: a Bucket under a ProviderConfig with a wrong secret never becomes Ready; the endpoint refused it; no bucket appears" {
