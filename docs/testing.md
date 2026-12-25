@@ -61,7 +61,8 @@ file whose body is bash; Docker has one `run.sh` per image.
 A functional test:
 
 1. gets `TEST_NAMESPACE`, `TEST_IMAGE`, `TEST_TIMEOUT` and the fixture pins
-   of `tools.env` (Keycloak, etcd, PostgreSQL, cert-manager, ...);
+   of `tools.env` (Keycloak, etcd, PostgreSQL, cert-manager, ...) and of its
+   own `test-pins.env` (a fixture only its tests use, story DX.6);
 2. checks a **control first**: the effect must not exist before the image
    acts, or must not happen when it should not (a job without permissions
    is refused; an unlabelled object is left alone);

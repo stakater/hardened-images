@@ -1,0 +1,13 @@
+# rabbitmq-messaging-topology-operator: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: MPL-2.0
+  by: Rasheed Amir (owner)
+  date: 2026-12-21
+  version: v1.20.6
+  ticket: SA-10602
+notes: |-
+  docs/licences-tldr.md, "Who said yes to what": RabbitMQ Messaging Topology Operator (rabbitmq/messaging-topology-operator); MPL-2.0: ⚠️ Approved by the owner, 2026-12-21 (SA-10602).

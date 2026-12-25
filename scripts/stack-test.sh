@@ -47,6 +47,10 @@ while IFS= read -r line; do
   [ -f "$ROOT/images/$line/image.yaml" ] || die "$DIR/images names '$line', but there is no images/$line"
   images+=("$line")
 done <"$DIR/images"
+# The test-fixture pins of the stack and of each of its images
+# (test-pins.env, story DX.6): its test may run each image's own tests.
+load_image_pins "$DIR"
+for image in "${images[@]}"; do load_image_pins "$ROOT/images/$image"; done
 [ "${#images[@]}" -ge 2 ] || die "$DIR/images must list at least two images; one image is what the smoke test is for"
 
 refs=()

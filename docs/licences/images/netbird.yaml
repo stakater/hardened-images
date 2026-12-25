@@ -1,0 +1,13 @@
+# netbird: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+notes: |-
+  docs/licences.md, "Where we stand": NetBird client.
+
+  Licence: BSD-3-Clause.
+
+  Status: Requested 2026-11-28. Passes; NetBird already publishes a certified client.
+
+  docs/licences-tldr.md, "Who said yes to what": NetBird client; BSD-3-Clause: ✅ Fine.

@@ -64,7 +64,7 @@ test:
 
 # Smoke test: lego serves nothing of its own, so smoke/deploy.sh runs it as a
 # pod that waits, under restricted pod security, next to a local ACME server
-# (Pebble, PEBBLE_IMAGE in tools.env). The pod is Ready only once lego has
+# (Pebble, PEBBLE_IMAGE in test-pins.env). The pod is Ready only once lego has
 # registered an ACME account there. functional/test.sh then obtains, lists and
 # revokes a certificate, with the HTTP-01 challenge served by lego itself.
 

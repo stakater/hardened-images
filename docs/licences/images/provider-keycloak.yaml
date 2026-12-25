@@ -1,0 +1,11 @@
+# provider-keycloak: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0, with MPL-2.0 Terraform libraries compiled in, unchanged.
+notes: |-
+  docs/licences.md, "Where we stand": provider-vault, provider-keycloak (Crossplane).
+
+  Status: provider-vault approved by the owner on 2026-11-29.
