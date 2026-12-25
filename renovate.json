@@ -180,6 +180,13 @@
       "allowedVersions": "/^8\\.4\\.[0-9]+$/"
     },
     {
+      "description": "One image per Redis release line (SA-10543): images/redis-7-2 follows only 7.2.x patch releases (not 7.4, which is RSALv2 or SSPLv1 only and never admissible, nor a newer line, nor upstream's -rc tags); a newer line is its own image",
+      "matchDatasources": ["github-tags"],
+      "matchPackageNames": ["redis/redis"],
+      "matchFileNames": ["images/redis-7-2/**"],
+      "allowedVersions": "/^7\\.2\\.[0-9]+$/"
+    },
+    {
       "description": "Red Hat's PostgreSQL: CloudNativePG supports exactly majors 17 and 18 (story D.1, SA-10307). Each pin stays on its major; a new major (19) is its own decision, not a Renovate bump",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["registry.access.redhat.com/hi/postgresql"],
