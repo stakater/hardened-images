@@ -276,6 +276,127 @@ for v in v0.0.0-20261215000003-1a27121a9a93 v0.1.42-g0123456 v6.5-gb8617ca v1.4.
   expect_pass "renovate: leaves the untagged name $v alone" untagged_rule "$v"
 done
 expect_fail "renovate: does not leave a release alone" "" untagged_rule v1.4.0
+# One image per release line: a rule holds each image's upstream to its own
+# line (SA-10541, SA-10543, SA-10728, SA-10787). line_rule <dir> <depName>
+# <allowed> <refused>: a rule for that depName and images/<dir>/** has an
+# allowedVersions regex that takes the first version and refuses the second.
+line_rule() {
+  local re
+  re=$(jq -r --arg d "$2" --arg f "images/$1/**" \
+    '[.packageRules[] | select((.matchPackageNames // []) | index($d)) | select((.matchFileNames // []) | index($f)) | .allowedVersions // empty] | last // empty' renovate.json)
+  [ -n "$re" ] || { echo "no allowedVersions rule for $2 in images/$1"; return 1; }
+  re=${re#/} re=${re%/}
+  printf '%s\n' "$3" | grep -Eq -- "$re" || { echo "images/$1: /$re/ refuses $3"; return 1; }
+  ! printf '%s\n' "$4" | grep -Eq -- "$re" || { echo "images/$1: /$re/ allows $4"; return 1; }
+}
+expect_pass "renovate: redis-8-4 stays on 8.4" line_rule redis-8-4 redis/redis 8.4.3 8.12.0
+expect_pass "renovate: redis-7-2 stays on 7.2" line_rule redis-7-2 redis/redis 7.2.12 7.4.0
+expect_pass "renovate: redis-8-12 stays on 8.12 (SA-10728)" line_rule redis-8-12 redis/redis 8.12.3 8.14.0
+expect_pass "renovate: redis-8-12 refuses an 8.12 release candidate" line_rule redis-8-12 redis/redis 8.12.3 8.12-rc1
+expect_pass "renovate: nodejs-26 stays on 26 (SA-10787)" line_rule nodejs-26 nodejs/node v26.16.0 v27.0.0
+expect_pass "renovate: nodejs-26 refuses a 26 release candidate" line_rule nodejs-26 nodejs/node v26.16.0 v26.0.0-rc.1
+expect_fail "renovate: an image with no line rule fails" "no allowedVersions rule for redis/redis in images/none" \
+  line_rule none redis/redis 8.12.3 8.14.0
+# openjdk/jdk25u tags each GA build jdk-<version>-ga, besides the build tags
+# jdk-<version>+<n> (SA-10807). jdk_tag <tag> <version or empty>: the
+# extractVersion of the java-jdk and java-jre rule reads <tag> as <version>,
+# or not at all.
+jdk_tag() {
+  local d r re got
+  for d in java-jdk java-jre; do
+    r=$(jq -c --arg f "images/$d/**" '[.packageRules[] | select((.matchPackageNames // []) | index("openjdk/jdk25u")) | select((.matchFileNames // []) | index($f))] | last // empty' renovate.json)
+    [ -n "$r" ] || { echo "no openjdk/jdk25u rule for images/$d"; return 1; }
+    [ "$(jq -r '.versioning // ""' <<<"$r")" = loose ] || { echo "images/$d: versioning is not loose (25.0.5.1 has four parts)"; return 1; }
+    re=$(jq -r '.extractVersion // ""' <<<"$r")
+    [ -n "$re" ] || { echo "images/$d: no extractVersion"; return 1; }
+    got=$(RE=$re perl -ne 'print $+{version} if /$ENV{RE}/' <<<"$1")
+    [ "$got" = "$2" ] || { echo "images/$d: $1 reads as '$got', not '$2'"; return 1; }
+  done
+}
+expect_pass "renovate: jdk-25.0.6-ga is 25.0.6 (SA-10807)" jdk_tag jdk-25.0.6-ga 25.0.6
+expect_pass "renovate: jdk-25.0.5.1-ga is 25.0.5.1" jdk_tag jdk-25.0.5.1-ga 25.0.5.1
+expect_pass "renovate: a build tag jdk-25.0.6+7 is not a release" jdk_tag jdk-25.0.6+7 ""
+# A quoted upstream.version (version: "25.0.5.1", as YAML needs for 4.60 or
+# 17.10) is read without its quotes and written back with them; an unquoted
+# one by the other manager. yaml_manager <version line>: exactly one image.yaml
+# manager matches, its currentValue has no quotes, and its template keeps the
+# line's quoting.
+yaml_manager() {
+  local text n=0 i re cv tpl
+  text=$(printf '  # renovate: datasource=github-tags depName=example/x\n%s\n  commit: %040d\n' "$1" 0)
+  for i in $(jq -r '.customManagers | to_entries[] | select(.value.managerFilePatterns | index("/^images/[^/]+/image\\.yaml$/")) | .key' renovate.json); do
+    re=$(jq -r ".customManagers[$i].matchStrings[0]" renovate.json)
+    cv=$(RE=$re perl -0777 -ne 'print $+{currentValue} if /$ENV{RE}/' <<<"$text")
+    [ -n "$cv" ] || continue
+    n=$((n + 1))
+    case $cv in *'"'*) echo "currentValue keeps the quotes: $cv"; return 1 ;; esac
+    tpl=$(jq -r ".customManagers[$i].autoReplaceStringTemplate" renovate.json)
+    case $1 in
+      *'"'*) grep -qF 'version: "{{{newValue}}}"' <<<"$tpl" || { echo "the template drops the quotes"; return 1; } ;;
+      *) grep -qF 'version: {{{newValue}}}' <<<"$tpl" || { echo "the template adds quotes"; return 1; } ;;
+    esac
+  done
+  [ "$n" = 1 ] || { echo "$n image.yaml managers match '$1'"; return 1; }
+}
+expect_pass "renovate: an unquoted upstream.version is read by one manager" yaml_manager '  version: v1.2.3'
+expect_pass "renovate: a quoted upstream.version is read without quotes and kept quoted (SA-10807)" yaml_manager '  version: "25.0.5.1"'
+# A name pinned in more than one test-pins.env must hold one digest
+# (pins_once), so Renovate must move every copy in one pull request
+# (SA-10777). pins_grouped [root] [renovate.json]: every such name has one
+# depName, and a rule that sets a groupName covers each of its files, naming
+# the same group for all of them.
+pins_grouped() {
+  local root=${1:-.} cfg=${2:-renovate.json} name f dn deps groups g rc=0
+  # shellcheck disable=SC2046 # one path per test-pins.env
+  for name in $(cat /dev/null $(test_pins_files "$root") | grep -oE '^[A-Z0-9_]+=' | sort | uniq -d | tr -d =); do
+    deps='' groups=''
+    for f in $(test_pins_files "$root"); do
+      grep -q "^$name=" "$f" || continue
+      dn=$(grep -B1 "^$name=" "$f" | sed -n 's/^# renovate: .*depName=\([^[:space:]]*\).*/\1/p' | head -1)
+      deps="$deps$dn"$'\n'
+      g=$(jq -r --arg f "${f#"$root"/}" --arg d "$dn" '
+        def glob: gsub("\\."; "\\.") | gsub("\\*\\*"; "@GLOBSTAR@") | gsub("\\*"; "[^/]*") | gsub("@GLOBSTAR@"; ".*") | "^" + . + "$";
+        [.packageRules[] | select(.groupName != null)
+          | select((.matchFileNames // null) == null or any(.matchFileNames[]; . as $p | $f | test($p | glob)))
+          | select(((.matchDepNames // []) + (.matchPackageNames // [])) as $n | ($n | length) == 0 or ($n | index($d)))
+          | .groupName | gsub("\\{\\{\\{?depName\\}?\\}\\}"; $d)] | last // ""' "$cfg")
+      [ -n "$g" ] || { echo "$name in ${f#"$root"/} is in no Renovate group"; rc=1; }
+      groups="$groups$g"$'\n'
+    done
+    [ "$(printf '%s' "$deps" | sort -u | wc -l | tr -d ' ')" = 1 ] || { echo "$name has more than one depName"; rc=1; }
+    [ "$(printf '%s' "$groups" | sort -u | wc -l | tr -d ' ')" = 1 ] || { echo "$name is in more than one Renovate group"; rc=1; }
+  done
+  return $rc
+}
+expect_pass "renovate: every name pinned in two test-pins.env moves in one pull request" pins_grouped
+mariadb_grouped() { # the case SA-10777 found, by name
+  local root="$TMP/pg-mariadb"
+  rm -rf "$root" && mkdir -p "$root/images" && cp -R images/mariadb-operator images/mysqld-exporter "$root/images/"
+  grep -q '^MARIADB_IMAGE=' "$root/images/mariadb-operator/test-pins.env" &&
+    grep -q '^MARIADB_IMAGE=' "$root/images/mysqld-exporter/test-pins.env" &&
+    pins_grouped "$root"
+}
+expect_pass "renovate: MARIADB_IMAGE of mariadb-operator and mysqld-exporter is one group (SA-10777)" mariadb_grouped
+PG="$TMP/pins-grouped"
+pg_case() { # <case> <depName a> <depName b> <renovate.json>: two images pin FOO_IMAGE
+  rm -rf "${PG:?}/$1" && mkdir -p "$PG/$1/images/a" "$PG/$1/images/b"
+  printf '# renovate: datasource=docker depName=%s\nFOO_IMAGE=f:1@sha256:11\n' "$2" >"$PG/$1/images/a/test-pins.env"
+  printf '# renovate: datasource=docker depName=%s\nFOO_IMAGE=f:1@sha256:11\n' "$3" >"$PG/$1/images/b/test-pins.env"
+  printf '%s\n' "$4" >"$PG/$1/renovate.json"
+  echo "$PG/$1 $PG/$1/renovate.json"
+}
+# shellcheck disable=SC2046 # two arguments
+expect_fail "renovate: a name in two test-pins.env with no group fails, naming it" "FOO_IMAGE in images/a/test-pins.env is in no Renovate group" \
+  pins_grouped $(pg_case none example.com/f example.com/f '{"packageRules":[{"matchPackageNames":["example.com/f"],"automerge":false}]}')
+# shellcheck disable=SC2046
+expect_fail "renovate: a group that covers only one of the files fails" "FOO_IMAGE in images/b/test-pins.env is in no Renovate group" \
+  pins_grouped $(pg_case one-file example.com/f example.com/f '{"packageRules":[{"matchFileNames":["images/a/**"],"groupName":"f"}]}')
+# shellcheck disable=SC2046
+expect_fail "renovate: one name with two depNames fails" "FOO_IMAGE has more than one depName" \
+  pins_grouped $(pg_case two-deps example.com/f example.com/g '{"packageRules":[{"matchFileNames":["images/*/test-pins.env"],"groupName":"pin {{{depName}}}"}]}')
+# shellcheck disable=SC2046
+expect_pass "renovate: a group by depName over every test-pins.env passes" \
+  pins_grouped $(pg_case by-dep example.com/f example.com/f '{"packageRules":[{"matchFileNames":["images/*/test-pins.env"],"groupName":"pin {{{depName}}}"}]}')
 # tests/e2e (ADR-010 decision 10): gofmt and go vet. The fixture is badly
 # formatted and passes a string to %d.
 expect_fail "gofmt rejects a badly formatted Go file" "bad.go" \
