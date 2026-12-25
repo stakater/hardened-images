@@ -153,5 +153,7 @@ if out=$(pip_build "$PIP_CTX-empty" 2>&1); then
   exit 1
 fi
 echo "ok   - control: without the prefetched sdists the same build fails"
-rm -rf "$BAD_FIXTURE" "$PIP_CTX-bad" "$PIP_CTX-empty"
+# The bad prefetch's context stays in .ctx, as part 2's does: Hermeto wrote
+# it as root, so this user may not remove it.
+rm -rf "$BAD_FIXTURE" "$PIP_CTX-empty"
 echo "test-hermetic: Python packages build from their sdists, offline"
