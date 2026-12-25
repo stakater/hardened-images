@@ -63,8 +63,9 @@ build:
   # installed by make install with no network.
   # Code CPython carries in its own tree and compiles in: libmpdec 2.5.1
   # (decimal; UBI has no mpdecimal-devel), HACL* (hashlib's own hashes and
-  # HMAC), mimalloc 2.5.2, and the smaller pieces Doc/license.rst lists.
-  # expat is UBI's (--with-system-expat), not the copy in Modules/expat.
+  # HMAC), mimalloc 2.5.2, expat 2.11.0 (pyexpat; UBI's expat 2.5.0 fails
+  # the profile run's XMLPullParser tests, so CPython's copy, as upstream's
+  # image), and the smaller pieces Doc/license.rst lists.
   # ⚠️ What the CVE gate sees: both scanners read pip (and what it vendors)
   # from its dist-info, and the UBI packages from the RPM database. CPython
   # itself and the code it vendors are not in the compiled-in sources list:
@@ -80,8 +81,7 @@ build:
 #     release tarball of the same version), with the same configure options
 #     and frame pointers, but without link-time optimisation (--with-lto),
 #     which would not fit the 60-minute CI limit next to PGO;
-#   - UBI's expat instead of CPython's copy, so the scanners see it;
-#     CPython's copy of libmpdec (Debian's image links libmpdec);
+#   - CPython's copy of libmpdec (Debian's image links libmpdec);
 #   - readline is libedit's (readline.backend is "editline"): UBI has no GNU
 #     readline headers. Interactive line editing works; a ~/.inputrc is not
 #     read, ~/.editrc is;

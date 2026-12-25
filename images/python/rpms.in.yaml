@@ -4,8 +4,8 @@
 # headers of the libraries CPython's extension modules are built with: OpenSSL
 # (ssl, hashlib), libffi (ctypes), zlib, bzip2, xz (lzma), zstd
 # (compression.zstd), SQLite (sqlite3), ncurses (curses), libedit (readline;
-# UBI has no readline-devel), expat (pyexpat, instead of CPython's own copy)
-# and libuuid (uuid).
+# UBI has no readline-devel) and libuuid (uuid). pyexpat uses CPython's own
+# expat, as upstream's image does (Containerfile).
 # Shipped image: the runtime libraries of the same, where the base lacks one.
 contentOrigin:
   repos:
@@ -29,7 +29,6 @@ packages:
   - sqlite-devel
   - ncurses-devel
   - libedit-devel
-  - expat-devel
   - libuuid-devel
   - openssl-libs
   - libffi
@@ -40,6 +39,5 @@ packages:
   - sqlite-libs
   - ncurses-libs
   - libedit
-  - expat
   - libuuid
 arches: [x86_64]
