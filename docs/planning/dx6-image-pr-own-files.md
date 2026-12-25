@@ -109,6 +109,15 @@ so the runners are not taken while those land.
   to the directory and to the catalogue site.
 - A sign-off is still its own file, so the reviewer sees it as a separate
   change, and rule 37 still fails without it.
+- **Found while doing step 2 (2026-12-24):** only rule 37 reads the
+  sign-offs. Rule 38 and `scripts/check-source-licence.sh` read only the
+  policy groups, so they keep reading `docs/licences.yaml` unchanged. Five
+  `image.yaml` files (loki, mimir, tempo, redis-8-12,
+  rabbitmq-cluster-operator) name the old place in a comment; changing
+  them would rebuild those images, so step 3, which runs every image once
+  anyway, updates them. The rows of the two pages that were not about one
+  image ("the ten images built here", "every other image", PostgreSQL from
+  Red Hat) became one sentence on each page.
 
 **Step 3: test-fixture pins live with the image that uses them.**
 - New optional file `images/<name>/test-pins.env`, in the same format as
@@ -132,6 +141,17 @@ so the runners are not taken while those land.
   `tools.env` and an image's `test-pins.env`, and none is set twice in one
   file. Two images may pin the same name in their own files only at the same
   digest; otherwise the check asks for the pin to move to `tools.env`.
+
+- **Found while doing step 3 (2026-12-24):** a name can be read
+  indirectly (`${!var}`): `images/flux-source-controller/smoke/deploy.sh`
+  builds `FLUX_<CONTROLLER>_IMAGE` and is the deploy step of all four Flux
+  images, so those pins stay in `tools.env` although one stack names them.
+  `scripts/changed-images.sh` sets `test-pins.env` aside like `functional/`
+  and `smoke/`; without that, moving the pins (and every later bump of one)
+  would publish a new release of each image whose tests use one. The
+  verify hook also runs after an edit to a `test-pins.env` or a
+  `docs/licences/images/` file. 15 images and one stack got a
+  `test-pins.env`: 22 pins left `tools.env`.
 
 **Step 4: nothing an admission writes is shared.** `scripts/new-image.sh`,
 `scripts/templates/` and the `/add-image` and `/pick-up-ticket` skills are

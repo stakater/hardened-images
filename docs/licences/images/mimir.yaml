@@ -1,0 +1,19 @@
+# mimir: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: AGPL-3.0-only
+  by: Rasheed Amir (owner)
+  date: 2026-12-20
+  version: mimir-3.2.7
+  ticket: SA-10467
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  AGPL-3.0-only, the project's licence (`LICENSING.md` at mimir-3.2.7, read 2026-12-20); only `vendor/` and `operations/` are under licences of their own. The image is built from `cmd/mimir`, which is AGPL. It carries the AGPL text, `LICENSING.md`, and where the source of its exact build is (`/licenses/SOURCE`).
+notes: |-
+  docs/licences.md, "Where we stand": Grafana Mimir (`mimir`), mimir-3.2.7.
+
+  Status: Approved by the owner on 2026-12-20 (SA-10467). Admitted to the catalogue; no Stakater product deploys it yet.
+
+  docs/licences-tldr.md, "Who said yes to what": Grafana Mimir (built here); AGPL-3.0: ⚠️ Approved by the owner, 2026-12-20 (SA-10467).

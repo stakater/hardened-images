@@ -5,7 +5,7 @@
 #       registry.access.redhat.com/hi/tempo (its tags/list answered 200, 100
 #       tags, on 2026-12-20), and the owner builds ours all the same;
 #   (b) AGPL-3.0-only (LICENSE and LICENSING.md at v3.1.2), signed off by the
-#       owner (docs/licences.yaml, signoffs.tempo);
+#       owner (docs/licences/images/tempo.yaml);
 #   (c) maintained: v3.1.2 released 2026-12-10, the newest release (not a
 #       release candidate);
 #   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the

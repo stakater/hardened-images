@@ -88,8 +88,9 @@ test:
 # the same source, and a CSI driver pod: the CSI hostpath driver, upstream's
 # external-provisioner and a csi-snapshotter sidecar; and the snapshot
 # controller. This image is the one under test; its peer is upstream's image,
-# by digest (tools.env), until a stack runs our two together (SA-10678). Every
-# pod under restricted pod security, with no route to the internet.
+# by digest (its test-pins.env), until a stack runs our two together
+# (SA-10678). Every pod under restricted pod security, with no route to the
+# internet.
 # functional/test.sh then proves a snapshot is taken and deleted.
 
 redhat:

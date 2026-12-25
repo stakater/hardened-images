@@ -16,7 +16,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
-BACKEND=${FACTORY_POSTGRESQL_IMAGE:?FACTORY_POSTGRESQL_IMAGE must be set (tools.env)}
+BACKEND=${FACTORY_POSTGRESQL_IMAGE:?FACTORY_POSTGRESQL_IMAGE must be set (test-pins.env)}
 
 for tool in kubectl jq; do
   command -v "$tool" >/dev/null || {

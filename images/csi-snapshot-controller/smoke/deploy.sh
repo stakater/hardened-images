@@ -20,7 +20,8 @@
 # The image under test (TEST_IMAGE) is the part named by CSI_SNAPSHOT_COMPONENT
 # (default: TEST_NAME): csi-snapshot-controller or csi-snapshotter. The other
 # is CSI_SNAPSHOT_CONTROLLER_IMAGE or CSI_SNAPSHOTTER_IMAGE: upstream's image,
-# pinned by digest in tools.env, unless the caller sets ours (a stack, SA-10678).
+# pinned by digest in the test-pins.env of the image under test, unless the
+# caller sets ours (a stack, SA-10678).
 #
 # The snapshot CRDs come from the pinned upstream source (client/config/crd/),
 # installed only where the cluster serves no snapshot.storage.k8s.io/v1: a
@@ -66,11 +67,11 @@ done
 case "$COMPONENT" in
   csi-snapshot-controller)
     controller_image=$IMAGE
-    snapshotter_image=${CSI_SNAPSHOTTER_IMAGE:?CSI_SNAPSHOTTER_IMAGE must be set (tools.env)}
+    snapshotter_image=${CSI_SNAPSHOTTER_IMAGE:?CSI_SNAPSHOTTER_IMAGE must be set (images/csi-snapshot-controller/test-pins.env)}
     peer=$snapshotter_image
     ;;
   csi-snapshotter)
-    controller_image=${CSI_SNAPSHOT_CONTROLLER_IMAGE:?CSI_SNAPSHOT_CONTROLLER_IMAGE must be set (tools.env)}
+    controller_image=${CSI_SNAPSHOT_CONTROLLER_IMAGE:?CSI_SNAPSHOT_CONTROLLER_IMAGE must be set (images/csi-snapshotter/test-pins.env)}
     snapshotter_image=$IMAGE
     peer=$controller_image
     ;;
@@ -80,7 +81,7 @@ hostpath_image=${CSI_HOSTPATH_IMAGE:?CSI_HOSTPATH_IMAGE must be set (tools.env)}
 provisioner_image=${CSI_PROVISIONER_IMAGE:?CSI_PROVISIONER_IMAGE must be set (tools.env)}
 # A pinned upstream peer must be the version our image is built from.
 if [ -n "${TEST_PACKAGE_VERSION:-}" ]; then
-  case "$peer" in *@*) case "$peer" in *":$TEST_PACKAGE_VERSION@"*) ;; *) die "the peer is $peer, not $TEST_PACKAGE_VERSION, the version of the image under test: bump it in tools.env" ;; esac ;; esac
+  case "$peer" in *@*) case "$peer" in *":$TEST_PACKAGE_VERSION@"*) ;; *) die "the peer is $peer, not $TEST_PACKAGE_VERSION, the version of the image under test: bump it in its test-pins.env" ;; esac ;; esac
 fi
 
 # Names of this run's own: the driver name is what the VolumeSnapshotClass,
