@@ -104,13 +104,6 @@ deviations:
       needed to build those sdists offline, which upstream does not lock
       (it installs wheels). Written by scripts/pip-lock.sh (pybuild-deps).
 
-parity:
-  - difference: /venv
-    reason: >-
-      The virtual environment is /opt/plugin-barman-cloud-sidecar/venv, not
-      upstream's /venv (rule 40); the plugin finds Barman Cloud's commands
-      on PATH, which the image sets, and names no path to them.
-
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
