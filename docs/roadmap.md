@@ -1070,7 +1070,7 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
   the prefetched repository fails; ADR-003 revision 12 accepted. Not done
   here: the Argo CD image (story B).
 
-**Story U.2 — an image's UBI package lockfile is written by a workflow, not on a workstation** 📝 *(raised by the owner 2026-12-25: "draft the rpm-lock story"; Jira SA-10521; extends story U.1; precedent: story L.3's `maven-lockfile.yaml`. Not approved; no planning doc yet)*
+**Story U.2 — an image's UBI package lockfile is written by a workflow, not on a workstation** 👍 *(raised by the owner 2026-12-25: "draft the rpm-lock story"; approved by the owner 2026-12-25: "allow actions: write for U.2, approve it"; Jira SA-10521; extends story U.1; precedent: story L.3's `maven-lockfile.yaml`; planning: [u2-rpm-lock-workflow](planning/u2-rpm-lock-workflow.md))*
 *As an engineer adding or bumping an image that installs UBI packages, I want
 to start a workflow that writes its `rpms.lock.yaml` and commits it to my
 branch, so that the lockfile does not depend on my machine's network and an
@@ -1102,19 +1102,22 @@ image is not left on a branch with check-image rules 6 and 27 failing.*
   - refuses `main` and every `auto/*` branch (the re-scan's and the approved
     list's, which their workflows rebuild and force-push), and an `image`
     that is not `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$` with an `rpms.in.yaml`;
-  - checks out `branch` with `persist-credentials: false`, runs
-    `scripts/rpm-lock.sh images/<image>`, and fails if it exits non-zero or
+  - checks out `branch` with `persist-credentials: false` beside `main`'s
+    checkout, runs `main`'s `scripts/rpm-lock.sh` on the branch's
+    `images/<image>` (decided below), and fails if it exits non-zero or
     leaves no `rpms.lock.yaml` (the "wrote no lockfile" case);
   - fails if anything but `images/<image>/rpms.lock.yaml` changed, and does
     nothing when the lock is unchanged;
   - otherwise commits that one file, with a message naming the run, the base
     digest and the generator's pin, and pushes it to `branch` (a fast-forward,
     never `--force`): a branch that moved meanwhile fails the push, and the
-    engineer starts the workflow again;
+    engineer starts the workflow again; then starts `verify` and `images`
+    on `branch` (decided below);
   - uses only `stakater/actions` pinned by SHA (harden-runner first, as
     `maven-lockfile.yaml`), with `permissions: contents: read` at the top and
-    `contents: write` on the one job, nothing else; the token is given only to
-    the push step, never to the step that runs the branch's script;
+    `contents: write` and `actions: write` on the one job, nothing else; the
+    token is given only to the push step and the step that starts the checks,
+    never to the step that runs the generator;
   - writes the diff and the generator's log to the run's summary and
     artifact.
 - **What it must not do:** run inside a build, or be called by
@@ -1130,14 +1133,21 @@ image is not left on a branch with check-image rules 6 and 27 failing.*
   still is) to its branch, and that branch's checks then pass rules 6 and 27.
   `docs/setup.md` or the `/add-image` skill says to run it, with
   `gh workflow run rpm-lock.yaml -f image=<name> -f branch=<branch>`.
-- **Open questions (for the owner):**
-  - A push with the workflow's own token starts no pull-request checks. The
-    re-scan starts `verify` and `images` itself, which needs `actions: write`
-    as well. Add that, or leave the engineer to start them (or push again)?
-  - Run the branch's `rpm-lock.sh` and `tools.env`, or `main`'s? The branch's
-    lets a pull request that changes the generator lock with it; `main`'s
-    keeps a write token away from code not yet reviewed. The proposal above
-    runs the branch's, with the token kept out of that step.
+- **Decided:**
+  - **`actions: write`: yes** (owner, 2026-12-25: "allow actions: write for
+    U.2"). A push with the workflow's own token starts no pull-request checks,
+    so after pushing the lockfile the job starts `verify` and `images` on the
+    branch itself, as the re-scan does (`rescan.yaml`). The job holds
+    `contents: write` and `actions: write`, nothing else.
+  - **`main`'s `rpm-lock.sh` and `tools.env`, not the branch's** (the
+    planning doc's default, 2026-12-25). The scripts that run in a job with a
+    write token are the reviewed ones; the branch gives only data (its
+    `rpms.in.yaml` and its Containerfile's base). The workflow runs only when
+    dispatched from `main`. A branch that changes the generator's pin merges
+    that first, then relocks.
+  - The rest (GitHub-hosted runner; `/add-image` tells authors to run it; the
+    re-scan keeps its own relock path through `bump-base.sh`) are in the
+    planning doc.
   - Should the re-scan's auto-fix (`bump-base.sh`) call this workflow rather
     than run `rpm-lock.sh` itself? It already runs on a GitHub runner, so it
     has no network problem; one way of writing a lock would be simpler, but a
