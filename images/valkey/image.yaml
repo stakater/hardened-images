@@ -389,3 +389,6 @@ charts:
     # label selector, resolved after the install. component=valkey excludes the
     # helm test pod, which carries no component label.
     testPod: app.kubernetes.io/instance={release},app.kubernetes.io/component=valkey
+notes: >-
+  Tagged by the server's version (story L.2a); replaces the retired
+  `valkey-json` and `valkey-search` module images.

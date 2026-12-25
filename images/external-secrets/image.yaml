@@ -92,3 +92,6 @@ deviations:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  For SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's
+  operator (⚠️ owner to confirm).

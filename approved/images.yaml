@@ -781,6 +781,7 @@ images:
       "sha256:dc5b2737a1c1b9d5006a132231dfd21b5e5dcaa58fb308dd8aa2206238d2b52d": ["v1.4.0_git20261215.1a27121-1"]
       "sha256:b5238ba5bdace9f75905189f01e1db4a5e15eb04a4ad8bec2362cab42a4176bb": ["v1.4.0_git20261215.1a27121-2"]
       "sha256:55ec59ce717f5774c6669145df9ccd1c1d97baca9e2c0003255ce24de322f2b7": ["v1.4.0_git20261215.1a27121-3"]
+      "sha256:e53445e681dbdede6025f6d5670068b52126e6e1325b69738557c4b2caa90cb0": ["v1.4.0_git20261215.1a27121-4"]
   - name: tempo
     purpose: "Grafana Tempo distributed tracing backend rebuilt from source on Red Hat UBI"
     source: factory
@@ -931,6 +932,60 @@ images:
     repository: ghcr.io/stakater/ubi/memcached
     dmap:
       "sha256:d8553830c5bde36a677ef81f85ba77835b851433fed68eff15152eda4c6ece27": ["1.6.47-1"]
+  - name: kopia
+    purpose: "kopia backup program rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kopia
+    dmap:
+      "sha256:545a384c2685a6f52dc68357c11dc4d11dc303acbb6e9bb2cdba74b2163f3878": ["v0.23.1-1"]
+  - name: redis-8-4
+    purpose: "Redis 8.4, the server, rebuilt from source on UBI under AGPLv3"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-8-4
+    dmap:
+      "sha256:18b675da0ac3bb3450f41edbd69e9bd6a1b5cf30e072489e77e5acd3e650220e": ["8.4.10-1"]
+  - name: velero-plugin-for-microsoft-azure
+    purpose: "Velero's object-store and snapshot plugin for Azure Blob storage and managed disks, rebuilt from source on Red Hat UBI, for an init container to copy"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero-plugin-for-microsoft-azure
+    dmap:
+      "sha256:01982b5fba73cc57eb1788075849433f975031d7efc29c7f410734790a5bc2d8": ["v1.15.0-1"]
+  - name: restic
+    purpose: "restic backup program rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/restic
+    dmap:
+      "sha256:66ab3702fa0647409690bb2db55459e6b2b5c32a49fea8d64690ad34365d5072": ["v0.20.0-1"]
+  - name: rabbitmq-messaging-topology-operator
+    purpose: "RabbitMQ Messaging Topology Operator, which manages queues, exchanges, bindings, users and other RabbitMQ objects from Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/rabbitmq-messaging-topology-operator
+    dmap:
+      "sha256:9757c4ac716287306afb9418a9f8d2bf9225a10fe452c6990432e99d5772bf50": ["v1.20.6-1"]
+  - name: velero-plugin-for-aws
+    purpose: "Velero's object-store and snapshot plugin for AWS S3 and EBS, rebuilt from source on Red Hat UBI, for an init container to copy"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero-plugin-for-aws
+    dmap:
+      "sha256:8a772cc1d0b130bec35e20bda2b24c13bf8a364e00559a200689cd5ffc83be57": ["v1.15.0-1"]
+  - name: velero-plugin-for-gcp
+    purpose: "Velero's object-store and snapshot plugin for Google Cloud Storage and Compute Engine disks, rebuilt from source on Red Hat UBI, for an init container to copy"
+    source: factory
+    repository: ghcr.io/stakater/ubi/velero-plugin-for-gcp
+    dmap:
+      "sha256:f6fc7c4603d521dbd5c25cae07228277d3b876da2a6568738b479148f8645bf8": ["v1.15.0-1"]
+  - name: csi-snapshot-controller
+    purpose: "Kubernetes CSI snapshot controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/csi-snapshot-controller
+    dmap:
+      "sha256:8415a91bc0c4bb6095494aad335e99e7f9c0d68ae567af9dd313bfbc9d8954a3": ["v8.7.1-1"]
+  - name: csi-snapshotter
+    purpose: "Kubernetes CSI external-snapshotter sidecar rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/csi-snapshotter
+    dmap:
+      "sha256:bf4d1877e175ccad0d98a0eb17d9fcf40634d6162ebd0e672787acc429608ef8": ["v8.7.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
