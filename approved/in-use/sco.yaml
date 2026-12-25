@@ -275,6 +275,21 @@ images:
     target: cert-manager-webhook
     decision: as cert-manager-controller (v1.21.3-1, on the approved list)
     tracking: "hardened-images#119, SA-9831"
+  # External Secrets: not in the capture of 26-27 Nov (added 2026-12-25,
+  # Jira SA-10167). SCO's default is still the archived community OLM
+  # operator; the references are what it deploys (its Makefile and chart at
+  # v0.11.0, read 2026-12-25).
+  - reference: ghcr.io/external-secrets/external-secrets:v0.11.0
+    usedBy: external-secrets-instance chart (the community operator's OperatorConfig runs ESO 0.11 from it)
+    group: factory
+    target: external-secrets
+    decision: on vanilla Kubernetes, and in place of the archived community operator, the factory's build (v2.15.0-8, on the approved list) with upstream's chart 2.15.0, through SCO's wrapper chart, with no OLM operator; on OpenShift, Red Hat's External Secrets Operator stays (installed through OLM, so not on this list). Decided by the owner 2026-12-25
+    tracking: SA-10596
+  - reference: ghcr.io/external-secrets/external-secrets-helm-operator:v0.11.0
+    usedBy: external-secrets-operator chart (the community OLM operator, archived upstream, last release v0.11.0 of 2024-12-02)
+    group: remove
+    decision: stop running it; the wrapper chart above installs External Secrets without an operator. It fails admission (c). Decided by the owner 2026-12-25
+    tracking: SA-10596
   - reference: quay.io/redhat-cop/cert-utils-operator:v1.3.12
     usedBy: cert-utils-operator chart
     group: open
