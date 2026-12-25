@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798236716,
+  "image": "python-3-15",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/python-3-15@sha256:d0cf94a9406fde3903d05b537a182cf6e3d2784dfefb4c7ef8a19c873e303642",
+  "tag": "v3.15.3-1",
+  "commit": "7b1e8a9ae820c93622e3123b45fd2a1506e8b4ab",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51854316128"
+}
