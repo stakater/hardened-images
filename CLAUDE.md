@@ -286,7 +286,7 @@ scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ 
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
 scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
-scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
+scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml; then moves the checkout's .git out of src/ to src.git, tagged with the checked release tag, which a Go Containerfile copies so go build stamps the release (story V.4)
 scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it, and so does the manual workflow rpm-lock.yaml, which commits the lock to a branch (story U.2); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
 scripts/rpm-lock-guard.sh      the rpm-lock workflow's guards: inputs (run from main only; never main or auto/*; an image with rpms.in.yaml) and changes (only the lock changed, and it is not empty)
 scripts/maven-lockfile.sh      records a Maven image's lockfile: runs its build once with the network and lists every file Maven downloaded (Red Hat GA, then Central by Google's mirror; never in a build), pushed as one OCI image to ghcr.io/stakater/lockfiles/<name> by the manual workflow maven-lockfile.yaml (story L.3)

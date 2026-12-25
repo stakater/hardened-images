@@ -177,6 +177,11 @@ In the Containerfile:
   `go.mod`, as `tag@sha256:digest`. Get the digest with
   `docker buildx imagetools inspect docker.io/library/golang:<version>`.
 - The main package directory and any `-ldflags` upstream uses for its version.
+- Keep `COPY src.git/ /src/.git/` and the check after `go build`: the binary
+  must name the release as its main module's version (`go version -m`), or
+  no scanner can match advisories against the project itself (story V.4).
+  Where Go cannot (a tag without `v`, a `vN` tag on a module path without
+  `/vN`, `go.mod` below the root), drop both and say why in `image.yaml`.
 - Labels (ADR-009): `summary`, `description`, `io.openshift.tags` and
   `org.opencontainers.image.licenses` must equal `image.yaml`; the image test
   compares them. Leave the labels that use `${...}` build arguments alone: the

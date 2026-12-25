@@ -53,6 +53,10 @@ ARG UPSTREAM_VERSION=v0.23.1
 ARG UPSTREAM_COMMIT=72ec08fd8edb86c67ed27099bf1b955e1f308ffa
 ARG HTMLUI_COMMIT=e9f6ace72ea3a9edd4f8526e133885afa33c42e7
 COPY src/ /src/
+# The checkout's git metadata, tagged v0.23.1 (scripts/prefetch.sh, story
+# V.4): go build stamps it as the main module's version, so the scanners
+# match kopia's own advisories against the release.
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 COPY --from=ui /out/htmlui /out/htmlui
@@ -82,11 +86,16 @@ RUN . /tmp/hermeto.env && \
     echo "the UI built here:      $(tar -C "${ui}/build" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=a+r -cf - . | sha256sum | cut -d' ' -f1) (htmlui ${HTMLUI_COMMIT})"
 # As upstream's release build (.goreleaser.yml): the main package at the top,
 # no cgo, -trimpath, -s -w, and the version (without the v), the commit and
-# the repository compiled in.
+# the repository compiled in. The build fails unless the binary names the
+# release as its main module's version: v0.23.1+dirty, as the dependency
+# patch changes go.mod and go.sum (story V.4).
 RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
       -ldflags "-s -w -X github.com/kopia/kopia/repo.BuildVersion=${UPSTREAM_VERSION#v} -X github.com/kopia/kopia/repo.BuildInfo=${UPSTREAM_COMMIT} -X github.com/kopia/kopia/repo.BuildGitHubRepo=kopia/kopia" \
       -o /out/kopia . && \
+    stamped=$(go version -m /out/kopia | awk '$1 == "mod" { print $3; exit }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; } && \
     mkdir -p /out/rootfs/app/config /out/rootfs/app/cache /out/rootfs/app/logs /out/rootfs/app/rclone
 
 ########## runtime stage (certified) ##########
