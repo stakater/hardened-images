@@ -49,7 +49,7 @@ status, image names or version numbers here; they go stale.
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
 | How an image is proven to work, and what "passes checks" may claim | `docs/testing.md` (today, gaps, and T.2), `docs/adr/ADR-010-proving-an-image-works.md`, `docs/planning/t1-proven-images.md`, `docs/planning/t2-proven-images-next-level.md` |
-| What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail), `docs/licences.yaml` (the policy and each image's sign-off, as data: check-image rule 37) |
+| What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail), `docs/licences.yaml` (the policy, as data), `docs/licences/images/<name>.yaml` (an image's licence facts and the owner's sign-off, which check-image rule 37 reads; story DX.6) |
 | How an upstream Helm chart is hardened — and which of ADR-012's three cases it is: a chart a product wraps (the product's own wrapper), a chart **no product wraps** (the factory publishes it, `charts/<name>/`, `kind: chart`), or a service for which no upstream chart passes the bar (the factory writes it from scratch, `charts/<name>/`, `source: stakater`: rules 35 to 43) | `docs/adr/ADR-012-hardened-helm-charts.md` (revision 6), `docs/planning/c1-hardened-charts.md`, `docs/planning/c3-redis-chart.md`, `docs/references.md` §32, `docs/roadmap.md` stories C.1, C.2 and C.3 |
 | The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
@@ -270,6 +270,7 @@ images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (R
 images/<name>/smoke/deploy.sh  optional: the image deploys itself for the smoke test (it needs an init step or its own chart); cleanup.sh undoes it. It should add the init container it is handed (TEST_NO_INTERNET_INIT) and the label stakater.com/no-internet to the pods it makes
 images/<name>/functional/test.sh required test of what the image does (ADR-010); gets TEST_NAMESPACE, TEST_POD, TEST_IMAGE, TEST_TIMEOUT, and the tool pins of tools.env
 stacks/<name>/images, test.sh  images that only work together, and the test that runs them with each other
+docs/licences/images/<name>.yaml  one image's licence facts (compiledIn, notes) and, for an ask-first licence, the owner's signoff (rule 37, story DX.6)
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
