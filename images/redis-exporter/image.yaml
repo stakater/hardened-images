@@ -1,0 +1,102 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25 (Jira SA-10696):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/redis-exporter,
+#       hi/redis_exporter, rhel9/redis-exporter and ubi9/redis-exporter answer
+#       404, and the Ecosystem Catalog's API lists no repository matching
+#       redis.*export (nor a Redis or Valkey one among its *exporter* repositories
+#       on registry.access.redhat.com);
+#   (b) MIT (LICENSE at v1.100.0, read at the tag);
+#   (c) maintained: v1.100.0 released 2026-12-13, upstream's latest;
+#   (d) by the owner's decision (ADR-002 rev 22): admitted to the catalogue
+#       as a product of its own, no Stakater product deploys it yet
+#       (admission.catalogue below).
+kind: container
+name: redis-exporter
+displayName: Stakater build of the Prometheus Redis exporter
+summary: "Prometheus Redis exporter rebuilt from source on Red Hat UBI"
+description: >-
+  The Prometheus Redis exporter reads a Redis or Valkey server's statistics and exposes them as Prometheus metrics. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [redis, valkey, exporter, prometheus, metrics, monitoring]
+
+admission:
+  # Admission (d) by the owner's decision (ADR-002 rev 22), on Jira
+  # SA-10696, 2026-12-25: "yes, start redis_exporter now".
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-25); no Stakater product deploys it yet; it is the metrics sidecar of the factory's Redis chart (C.3) and Valkey chart (C.2)"
+    owner: Rasheed Amir
+    decided: 2026-12-25
+
+upstream:
+  repo: https://github.com/oliver006/redis_exporter
+  # renovate: datasource=github-tags depName=oliver006/redis_exporter
+  version: v1.100.0
+  commit: 15d287e38f152c0c1ba395b344908dbac61bc794   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # default of the Valkey chart's metrics sidecar (charts/valkey); the same
+  # build is on Docker Hub and quay.io as oliver006/redis_exporter.
+  image: ghcr.io/oliver006/redis_exporter:{version}
+  license: MIT
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose: UBI minimal in place of
+# upstream's scratch base (which carries a CA bundle and nsswitch.conf only),
+# and USER 1001 in place of 59000 (the factory's rule). The binary's path,
+# /redis_exporter, the entrypoint and the port are the same. The build date is
+# not compiled in, as in upstream's release image; the version and commit are.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["-help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+  # A password file that does not exist: it exits 1 and says so (upstream's
+  # main.go at v1.100.0: log.Fatalf on exporter.LoadPwdFile's error).
+  badConfig:
+    command: ["--redis.password-file=/no/such/redis-passwords.json"]
+    message: "no such file or directory"
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security and require /metrics. It serves with or without a Redis;
+# functional/test.sh starts one (REDIS_IMAGE, test-pins.env) at the address
+# given here, with the ACL user and the test-only password below, and checks
+# what the exporter reads from it. The password is a fixture of this test,
+# known to its Redis only; nothing else uses it.
+smoke:
+  port: 9121
+  path: /metrics
+  args:
+    - --redis.addr=redis://redis:6379
+  env:
+    REDIS_USER: exporter
+    REDIS_PASSWORD: test-only-exporter
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/redis-exporter, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue (admission.catalogue).
+consumers: []
+
+# Story T.3, rule 36: no chart deploys this image yet. The factory's Redis
+# chart (C.3, docs/planning/c3-redis-chart.md step 8) and Valkey chart (C.2,
+# charts/valkey, metrics.enabled) turn their metrics sidecar on once it is
+# published and approved; each is then declared here.
+chartsWaiver:
+  reason: "No chart deploys it yet: the factory's Redis chart (C.3) and Valkey chart (C.2) keep their metrics sidecar off until this image is published and approved (SA-10696), and are declared here when they turn it on."
+  until: 2027-01-24
+notes: >-
+  Tested against the factory's Redis 8.12 (a fixture, REDIS_IMAGE in
+  test-pins.env) with an ACL user of its own: up, the server's version,
+  connected clients, and a key a client writes counted in db0; and against
+  the factory's Valkey (VALKEY_IMAGE in tools.env) through /scrape with the
+  same user. Controls: an ACL user whose password is not the exporter's, and
+  an address with no server behind it, are both reported down (redis_up 0).
+  SA-10696.
