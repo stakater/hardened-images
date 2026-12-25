@@ -1010,6 +1010,12 @@ images:
     repository: ghcr.io/stakater/ubi/mariadb-11-4
     dmap:
       "sha256:5b5d1da21ef10b0fb69597ea6206ca5dc8d9cf7b7e7b8e1ba7cbb2f99d340cc2": ["11.4.14-1"]
+  - name: redis-exporter
+    purpose: "Prometheus Redis exporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-exporter
+    dmap:
+      "sha256:17d5975a12ea594d2a505cc8c3ee82ae34b542d0a100fc3a0597d19837d838db": ["v1.100.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
