@@ -6874,6 +6874,19 @@ printf 'const clean = 1;\n["CVE gate", "No fixable critical or high vulnerabilit
 expect_fail "site: an unguarded claim is caught" "CVE gate" site_clean_claims_guarded "$SX/unguarded.js"
 expect_pass "site: the pages show exceptions and a scan that was not assessed" \
   bash -c "grep -q 'under a temporary exception' site/app.js && grep -q 'not-assessed' site/app.js"
+# site_headline <app.js>: the catalogue's headline names both images and Helm
+# charts, since the site lists charts too (the Charts page, 2026-12-23).
+site_headline() {
+  grep -E 'el\("h1", \{\}, "[^"]*images[^"]*Helm charts' "$1" >/dev/null || {
+    echo "$1: the catalogue's h1 does not name images and Helm charts"
+    return 1
+  }
+}
+expect_pass "site: the headline names images and Helm charts" site_headline site/app.js
+cat >"$TMP/old-headline.js" <<'JS'
+      el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
+JS
+expect_fail "site: a headline that names only images is refused" "does not name images and Helm charts" site_headline "$TMP/old-headline.js"
 # Both scanners on the pages (Jira SA-10230). clean() must also ask allRan():
 # zero findings from one scanner while the other did not run, or was not given
 # the compiled-in sources list, is not agreement.
