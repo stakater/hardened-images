@@ -33,6 +33,58 @@ load_image_pins() {
   done <"$f"
 }
 
+# run_name <prefix>: a name for a kind cluster, container, network or local
+# image tag that this run alone uses (SA-10722, story DX.5). Several jobs may
+# share one container engine (self-hosted runners), so a fixed name would let
+# one job delete or overwrite another's. A random part always (two matrix
+# entries of one job share the run, the attempt and the job), then, in CI, the
+# run, attempt and job, to trace a leftover to its run. Lowercase letters,
+# digits and '-', at most 40 characters (kind names a node <name>-control-plane);
+# the prefix is cut first, so the random part survives.
+run_name() {
+  local prefix rand ci=""
+  prefix=$(printf '%s' "$1" | tr 'A-Z_' 'a-z-' | tr -cd 'a-z0-9-' | cut -c1-16)
+  rand=$(od -An -N4 -tx1 /dev/urandom | tr -cd 'a-f0-9')
+  [ ${#rand} -eq 8 ] || {
+    echo "run_name: could not read 4 random bytes from /dev/urandom" >&2
+    return 1
+  }
+  [ -z "${GITHUB_RUN_ID:-}" ] || ci="-$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-}"
+  printf '%s-%s%s\n' "${prefix%-}" "$rand" "$ci" | tr 'A-Z_' 'a-z-' | tr -cd 'a-z0-9-\n' | cut -c1-40 | sed 's/-*$//'
+}
+
+# kind_name_free <name> <what sets it>: fails, saying so, when a kind cluster
+# of that name already exists. It is another run's, or one a person made:
+# never delete it, and never run on it (SA-10722).
+kind_name_free() {
+  local clusters
+  clusters=$(kind get clusters 2>/dev/null) || clusters=""
+  if printf '%s\n' "$clusters" | grep -qxF -- "$1"; then
+    echo "${0##*/}: a kind cluster named $1 already exists. It is not this run's, so it is left alone: unset $2 for a name of this run's own, or delete that cluster yourself" >&2
+    return 1
+  fi
+}
+
+# start_registry <name> [host port]: a throwaway registry container <name> on a
+# network of the same name, published on 127.0.0.1; prints its host port. The
+# engine chooses a free port unless one is given, and the port is read back,
+# never assumed (SA-10722). Remove both with stop_registry <name>.
+start_registry() {
+  local name=$1 asked=${2:-} got
+  "$ENGINE" network create "$name" >/dev/null || return 1
+  "$ENGINE" run -d --name "$name" --network "$name" -p "127.0.0.1:$asked:5000" "$REGISTRY_IMAGE" >/dev/null || return 1
+  got=$("$ENGINE" port "$name" 5000/tcp 2>/dev/null | sed -n 's/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -n 1)
+  if [ -z "$got" ] || { [ -n "$asked" ] && [ "$got" != "$asked" ]; }; then
+    echo "${0##*/}: could not read back the host port of registry $name (asked for '${asked:-any}', the engine said '$got')" >&2
+    return 1
+  fi
+  echo "$got"
+}
+stop_registry() {
+  "$ENGINE" rm -f "$1" >/dev/null 2>&1 || true
+  "$ENGINE" network rm "$1" >/dev/null 2>&1 || true
+}
+
 # crane <args...>: run crane from its pinned image, with the registry
 # credentials of the current container-engine login if there is one
 # (~/.docker/config.json, or the file named by REGISTRY_AUTH_FILE).

@@ -16,10 +16,13 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 . "$(dirname "$0")/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
+# This run's own tag, and smoke-kind.sh's default cluster name, which is this
+# run's own too (SA-10722: several jobs may share one engine).
+TAG=$(run_name fixture)
 check() { # <fixture> <timeout> <pattern the failure must match>
-  local fixture=$1 timeout=$2 pattern=$3 ref="localhost/stakater/$1:fixture" out
+  local fixture=$1 timeout=$2 pattern=$3 ref="localhost/stakater/$1:$TAG" out
   "$ENGINE" build -q -f "$ROOT/tests/fixtures/$fixture/Containerfile" -t "$ref" "$ROOT/tests/fixtures/$fixture" >/dev/null
-  if out=$(SMOKE_TIMEOUT=$timeout SMOKE_CLUSTER="smoke-selftest" "$ROOT/scripts/smoke-kind.sh" "$ref" "$ROOT/tests/fixtures/$fixture" 2>&1); then
+  if out=$(SMOKE_TIMEOUT=$timeout "$ROOT/scripts/smoke-kind.sh" "$ref" "$ROOT/tests/fixtures/$fixture" 2>&1); then
     printf '%s\n' "$out" | tail -n 20 >&2
     echo "FAIL - $fixture passed the smoke test; it must be rejected" >&2
     exit 1
