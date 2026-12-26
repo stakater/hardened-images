@@ -5,8 +5,12 @@
 
 # Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
 # Satisfies upstream's go.mod at v0.41.2 (go 1.27.3; no toolchain line).
+# A toolchain patch bump (ADR-002 rule 2): upstream's release builds with Go
+# 1.27.3 (versions.env); 1.27.5 fixes the standard library's HIGH
+# CVE-2026-97044, -97048, -97049, -97050 and -97053, which the CVE gate found
+# in a 1.27.3 build (2026-12-26). Same minor, so go.mod's directive holds.
 # renovate: datasource=docker depName=docker.io/library/golang
-ARG GO_TAG=1.27.3@sha256:e519d3b0a5b285e5aa53ab9eef02bc6bbb9cb04608389b743a136a9ce75f0d1e
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
 ARG BASE_REGISTRY=registry.access.redhat.com
 ARG BASE_IMAGE=ubi9/ubi-minimal
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
