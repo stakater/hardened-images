@@ -41,7 +41,10 @@
 #
 # Both images are read without running them: ours from the container engine
 # (or the registry, if the engine does not have it), upstream's with crane
-# (CRANE_IMAGE, tools.env). --compare runs the comparison alone on a directory
+# (CRANE_IMAGE, tools.env). Upstream's is read from our mirror's copy of the
+# digest its tag names (scripts/mirror-upstream.sh, story T.4) when there is
+# one, else from upstream's registry; a '--- parity: upstream's image read
+# from' line says which, and a copy with another digest fails. --compare runs the comparison alone on a directory
 # holding ours/ and upstream/ (each config.json, files.txt as `tar -tv` lists
 # it, passwd if the image has one) and image.json (image.yaml as JSON).
 set -Eeuo pipefail
@@ -330,6 +333,26 @@ fi
 UP_TAG=$UP
 UP=${UP%:*}@$digest
 
+# Where upstream's image is read from (story T.4, SA-10785): our mirror's copy
+# of this exact digest (scripts/mirror-upstream.sh), if it has one, else
+# upstream's registry. public.ecr.aws limits what one IP address may download
+# anonymously, and GitHub's shared runners use that up ("TOOMANYREQUESTS:
+# Data limit exceeded"); asking for the digest above downloads no image.
+# The copy is read by the digest upstream gave for the tag, and its digest
+# must be that one: any other is refused. Either way the source is said.
+MIRROR=$(mirror_of "$UP")
+SOURCE=$UP
+if mirror_digest=$(crane digest "$MIRROR" 2>"$work/mirror.err"); then
+  [ "$mirror_digest" = "$digest" ] || {
+    echo "FAIL - parity: our mirror's copy $MIRROR has digest $mirror_digest, not upstream's $digest ($UP_TAG): it is not upstream's image; copy it again (scripts/mirror-upstream.sh)"
+    exit 1
+  }
+  SOURCE=$MIRROR
+  echo "--- parity: upstream's image read from our mirror $MIRROR, the same digest as upstream's $UP_TAG"
+else
+  echo "--- parity: upstream's image read from upstream, $UP: no copy in our mirror ($(head -n 1 "$work/mirror.err" | cut -c1-160)); scripts/mirror-upstream.sh makes one"
+fi
+
 # read_image <side> <ref>: its config, the listing of its files and its
 # /etc/passwd, from the engine if it has the image, else from the registry.
 # A download that breaks off (a large image, a network blip) is tried once
@@ -355,7 +378,7 @@ read_image() {
   rm -f "$dir/rootfs.tar"
 }
 read_image ours "$REF"
-read_image upstream "$UP"
+read_image upstream "$SOURCE"
 echo "--- parity with upstream's image $UP_TAG, $digest"
 # PARITY_KEEP=<dir>: keep what was read, for --compare (scripts/check-sweep.sh
 # compares an old and a new version of this check on the same read).

@@ -2838,6 +2838,75 @@ expect_fail "check-parity: a registry that cannot be reached fails, with no fall
   "could not read upstream's image example.com/example:1\.2\.3" parity_lag "$(printf '1.2.2\n')" digest
 expect_fail "check-parity: upstream's tags that cannot be listed fail, with no fallback" \
   "could not list upstream's tags" parity_lag "$(printf '1.2.2\n')" ls
+# Upstream's image read from our mirror (SA-10785, story T.4). public.ecr.aws
+# limits anonymous downloads per source IP, and GitHub's shared runners use
+# that allowance up ("TOOMANYREQUESTS: Data limit exceeded"). A copy of
+# upstream's exact digest in our registry is read instead: the digest is
+# asked of upstream (no image data), the image is read from the copy, by that
+# digest, and the check says which it read. A copy whose digest differs is
+# refused; no copy, upstream is read as before. The stand-in crane logs every
+# read of a config or a file listing to STUB_LOG.
+cat >"$PA/engine-mirror" <<'ENGINE'
+#!/usr/bin/env bash
+# A stand-in engine: no local images. Upstream is example.com/example, its tag
+# 1.2.3 at digest 1...1. The mirror (mirror.example/m) answers for that digest
+# with STUB_MIRROR: same (the same digest), other (another digest) or none
+# (MANIFEST_UNKNOWN). copy is logged and succeeds. Anything else (yq) goes to
+# the real engine.
+args=" $* "
+d1="sha256:$(printf '1%.0s' $(seq 64))"
+d2="sha256:$(printf '2%.0s' $(seq 64))"
+case "$args" in
+  *" image inspect "*) exit 1 ;;
+  *" digest mirror.example/"*)
+    case "${STUB_MIRROR:-none}" in
+      same) echo "$d1" ;;
+      other) echo "$d2" ;;
+      *) echo "MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1 ;;
+    esac ;;
+  *" digest example.com/example:1.2.3 "*) echo "$d1" ;;
+  *" digest "*) echo "MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1 ;;
+  *" copy "*) echo "copy ${args#* copy }" >>"$STUB_LOG" ;;
+  *" config "*) echo "config ${args##* }" >>"$STUB_LOG"; echo '{"config": {"User": "1001", "Entrypoint": ["/app"]}}' ;;
+  *" export "*) echo "export ${args#* export }" >>"$STUB_LOG"; tar -cf - -C "$STUB_ROOT" . ;;
+  *) exec "${REAL_ENGINE:-docker}" "$@" ;;
+esac
+ENGINE
+chmod +x "$PA/engine-mirror"
+D1="sha256:$(printf '1%.0s' $(seq 64))"
+parity_mirror() { # <STUB_MIRROR> <pattern the output must match> <pattern the log must not match, or "">
+  local out log="$PA/mirror-$1.log"
+  : >"$log"
+  out=$(env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PA/engine-mirror" STUB_ROOT="$PA/root" STUB_MIRROR="$1" \
+    STUB_LOG="$log" UPSTREAM_MIRROR=mirror.example/m scripts/check-parity.sh example/ref:1 "$dir" 2>&1) || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  grep -Eq -- "$2" <<<"$out" || { printf 'no /%s/ in:\n%s\n' "$2" "$out"; return 1; }
+  [ -z "$3" ] || ! grep -Eq -- "$3" "$log" || { printf 'the log matches /%s/:\n' "$3"; cat "$log"; return 1; }
+  grep -q . "$log" || { echo "nothing was read"; return 1; }
+}
+expect_pass "check-parity: a mirror copy of upstream's exact digest is read, upstream's image is not, and it says so" \
+  parity_mirror same "^--- parity: upstream's image read from our mirror mirror\.example/m/example\.com/example@$D1, the same digest as upstream's example\.com/example:1\.2\.3" ' example\.com/example'
+expect_fail "check-parity: a mirror copy whose digest differs from upstream's is refused, and the check fails" \
+  "FAIL - parity: our mirror's copy mirror\.example/m/example\.com/example@$D1 has digest sha256:2+, not upstream's" parity_mirror other '' ''
+expect_pass "check-parity: with no mirror copy, upstream's image is read, and it says so" \
+  parity_mirror none "^--- parity: upstream's image read from upstream, example\.com/example@$D1: no copy in our mirror" ''
+# mirror-upstream.sh fills the mirror: by digest only, never by a tag alone.
+mirror_copy() { # <argument>: mirror-upstream.sh on it, with the stand-in crane
+  local log="$PA/mirror-copy.log"
+  : >"$log"
+  env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PA/engine-mirror" STUB_MIRROR=same STUB_LOG="$log" \
+    UPSTREAM_MIRROR=mirror.example/m scripts/mirror-upstream.sh "$1" || return 1
+  grep -qxF -- "copy example.com/example@$D1 mirror.example/m/example.com/example@$D1 " "$log" || {
+    echo "not copied by digest:"
+    cat "$log"
+    return 1
+  }
+}
+expect_pass "mirror-upstream: an image directory's upstream image is copied by its digest, to the same digest" mirror_copy "$dir"
+expect_pass "mirror-upstream: a reference by digest is copied to the same digest" mirror_copy "example.com/example@$D1"
+expect_fail "mirror-upstream: a reference without a digest is refused" "by digest" mirror_copy "example.com/example:1.2.3"
 
 # ------------------------------------------------------- chart-test.sh
 # Story T.3: the image in each Helm chart it declares, through smoke-test.sh.

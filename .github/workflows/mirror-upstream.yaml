@@ -1,0 +1,64 @@
+# Manual, OUTWARD-FACING: copies an image's upstream reference image
+# (image.yaml upstream.image, at upstream.version) into our mirror,
+# ghcr.io/stakater/mirror/<registry>/<repository>, by digest, with no tag
+# (scripts/mirror-upstream.sh, story T.4, SA-10785). scripts/check-parity.sh
+# then reads that copy instead of upstream's registry, whose anonymous
+# download allowance GitHub's shared runners use up (public.ecr.aws:
+# "TOOMANYREQUESTS: Data limit exceeded"). Run it once per upstream version,
+# after the version bump merges:
+#   gh workflow run mirror-upstream.yaml -f image=amazon-eks-pod-identity-webhook
+# The summary names the copy. Nothing here writes to the git repository.
+name: mirror-upstream
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image name (the directory under images/), e.g. amazon-eks-pod-identity-webhook
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# bash, named explicitly, runs with pipefail. The default shell does not, and
+# then a failure on the left of a pipe is silently ignored.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To push to ghcr.io/stakater/mirror/..., and nothing else: it is the
+      # only package this job writes.
+      packages: write
+    timeout-minutes: 30
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR (to push the copy)
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Mirror
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          if ! [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "images/$IMAGE/image.yaml" ]; then
+            echo "::error::No such image: $IMAGE"
+            exit 1
+          fi
+          ref=$(scripts/mirror-upstream.sh "images/$IMAGE")
+          echo "### $IMAGE: upstream's image mirrored as \`$ref\`" >>"$GITHUB_STEP_SUMMARY"
+          # A new package gets the organisation's default visibility, which a
+          # workflow cannot set (ADR-002 rev 23: every package is private).
+          scripts/assert-visibility.sh "${ref%@*}" private

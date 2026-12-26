@@ -144,6 +144,26 @@ pull`; `docs/planning/dx7-build-caching.md`, step 1).
    and the evidence says the snapshot was not used, and why. Open question 1
    of the plan.
 
+## 1d. The mirror of upstream reference images (story T.4, SA-10785)
+
+`scripts/check-parity.sh` reads upstream's image from
+`ghcr.io/stakater/mirror/<registry>/<repository>` when that holds the exact
+digest of upstream's tag, so public.ecr.aws's download limit cannot fail a
+pull request. Today: amazon-eks-pod-identity-webhook only.
+
+1. **Fill it** (OUTWARD-FACING, a person): Actions → `mirror-upstream` → Run
+   workflow on `main`, `image=amazon-eks-pod-identity-webhook`. Again after
+   each upstream version bump merges; until then the bump's parity check
+   reads upstream, and says so.
+2. **Visibility: private** (ADR-002 rev 23). If the first push creates the
+   package public, the run's last step fails; an org admin makes it private
+   (Packages → `mirror/public.ecr.aws/eks/amazon-eks-pod-identity-webhook` →
+   Package settings → Change visibility → **Private**).
+3. **CI reads it** with its own token and `packages: read`: check that
+   Package settings → Manage Actions access lists `hardened-images` ⚠️ (not
+   yet seen for this package). Without access the check reads upstream, and
+   says "no copy in our mirror".
+
 ## 2. Enable Renovate
 
 Install the Renovate GitHub app on `stakater/hardened-images`.
