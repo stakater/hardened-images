@@ -18,7 +18,8 @@
 # 5. Removes upstream's vendor/ directory when image.yaml sets
 #    build.dropVendor (ADR-003 §7).
 # .git is left in place: Hermeto refuses a source directory that is not a git
-# repository. scripts/prefetch.sh removes it once the prefetch is done.
+# repository. scripts/prefetch.sh moves it out of the source once the prefetch
+# is done (to src.git, for a Go build that stamps its version; story V.4).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -123,6 +124,10 @@ git -C "$OUT" fetch -q --depth 1 origin "$COMMIT" || die "could not fetch commit
 git -C "$OUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 head=$(git -C "$OUT" rev-parse HEAD)
 [ "$head" = "$COMMIT" ] || die "checked out $head, expected $COMMIT"
+# The release tag, checked above to point at the commit, for prefetch.sh: it
+# tags the checkout with it once Hermeto is done, so that go build stamps the
+# release as the main module's version (story V.4, SA-10720).
+[ -n "$untagged" ] || printf '%s\n' "$TAG" >"$OUT/.git/stakater-release-tag"
 
 if [ -n "$untagged" ]; then
   if [ -n "$app_version" ]; then

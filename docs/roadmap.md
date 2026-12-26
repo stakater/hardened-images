@@ -607,6 +607,20 @@ ours.*
 - **Open:** the daily re-scan, the automatic fix and the site still use trivy
   alone for our images.
 
+**Story V.4 — a Go binary names the release it was built from** 🔨 *(raised 2026-12-24 while admitting kopia, SA-10613; Jira SA-10720, assigned to be fixed by the owner 2026-12-25; planning: [v4-go-module-version](planning/v4-go-module-version.md))*
+*As a product team, I want each Go binary to carry its release as its main
+module's version, so that the CVE gate, and a customer's scanner, match
+advisories against the project itself: none missed, none already fixed.*
+- **Done:** `prefetch.sh` keeps the checkout's git metadata, tagged with the
+  checked release tag, at `src.git`; the Go template and kopia copy it, and
+  their build fails unless `go version -m` names `${UPSTREAM_VERSION}` (or
+  `+dirty`); `make test-gate` shows a fixture at `v0.22.3` fails the gate
+  (CVE-2026-45695) and at `v0.23.1` passes.
+- **Why:** the factory's Go binaries said `(devel)`, which no scanner can
+  match; a build in a checkout without its tag says `v0.0.0-…`, which trivy
+  matches against every advisory ever fixed (kopia's CVE-2026-45695 VEX).
+- **Open:** the other Go images move one by one (follow-up ticket).
+
 **Story X.1 — Crossplane providers and functions as packages** 🔨 *(asked for by the owner 2026-11-29; planning: [x1-crossplane-packages](planning/x1-crossplane-packages.md); decision: ADR-005)*
 *As the SCO team, I want each Crossplane provider and function SCO installs
 rebuilt as a package Crossplane accepts, so that what runs in a customer's

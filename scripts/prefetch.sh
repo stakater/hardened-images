@@ -26,11 +26,44 @@ die() {
 [ -d "$CTX/src/.git" ] || die "$CTX/src is not a git checkout; run scripts/fetch-source.sh first (Hermeto needs .git)"
 CTX=$(cd "$CTX" && pwd)
 
-# One read: build.prefetch (one line of JSON), then build.maven.lockfiles.
-read_out=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.prefetch // ""), (.build.maven.lockfiles // "")' <"$DIR/image.yaml") ||
+# One read: build.prefetch (one line of JSON), build.maven.lockfiles, then
+# the paths of build.extraSources (for keep_vcs).
+read_out=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.prefetch // ""), (.build.maven.lockfiles // ""), ([(.build.extraSources // [])[].path] | join(" "))' <"$DIR/image.yaml") ||
   die "could not read $DIR/image.yaml"
 PREFETCH=$(printf '%s\n' "$read_out" | sed -n 1p)
 LOCKS=$(printf '%s\n' "$read_out" | sed -n 2p)
+EXTRA_PATHS=$(printf '%s\n' "$read_out" | sed -n 3p)
+
+# The checkout's git metadata leaves the source, so the build context's src/
+# carries none, and is kept beside it at src.git, tagged with the release tag
+# fetch-source.sh checked (it points at the pinned commit). A Go build that
+# copies it to /src/.git gets the release stamped as its main module's
+# version: v<release>, or v<release>+dirty when the tree differs from the tag
+# (a dependency patch), as Chainguard's builds are; without it Go stamps
+# "(devel)", and no scanner can match an advisory against the module itself
+# (story V.4, SA-10720). What the pipeline itself puts in the source (the
+# extra sources, the lockfiles below) is not upstream's tree changed, so git
+# is told to leave it out.
+MAVEN_DIR=""
+keep_vcs() {
+  local git="$CTX/src/.git" tag found p
+  rm -rf "$CTX/src.git"
+  if [ -f "$git/stakater-release-tag" ]; then
+    tag=$(cat "$git/stakater-release-tag")
+    rm -f "$git/stakater-release-tag"
+    if found=$(git -C "$CTX/src" rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+      [ "$found" = "$(git -C "$CTX/src" rev-parse HEAD)" ] || die "the checkout's tag $tag is $found, not the pinned commit"
+    else
+      git -C "$CTX/src" tag "$tag" HEAD
+    fi
+  fi
+  mkdir -p "$git/info"
+  # shellcheck disable=SC2086 # EXTRA_PATHS is a list of paths
+  for p in $EXTRA_PATHS "$RPM_PATH" "$GENERIC_PATH" $MAVEN_DIR; do
+    printf '/%s/\n' "$p" >>"$git/info/exclude"
+  done
+  mv "$git" "$CTX/src.git"
+}
 [ -n "$PREFETCH" ] || die "$DIR/image.yaml has no build.prefetch"
 
 # UBI packages of the image's own (ADR-003 decision 15): Hermeto's rpm fetcher
@@ -74,6 +107,7 @@ if [ -n "$LOCKS" ]; then
   ltmp=$(mktemp -d)
   crane export "$LOCKS" - >"$ltmp/lockfiles.tar" || die "could not fetch the lockfile image $LOCKS"
   mdir=$("$(dirname "$0")/maven-lockfile.sh" unpack "$ltmp/lockfiles.tar" "$CTX/src") || die "the lockfile image $LOCKS was refused"
+  MAVEN_DIR=$mdir
   rm -rf "$ltmp"
   PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$mdir" \
     '(if type == "array" then . else [.] end) + [{type: "x-maven", path: $p}]') || die "build.prefetch is not JSON: '$PREFETCH'"
@@ -105,7 +139,7 @@ if printf '%s' "$PREFETCH" | jq -e '. == []' >/dev/null 2>&1; then
     creationInfo: { created: $created, creators: ["Tool: scripts/prefetch.sh"] },
     packages: [], relationships: [] }' >"$CTX/hermeto-output/bom.json"
   : >"$CTX/hermeto.env"
-  rm -rf "$CTX/src/.git"
+  keep_vcs
   echo "prefetch: nothing to prefetch (build.prefetch is '[]'); empty dependency SBOM in $CTX/hermeto-output" >&2
   exit 0
 fi
@@ -129,6 +163,6 @@ hermeto inject-files ./hermeto-output --for-output-dir "$IN_BUILD_DIR"
 "$ENGINE" run --rm -v "$CTX:$CTX" --entrypoint chmod "$HERMETO_IMAGE" -R a+rX "$CTX/hermeto-output" ||
   die "could not make the prefetched dependencies readable"
 
-# The build context must not carry git history.
-rm -rf "$CTX/src/.git"
+# The source must not carry git metadata: keep_vcs moves it to src.git.
+keep_vcs
 echo "prefetch: dependencies and SBOM in $CTX/hermeto-output" >&2

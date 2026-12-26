@@ -11,7 +11,17 @@
 #      a fixable HIGH it files under zlib itself;
 #   2. zlib v1.4 (the fixed version): the gate must pass (control: the base
 #      and the method are clean, so the failure in 1 is zlib's).
-# Needs the network for the base and the vulnerability databases. Each
+# And that it sees a Go image's own module (story V.4, SA-10720): a Go binary
+# built the factory way (fetch-source.sh, prefetch.sh, the Go template's
+# Containerfile) from tests/fixtures/gate-go, a throwaway upstream of the
+# module github.com/kopia/kopia with a dependency patch:
+#   3. tagged v0.22.3: go version -m must name v0.22.3+dirty as the main
+#      module's version, and the gate must fail, trivy naming CVE-2026-45695
+#      (CRITICAL, fixed in kopia 0.23.0). A binary that says "(devel)" passes
+#      unseen: no scanner can match an advisory against a module with no
+#      version;
+#   4. tagged v0.23.1: v0.23.1+dirty, and the gate must pass (control).
+# Needs the network for the bases and the vulnerability databases. Each
 # case's evidence is kept in GATE_OUT (default .ctx/test-gate/<case>).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -80,14 +90,86 @@ if [ "$gate_rc" != 0 ]; then
   exit 1
 fi
 echo "ok   - zlib v1.4 in the compiled-in sources passes the gate"
-echo "test-gate: the CVE gate sees compiled-in C/C++. Evidence in $OUT"
 
-# Part 2 (story Y.1, ADR-003 decision 19): a Python package installed in a
+# A throwaway upstream of the Go fixture: v0.22.3 (annotated), then v0.23.1
+# (lightweight) one commit later.
+GO_FIXTURE="$ROOT/tests/fixtures/gate-go"
+GO_UP="$OUT/go-upstream"
+rm -rf "$GO_UP" && mkdir -p "$GO_UP" && cp "$GO_FIXTURE"/src/* "$GO_UP/"
+(
+  cd "$GO_UP"
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  git add . && git commit -q -m one && git tag -a v0.22.3 -m v0.22.3
+  printf '// two\n' >>main.go
+  git commit -q -am two && git tag v0.23.1
+) >&2
+
+# go_gate <case> <tag>: builds the fixture at <tag> the factory way and scans
+# it; sets go_version to the main module's version go version -m reads in the
+# binary, and gate_rc to the gate's exit status.
+go_gate() {
+  local dir="$OUT/$1" ref="localhost/stakater/gate-go:$1" commit cid
+  gate_rc=0
+  rm -rf "$dir" && mkdir -p "$dir/img" "$SCAN/hermeto-output"
+  commit=$(git -C "$GO_UP" rev-parse "$2^{commit}")
+  sed -e "s|__REPO__|file://$GO_UP|; s|__VERSION__|$2|; s|__COMMIT__|$commit|" "$GO_FIXTURE/image.yaml" >"$dir/img/image.yaml"
+  cp -R "$GO_FIXTURE/patches" "$dir/img/patches"
+  "$ROOT/scripts/fetch-source.sh" "$dir/img" "$dir/ctx/src" >&2
+  "$ROOT/scripts/prefetch.sh" "$dir/img" "$dir/ctx" >&2
+  sed -e "s|__NAME__|gate-go|g; s|__REPO__|kopia/kopia|g; s|__VERSION__|$2|g; s|__COMMIT__|$commit|g" \
+    "$ROOT/scripts/templates/go/Containerfile" >"$dir/ctx/Containerfile"
+  "$ENGINE" build -q --network=none --platform linux/amd64 -f "$dir/ctx/Containerfile" -t "$ref" "$dir/ctx" >&2
+  cid=$("$ENGINE" create "$ref")
+  "$ENGINE" cp "$cid:/usr/local/bin/app" "$dir/app" >/dev/null
+  "$ENGINE" rm "$cid" >/dev/null
+  go_version=$("$ENGINE" run --rm -v "$dir/app:/app:ro" "$GO_IMAGE" go version -m /app | awk '$1 == "mod" { print $3 }')
+  echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SCAN/hermeto-output/bom.json"
+  rm -rf "$SCAN/evidence"
+  "$ROOT/scripts/scan-image.sh" "$ref" "$dir/img" "$SCAN" >"$dir/scan.log" 2>&1 || gate_rc=$?
+  rm -rf "$dir/evidence" && cp -R "$SCAN/evidence" "$dir/evidence"
+  "$ENGINE" rmi -f "$ref" >/dev/null 2>&1 || true
+}
+
+go_gate go-vulnerable v0.22.3
+if [ "$go_version" != "v0.22.3+dirty" ]; then
+  echo "FAIL - a Go binary built the factory way from tag v0.22.3 (with a dependency patch) names its module '$go_version', not v0.22.3+dirty: go build did not stamp the release (story V.4)" >&2
+  exit 1
+fi
+if [ "$gate_rc" = 0 ]; then
+  echo "FAIL - kopia's module at v0.22.3 passed the gate: it does not see advisories against a Go image's own module" >&2
+  exit 1
+fi
+grep -q 'CVE-2026-45695' "$OUT/go-vulnerable/evidence/trivy.txt" || {
+  tail -n 30 "$OUT/go-vulnerable/scan.log" >&2
+  echo "FAIL - the gate failed for v0.22.3, but trivy did not report CVE-2026-45695: it failed for something else" >&2
+  exit 1
+}
+echo "ok   - a Go binary built from tag v0.22.3 names v0.22.3+dirty, and fails the gate (trivy: CVE-2026-45695)"
+echo "       grype: $(grep -Eo '(CVE|GHSA)-[0-9a-z-]+ +[A-Za-z]+' "$OUT/go-vulnerable/evidence/grype.txt" | tr -s ' ' | paste -sd, - || echo none)"
+
+go_gate go-fixed v0.23.1
+if [ "$go_version" != "v0.23.1+dirty" ]; then
+  echo "FAIL - a Go binary built the factory way from tag v0.23.1 names its module '$go_version', not v0.23.1+dirty (story V.4)" >&2
+  exit 1
+fi
+if [ "$gate_rc" != 0 ]; then
+  tail -n 30 "$OUT/go-fixed/scan.log" >&2
+  echo "FAIL - kopia's module at v0.23.1 failed the gate: the control is not clean, so case 3 proves nothing. In the control: $(packages "$OUT/go-fixed/evidence")" >&2
+  echo "       The control is the Go template (scripts/templates/go/Containerfile) as it is. A finding in stdlib means its GO_TAG is behind the Go images': move it to theirs" >&2
+  exit 1
+fi
+echo "ok   - a Go binary built from tag v0.23.1 names v0.23.1+dirty, and passes the gate"
+echo "test-gate: the CVE gate sees compiled-in C/C++ and a Go image's own module. Evidence in $OUT"
+
+# Part 3 (story Y.1, ADR-003 decision 19): a Python package installed in a
 # virtual environment, as a Python image ships it. The image carries only the
 # package's metadata in a venv's site-packages (tests/fixtures/gate-python):
-#   3. PyYAML 5.3.1: the gate must fail, and trivy and grype must each name
+#   5. PyYAML 5.3.1: the gate must fail, and trivy and grype must each name
 #      PyYAML in their own report (CVE-2020-14343, critical, fixed in 5.4);
-#   4. PyYAML 6.0.3: the gate must pass (control).
+#   6. PyYAML 6.0.3: the gate must pass (control).
 PY_FIXTURE="$ROOT/tests/fixtures/gate-python"
 pygate() { # <case> <PyYAML version>: builds and scans; sets gate_rc
   local dir="$OUT/$1" ref="localhost/stakater/gate-python:$1" meta
