@@ -1887,6 +1887,52 @@ d=$(fs_image exists v1.0.0 "$SHA1")
 mkdir -p "$TMP/fs/exists/src" && touch "$TMP/fs/exists/src/x"
 expect_fail "fetch-source: refuses a non-empty output directory" "not empty" scripts/fetch-source.sh "$d" "$TMP/fs/exists/src"
 
+# A source server that does not answer is asked again (SA-10395). A stand-in
+# git on the PATH fails the first SHIM_FAILS calls of SHIM_VERB (ls-remote or
+# fetch) with SHIM_ERR, then hands over to the real git; SHIM_COUNT counts the calls.
+SHIM="$TMP/fs/git-shim"
+mkdir -p "$SHIM"
+cat >"$SHIM/git" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do
+  if [ "$a" = "$SHIM_VERB" ]; then
+    n=$(cat "$SHIM_COUNT" 2>/dev/null || echo 0)
+    echo $((n + 1)) >"$SHIM_COUNT"
+    if [ "$n" -lt "$SHIM_FAILS" ]; then
+      echo "$SHIM_ERR" >&2
+      exit 128
+    fi
+    break
+  fi
+done
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$SHIM/git"
+# fs_flaky <case> <verb> <fails> <error>: fetch-source with that stand-in
+fs_flaky() {
+  local d
+  d=$(fs_image "$1" v1.0.0 "$SHA1")
+  env PATH="$SHIM:$PATH" REAL_GIT="$(command -v git)" SHIM_VERB="$2" SHIM_FAILS="$3" SHIM_ERR="$4" \
+    SHIM_COUNT="$TMP/fs/$1/count" FETCH_RETRY_SECONDS=0 scripts/fetch-source.sh "$d" "$TMP/fs/$1/src"
+}
+E500="fatal: unable to access 'https://git.example.org/x.git/': The requested URL returned error: 500"
+ETIMEOUT="fatal: unable to access 'https://git.example.org/x.git/': Failed to connect to git.example.org port 443 after 135000 ms: Connection timed out"
+expect_pass "fetch-source: a tag listing that got HTTP 500 twice is retried, and passes" \
+  fs_flaky retry-ls ls-remote 2 "$E500"
+expect_pass "fetch-source: and the retried fetch checked out the pinned commit" \
+  bash -c "[ \"\$(git -C '$TMP/fs/retry-ls/src' rev-parse HEAD)\" = '$SHA1' ]"
+expect_pass "fetch-source: a commit fetch that timed out is retried, and passes" \
+  fs_flaky retry-fetch fetch 1 "$ETIMEOUT"
+expect_fail "fetch-source: a server that never answers fails after the last attempt, and says so" \
+  "after 4 attempts.*re-run" fs_flaky retry-never ls-remote 99 "$E500"
+expect_pass "fetch-source: it asked exactly 4 times" bash -c "[ \"\$(cat '$TMP/fs/retry-never/count')\" = 4 ]"
+expect_fail "fetch-source: an error that is not the network's is not retried" \
+  "not retried" fs_flaky retry-notfound ls-remote 99 "remote: Repository not found."
+expect_pass "fetch-source: it asked once" bash -c "[ \"\$(cat '$TMP/fs/retry-notfound/count')\" = 1 ]"
+# Every call to an upstream server goes through the retry: no bare git ls-remote or fetch is left.
+no_bare_network_git() { ! grep -vE '^[[:space:]]*#' scripts/fetch-source.sh | grep -nE '(^|[^_])git( -C [^ ]+)? (ls-remote|fetch)'; }
+expect_pass "fetch-source: no git ls-remote or fetch outside net_git" no_bare_network_git
+
 # make_patch <file> <line to append>: a patch against the v1.0.0 tree
 make_patch() {
   local w="$TMP/fs/patchwork"

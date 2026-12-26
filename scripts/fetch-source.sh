@@ -19,6 +19,13 @@
 #    build.dropVendor (ADR-003 §7).
 # .git is left in place: Hermeto refuses a source directory that is not a git
 # repository. scripts/prefetch.sh removes it once the prefetch is done.
+#
+# Every call to an upstream server (git ls-remote, git fetch) goes through
+# net_git, which asks again when the server did not answer: an HTTP 5xx, 408 or
+# 429, a timeout, a refused or reset connection (SA-10395: Savannah's HTTP 500
+# failed nfs-server-provisioner's builds, and answered minutes later). Any
+# other error fails at once. A moved tag or a wrong commit is never retried:
+# those are decided on what the server answered, after it answered.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -33,6 +40,41 @@ YAML="$DIR/image.yaml"
 die() {
   echo "fetch-source: $*" >&2
   exit 1
+}
+
+NET_ATTEMPTS=4
+# How git (and curl under it) reports a server that did not answer.
+NET_TRANSIENT='returned error: (408|429|5[0-9][0-9])|Could not resolve host|Failed to connect|Connection (timed out|reset|refused)|Operation timed out|Timeout was reached|early EOF|RPC failed|unexpected disconnect|remote end hung up unexpectedly|Empty reply from server|Recv failure|Send failure|SSL_ERROR|gnutls_handshake|TLS connect error|transfer closed'
+# net_git <git arguments>: git, asked again with a growing pause
+# (FETCH_RETRY_SECONDS, 20 by default) when the server did not answer. Its
+# output is passed on only from the attempt that succeeded.
+net_git() {
+  local attempt=1 rc out err pause
+  out=$(mktemp) err=$(mktemp)
+  while :; do
+    rc=0
+    git "$@" >"$out" 2>"$err" || rc=$?
+    cat "$err" >&2
+    if [ "$rc" -eq 0 ]; then
+      cat "$out"
+      rm -f "$out" "$err"
+      return 0
+    fi
+    if ! grep -Eq -- "$NET_TRANSIENT" "$err"; then
+      echo "fetch-source: git $* failed (exit $rc), and not because the server did not answer: not retried" >&2
+      rm -f "$out" "$err"
+      return "$rc"
+    fi
+    if [ "$attempt" -ge "$NET_ATTEMPTS" ]; then
+      echo "fetch-source: git $* failed after $NET_ATTEMPTS attempts: the server did not answer. Nothing is wrong with the pin: re-run the job." >&2
+      rm -f "$out" "$err"
+      return "$rc"
+    fi
+    pause=$((attempt * ${FETCH_RETRY_SECONDS:-20}))
+    echo "fetch-source: attempt $attempt of $NET_ATTEMPTS got no answer from the server; retrying in ${pause}s" >&2
+    sleep "$pause"
+    attempt=$((attempt + 1))
+  done
 }
 
 [ -f "$YAML" ] || die "missing $YAML"
@@ -103,7 +145,7 @@ elif [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.([0-9]+)-g([0-9a-f]{7,12})$ ]]; then
 else
   # The tag must point at the pinned commit. Annotated tags are dereferenced
   # (the ^{} line); lightweight tags point at the commit directly.
-  refs=$(git ls-remote "$REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}") || die "could not list tags of $REPO"
+  refs=$(net_git ls-remote "$REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}") || die "could not list tags of $REPO"
   tag_commit=$(printf '%s\n' "$refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
   [ -n "$tag_commit" ] || tag_commit=$(printf '%s\n' "$refs" | awk 'NF { print $1 }' | head -n1)
   [ -n "$tag_commit" ] || die "tag $TAG not found in $REPO"
@@ -119,7 +161,7 @@ git -C "$OUT" init -q
 git -C "$OUT" config gc.auto 0
 git -C "$OUT" config maintenance.auto false
 git -C "$OUT" remote add origin "$REPO"
-git -C "$OUT" fetch -q --depth 1 origin "$COMMIT" || die "could not fetch commit $COMMIT from $REPO"
+net_git -C "$OUT" fetch -q --depth 1 origin "$COMMIT" || die "could not fetch commit $COMMIT from $REPO"
 git -C "$OUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 head=$(git -C "$OUT" rev-parse HEAD)
 [ "$head" = "$COMMIT" ] || die "checked out $head, expected $COMMIT"
@@ -141,14 +183,14 @@ if [ -n "$untagged" ]; then
   # address too, so a commit is only upstream's if its default branch has it.
   # The fetch brings the branch's history down to the commit (all of it, if
   # the commit is not there).
-  git -C "$OUT" fetch -q origin HEAD || die "could not fetch the default branch of $REPO"
+  net_git -C "$OUT" fetch -q origin HEAD || die "could not fetch the default branch of $REPO"
   git -C "$OUT" merge-base --is-ancestor "$COMMIT" FETCH_HEAD ||
     die "commit $COMMIT is not on the default branch of $REPO. An untagged upstream is pinned at a commit of its default branch. Do not build."
   if [ -n "$snap_date" ]; then
     # The ancestors and the tags, to find the base. The tags are removed
     # again, so that the prefetch sees the source as it did before.
-    [ ! -f "$OUT/.git/shallow" ] || git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"
-    git -C "$OUT" fetch -q origin '+refs/tags/*:refs/tags/*' || die "could not fetch the tags of $REPO"
+    [ ! -f "$OUT/.git/shallow" ] || net_git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"
+    net_git -C "$OUT" fetch -q origin '+refs/tags/*:refs/tags/*' || die "could not fetch the tags of $REPO"
     parts=$("$(dirname "$0")/snapshot-version.sh" --parts "$OUT" "$COMMIT") || die "could not derive the snapshot name of $COMMIT"
     git -C "$OUT" for-each-ref --format='delete %(refname)' refs/tags | git -C "$OUT" update-ref --stdin
     read -r want_base want_date want_seq _ <<<"$parts"
@@ -161,7 +203,7 @@ if [ -n "$untagged" ]; then
   fi
   if [ -n "$build_count" ]; then
     # Upstream's formula: commits from the root (excluded) to the commit.
-    [ ! -f "$OUT/.git/shallow" ] || git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"
+    [ ! -f "$OUT/.git/shallow" ] || net_git -C "$OUT" fetch -q --unshallow origin || die "could not fetch the full history of $REPO"
     roots=$(git -C "$OUT" rev-list --parents "$COMMIT" | grep -E '^[0-9a-f]{40}$')
     # shellcheck disable=SC2086 # roots is a list of commits
     count=$(git -C "$OUT" rev-list --count $roots..$COMMIT)
@@ -213,7 +255,7 @@ while IFS= read -r extra; do
     [ ! -e "$OUT/$e_path" ] || die "build.extraSources path '$e_path' already exists in the main source"
   fi
   if [ -n "$e_version" ]; then
-    e_refs=$(git ls-remote "$e_repo" "refs/tags/$e_version" "refs/tags/$e_version^{}") || die "could not list tags of $e_repo"
+    e_refs=$(net_git ls-remote "$e_repo" "refs/tags/$e_version" "refs/tags/$e_version^{}") || die "could not list tags of $e_repo"
     e_tag=$(printf '%s\n' "$e_refs" | awk '$2 ~ /\^\{\}$/ { print $1 }')
     [ -n "$e_tag" ] || e_tag=$(printf '%s\n' "$e_refs" | awk 'NF { print $1 }' | head -n1)
     [ -n "$e_tag" ] || die "tag $e_version not found in $e_repo"
@@ -226,7 +268,7 @@ while IFS= read -r extra; do
   mkdir -p "$OUT/$e_path"
   git -C "$OUT/$e_path" init -q
   git -C "$OUT/$e_path" remote add origin "$e_repo"
-  git -C "$OUT/$e_path" fetch -q --depth 1 origin "$e_commit" || die "could not fetch commit $e_commit from $e_repo"
+  net_git -C "$OUT/$e_path" fetch -q --depth 1 origin "$e_commit" || die "could not fetch commit $e_commit from $e_repo"
   git -C "$OUT/$e_path" -c advice.detachedHead=false checkout -q FETCH_HEAD
   e_head=$(git -C "$OUT/$e_path" rev-parse HEAD)
   [ "$e_head" = "$e_commit" ] || die "checked out $e_head of $e_repo, expected $e_commit"
