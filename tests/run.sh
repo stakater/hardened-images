@@ -1718,7 +1718,7 @@ expect_pass "new-image: a Python scaffold installs from sdists only, with hashes
 expect_pass "new-image: no placeholder is left in the Python scaffold" \
   bash -c "! grep -rn '__[A-Z]*__' '$SANDBOX/images/pyapp'"
 expect_pass "new-image: the Python scaffold's Containerfile passes hadolint" \
-  make -s lint-containerfiles CONTAINERFILES="tests/.tmp/sandbox/images/pyapp/Containerfile"
+  make -s lint-containerfiles CONTAINERFILES="${SANDBOX#"$ROOT"/}/images/pyapp/Containerfile"
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
@@ -6454,6 +6454,32 @@ expect_fail "lock-guard pip changes: image.yaml changed too fails and names it" 
 expect_fail "lock-guard pip changes: a missing build lock fails" "requirements-build.txt" plg_changes 'rm images/x/pip/requirements-build.txt'
 expect_fail "lock-guard: an unknown kind fails" "usage" scripts/lock-guard.sh npm inputs x feat/x refs/heads/main "$RLG"
 
+# update-deviations.sh: record the regenerated dependency patch in image.yaml
+dev_image() {
+  local dir="$RT/dev/image-good"
+  rm -rf "${RT:?}/dev" && mkdir -p "$dir" && cp "$FIX/image-good/image.yaml" "$dir/"
+  [ -z "${1:-}" ] || printf '%s\n' "$1" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dev_json() { scripts/yaml-to-json.sh "$1/image.yaml"; }
+d=$(dev_image)
+expect_pass "update-deviations: adds a deviation with the fixed IDs and the bumps" bash -c "
+  scripts/update-deviations.sh '$d' 'CVE-2026-0002 CVE-2026-0003' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
+  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and .[0].patch == \"patches/0001-bump-vulnerable-go-modules.patch\" and (.[0].fixes | sort) == [\"CVE-2026-0002\",\"CVE-2026-0003\"] and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"] and (.[0].reason | length) > 0' >/dev/null"
+expect_pass "update-deviations: the rest of image.yaml is untouched" bash -c "
+  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.name == \"image-good\" and .upstream.version == \"v1.2.3\" and .smoke.port == 8080' >/dev/null && grep -q '# renovate: datasource=github-tags' '$d/image.yaml'"
+expect_pass "update-deviations: the result still passes the image rules (with the patch present)" bash -c "
+  cp '$FIX/image-good/Containerfile' '$d/' && cp -R '$FIX/image-good/functional' '$d/' && mkdir -p '$d/patches' && : > '$d/patches/0001-bump-vulnerable-go-modules.patch' && scripts/check-image.sh '$d' >/dev/null"
+d=$(dev_image 'deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: earlier
+    fixes: [CVE-2026-0001]
+    bumps: ["example.com/old v1 -> v2"]
+    upstreamPR: https://example.com/pr/1')
+expect_pass "update-deviations: an existing entry keeps its fixed IDs and its upstream PR" bash -c "
+  scripts/update-deviations.sh '$d' 'CVE-2026-0002' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
+  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and (.[0].fixes | sort) == [\"CVE-2026-0001\",\"CVE-2026-0002\"] and .[0].upstreamPR == \"https://example.com/pr/1\" and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"]' >/dev/null"
+
 # ------------------------------------------------- Python images (story Y.1)
 # ADR-003 decision 19: a hashed pip lock in images/<name>/pip/, sdists only.
 # pip-req-check.sh: the shape of one requirements file (rule 40 and the
@@ -6800,32 +6826,6 @@ expect_pass "check-pip-licence: the CRLF package was read as runtime Apache-2.0"
   bash -c "grep -q \"\$(printf 'crlfpkg\t1.0\truntime\tApache-2.0')\" '$PL/crlf/ev/pip-licences.txt'"
 expect_pass "build-image: the licence pass runs after the prefetch, for an image with pip/" \
   bash -c "grep -n 'prefetch.sh\|check-pip-licence.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'prefetch.sh.*check-pip-licence.sh'"
-
-# update-deviations.sh: record the regenerated dependency patch in image.yaml
-dev_image() {
-  local dir="$RT/dev/image-good"
-  rm -rf "${RT:?}/dev" && mkdir -p "$dir" && cp "$FIX/image-good/image.yaml" "$dir/"
-  [ -z "${1:-}" ] || printf '%s\n' "$1" >>"$dir/image.yaml"
-  echo "$dir"
-}
-dev_json() { scripts/yaml-to-json.sh "$1/image.yaml"; }
-d=$(dev_image)
-expect_pass "update-deviations: adds a deviation with the fixed IDs and the bumps" bash -c "
-  scripts/update-deviations.sh '$d' 'CVE-2026-0002 CVE-2026-0003' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
-  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and .[0].patch == \"patches/0001-bump-vulnerable-go-modules.patch\" and (.[0].fixes | sort) == [\"CVE-2026-0002\",\"CVE-2026-0003\"] and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"] and (.[0].reason | length) > 0' >/dev/null"
-expect_pass "update-deviations: the rest of image.yaml is untouched" bash -c "
-  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.name == \"image-good\" and .upstream.version == \"v1.2.3\" and .smoke.port == 8080' >/dev/null && grep -q '# renovate: datasource=github-tags' '$d/image.yaml'"
-expect_pass "update-deviations: the result still passes the image rules (with the patch present)" bash -c "
-  cp '$FIX/image-good/Containerfile' '$d/' && cp -R '$FIX/image-good/functional' '$d/' && mkdir -p '$d/patches' && : > '$d/patches/0001-bump-vulnerable-go-modules.patch' && scripts/check-image.sh '$d' >/dev/null"
-d=$(dev_image 'deviations:
-  - patch: patches/0001-bump-vulnerable-go-modules.patch
-    reason: earlier
-    fixes: [CVE-2026-0001]
-    bumps: ["example.com/old v1 -> v2"]
-    upstreamPR: https://example.com/pr/1')
-expect_pass "update-deviations: an existing entry keeps its fixed IDs and its upstream PR" bash -c "
-  scripts/update-deviations.sh '$d' 'CVE-2026-0002' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
-  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and (.[0].fixes | sort) == [\"CVE-2026-0001\",\"CVE-2026-0002\"] and .[0].upstreamPR == \"https://example.com/pr/1\" and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"]' >/dev/null"
 
 # ---------------------------------------------------------- functional tests
 # A stub kubectl plays a cluster where the pod is admitted, Ready and serving,
