@@ -761,6 +761,58 @@ expect_fail "source licence: no source to scan fails" "no source" \
 expect_pass "source licence: the evidence lists each licence and its file" \
   grep -qx "$(printf 'MIT\tui/LICENSE')" "$SL/ev-ok/source-licences.txt"
 
+# The scan itself (SA-10867): trivy's default --timeout is 5m, and the JDK's
+# source (70,000 files) ran out of it on busy runners ("semaphore acquire:
+# context deadline exceeded", exactly 5m after trivy started). The script
+# passes an explicit, longer one, SOURCE_LICENCE_TIMEOUT; a scan that still
+# runs out fails, saying so. A wrapper engine stands in for trivy and hands
+# every other container (yq) to the real engine.
+mkdir -p "$SL/src"
+cat >"$SL/engine" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do
+  [ "$a" = "$STUB_TRIVY" ] || continue
+  printf '%s\n' "$*" >"$STUB_ARGS"
+  case "$STUB_MODE" in
+  ok) cat "$STUB_REPORT" ;;
+  deadline)
+    echo "2026-12-26T17:26:20Z	FATAL	Fatal error	run error: fs scan error: scan error: scan failed: failed analysis: analyze with traversal: walk dir error: unknown error with /src/a.java: failed to analyze file: analyze file (a.java): semaphore acquire: context deadline exceeded" >&2
+    exit 1
+    ;;
+  esac
+  exit 0
+done
+exec "$REAL_ENGINE" "$@"
+STUB
+chmod +x "$SL/engine"
+sl_scan() { # <mode> [VAR=value...]: the script's own scan, with the stub trivy
+  local mode=$1
+  shift
+  rm -f "$SL/trivy-args"
+  env ENGINE="$SL/engine" REAL_ENGINE="${ENGINE:-docker}" STUB_TRIVY=stub.invalid/trivy:test TRIVY_IMAGE=stub.invalid/trivy:test \
+    STUB_ARGS="$SL/trivy-args" STUB_MODE="$mode" STUB_REPORT="$SL/ok.json" "$@" \
+    scripts/check-source-licence.sh "$FIX/image-good" "$SL/src"
+}
+sl_timeout() { # <expected duration> [VAR=value...]: the scan passes and trivy was given --timeout <duration>
+  local want=$1
+  shift
+  sl_scan ok "$@" || return 1
+  grep -q -- "--timeout $want " "$SL/trivy-args" || {
+    echo "trivy was run with: $(cat "$SL/trivy-args" 2>/dev/null)"
+    return 1
+  }
+}
+expect_pass "source licence: the scan gets an explicit timeout, 30m by default, not trivy's 5m (SA-10867)" \
+  sl_timeout 30m
+expect_pass "source licence: SOURCE_LICENCE_TIMEOUT sets the scan's timeout" \
+  sl_timeout 45m SOURCE_LICENCE_TIMEOUT=45m
+expect_fail "source licence: a scan that runs out of time fails, naming the timeout and how to raise it" \
+  "did not finish within 30m.*SOURCE_LICENCE_TIMEOUT" sl_scan deadline
+expect_fail "source licence: a scan that runs out of time shows trivy's own error" \
+  "context deadline exceeded" sl_scan deadline
+expect_fail "source licence: a timeout that is not a duration fails before scanning" \
+  "SOURCE_LICENCE_TIMEOUT.*not a duration" sl_scan ok SOURCE_LICENCE_TIMEOUT=soon
+
 # Story Q.2 (SA-10506): upstream offers a choice of licences and we take one.
 # upstream.licenseChoice lists what upstream offers (offers) and the file that
 # says so (statedIn). check-image rule 38 checks its shape; rule 37 still
