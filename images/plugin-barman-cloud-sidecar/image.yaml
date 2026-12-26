@@ -78,8 +78,8 @@ build:
 #   - Upstream builds the venv on Debian with pip from PyPI and ships it on
 #     distroless Python with .deb runtime libraries fetched unpinned. Here
 #     every Python package is compiled from its sdist with the network off
-#     (ADR-003 decision 19), on ubi9/python-312, whose libpq and liblz4 the
-#     extensions link.
+#     (ADR-003 decision 19) in ubi9/python-312, and shipped on UBI minimal
+#     with UBI's python3.12, libpq and tar from the lock (liblz4 is in it).
 deviations:
   - patch: patches/0001-bump-vulnerable-go-modules.patch
     reason: >-

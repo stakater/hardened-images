@@ -1,16 +1,17 @@
 # What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
 # rpm-lockfile-prototype's input format; UBI's repositories only.
-# Build stage only (decision 16 e): what the sdists need that the base,
-# ubi9/python-312, lacks. Rust and cargo build cryptography's and cramjam's
-# extensions; lz4-devel lets lz4 link UBI's liblz4 (lz4-libs, in the base)
-# instead of a copy of its own. gcc, python3.12-devel, libpq-devel (psycopg2),
-# libffi-devel (cffi) and openssl-devel are in the base (checked 2026-12-25).
-# Nothing is installed in the runtime stage: libpq and lz4-libs are in the base.
+# Resolved against the runtime base, UBI minimal (ADR-003 decision 15 e).
+# Runtime: python3.12 (the interpreter the venv was built with), libpq
+# (psycopg2 links it) and tar (Barman Cloud runs it); lz4-libs is in the base.
+# Build stage (decision 16 e), installed into ubi9/python-312, which has gcc,
+# python3.12-devel, libpq-devel, libffi-devel and openssl-devel: Rust and cargo
+# for cryptography's and cramjam's extensions, and lz4-devel so lz4 links UBI's
+# liblz4 instead of a copy of its own.
 contentOrigin:
   repos:
     - repoid: ubi-9-baseos-rpms
       baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
     - repoid: ubi-9-appstream-rpms
       baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
-packages: [lz4-devel, rust, cargo]
+packages: [python3.12, libpq, tar, lz4-devel, rust, cargo]
 arches: [x86_64]

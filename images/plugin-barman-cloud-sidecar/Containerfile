@@ -17,12 +17,15 @@ ARG PYTHON_REGISTRY=registry.access.redhat.com
 ARG PYTHON_IMAGE=ubi9/python-312
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
 ARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
-# The runtime base: the same Python, so the venv's interpreter is the one it
-# was built for, with UBI's libpq and liblz4, which psycopg2 and lz4 link.
+# The runtime base: UBI minimal, with UBI's python3.12 (the interpreter the
+# venv was built with, its RPM), libpq (psycopg2) and tar from the lock; lz4-libs
+# (lz4) is in it. Not ubi9/python-312, a builder image whose httpd, emacs and
+# the rest would ship: they carried 70 fixable findings on 2026-12-26, none of
+# them the application's.
 ARG BASE_REGISTRY=registry.access.redhat.com
-ARG BASE_IMAGE=ubi9/python-312
-# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
-ARG BASE_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 
 ########## Go build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
@@ -138,6 +141,15 @@ LABEL name="stakater/plugin-barman-cloud-sidecar" \
       com.stakater.upstream.repo="https://github.com/cloudnative-pg/plugin-barman-cloud" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# UBI's Python and the libraries the extensions link, from rpms.lock.yaml,
+# from the prefetched repositories only, signatures checked (ADR-003 decision
+# 15). The versions are the lock's.
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d python3.12 libpq tar && \
+    microdnf clean all
 
 # Red Hat certification: /licenses (HasLicense). The repository's licence, and
 # each shipped Python package's licence files (Barman's GPL-3.0-only among
