@@ -6886,6 +6886,14 @@ cp -R "$GH" "$TMP/gl-home-sum" && mkdir -p "$TMP/gl-home-sum/caches/modules-2/fi
 expect_fail "gradle-lockfile record: a cache directory that is not its file's SHA-1 fails" "SHA-1" scripts/gradle-lockfile.sh record "$TMP/gl-home-sum" x 1.0 "file://$R1"
 cp -R "$GH" "$TMP/gl-home-jdk" && mkdir -p "$TMP/gl-home-jdk/jdks/eclipse_adoptium-21" && : >"$TMP/gl-home-jdk/jdks/eclipse_adoptium-21/release"
 expect_fail "gradle-lockfile record: a JDK Gradle provisioned for itself fails" "JDK" scripts/gradle-lockfile.sh record "$TMP/gl-home-jdk" x 1.0 "file://$R1" "file://$R2"
+# Gradle names a cache directory by the file's SHA-1 without its leading
+# zeros (seen 2026-12-27: gradle-versions-plugin-0.52.0.jar's is 39 digits).
+i=0
+while :; do printf 'z%s' "$i" >"$TMP/gl-z" && case "$(glsha1 "$TMP/gl-z")" in 0*) break ;; esac; i=$((i + 1)); done
+z=$(glsha1 "$TMP/gl-z") && d="$TMP/gl-home-zero/caches/modules-2/files-2.1/org.z/zero/1/${z#"${z%%[!0]*}"}"
+mkdir -p "$d" && cp "$TMP/gl-z" "$d/zero-1.jar" && gl_serve "$R1" org.z zero 1 zero-1.jar "z$i"
+expect_pass "gradle-lockfile record: a cache directory named by the SHA-1 without its leading zeros passes" \
+  scripts/gradle-lockfile.sh record "$TMP/gl-home-zero" x 1.0 "file://$R1"
 mkdir -p "$TMP/gl-home-empty"
 expect_fail "gradle-lockfile record: a Gradle home with nothing downloaded fails" "nothing" scripts/gradle-lockfile.sh record "$TMP/gl-home-empty" x 1.0 "file://$R1"
 expect_fail "gradle-lockfile record: no repository fails" "usage" scripts/gradle-lockfile.sh record "$GH" x 1.0

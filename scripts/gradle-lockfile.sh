@@ -72,7 +72,8 @@ where() {
   want1=$(sha1 "$file" | cut -d' ' -f1)
   want256=$(sha256 "$file" | cut -d' ' -f1)
   for r in "$@"; do
-    if got=$(curl -fsSL --retry 3 "$r/$path.sha1" 2>/dev/null); then
+    # (trap - ERR: a repository without the file is an answer, not an error.)
+    if got=$(trap - ERR; curl -fsSL --retry 3 "$r/$path.sha1" 2>/dev/null); then
       [ "$(printf '%s' "$got" | tr -d '[:space:]' | cut -c1-40)" != "$want1" ] || {
         echo "$r"
         return 0
@@ -80,7 +81,7 @@ where() {
       continue
     fi
     t=$(mktemp)
-    if curl -fsSL --retry 3 -o "$t" "$r/$path" 2>/dev/null && [ "$(sha256 "$t" | cut -d' ' -f1)" = "$want256" ]; then
+    if (trap - ERR; curl -fsSL --retry 3 -o "$t" "$r/$path" 2>/dev/null) && [ "$(sha256 "$t" | cut -d' ' -f1)" = "$want256" ]; then
       rm -f "$t"
       echo "$r"
       return 0
@@ -91,7 +92,7 @@ where() {
 }
 
 record() {
-  local home=$1 name=$2 version=$3 cache t f rel group module ver sum file path repo bad=""
+  local home=$1 name=$2 version=$3 cache t f rel group module ver sum s1 file path repo bad=""
   shift 3
   [ "$#" -gt 0 ] || die "record needs at least one repository"
   cache=$home/caches/modules-2/files-2.1
@@ -106,7 +107,9 @@ record() {
     IFS=/ read -r group module ver sum file <<<"$rel"
     [ -n "$file" ] || die "unexpected file in Gradle's cache: $rel"
     case "$ver" in *-SNAPSHOT) die "a SNAPSHOT cannot be pinned: $group:$module:$ver" ;; esac
-    [ "$(sha1 "$f" | cut -d' ' -f1)" = "$sum" ] || die "$rel: the file's SHA-1 is not its cache directory's name"
+    # Gradle names the directory by the SHA-1 without its leading zeros.
+    s1=$(sha1 "$f" | cut -d' ' -f1)
+    [ "${s1#"${s1%%[!0]*}"}" = "${sum#"${sum%%[!0]*}"}" ] || die "$rel: the file's SHA-1 is not its cache directory's name"
     path="$(printf '%s' "$group" | tr . /)/$module/$ver/$file"
     if repo=$(where "$f" "$path" "$@"); then
       printf '%s\t%s\t%s\t%s\t%s\n' "$group" "$module" "$ver" "$(sha256 "$f" | cut -d' ' -f1)" "$repo/$path" >>"$t/rows"

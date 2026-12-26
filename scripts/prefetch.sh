@@ -28,8 +28,9 @@ CTX=$(cd "$CTX" && pwd)
 
 # One read: build.prefetch (one line of JSON), build.maven.lockfiles,
 # build.gradle.lockfiles, and the paths of build.gradle.builds (one line).
-read_out=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.prefetch // ""), (.build.maven.lockfiles // ""),
-  (.build.gradle.lockfiles // ""), ((.build.gradle.builds // []) | map(.path) | join(" "))' <"$DIR/image.yaml") ||
+# (One line: the expression is one argument.)
+q='(.build.prefetch // ""), (.build.maven.lockfiles // ""), (.build.gradle.lockfiles // ""), ((.build.gradle.builds // []) | map(.path) | join(" "))'
+read_out=$("$ENGINE" run --rm -i "$YQ_IMAGE" "$q" <"$DIR/image.yaml") ||
   die "could not read $DIR/image.yaml"
 PREFETCH=$(printf '%s\n' "$read_out" | sed -n 1p)
 LOCKS=$(printf '%s\n' "$read_out" | sed -n 2p)
