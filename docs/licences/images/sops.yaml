@@ -1,0 +1,31 @@
+# sops: its licence facts and the owner's sign-off, which check-image rule 37
+# reads (story DX.6).
+# upstream.license is MPL-2.0, ask-first in docs/licences.yaml. Read at
+# v3.13.3 (commit 26e2f4784ca61353082c32dbd987c25eda086dc9) on 2026-12-26:
+# LICENSE is the Mozilla Public License Version 2.0 text
+# (https://github.com/getsops/sops/blob/v3.13.3/LICENSE).
+signoff:
+  license: MPL-2.0
+  by: Rasheed Amir (owner)
+  date: 2026-12-26
+  version: v3.13.3
+  ticket: SA-10918
+# compiledIn: what the image compiles in under licences of its own.
+compiledIn: |-
+  The Go modules of upstream's go.sum at v3.13.3, each under its own licence;
+  scripts/check-source-licence.sh reads them in every build (Q.1 gate 6).
+  ⚠️ Among them, expected under MPL-2.0 as sops itself is (not read one by
+  one; the build's licence scan reads them): github.com/hashicorp/vault/api
+  v1.23.0, github.com/hashicorp/go-cleanhttp v0.5.2 and the hashicorp
+  modules they need (go.mod at v3.13.3, read 2026-12-26).
+notes: |-
+  The owner signed off every ask-first licence of the batch of 2026-12-26
+  (SA-10918), MPL-2.0 for sops among them.
+
+  What MPL-2.0 asks of us: it is file-level copyleft. We ship the binary
+  built from upstream's files unchanged (no deviations), with the licence
+  in /licenses/LICENSE, and the source of every MPL-covered file is
+  available at the pinned commit. If we ever change an MPL-covered file
+  (a deviation), that file's changed source must be made available under
+  MPL-2.0 to whoever receives the image; our own files beside it are not
+  affected.
