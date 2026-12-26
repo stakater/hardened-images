@@ -1,0 +1,113 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10925):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/envoy-gateway,
+#       hi/envoy, hi/envoyproxy and hi/envoy-proxy answer 404 (tags/list,
+#       2026-12-26), and Red Hat's catalog lists no Envoy Gateway. Its only
+#       Envoy-based images are OpenShift Service Mesh's
+#       openshift-service-mesh/istio-proxyv2-rhel9 (Istio's proxy, licensed
+#       only as part of OpenShift Service Mesh: requires_terms), which do not
+#       count;
+#   (b) Apache-2.0: LICENSE at v1.10.1 (read 2026-12-26), one Go module at the
+#       root for the binary built here;
+#   (c) maintained: v1.10.1 released 2026-12-10, upstream's latest;
+#   (d) no Stakater product deploys it yet (approved/in-use/*.yaml, 2026-12-26):
+#       admitted to the catalogue as a product of its own by the owner's
+#       decision below (ADR-002 rev 22).
+# Upstream commits go.sum (ADR-003).
+#
+# This image is Envoy Gateway's control plane only. The data plane it starts
+# for every Gateway is Envoy itself (envoyproxy/envoy, C++ built with Bazel),
+# which the factory cannot build offline: Hermeto has no Bazel fetcher
+# (0.64.0: bundler, cargo, generic, gomod, javascript, maven, python, rpm;
+# read 2026-12-26), and ADR-003 admits no other way (Jira SA-10937). Until
+# then the image keeps upstream's default Envoy image, compiled in:
+# docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
+# (api/v1alpha1/shared_types.go at v1.10.1). Neither Red Hat nor the approved
+# list (approved/images.yaml) has a plain Envoy to point it at instead.
+kind: container
+name: envoy-gateway
+displayName: Stakater build of Envoy Gateway
+summary: "Envoy Gateway, a Kubernetes Gateway API controller for Envoy Proxy, rebuilt from source on Red Hat UBI"
+description: >-
+  Envoy Gateway is the control plane of a Kubernetes Gateway API implementation: for every Gateway of its GatewayClass it runs Envoy Proxy and configures it over xDS from Gateway API routes and its own policies. This image holds the Envoy Gateway control plane, not Envoy Proxy itself. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [envoy-gateway, envoy, envoyproxy, gateway-api, ingress, gateway, kubernetes, openshift]
+
+admission:
+  # ADR-002 rule 1(d) by decision (revision 22). The owner on Jira SA-10925,
+  # 2026-12-26: "build it (catalogue product; ask-first licences signed off
+  # for this batch)".
+  catalogue:
+    reason: "In the catalogue as a product of its own, Stakater Hardened Artifacts (owner, 2026-12-26); no Stakater product deploys it yet"
+    owner: rasheedamir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/envoyproxy/gateway
+  # renovate: datasource=github-tags depName=envoyproxy/gateway
+  version: v1.10.1
+  commit: e2c83b25ec870dfaec99f116ef971ddc08c8b075   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh); the
+  # one upstream's chart (gateway-helm) deploys.
+  image: docker.io/envoyproxy/gateway:{version}
+  license: Apache-2.0
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}'   # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose (upstream's config read from
+# the registry on 2026-12-26: entrypoint /usr/local/bin/envoy-gateway, user
+# 65532, working directory /home/nonroot, on distroless base-nossl):
+#   - USER 1001 in place of 65532 (the factory's rule); no working directory.
+#     The binary's path and the entrypoint are the same, and /var/lib/eg is
+#     there, writable by group 0, as upstream's is writable by all.
+#   - The build date is not compiled in; the version and the commit are, as
+#     in upstream's tools/make/golang.mk.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22): "ENVOY_GATEWAY_VERSION: v1.10.1".
+  version:
+    command: ["version"]
+  # A configuration file that does not exist: it logs "failed to decode config
+  # file" with the open error and exits non-zero (internal/cmd/server.go,
+  # getConfigByPath, read at v1.10.1).
+  badConfig:
+    command: ["server", "--config-path", "/no/such/envoy-gateway.yaml"]
+    message: "/no/such/envoy-gateway.yaml: no such file or directory"
+
+# Smoke test: it needs its CRDs, the Gateway API CRDs, RBAC, its certificates
+# and its configuration, so it deploys itself (smoke/deploy.sh) with upstream's
+# own chart from the pinned source (charts/gateway-helm), under restricted pod
+# security with no route to the internet. functional/test.bats then has it
+# start Envoy for a Gateway and route an HTTPRoute to an echo backend.
+
+redhat:
+  # Partner Connect container component: a person creates it and fills this in.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/envoy-gateway, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+
+# Admitted to the catalogue by the owner's decision above (admission.catalogue).
+consumers: []
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Upstream's chart (oci://docker.io/envoyproxy/gateway-helm) also starts
+# upstream's Envoy for every Gateway, which the chart test refuses (no pod on
+# upstream's image) until the factory builds Envoy (SA-10937). The smoke test
+# installs that chart from the pinned source meanwhile.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-25
+notes: >-
+  The control plane only: the Envoy Proxy it starts is upstream's
+  `envoyproxy/envoy:distroless-v1.40.2`, by digest, as v1.10.1 compiles in;
+  the factory cannot build Envoy (Bazel) offline yet (SA-10937). SA-10925.
+  Tested routing an HTTPRoute through the Envoy it starts to an echo backend,
+  and a route change taking effect; (control) a path with no route answers
+  404, and a host with no route too.
