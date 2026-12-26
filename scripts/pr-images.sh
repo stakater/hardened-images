@@ -67,7 +67,7 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # self-tests (jobs hermetic and smoke-selftest): they build only their
 # fixtures under tests/fixtures/ (SA-10836). What they call that the image
 # jobs also run (prefetch.sh, smoke-kind.sh) is not listed here.
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|site-data|test-gate|test-hermetic|test-smoke|update-deviations|verify-hook'
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|ci-base|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|test-hermetic|test-smoke|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
 XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'

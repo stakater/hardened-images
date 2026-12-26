@@ -164,7 +164,7 @@ makes mine conflict, go stale, or need its checks run again.*
   (steps 4 and 5, #825). Prior art: `docs/references.md` §33, with its
   ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
 
-**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 👍 *(raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
+**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 🔨 *(step 1 in progress, from 2026-12-25; raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
 *As an engineer waiting on a pull request, I want each job to stop
 downloading what the last job already downloaded, so that CI is faster and
 Docker Hub's refusals stop failing jobs, without a pull request being able to
@@ -894,7 +894,7 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Where it shows:** the release notes of story R.1 and the catalogue site, per release; the bump pull request (SA-10472, which moves such pins forward) waits for a person when anything is breaking.
 - **Done:** step 0's convention chosen and recorded (ADR-002 revision); ratelimit and the other three rebuilt under it, old tags kept (rule 3); the compatibility checks run on a bump, red first on a CRD field removal and a proto field removal; their findings on the site.
 
-**Story Y.1 — Python applications built from source, with Hermeto's pip prefetch and hashes, and a Python template** 👍 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own; re-scoped 2026-12-21 when provider-ansible stopped on the same gap; approved by the owner 2026-12-25: "approve all four"; Jira SA-10623; unblocks SA-10332 and SA-10337; base: the factory's Python, SA-10607; planning: [y1-python-apps](planning/y1-python-apps.md); step 0 stopped 2026-12-25 on cramjam's sdist, owner to choose a path, SA-10825)*
+**Story Y.1 — Python applications built from source, with Hermeto's pip prefetch and hashes, and a Python template** 🔨 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own; re-scoped 2026-12-21 when provider-ansible stopped on the same gap; approved by the owner 2026-12-25: "approve all four"; Jira SA-10623; unblocks SA-10332 and SA-10337; base: the factory's Python, SA-10607; planning: [y1-python-apps](planning/y1-python-apps.md); step 0 stopped 2026-12-25 on cramjam's sdist; owner's decision 2026-12-25: cramjam from its release archive, SA-10825; steps 1 to 5, the pipeline, in progress 2026-12-25)*
 *As SCO, which runs Barman Cloud in every PostgreSQL pod and Ansible through
 a Crossplane provider, I want the factory to build Python applications from
 source like every other image, so that no Python package in them is

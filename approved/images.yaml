@@ -1070,6 +1070,30 @@ images:
     repository: ghcr.io/stakater/ubi/grafana
     dmap:
       "sha256:5ac4b1943da3d4bc89b0c35ce6d4bd1e7794d6dcb138d76d525b2f3e6e9bc2f7": ["v13.1.13-1"]
+  - name: redis-8-2
+    purpose: "Redis 8.2, the server, rebuilt from source on UBI under AGPLv3"
+    source: factory
+    repository: ghcr.io/stakater/ubi/redis-8-2
+    dmap:
+      "sha256:79dc944eefb3292d8f8455a27e6ff1f056711986ece84e11e4b3e69ed06288d4": ["8.2.13-1"]
+  - name: java-jdk
+    purpose: "OpenJDK 25 LTS, the Java development kit, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/java-jdk
+    dmap:
+      "sha256:aa3814f9bb97a46ee5ae1651ec6d82935047c9da9d71d42b24c634d5dd91c48d": ["25.0.5.1-1"]
+  - name: java-jre
+    purpose: "OpenJDK 25 LTS, the Java runtime (JRE), built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/java-jre
+    dmap:
+      "sha256:54ce9e121e25a5df522e2a1119d6f04ed5f640893ed13c00702d4c2bdeb3fe4e": ["25.0.5.1-1"]
+  - name: provider-aws-route53
+    purpose: "Crossplane provider-aws-route53 rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-route53
+    dmap:
+      "sha256:5cc3aecb4dcf7a2d35a75680f4265389f885af65056d19254ff0b4d79ee67cc1": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
