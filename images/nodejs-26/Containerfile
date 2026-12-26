@@ -1,0 +1,143 @@
+# Stakater build of Node.js 26, the runtime and npm (Jira SA-10606). Node.js
+# from its pinned commit, with what it vendors in deps/, on UBI 9 minimal,
+# with the network off: scripts/build-image.sh fetches the source, Hermeto
+# prefetches the build stage's UBI packages of rpms.lock.yaml.
+#
+# Built as Node's own release builds are (BUILDING.md at v26.15.1:
+# ./configure, make, make install), with two differences, listed in
+# image.yaml: OpenSSL and zlib are UBI's (--shared-openssl --shared-zlib),
+# not the copies in deps/, so the CVE gate sees them and the base's fixes
+# reach them. Installed to /usr/local, as upstream's image
+# (docker.io/library/node) unpacks its release tarball there.
+
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## build stage (not shipped) ##########
+# On the runtime base itself, so node links against the very OpenSSL, zlib
+# and libstdc++ it runs with (all three are in the base).
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS build
+ARG UPSTREAM_VERSION=v26.15.1
+ARG UPSTREAM_COMMIT=941629326e97614302fbb7094fc4881da338ca26
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      gcc-toolset-14-gcc-c++ gcc-toolset-14-binutils make python3.12 rust cargo \
+      openssl-devel zlib-devel findutils diffutils && \
+    microdnf clean all
+COPY src/ /src/
+WORKDIR /src
+# GCC 14 from gcc-toolset-14 (Node 26 needs 13.2 or newer); Cargo offline,
+# from the crates Node vendors (deps/crates/.cargo/config.toml, --frozen).
+ENV PATH=/opt/rh/gcc-toolset-14/root/usr/bin:${PATH} \
+    CARGO_HOME=/tmp/cargo-home \
+    CARGO_NET_OFFLINE=true
+# The build fails unless the source is the pinned release, node says that
+# version, links UBI's OpenSSL (the version of openssl-libs) and zlib, has
+# full ICU and Temporal, and npm runs. The build's own output goes to a log,
+# whose end is printed if it fails.
+RUN v=${UPSTREAM_VERSION#v} && \
+    grep -qx "#define NODE_MAJOR_VERSION ${v%%.*}" src/node_version.h && \
+    grep -qx "#define NODE_VERSION_IS_RELEASE 1" src/node_version.h
+RUN if ! ./configure --prefix=/usr/local --shared-openssl --shared-zlib \
+      --v8-enable-temporal-support >/tmp/configure.log 2>&1; then tail -50 /tmp/configure.log; exit 1; fi
+RUN if ! make -j"$(nproc)" >/tmp/make.log 2>&1; then tail -150 /tmp/make.log; exit 1; fi
+RUN if ! make install PREFIX=/usr/local >/tmp/install.log 2>&1; then tail -50 /tmp/install.log; exit 1; fi
+RUN [ "$(/usr/local/bin/node --version)" = "${UPSTREAM_VERSION}" ] && \
+    ossl=$(rpm -q --qf '%{VERSION}' openssl-libs) && \
+    [ "$(/usr/local/bin/node -p process.versions.openssl)" = "${ossl}" ] && \
+    libs=$(/lib64/ld-linux-x86-64.so.2 --list /usr/local/bin/node) && \
+    case "${libs}" in *"libssl.so.3 => /lib64/"*) ;; *) echo "node does not link UBI's libssl" >&2; exit 1 ;; esac && \
+    case "${libs}" in *"libz.so.1 => /lib64/"*) ;; *) echo "node does not link UBI's zlib" >&2; exit 1 ;; esac && \
+    [ "$(/usr/local/bin/node -p "new Intl.DateTimeFormat('de', {month: 'long'}).format(new Date(2020, 0, 15))")" = "Januar" ] && \
+    [ "$(/usr/local/bin/node -p "Temporal.PlainDate.from('2026-12-25').dayOfWeek")" = "5" ] && \
+    npm_v=$(/usr/local/bin/npm --version) && \
+    [ "${npm_v}" = "$(/usr/local/bin/node -p "require('/usr/local/lib/node_modules/npm/package.json').version")" ] && \
+    mkdir -p /licenses/nodejs/npm /usr/share/nodejs-26 && \
+    cp LICENSE /licenses/nodejs/LICENSE && \
+    cp deps/npm/LICENSE /licenses/nodejs/npm/LICENSE && \
+    cp deps/crates/Cargo.lock /usr/share/nodejs-26/Cargo.lock && \
+    printf '%s\n' \
+      "This image is Node.js, under the MIT licence; LICENSE lists the licence of every component" \
+      "it bundles (npm is under the Artistic License 2.0, npm/LICENSE). It was built by Stakater" \
+      "from the upstream source, unmodified, linked with UBI's OpenSSL and zlib." \
+      "" \
+      "Source: https://github.com/nodejs/node at commit ${UPSTREAM_COMMIT} (tag ${UPSTREAM_VERSION})" \
+      "How it was built: https://github.com/stakater/hardened-images/tree/main/images/nodejs-26" \
+      >/licenses/SOURCE
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=nodejs/node
+ARG UPSTREAM_VERSION=v26.15.1
+ARG UPSTREAM_COMMIT=941629326e97614302fbb7094fc4881da338ca26
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/nodejs-26" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Node.js 26 LTS and npm, rebuilt from source on UBI" \
+      description="Node.js 26, the long-term support line, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: node with full ICU and Temporal, linked with UBI's OpenSSL and zlib, and the npm and npx it bundles, in /usr/local/bin as in upstream's image. Its command is node. Runs as UID 1001 in group 0, with HOME at /home/node." \
+      io.k8s.display-name="Stakater build of Node.js 26" \
+      io.k8s.description="Node.js 26, the long-term support line, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: node with full ICU and Temporal, linked with UBI's OpenSSL and zlib, and the npm and npx it bundles, in /usr/local/bin as in upstream's image. Its command is node. Runs as UID 1001 in group 0, with HOME at /home/node." \
+      io.openshift.tags="nodejs,node,npm,javascript,runtime" \
+      org.opencontainers.image.title="Stakater build of Node.js 26" \
+      org.opencontainers.image.description="Node.js 26, the long-term support line, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal: node with full ICU and Temporal, linked with UBI's OpenSSL and zlib, and the npm and npx it bundles, in /usr/local/bin as in upstream's image. Its command is node. Runs as UID 1001 in group 0, with HOME at /home/node." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/nodejs-26" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/nodejs-26" \
+      com.stakater.upstream.repo="https://github.com/nodejs/node" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# What make install put in /usr/local: node, npm and npx (links into
+# lib/node_modules/npm), the headers native addons are built against, and
+# the manual and docs.
+COPY --from=build /usr/local/ /usr/local/
+COPY --from=build /licenses/ /licenses/
+# Upstream's Cargo.lock of the Rust crates compiled into node (Temporal), so
+# the CVE gate sees them (as rule 25 asks of a Rust image).
+COPY --from=build /usr/share/nodejs-26/Cargo.lock /usr/share/nodejs-26/Cargo.lock
+
+# nodejs: the link upstream's image adds. /home/node: HOME, where npm keeps its
+# cache and settings; group 0 may write it, so an arbitrary UID in group 0
+# can (mount a volume there with a read-only root filesystem). Every program
+# resolves in this image (the loader lists nothing "not found").
+RUN ln -s /usr/local/bin/node /usr/local/bin/nodejs && \
+    mkdir /home/node && chown 1001:0 /home/node && chmod 0775 /home/node && \
+    if out=$(/lib64/ld-linux-x86-64.so.2 --list /usr/local/bin/node 2>&1 | grep "not found"); then \
+      echo "not found in this image: ${out}" >&2; exit 1; \
+    fi
+
+ENV HOME=/home/node
+USER 1001
+CMD ["node"]

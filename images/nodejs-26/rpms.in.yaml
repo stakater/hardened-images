@@ -1,0 +1,32 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build stage only (nothing of it is shipped):
+#   - GCC 14 (gcc-toolset-14): Node.js 26 needs GCC 13.2 or newer
+#     (BUILDING.md at v26.15.1); UBI 9's own GCC is 11;
+#   - make, and Python 3.12 for configure and GYP (configure looks for
+#     python3.15 down to 3.10 first);
+#   - Rust and Cargo (1.86 or newer, BUILDING.md), for Temporal: V8's Temporal
+#     API is temporal_rs, whose crates Node vendors in deps/crates/vendor;
+#   - the headers of the two libraries Node is linked with from UBI rather
+#     than its own copies, OpenSSL and zlib (configure --shared-openssl
+#     --shared-zlib). Their runtime libraries, openssl-libs and zlib, are in
+#     the base already, so the shipped image installs nothing.
+#   - findutils, diffutils: used by Node's Makefile and its install step.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc-toolset-14-gcc-c++
+  - gcc-toolset-14-binutils
+  - make
+  - python3.12
+  - rust
+  - cargo
+  - openssl-devel
+  - zlib-devel
+  - findutils
+  - diffutils
+arches: [x86_64]
