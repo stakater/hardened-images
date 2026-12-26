@@ -1,0 +1,67 @@
+suite: redis.conf and the ACL rules
+templates:
+  - templates/configmap.yaml
+release:
+  name: ct-redis
+  namespace: ns
+set:
+  architecture: standalone
+tests:
+  - it: turns durability on by default, AOF every second and RDB (R8)
+    documentIndex: 0
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^appendonly yes$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^appendfsync everysec$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^save 3600 1 300 100 60 10000$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^dir /data$" }
+  - it: reads the users from the ACL file, with protected mode on (R9)
+    documentIndex: 0
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^aclfile /etc/redis/acl/users.acl$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^protected-mode yes$" }
+      - notMatchRegex: { path: 'data["redis.conf"]', pattern: "requirepass" }
+  - it: switches the default user off and names admin, app and probe, with no password (R9)
+    documentIndex: 0
+    asserts:
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user default off resetpass " }
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user admin on ~\\* &\\* \\+@all$" }
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user app on ~\\* &\\* \\+@all -@dangerous$" }
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user probe on resetkeys resetchannels -@all \\+ping \\+info \\+role$" }
+      - notMatchRegex: { path: 'data["users.acl.in"]', pattern: "(>|#[0-9a-f]{64})" }
+  - it: with authentication off, the default user has every command and protected mode is off
+    documentIndex: 0
+    set:
+      auth.enabled: false
+      auth.acknowledgeNoAuth: true
+    asserts:
+      - equal: { path: 'data["users.acl.in"]', value: "user default on nopass ~* &* +@all\n" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^protected-mode no$" }
+  - it: sets maxmemory and its policy when given
+    documentIndex: 0
+    set:
+      config.maxmemory: 768mb
+      config.maxmemoryPolicy: allkeys-lru
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^maxmemory 768mb$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^maxmemory-policy allkeys-lru$" }
+  - it: turns AOF and RDB off when asked
+    documentIndex: 0
+    set:
+      config.appendonly: false
+      config.save: ""
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^appendonly no$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^save \"\"$" }
+  - it: appends config.extra
+    documentIndex: 0
+    set:
+      config.extra: "maxclients 100"
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^maxclients 100$" }
+  - it: ships the scripts the pods run
+    documentIndex: 1
+    asserts:
+      - equal: { path: metadata.name, value: ct-redis-scripts }
+      - exists: { path: 'data["acl.sh"]' }
+      - exists: { path: 'data["probe.sh"]' }
+      - exists: { path: 'data["helm-test.sh"]' }

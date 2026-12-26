@@ -1,0 +1,195 @@
+{{- include "redis.validate" . -}}
+{{- $image := include "redis.image" . -}}
+{{- $fullname := include "redis.fullname" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # standalone: one pod. A PodDisruptionBudget would either block every drain
+  # or do nothing, so there is none (the ledger says why).
+  replicas: 1
+  serviceName: {{ $fullname }}-headless
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  {{- if .Values.persistence.enabled }}
+  persistentVolumeClaimRetentionPolicy:
+    {{- toYaml .Values.persistence.retentionPolicy | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "redis.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "redis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "redis.configData" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "redis.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "redis.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        # Writes the ACL file into memory from the users Secret (files/acl.sh):
+        # each password as its SHA-256, never in a ConfigMap, an argument or a log.
+        - name: acl
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/acl.sh]
+          env:
+            - name: ACL_RULES
+              value: /etc/redis/conf/users.acl.in
+            - name: ACL_FILE
+              value: /etc/redis/acl/users.acl
+            - name: USERS_DIR
+              value: /etc/redis/users
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+      containers:
+        - name: redis
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [redis-server]
+          args: [/etc/redis/conf/redis.conf]
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          env:
+            - name: REDISCLI_HISTFILE
+              value: /dev/null
+            {{- if .Values.auth.enabled }}
+            - name: REDIS_PROBE_USER
+              value: probe
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "redis.usersSecret" . }}
+                  key: probe
+            {{- end }}
+          startupProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, alive]
+            {{- toYaml .Values.probes.startup | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, alive]
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, ready]
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+            {{- if .Values.auth.enabled }}
+            # For a person or a test working inside the pod (redis-cli --user
+            # admin, the password read from here); Redis itself reads only the ACL file.
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}
+        - name: scripts
+          configMap:
+            name: {{ $fullname }}-scripts
+        - name: acl
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- if .Values.auth.enabled }}
+        - name: users
+          secret:
+            secretName: {{ include "redis.usersSecret" . }}
+        {{- end }}
+        {{- if not .Values.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "redis.selectorLabels" . | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

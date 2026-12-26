@@ -3023,6 +3023,75 @@ expect_pass "chart-deploy: preInstall runs before the install, with the release 
 mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\nexit 3\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
 expect_fail "chart-deploy: a preInstall that fails stops the install, and says which script" "preInstall script charts/pre.sh failed" ct_deploy_local "$dir" app "$root"
 
+# ------------------------------------------------------- check-chart.sh
+# ADR-012 revision 6 (rules 36 to 42), story C.3 step 2: the static rules of a
+# chart the factory writes. The fixture is the smallest chart that passes
+# every rule; each case breaks one thing in a copy of it, and must fail
+# naming it. helm, helm-unittest and kubeconform run from their pinned
+# images, so these need the container engine, as make verify does.
+CC="$TMP/check-chart"
+mkdir -p "$CC"
+cc_copy() { # <name>: a fresh copy of the good fixture; prints its path
+  rm -rf "${CC:?}/$1" && cp -R "$FIX/charts/good" "$CC/$1" && echo "$CC/$1"
+}
+# cc_sed <sed program> <file>: edit a fixture copy in place, leaving no backup
+# file behind (helm lint refuses a stray templates/*.bak).
+cc_sed() { sed "$1" "$2" >"$2.new" && mv "$2.new" "$2"; }
+cc() { APPROVED_LIST="$FIX/approved/images.yaml" scripts/check-chart.sh "$@"; }
+expect_pass "check-chart: the fixture of a chart the factory writes passes" cc "$FIX/charts/good"
+d=$(cc_copy no-source) && cc_sed '/^source: stakater$/d' "$d/chart.yaml"
+expect_fail "check-chart: a ledger with neither source: stakater nor an upstream pin fails" "neither" cc "$d"
+d=$(cc_copy both) && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n' >>"$d/chart.yaml"
+expect_fail "check-chart: a ledger with both source: stakater and an upstream pin fails" "both" cc "$d"
+d=$(cc_copy wrapper) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
+# shellcheck disable=SC2016 # expanded by the bash it starts
+expect_pass "check-chart: a wrapper's ledger passes the form check, and says which rules it leaves to SA-10550" \
+  bash -c 'APPROVED_LIST="$1" scripts/check-chart.sh "$2" | grep -q "SA-10550"' _ "$FIX/approved/images.yaml" "$d"
+d=$(cc_copy not-listed) && cc_sed 's/^      containers:$/      initContainers:\n        - name: extra\n          image: ghcr.io\/stakater\/ubi\/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [ALL]\n      containers:/' "$d/chart/templates/deployment.yaml"
+expect_fail "check-chart: an image in the render that helm.sh/images does not list fails" "3333 is rendered but not in helm.sh/images" cc "$d"
+d=$(cc_copy not-rendered) && printf '    - name: other\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml" &&
+  printf '  - name: other\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart.yaml"
+expect_fail "check-chart: a helm.sh/images entry the default render does not use fails" "3333 is listed in helm.sh/images but not rendered" cc "$d"
+d=$(cc_copy ledger-differs) && cc_sed 's/2222222222222222222222222222222222222222222222222222222222222222$/3333333333333333333333333333333333333333333333333333333333333333/' "$d/chart.yaml"
+expect_fail "check-chart: a ledger image list that differs from helm.sh/images fails" "ledger.*helm.sh/images.*differ" cc "$d"
+d=$(cc_copy tag-only) && for f in chart/Chart.yaml chart.yaml chart/values.yaml; do cc_sed 's#pushgateway@sha256:2\{64\}#pushgateway:v1.11.4-1#' "$d/$f"; done &&
+  cc_sed 's/"pattern": "@sha256:\[a-f0-9\]{64}\$"/"pattern": ":"/' "$d/chart/values.schema.json"
+expect_fail "check-chart: a tag-only image fails" "pushgateway:v1.11.4-1, which is not by digest" cc "$d"
+d=$(cc_copy unapproved) && for f in chart/Chart.yaml chart.yaml chart/values.yaml; do cc_sed 's/2\{64\}/5555555555555555555555555555555555555555555555555555555555555555/' "$d/$f"; done
+expect_fail "check-chart: an image that is not on the approved list fails" "not approved.*5555" cc "$d"
+d=$(cc_copy no-licence) && rm "$d/chart/LICENSE"
+expect_fail "check-chart: a chart without its LICENSE fails" "LICENSE" cc "$d"
+d=$(cc_copy licence-ignored) && printf 'LICENSE\n' >"$d/chart/.helmignore"
+expect_fail "check-chart: a LICENSE the package leaves out fails" "package.*LICENSE" cc "$d"
+d=$(cc_copy not-apache) && printf 'MIT License\n' >"$d/chart/LICENSE"
+expect_fail "check-chart: a LICENSE that is not Apache-2.0 fails" "Apache" cc "$d"
+d=$(cc_copy dependency) && printf 'dependencies:\n  - name: other\n    version: 1.0.0\n    repository: https://example.com/charts\n' >>"$d/chart/Chart.yaml"
+expect_fail "check-chart: a dependency fails (rule 37: a chart we write has none)" "dependenc" cc "$d"
+d=$(cc_copy fixed-uid) && cc_sed 's/^        runAsNonRoot: true$/        runAsNonRoot: true\n        runAsUser: 1000/' "$d/chart/templates/deployment.yaml"
+expect_fail "check-chart: a fixed runAsUser in the default render fails" "runAsUser" cc "$d"
+d=$(cc_copy writable-root) && cc_sed 's/readOnlyRootFilesystem: true/readOnlyRootFilesystem: false/' "$d/chart/templates/deployment.yaml"
+expect_fail "check-chart: a container with a writable root filesystem fails" "readOnlyRootFilesystem" cc "$d"
+d=$(cc_copy token) && cc_sed 's/automountServiceAccountToken: false/automountServiceAccountToken: true/' "$d/chart/templates/deployment.yaml"
+expect_fail "check-chart: a pod that mounts a service-account token fails" "automountServiceAccountToken" cc "$d"
+d=$(cc_copy invalid) && cc_sed 's/^  replicas: 1$/  replicas: one/' "$d/chart/templates/deployment.yaml"
+expect_fail "check-chart: a render Kubernetes would refuse fails (kubeconform)" "kubeconform.*replicas|replicas.*kubeconform" cc "$d"
+d=$(cc_copy no-unit) && rm -r "$d/tests/unit"
+expect_fail "check-chart: a chart with no unit tests fails (rule 42)" "unit tests" cc "$d"
+d=$(cc_copy unit-fails) && cc_sed 's/pattern: "@sha256:"/pattern: ":latest$"/' "$d/tests/unit/deployment_test.yaml"
+expect_fail "check-chart: a failing unit test fails" "helm-unittest" cc "$d"
+d=$(cc_copy lint) && cc_sed '/^version: 0.1.0$/d' "$d/chart/Chart.yaml"
+expect_fail "check-chart: a Chart.yaml without a version fails" "version" cc "$d"
+d=$(cc_copy no-ci) && rm -r "$d/chart/ci"
+expect_fail "check-chart: a chart with no ci/default-values.yaml fails" "ci/default-values.yaml" cc "$d"
+# shellcheck disable=SC2016 # the bats file's own variables
+d=$(cc_copy script-test-fails) && mkdir -p "$d/chart/files" "$d/tests/scripts" &&
+  printf '#!/bin/sh\necho hello\n' >"$d/chart/files/hello.sh" &&
+  printf '#!/usr/bin/env bats\n@test "says goodbye" {\n  run sh "$BATS_TEST_DIRNAME/../../chart/files/hello.sh"\n  [ "$output" = goodbye ]\n}\n' >"$d/tests/scripts/hello.bats"
+expect_fail "check-chart: a failing script test fails" "script tests" cc "$d"
+d=$(cc_copy script-untested) && mkdir -p "$d/chart/files" && printf '#!/bin/sh\necho hello\n' >"$d/chart/files/hello.sh"
+expect_fail "check-chart: a script in files/ with no script tests fails" "no script tests" cc "$d"
+expect_fail "check-chart: no such chart fails" "no ledger" cc "$CC/nothing-here"
+
 # ------------------------------------------------------------ check-vex.sh
 # VEX_NOW (the prelude's) pins "today", and vex_image makes the fixture.
 UI='"vulnerability":{"name":"CVE-0000-00002"},"status":"under_investigation","x-stakater-owner":"a@stakater.com"'

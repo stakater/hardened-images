@@ -1,0 +1,12 @@
+Redis ({{ .Values.architecture }}) is at {{ include "redis.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}.
+{{- if .Values.networkPolicy.enabled }}
+
+Only pods labelled {{ include "redis.fullname" . }}-client: "true" in this namespace may connect (networkPolicy.extraFrom adds more).
+{{- end }}
+{{- if .Values.auth.enabled }}
+
+Users and their passwords are in the Secret {{ include "redis.usersSecret" . }}: admin (every command), app (every command but the dangerous ones), probe (PING, INFO, ROLE). The default user is off.
+{{- else }}
+
+WARNING: authentication is off. Anyone who can reach Redis can run every command.
+{{- end }}

@@ -1,0 +1,137 @@
+suite: the Redis StatefulSet
+templates:
+  - templates/statefulset.yaml
+release:
+  name: ct-redis
+  namespace: ns
+set:
+  architecture: standalone
+tests:
+  - it: is one pod, with the headless Service as its serviceName
+    asserts:
+      - isKind: { of: StatefulSet }
+      - equal: { path: spec.replicas, value: 1 }
+      - equal: { path: spec.serviceName, value: ct-redis-headless }
+      - equal: { path: metadata.name, value: ct-redis }
+  - it: runs the factory image by digest (R1)
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+  - it: rewrites the registry for a mirror (global.imageRegistry)
+    set:
+      global.imageRegistry: mirror.example.com
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: "^mirror\\.example\\.com/stakater/ubi/redis-8-12@sha256:"
+  - it: renders a tag only when asked to and the digest is empty (an image under test)
+    set:
+      image.digest: ""
+      image.allowTagOnly: true
+      image.registry: localhost
+      image.repository: stakater/redis-8-12
+      image.tag: build
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "localhost/stakater/redis-8-12:build" }
+  - it: has the restricted pod context and no UID, GID or fsGroup (R10)
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.runAsGroup }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: spec.template.spec.enableServiceLinks, value: false }
+  - it: has the restricted context on every container (R10)
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+  - it: takes an fsGroup when asked (vanilla Kubernetes storage owned by root)
+    set:
+      podSecurityContext.fsGroup: 2000
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.fsGroup, value: 2000 }
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+  - it: keeps its data on a PersistentVolumeClaim by default, retained (R8)
+    asserts:
+      - equal: { path: 'spec.volumeClaimTemplates[0].metadata.name', value: data }
+      - equal: { path: 'spec.volumeClaimTemplates[0].spec.resources.requests.storage', value: 8Gi }
+      - equal: { path: spec.persistentVolumeClaimRetentionPolicy, value: { whenDeleted: Retain, whenScaled: Retain } }
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: { name: data, mountPath: /data }
+  - it: uses a storage class when given one
+    set:
+      persistence.storageClass: fast
+    asserts:
+      - equal: { path: 'spec.volumeClaimTemplates[0].spec.storageClassName', value: fast }
+  - it: keeps its data in an emptyDir with persistence off
+    set:
+      persistence.enabled: false
+    asserts:
+      - notExists: { path: spec.volumeClaimTemplates }
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: data, emptyDir: {} }
+  - it: writes nothing to the root filesystem but its volumes (the ACL file in memory)
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: acl, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+  - it: assembles the ACL file in an init container from the users Secret (R9)
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[0].name', value: acl }
+      - equal: { path: 'spec.template.spec.initContainers[0].command', value: [sh, /etc/redis/scripts/acl.sh] }
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: users, secret: { secretName: ct-redis-users } }
+  - it: reads the users of an existing Secret
+    set:
+      auth.existingSecret: my-users
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: users, secret: { secretName: my-users } }
+  - it: probes authenticate as the probe user, the password from the Secret by reference (R9)
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.exec.command', value: [sh, /etc/redis/scripts/probe.sh, ready] }
+      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.exec.command', value: [sh, /etc/redis/scripts/probe.sh, alive] }
+      - equal: { path: 'spec.template.spec.containers[0].startupProbe.exec.command', value: [sh, /etc/redis/scripts/probe.sh, alive] }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDISCLI_AUTH, valueFrom: { secretKeyRef: { name: ct-redis-users, key: probe } } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDIS_PROBE_USER, value: probe }
+  - it: has no password as an argument or an environment literal
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].args', value: [/etc/redis/conf/redis.conf] }
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDISCLI_AUTH, value: "" }
+          any: true
+  - it: with authentication off, probes as no user and mounts no Secret
+    set:
+      auth.enabled: false
+      auth.acknowledgeNoAuth: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: { name: REDIS_PROBE_USER, value: probe }
+      - notContains:
+          path: spec.template.spec.volumes
+          content: { name: users, secret: { secretName: ct-redis-users } }
+  - it: restarts the pod when the configuration changes
+    asserts:
+      - exists: { path: 'spec.template.metadata.annotations["checksum/config"]' }
+  - it: carries the client label convention's selector labels
+    asserts:
+      - equal: { path: spec.selector.matchLabels, value: { app.kubernetes.io/name: redis, app.kubernetes.io/instance: ct-redis, app.kubernetes.io/component: server } }
