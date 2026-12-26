@@ -827,6 +827,7 @@ expect_pass "build-image.sh checks the source's licences after the fetch, before
 # ADR-003 decision 20 (story L.4): a signed source archive is checked after the
 # prefetch (which fetches it) and before the sources list and the build, and the
 # licence gate scans the unpacked archive too.
+# shellcheck disable=SC2016 # fixed strings of the script, not expansions
 expect_pass "build-image.sh checks a signed source archive after the prefetch, then its licences, before the sources list and the build" \
   in_order "$(cat scripts/build-image.sh)" 'scripts/prefetch.sh"' 'scripts/check-source-dist.sh"' 'check-source-licence.sh" "$DIR" "$ARCHIVE"' 'scripts/sources-sbom.sh"' 'build --network=none'
 
@@ -2932,6 +2933,7 @@ SD_UBI=$(grep '^UBI_IMAGE=' tools.env | cut -d= -f2-)
 mkdir -p "$SD/key"
 # One key for the run (gpg in the pinned UBI image): its public half and
 # fingerprint, and its secret half for signing, both in this run's TMP only.
+# shellcheck disable=SC2016 # the container shell's own variables
 "${ENGINE:-docker}" run --rm -v "$SD/key:/out" "$SD_UBI" sh -c \
   'export GNUPGHOME=/tmp/g && mkdir -m 700 $GNUPGHOME &&
    gpg --batch --quiet --passphrase "" --quick-generate-key "source-dist test <test@example.org>" ed25519 sign never &&
@@ -2944,6 +2946,7 @@ sd_sign() {
   local d f
   d=$(cd "$(dirname "$1")" && pwd) f=$(basename "$1")
   rm -f "$1.asc"
+  # shellcheck disable=SC2016 # the container shell's own variables
   "${ENGINE:-docker}" run --rm -v "$SD/key:/key:ro" -v "$d:/a" "$SD_UBI" sh -c \
     'export GNUPGHOME=/tmp/g && mkdir -m 700 $GNUPGHOME && gpg --batch --quiet --import /key/secret.asc &&
      gpg --batch --quiet --pinentry-mode loopback --passphrase "" --armor --detach-sign -o "/a/$1.asc" "/a/$1"' sh "$f" >/dev/null 2>&1
@@ -2980,34 +2983,49 @@ sd_case good
 expect_pass "check-source-dist: a signed archive equal to its commit outside its generated paths, with every dependency equal to its origin, passes" sd_run
 expect_pass "check-source-dist: it writes what it compared to the evidence, and leaves the archive unpacked for the licence gate" \
   bash -c "grep -q 'deps/pkga equals' '$c/evidence/check-source-dist.txt' && [ -f '$c/work/archive/deps/pkga/src/pkga.app.src' ]"
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case bad-signature '' 'printf x >>"$c/gen/demo-1.0.tar.xz" && sd_relock'
 expect_fail "check-source-dist: an archive its signature does not match fails" "does not verify" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case other-signer '' 'sed -i.bak "s/fingerprint: .*/fingerprint: 0123456789ABCDEF0123456789ABCDEF01234567/" "$c/img/image.yaml"'
 expect_fail "check-source-dist: a good signature by a key that is not the declared fingerprint fails" "not by the declared 0123456789ABCDEF" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case lock-sha '' 'perl -0pi -e "s/sha256:[a-f0-9]{64}/sha256:$(printf "0%.0s" $(seq 64))/" "$c/img/artifacts.lock.yaml"'
 expect_fail "check-source-dist: an archive whose sha256 is not artifacts.lock.yaml's fails" "artifacts.lock.yaml pins" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case changed-file 'printf -- "-module(demo). %% changed\n" >"$c/checkout/src/demo.erl"'
 expect_fail "check-source-dist: a file that differs from the commit's tree fails" "src/demo.erl differs from the commit's tree" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case added-file 'printf x >"$c/tree/demo-1.0/src/extra.erl"'
 expect_fail "check-source-dist: a file the commit's tree does not have fails" "src/extra.erl is in the archive, not in the commit's tree" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case stale-generated 'printf "      - {path: plugins.mk, reason: not in this archive}\n" >>"$c/img/image.yaml"'
 expect_fail "check-source-dist: a declared generated path the archive lacks fails" "generated path 'plugins.mk' matches no file" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case stray-dep 'rm -r "$c/checkout/deps/own"'
 expect_fail "check-source-dist: a deps/ directory in neither the tree nor the lock fails" "deps/own is neither in the commit's tree nor in lock.mk" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case lock-no-dir 'rm -r "$c/tree/demo-1.0/deps/gitdep"'
 expect_fail "check-source-dist: a lock entry with no directory fails (hex_core aside)" "lists gitdep, but the archive has no deps/gitdep" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case hex-sha 'sed -i.bak "s/^dep_pkga_checksum := .*/dep_pkga_checksum := $(printf "a%.0s" $(seq 64))/" "$c/tree/demo-1.0/lock.mk"'
 expect_fail "check-source-dist: a Hex package whose sha256 is not the lock's fails" "pkga-1.0.0 has sha256 .* but lock.mk says" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case hex-missing '' 'rm "$c/hex/tarballs/pkga-1.0.0.tar"'
 expect_fail "check-source-dist: a Hex package it cannot download fails (a check that cannot run fails)" "could not download the Hex package pkga-1.0.0" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case hex-differs 'printf "{application,pkga,[{vsn,\"6.6.6\"}]}.\n" >"$c/tree/demo-1.0/deps/pkga/src/pkga.app.src"'
 expect_fail "check-source-dist: a Hex dependency that differs from what erlang.mk makes of its package fails" "deps/pkga/src/pkga.app.src differs from what erlang.mk makes of pkga" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case hex-extra 'printf x >"$c/tree/demo-1.0/deps/pkga/src/backdoor.erl"'
 expect_fail "check-source-dist: a file in a Hex dependency that its package does not have fails" "deps/pkga/src/backdoor.erl is in the archive, but not in what erlang.mk makes" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case hex-dropped 'printf x >"$c/regen/pkga/src/needed.erl"'
 expect_fail "check-source-dist: a file of the package the archive leaves out, other than what source-dist excludes, fails" "deps/pkga/src/needed.erl is missing from the archive" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case git-differs 'printf -- "-module(gitdep). %% patched\n" >"$c/tree/demo-1.0/deps/gitdep/src/gitdep.erl"'
 expect_fail "check-source-dist: a git dependency that differs from its commit fails" "deps/gitdep/src/gitdep.erl differs from what erlang.mk makes of gitdep" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
 sd_case traversal 'mkdir -p "$c/tree/x" && printf x >"$c/tree/x/y"'
 expect_fail "check-source-dist: an archive that is not one top directory fails" "exactly one top directory" sd_run
 
