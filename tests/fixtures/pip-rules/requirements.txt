@@ -1,0 +1,9 @@
+# Written by scripts/pip-lock.sh; do not edit (ADR-003 decision 19, story Y.1).
+# What the image installs, from source.
+# from: build.python.requires
+# python: registry.access.redhat.com/ubi9/python-312:latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+# generator: pip-tools 7.7.0, pybuild-deps 0.6.2, linux/amd64
+--require-hashes
+markupsafe==3.0.3 \
+    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000
+    # via -r requirements.in

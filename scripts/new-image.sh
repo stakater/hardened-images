@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Scaffold a new certified UBI rebuild (kind: container):
-#   scripts/new-image.sh <name> <github-owner/repo> <tag | commit> [go|rust]
+#   scripts/new-image.sh <name> <github-owner/repo> <tag | commit> [go|rust|python]
 # <name> must be a lowercase slug (letters, digits, hyphens). The language
 # (default go) picks scripts/templates/<language>/: its Containerfile, and its
-# build.yaml, the build: block of image.yaml (ADR-003 decision 13 for rust).
+# build.yaml, the build: block of image.yaml (ADR-003 decision 13 for rust,
+# decision 19 for python; build.yaml may hold __NAME__).
 # Resolves the tag to its commit (ADR-003) so image.yaml is pinned from day one.
 # Given a full commit instead (an upstream with no release, ADR-002 rev 16 and
 # 25), it clones upstream and names the commit by its snapshot name,
@@ -59,7 +60,7 @@ upstream:
   # number in its tag (scripts/check-parity.sh compares ours with it), or noImage: <why none>
   image: TODO
   license: TODO   # ADR-002 rule 1: docs/licences.yaml; ask-first needs the owner's sign-off in docs/licences/images/${NAME}.yaml (rule 37)
-$(cat "$TEMPLATES/build.yaml")
+$(sed -e "s#__NAME__#${NAME}#g" "$TEMPLATES/build.yaml")
 test:
   command: []   # TODO arguments that make the image start and exit 0, e.g. ["--help"]
 smoke:
@@ -87,4 +88,5 @@ echo "Now fill in every TODO in $DIR/image.yaml and $DIR/Containerfile:"
 echo "  licence, tags, test.command, smoke (port and path), the toolchain tag (GO_TAG or RUST_TAG, as upstream builds), main package or binary and build flags, labels, /licenses files, build.prefetch."
 echo "An ask-first licence (docs/licences.yaml): the owner's sign-off goes in docs/licences/images/${NAME}.yaml, from scripts/templates/licence.yaml (rule 37, story DX.6)."
 echo "A test-fixture pin only this image's tests use goes in $DIR/test-pins.env (the format of tools.env), never in tools.env (story DX.6)."
+[ "$LANG_" != python ] || echo "A Python application: set build.python (upstreamLock or requires), then write pip/ with scripts/pip-lock.sh $DIR (ADR-003 decision 19)."
 echo "Then run: make verify"

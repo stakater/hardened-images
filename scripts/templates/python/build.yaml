@@ -1,0 +1,19 @@
+build:
+  # A Python application (ADR-003 decision 19, check-image rule 40): its
+  # dependencies come from pip/, which prefetch.sh hands Hermeto's pip
+  # fetcher as one entry, sdists only. Nothing else to prefetch here; a Go
+  # part of the image adds its gomod entry.
+  prefetch: '[]'
+  python:
+    venv: /opt/__NAME__/venv
+    # TODO one of:
+    #   upstreamLock: <path of upstream's hashed requirements file in its source>
+    #   requires: ["<package>==<the version upstream's published image ships>", ...]
+    # then run scripts/pip-lock.sh images/__NAME__ (or the pip-lock workflow).
+    requires: []
+# What scripts/pip-lock.sh writes that is ours (always the build lock; the
+# runtime lock unless it is upstream's, unchanged): ADR-003 decision 10 (a).
+deviations:
+  - kind: lockfile
+    files: [pip/requirements.txt, pip/requirements-build.txt]
+    reason: TODO why the lock is ours (upstream commits none, or only the runtime lock)

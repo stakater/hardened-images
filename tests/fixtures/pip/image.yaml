@@ -1,0 +1,13 @@
+# The offline-build fixture for Python (scripts/test-hermetic.sh part 3,
+# story Y.1, ADR-003 decision 19). Not an image: only what prefetch.sh and
+# pip-lock.sh read. One sdist with C code, MarkupSafe (its _speedups module
+# is compiled when it is built), and what building it from source needs.
+name: pip-fixture
+upstream:
+  version: v0.0.0
+  commit: 0000000000000000000000000000000000000000
+build:
+  prefetch: '[]'
+  python:
+    venv: /opt/pip-fixture/venv
+    requires: ["markupsafe==3.0.3"]
