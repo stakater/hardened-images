@@ -412,6 +412,7 @@ scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.
 scripts/lock-guard.sh rpm|pip inputs|changes ...  # the lock workflows' guards: which branch and image, and that only the lock changed (stories U.2, Y.1)
 scripts/pip-lock.sh images/<name>  # write a Python image's pip/requirements.txt and requirements-build.txt (network; ADR-003 decision 19; on a branch, the manual workflow pip-lock.yaml runs it, story Y.1)
 scripts/maven-lockfile.sh images/<name> <out>  # record a Maven image's lockfile from one build, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
+scripts/gradle-lockfile.sh images/<name> <out> # record a Gradle image's lockfile from one run of its builds, with Gradle's verification metadata, one OCI image on GHCR when pushed (network; run by the manual workflow gradle-lockfile.yaml, story L.5)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)
 make test-smoke              # prove the smoke test rejects broken images

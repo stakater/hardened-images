@@ -26,11 +26,15 @@ die() {
 [ -d "$CTX/src/.git" ] || die "$CTX/src is not a git checkout; run scripts/fetch-source.sh first (Hermeto needs .git)"
 CTX=$(cd "$CTX" && pwd)
 
-# One read: build.prefetch (one line of JSON), then build.maven.lockfiles.
-read_out=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.prefetch // ""), (.build.maven.lockfiles // "")' <"$DIR/image.yaml") ||
+# One read: build.prefetch (one line of JSON), build.maven.lockfiles,
+# build.gradle.lockfiles, and the paths of build.gradle.builds (one line).
+read_out=$("$ENGINE" run --rm -i "$YQ_IMAGE" '(.build.prefetch // ""), (.build.maven.lockfiles // ""),
+  (.build.gradle.lockfiles // ""), ((.build.gradle.builds // []) | map(.path) | join(" "))' <"$DIR/image.yaml") ||
   die "could not read $DIR/image.yaml"
 PREFETCH=$(printf '%s\n' "$read_out" | sed -n 1p)
 LOCKS=$(printf '%s\n' "$read_out" | sed -n 2p)
+GLOCKS=$(printf '%s\n' "$read_out" | sed -n 3p)
+GPATHS=$(printf '%s\n' "$read_out" | sed -n 4p)
 [ -n "$PREFETCH" ] || die "$DIR/image.yaml has no build.prefetch"
 
 # UBI packages of the image's own (ADR-003 decision 15): Hermeto's rpm fetcher
@@ -78,6 +82,28 @@ if [ -n "$LOCKS" ]; then
   PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$mdir" \
     '(if type == "array" then . else [.] end) + [{type: "x-maven", path: $p}]') || die "build.prefetch is not JSON: '$PREFETCH'"
   echo "prefetch: the Maven lockfile from $LOCKS" >&2
+fi
+# A Gradle image's record (ADR-003 decision 21, story L.5): one OCI image,
+# pinned by digest in build.gradle.lockfiles, fetched by that digest.
+# scripts/gradle-lockfile.sh unpack checks it, puts the lockfile in the
+# source for one x-maven entry of this same fetch (Hermeto lays the files out
+# as a Maven repository, deps/maven, and checks each sha256), and puts each
+# build's Gradle verification metadata in that build's gradle/ directory, so
+# Gradle checks every file again. The init script that replaces the build's
+# repositories with deps/maven goes into the build context, for the
+# Containerfile to COPY.
+if [ -n "$GLOCKS" ]; then
+  [[ "$GLOCKS" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]] || die "build.gradle.lockfiles must be <repository>@sha256:<digest>, got '$GLOCKS'"
+  [ -n "$GPATHS" ] || die "build.gradle.builds lists no build"
+  ltmp=$(mktemp -d)
+  crane export "$GLOCKS" - >"$ltmp/lockfiles.tar" || die "could not fetch the lockfile image $GLOCKS"
+  # shellcheck disable=SC2086 # one build path per word
+  gdir=$("$(dirname "$0")/gradle-lockfile.sh" unpack "$ltmp/lockfiles.tar" "$CTX/src" $GPATHS) || die "the lockfile image $GLOCKS was refused"
+  rm -rf "$ltmp"
+  cp "$(dirname "$0")/gradle-init.gradle" "$CTX/gradle-init.gradle"
+  PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$gdir" \
+    '(if type == "array" then . else [.] end) + [{type: "x-maven", path: $p}]') || die "build.prefetch is not JSON: '$PREFETCH'"
+  echo "prefetch: the Gradle lockfile from $GLOCKS" >&2
 fi
 # '[]' (story L.2): every input is a pinned source (build.extraSources), so
 # there is nothing to prefetch. Hermeto refuses an empty list ("at least one

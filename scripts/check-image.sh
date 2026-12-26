@@ -517,6 +517,53 @@ if grep -v '^[[:space:]]*#' "$CF" | grep -qE '(^|[^[:alnum:]_])\./mvnw'; then
   err 34 "the Containerfile runs ./mvnw, which downloads Maven; use the toolchain image's mvn"
 fi
 
+# rule 43: a Gradle image (ADR-003 decision 21, story L.5). Its record of one
+# networked build is one OCI image pinned by digest (build.gradle.lockfiles),
+# made against only the https repositories it lists, for each of its builds
+# (a path and the arguments). Gradle is a build tool from its signed
+# distribution (build.buildTools, checked by rule 29), never the wrapper,
+# which downloads it; and every gradle the Containerfile runs is offline,
+# with the init script and Hermeto's prefetched repository in place of every
+# repository the build declares.
+if [ "$(printf '%s' "$JSON" | jq '.build.gradle != null')" = true ]; then
+  g_locks=$(get .build.gradle.lockfiles)
+  [[ "$g_locks" =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]] ||
+    err 43 "build.gradle.lockfiles must be the record's image by digest, <repository>@sha256:<64 hex>, got '$g_locks'"
+  [ "$(printf '%s' "$JSON" | jq '(.build.gradle.repositories // []) | length')" -gt 0 ] ||
+    err 43 "build.gradle.repositories must list at least one repository (only those are used)"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    [[ "$r" =~ ^https://[^[:space:],]+$ ]] || err 43 "build.gradle.repositories: '$r' must be an https:// URL"
+  done < <(printf '%s' "$JSON" | jq -r '(.build.gradle.repositories // [])[]')
+  if [ "$(printf '%s' "$JSON" | jq '(.build.gradle.builds // []) | length')" -eq 0 ]; then
+    err 43 "build.gradle.builds must list each Gradle build: a path in the source and its args"
+  fi
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    [ -n "$(printf '%s' "$b" | jq -r '.path // ""')" ] || err 43 "build.gradle.builds: an entry has no path"
+    [ "$(printf '%s' "$b" | jq '(.args // []) | length')" -gt 0 ] ||
+      err 43 "build.gradle.builds: '$(printf '%s' "$b" | jq -r '.path // "?"')' has no args (the tasks and flags of that build)"
+  done < <(printf '%s' "$JSON" | jq -c '(.build.gradle.builds // [])[]')
+  [ "$(printf '%s' "$JSON" | jq '[(.build.buildTools // [])[] | select(.name == "gradle")] | length')" = 1 ] ||
+    err 43 "a Gradle image declares Gradle as one build tool (build.buildTools, name: gradle), from its signed distribution"
+  [ "$(printf '%s' "$JSON" | jq '.build.maven != null')" = false ] ||
+    err 43 "build.maven and build.gradle are both set: one Java build tool per image"
+  g_lines=$(awk '{ if (sub(/\\[[:space:]]*$/, "")) { buf = buf $0 " "; next } print buf $0; buf = "" }' "$CF" | grep -v '^[[:space:]]*#' || true)
+  if printf '%s\n' "$g_lines" | grep -qE '(^|[^[:alnum:]_])\./gradlew'; then
+    err 43 "the Containerfile runs ./gradlew, which downloads Gradle; run the gradle of the build tool"
+  fi
+  g_runs=$(printf '%s\n' "$g_lines" | grep -E '(^|[[:space:]/])gradle[[:space:]]+-' || true)
+  [ -n "$g_runs" ] || err 43 "the Containerfile runs no gradle (a Gradle image builds with it, offline)"
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    printf '%s' "$l" | grep -qE '(^|[[:space:]])--offline([[:space:]]|$)' || err 43 "every gradle the Containerfile runs needs --offline: $l"
+    printf '%s' "$l" | grep -qF -- '--init-script /tmp/gradle-init.gradle' ||
+      err 43 "every gradle the Containerfile runs needs --init-script /tmp/gradle-init.gradle: $l"
+    printf '%s' "$l" | grep -qF -- '-Dfactory.gradle.repositories=file:///tmp/hermeto-output/deps/maven' ||
+      err 43 "every gradle the Containerfile runs needs -Dfactory.gradle.repositories=file:///tmp/hermeto-output/deps/maven: $l"
+  done <<<"$g_runs"
+fi
+
 # rule 24: a build tool from a lockfile of our own (ADR-003 decision 11). A
 # lockfile deviation may name the tool it brings (tool: <npm package>@<exact
 # version>). It must then say where upstream pins that tool's checksum
