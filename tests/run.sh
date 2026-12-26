@@ -13,6 +13,10 @@ cd "$ROOT" || exit 1
 [ -n "${TESTS_SECTION:-}" ] || TESTS_ROOT="$ROOT" exec bash tests/sections.sh tests/run.sh "$@"
 FIX="tests/fixtures"
 TMP="${TESTS_TMP:?set by tests/sections.sh}"
+# Git never searches above the test area, which holds every section's TMP
+# (SA-10954; tests/sections.sh sets it too, and says why).
+GIT_CEILING_DIRECTORIES=$(dirname "$TMP")
+export GIT_CEILING_DIRECTORIES
 # The scripts that decide what is built or published refuse a checkout behind
 # origin/main outside CI (scripts/freshness-lib.sh, story Q.1 gate 4). The
 # throwaway repositories these tests make have no origin, so the guard is off
@@ -9275,6 +9279,36 @@ ds_none() {
     jq -e '.status == "unknown" and .days == []' "$DS/out-none/daily.json" >/dev/null
 }
 expect_pass "site-data daily: without a history it is unknown, with no days" ds_none
+
+# --------------------------------- git stays inside the test area (SA-10954)
+# The throwaway repositories these tests make live under tests/.tmp, inside the
+# real checkout. Run in a directory with no .git of its own (a second run
+# removed it, or a run was killed mid-cleanup), `git config user.name test`
+# searched upward and wrote into the real repository's config: commits made
+# there afterwards were authored "test". Git must stop at the test area.
+git_stays_in_test_area() {
+  local d="$TMP/no-git/sub" before after rc=0 out
+  before=$(git -C "$ROOT" config --local user.name 2>/dev/null) || before='<unset>'
+  mkdir -p "$d"
+  out=$(cd "$d" && git config user.name leaked-by-tests-run 2>&1) || rc=$?
+  after=$(git -C "$ROOT" config --local user.name 2>/dev/null) || after='<unset>'
+  if [ "$after" != "$before" ]; then
+    # Put the real config back before saying anything else.
+    if [ "$before" = '<unset>' ]; then
+      git -C "$ROOT" config --local --unset user.name
+    else
+      git -C "$ROOT" config --local user.name "$before"
+    fi
+    echo "git config in $d wrote user.name '$after' into $ROOT's config (restored to '$before')"
+    return 1
+  fi
+  [ "$rc" -ne 0 ] || {
+    echo "git config in $d (no .git) succeeded: $out"
+    return 1
+  }
+}
+expect_pass "tests: git run where the test area has no .git fails, and never writes into the enclosing repository's config" \
+  git_stays_in_test_area
 
 # ---------------------------------------------- tests/sections.sh (SA-10754)
 # The sections of this file run in parallel, each its own process. The runner

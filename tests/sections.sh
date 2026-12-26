@@ -86,6 +86,12 @@ esac
 
 base="$root/tests/.tmp"
 run="$base/.sections"
+# Git never searches above the test area (SA-10954): a git command in a
+# throwaway directory whose .git is gone fails, instead of finding the real
+# checkout around tests/.tmp and writing into its config. git(1),
+# GIT_CEILING_DIRECTORIES: directories git "should not chdir up into while
+# looking for a repository directory"; it still checks the current directory.
+export GIT_CEILING_DIRECTORIES="$base"
 rm -rf "$base"
 mkdir -p "$run"
 trap '[ -n "${KEEP_TMP:-}" ] || rm -rf "$base"' EXIT
