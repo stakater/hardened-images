@@ -1,0 +1,14 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# The same as images/netbird-dashboard, on the same base (ubi9/nginx-126):
+# sqlite-libs (CVE-2026-154739 and CVE-2026-154740, High) and shadow-utils
+# (CVE-2026-150246, High) are missing their fix in the base, and UBI's
+# repository has it. Remove this file, the lock and the install in the
+# Containerfile when Red Hat rebuilds the base with them.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+packages: []
+upgradePackages: [sqlite-libs, shadow-utils]
+arches: [x86_64]
