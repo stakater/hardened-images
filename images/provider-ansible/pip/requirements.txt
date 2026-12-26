@@ -2,7 +2,7 @@
 # What the image installs, from source.
 # from: build.python.requires
 # python: registry.access.redhat.com/ubi9/python-312:latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
-# generator: pip-tools 7.7.0, pybuild-deps 0.6.2, linux/arm64
+# generator: pip-tools 7.7.0, pybuild-deps 0.6.2, linux/amd64
 --require-hashes
 aiohappyeyeballs==2.7.1 \
     --hash=sha256:065665c041c42a5938ed220bdcd7230f22527fbec085e1853d2402c8a3615d9d \
