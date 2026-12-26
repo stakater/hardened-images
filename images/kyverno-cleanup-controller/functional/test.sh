@@ -4,19 +4,17 @@
 # with this image as its cleanup controller; stacks/kyverno runs it against
 # our five images.
 #
-# Proves the cleanup controller deletes resources, both ways it does:
-#   - by schedule: a NamespacedDeletingPolicy (policies.kyverno.io/v1), run
-#     every minute, deletes the ConfigMaps of this run labelled
-#     stakater.com/fn-expired=yes;
-#   - by time to live: a ConfigMap labelled cleanup.kyverno.io/ttl=1s is
-#     deleted once its time is up (the TTL controller, every minute by
-#     default);
-#   - control: a ConfigMap of this run with neither label is still there
-#     after both are gone.
-# Kyverno's cleanup controller needs leave to delete what a policy names: a
-# Role and RoleBinding in the namespace give its service account that, for
-# ConfigMaps only, as upstream's own tests do. With the image replaced by
-# one that does nothing, nothing is deleted and the test fails.
+# Proves the cleanup controller deletes resources on a schedule: a
+# NamespacedDeletingPolicy (policies.kyverno.io/v1), run every minute,
+# deletes the ConfigMap of this run labelled stakater.com/fn-expired=yes;
+# control: a ConfigMap of this run without the label is still there after it
+# is gone. Kyverno's cleanup controller needs leave to delete what a policy
+# names: a Role and RoleBinding in the namespace give its service account
+# that, for ConfigMaps only, as upstream's own tests do. With the image
+# replaced by one that does nothing, nothing is deleted and the test fails.
+# Not tested: deletion by the cleanup.kyverno.io/ttl label. The TTL
+# controller acts on a kind only with leave to list, watch and delete it in
+# every namespace, which a test kept to its own namespace cannot give.
 #
 # Re-runnable in the same namespace: every name carries the run's number, and
 # what it makes is deleted at the end.
@@ -34,7 +32,7 @@ fail() {
 }
 cleanup() {
   kubectl -n "$NS" delete namespaceddeletingpolicies.policies.kyverno.io "$POLICY" --ignore-not-found >/dev/null 2>&1 || true
-  kubectl -n "$NS" delete configmap "fn-expired-$RUN" "fn-ttl-$RUN" "fn-keep-$RUN" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete configmap "fn-expired-$RUN" "fn-keep-$RUN" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n "$NS" delete rolebinding,role "fn-cleanup-$RUN" --ignore-not-found >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -93,23 +91,14 @@ YAML
 }
 configmap "fn-keep-$RUN" "" || fail "could not create a ConfigMap"
 configmap "fn-expired-$RUN" 'stakater.com/fn-expired: "yes"' || fail "could not create a ConfigMap"
-configmap "fn-ttl-$RUN" 'cleanup.kyverno.io/ttl: 1s' || fail "could not create a ConfigMap"
 
-# The schedule fires each minute, the TTL controller looks each minute: give
-# both two rounds, and at least TIMEOUT.
+# The schedule fires each minute: give it two rounds, and at least TIMEOUT.
 limit=$((TIMEOUT > 150 ? TIMEOUT : 150))
-gone() { ! kubectl -n "$NS" get configmap "$1" >/dev/null 2>&1; }
 deadline=$(($(date +%s) + limit))
-until gone "fn-expired-$RUN" && gone "fn-ttl-$RUN"; do
-  [ "$(date +%s)" -lt "$deadline" ] || {
-    left=""
-    gone "fn-expired-$RUN" || left="fn-expired-$RUN (the deleting policy's)"
-    gone "fn-ttl-$RUN" || left="$left${left:+ and }fn-ttl-$RUN (the time to live's)"
-    fail "after ${limit}s, $left still exists"
-  }
+while kubectl -n "$NS" get configmap "fn-expired-$RUN" >/dev/null 2>&1; do
+  [ "$(date +%s)" -lt "$deadline" ] || fail "after ${limit}s, the ConfigMap the deleting policy names (fn-expired-$RUN) still exists"
   sleep 5
 done
 echo "ok   - the deleting policy deleted the ConfigMap it names, on its schedule"
-echo "ok   - the ConfigMap whose time to live ran out was deleted"
-kubectl -n "$NS" get configmap "fn-keep-$RUN" >/dev/null 2>&1 || fail "the ConfigMap with neither label was deleted too"
-echo "ok   - control: the ConfigMap with neither label is still there"
+kubectl -n "$NS" get configmap "fn-keep-$RUN" >/dev/null 2>&1 || fail "the ConfigMap without the label was deleted too"
+echo "ok   - control: the ConfigMap without the label is still there"

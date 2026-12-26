@@ -14,8 +14,8 @@
 #     Warning Event (control: with none, no Event);
 #   background: a NamespacedGeneratingPolicy generates a ConfigMap from a
 #     labelled one (control: an unlabelled one generates nothing);
-#   cleanup: a NamespacedDeletingPolicy and a time to live delete what they
-#     name (control: a ConfigMap with neither stays);
+#   cleanup: a NamespacedDeletingPolicy deletes, on its schedule, what it
+#     names (control: a ConfigMap without its label stays);
 #   reports: an Audit policy's results are recorded in PolicyReports, fail
 #     and pass (the control).
 set -euo pipefail

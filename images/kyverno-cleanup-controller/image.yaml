@@ -98,7 +98,7 @@ chartsWaiver:
 consumers: []
 notes: >-
   One of the five Kyverno images, which only work together (stacks/kyverno);
-  its functional test proves the cleanup controller deletes resources both ways: a NamespacedDeletingPolicy on its schedule, and a cleanup.kyverno.io/ttl label once it runs out; a ConfigMap with neither (the control) stays.
+  its functional test proves the cleanup controller deletes resources on a schedule: a NamespacedDeletingPolicy deletes the ConfigMap it names; one without its label (the control) stays. Deletion by the cleanup.kyverno.io/ttl label is not tested: the TTL controller needs leave to delete a kind in every namespace, which a test kept to its namespace cannot give.
   Kyverno v1.20 enforces only the policies.kyverno.io kinds: the legacy
   kyverno.io ClusterPolicy and Policy are no longer enforced. Upstream's
   go.mod at v1.20.0 replaces github.com/kyverno/api with a contributor's fork
