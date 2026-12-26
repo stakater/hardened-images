@@ -1,0 +1,115 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10926):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/thanos
+#       answers 404 (tags/list, 2026-12-26). The Ecosystem Catalog lists
+#       Thanos repositories (API, repository=regex=thanos, 2026-12-26), each a
+#       component of another Red Hat product, requires_terms, licensed only
+#       with it: openshift4/ose-thanos-rhel9 and openshift5/ose-thanos-rhel9
+#       (OpenShift's own monitoring stack, its Thanos Querier), rhacm2/thanos-rhel9
+#       (Advanced Cluster Management's observability), and
+#       cluster-observability-operator/thanos-rhel9 and coo-thanos-rhel8 (the
+#       Cluster Observability Operator's operands); one of another vendor's
+#       (sumologic/thanos). None is a standalone Thanos image a customer is
+#       supported to deploy as an operand of a third-party product;
+#   (b) Apache-2.0 (LICENSE at v0.42.5, read 2026-12-26; GitHub's licence
+#       detection agrees). Upstream ships no NOTICE file;
+#   (c) maintained: v0.42.5 released 2026-10-27, upstream's latest stable
+#       release (v0.43.0-rc.0 is a release candidate); the repository is not
+#       archived;
+#   (d) by the owner's decision (ADR-002 revision 22), below. Jira SA-9883
+#       ("thanos: expose with Gateway API") is about the route to OpenShift's
+#       own Thanos Querier; SCO's image capture (approved/in-use/sco.yaml)
+#       holds no Thanos image, so no Stakater product deploys this one yet.
+# Upstream commits go.sum, and the web UI commits package-lock.json (ADR-003).
+kind: container
+name: thanos
+displayName: Stakater build of Thanos
+summary: "Thanos highly available Prometheus setup with long-term storage rebuilt from source on Red Hat UBI"
+description: >-
+  Thanos extends Prometheus with a global query view, high availability and long-term metric storage in object storage. One binary holds every component: query, sidecar, store, compact, receive, rule and the query frontend, with the web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [thanos, prometheus, monitoring, metrics, long-term-storage, object-storage]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10926 (its description, 2026-12-26).
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-26); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/thanos-io/thanos
+  # renovate: datasource=github-tags depName=thanos-io/thanos
+  version: v0.42.5
+  commit: 4f05efeeadbacdc6552d68ef0850b40317109b4f   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: quay.io/thanos/thanos:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the Go modules, and
+  # the npm packages of the web UI (pkg/ui/react-app, package-lock.json).
+  # Upstream commits no vendor/ directory.
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "npm", "path": "pkg/ui/react-app"}]'
+
+# Differences from upstream's image (quay.io/thanos/thanos), on purpose:
+#   - UBI minimal in place of Prometheus's busybox image. The same user, 1001,
+#     the same binary path, /bin/thanos, and the same entrypoint, with no
+#     default command (a deployment names the component: query, sidecar,
+#     store, compact, receive, rule, query-frontend, tools).
+#   - The web UI (query, rule, store and compact serve it) is built here from
+#     its source, with the network off (ADR-003 decision 8), with upstream's
+#     own command (scripts/build-react-app.sh: PUBLIC_URL=. npm run build),
+#     and replaces the prebuilt copy upstream commits in pkg/ui/static/react,
+#     which go:embed puts in the binary.
+#   - Version and revision are compiled in as upstream's .promu.yml does; the
+#     build date, user and branch are not, so the same source gives the same
+#     binary.
+#   - ⚠️ The licence texts of the JavaScript packages bundled into the UI are
+#     not in /licenses (as images/prometheus). To settle before this image is
+#     submitted to Red Hat.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--version"]
+  # "thanos, version 0.42.5 (...)" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # An object store configuration file that does not exist must be refused,
+  # with a message (ADR-010, rule 23).
+  badConfig:
+    command: ["tools", "bucket", "ls", "--objstore.config-file=/no/such/objstore.yml"]
+    message: "no such file or directory"
+
+# Smoke test: Thanos needs Prometheus and an object store to do its job, so
+# smoke/deploy.sh runs, under restricted pod security with no route to the
+# internet: our own SeaweedFS serving S3 (SEAWEEDFS_IMAGE, tools.env), our own
+# Prometheus (PROMETHEUS_IMAGE, tools.env) with a thanos sidecar next to it,
+# and thanos store and thanos query. functional/test.sh then checks the
+# sidecar uploaded a block to the bucket, and query answers through the
+# sidecar and through the store, with controls.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no chart is declared yet. Upstream publishes no Helm
+# chart; the common community charts (Bitnami's, kube-thanos's jsonnet) are not
+# ones a Stakater product deploys.
+chartsWaiver:
+  reason: "No chart deploys thanos yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10926). Declare one here when a chart deploys it."
+  until: 2027-01-24
+
+# Staged to ghcr.io/stakater/ubi/thanos, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  Web UI built from source, not the prebuilt copy upstream commits. Tested
+  against our Prometheus and SeaweedFS (fixtures): a thanos sidecar next to
+  Prometheus uploads a block to an S3 bucket, thanos store serves that
+  bucket, and thanos query answers a known series through the store alone and
+  a live series through the sidecar alone; (control) a series that does not
+  exist is empty, and the store has no live data. compact, receive, rule and
+  query-frontend are in the binary but not tested yet. SA-10926.
