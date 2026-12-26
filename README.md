@@ -1,6 +1,6 @@
-# hardened-images
+# Stakater Hardened Artifacts
 
-Hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. Some are also certified by Red Hat; the [catalogue site](https://stakater.github.io/hardened-images/) says which, and no other is called certified.
+**Stakater Hardened Artifacts** (Hardened Artifacts for short): hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each image is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. Some are also certified by Red Hat; the [catalogue site](https://stakater.github.io/hardened-images/) says which, and no other is called certified.
 
 ## What "hardened" means here
 
@@ -14,7 +14,7 @@ Hardened images of the upstream open-source software that Stakater products (MTO
 - is **tested again every day as published**, and scanned again every day;
 - is **signed**, with two SBOMs, build provenance and a signed list of the tests it passed attached.
 
-The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most are not yet.
+The product is called Hardened Artifacts since 2026-12-25 (owner's decision: name only). The repository keeps the name `hardened-images` for history, and so do the GHCR paths (`ghcr.io/stakater/ubi/<name>`), the catalogue site's address, and every script and path in it. The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most are not yet.
 
 **We build on existing, proven implementations rather than inventing our own:** Iron Bank, OpenShift ART, Konflux/Hermeto, Chainguard, Crossplane packaging. See [docs/references.md](docs/references.md).
 
@@ -35,7 +35,7 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | [012](docs/adr/ADR-012-hardened-helm-charts.md) | Hardened Helm charts, in three cases: a chart a product wraps is hardened in the product's own wrapper, one pull request per chart, with the images, the approved list and the checks from the factory; a chart no product wraps is wrapped and published by the factory (revision 4); where no upstream chart passes the bar, the factory writes one from scratch (revision 6). Factory charts are private (revision 5) (Proposed revision 6) |
 
 ## Status
-**Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). Staging to GHCR works: the first image is staged, signed and attested. Nothing is published to Red Hat or certified yet.**
+**Pull requests build and check, end to end, every image they can affect (every image when they touch a script, a workflow or `tools.env`; story DX.3). A merge publishes each image it touches to GHCR, signed and attested, and, for an image with a Partner Connect component, submits it to Red Hat (`publish.yaml`; for example the etcd-wrapper publish of 2026-12-23 copied the digest to Red Hat's registry, signed it and submitted it). Red Hat's public catalogue API, asked on 2026-12-25, lists 58 of the 59 images that carry a component ID as published under `registry.connect.redhat.com/stakater/<name>`; ⚠️ the other, rbac-permissions-operator, was not found under that name, and why was not checked. A pull from Red Hat's address has been seen for a Red Hat-hosted (setup A) image, OpenCost on 2026-12-06; for a setup B image it is still refused, so setup B is not proven end to end ([docs/red-hat-distribution.md](docs/red-hat-distribution.md)).**
 
 | Stage | State |
 |---|---|
@@ -47,9 +47,10 @@ The repository was called `certified-images` until 2026-12-01. It was renamed be
 | Release numbering, push, promotion by digest | Rehearsed on every PR against a throwaway local registry |
 | **Staging to GHCR**: push, cosign signature, SBOM attestations, provenance | Works. First run 2026-11-26. Provenance verified from outside CI with `gh attestation verify`; the `cosign verify` commands have not been run yet |
 | **Red Hat, when Red Hat lists and we host** (setup B): submit the GHCR image | Submission and certification work (first on 2026-11-27). ❌ The certified image is not yet pullable from Red Hat's address, so the route is **not proven end to end** |
-| **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Publication waits on Red Hat's export approval, so a pull from Red Hat's address is **not yet seen** |
-| **Daily re-scan** of published images, one issue per image, automatic fix pull request | Built. The re-scan was run by hand against the three published images (no findings). The scheduled run, the issue and the automatic pull request have **not run yet** |
+| **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Red Hat published it on 2026-12-06, once the export approval was through, and the owner pulled `v1.121.5-11` from Red Hat's address with a Red Hat login the same day (`docs/red-hat-distribution.md`) |
+| **Daily re-scan** of published images, one issue per image, automatic fix pull request | Runs. Scheduled runs succeeded on 2026-12-24 and 2026-12-25, and its automatic fix pull requests have been opened and merged (for example #771, 2026-12-23) |
 | **UBI packages in an image, from a lockfile** (ADR-003 decision 15, story U.1) | Built, ⚠️ not yet used by an image: `make test-hermetic` (every PR) prefetches a test fixture's locked UBI package with Hermeto's `rpm` fetcher and installs it with the network off. Argo CD (story B) is the first image to use it. A Renovate base bump of an image with a lock fails check-image rule 27 until `scripts/rpm-lock.sh` is run on it |
+| **Python applications, built from their sdists** (ADR-003 decision 19, story Y.1) | Built, ⚠️ not yet used by an image: check-image rule 40 checks the hashed lock in `images/<name>/pip/`; `scripts/prefetch.sh` hands it to Hermeto's `pip` fetcher, sdists only; `scripts/pip-lock.sh` (and the manual workflow `pip-lock.yaml`) writes it; `scripts/check-pip-licence.sh` reads each shipped package's licence from its sdist; `make test-hermetic` builds a fixture's C extension (MarkupSafe) offline from its sdist and `make test-gate` shows both scanners see a package in a venv, on every PR; `scripts/new-image.sh <name> <repo> <tag> python`. The first image is the barman-cloud sidecar (SA-10332) |
 | **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1`, pinned by digest in `tools.env`; every build prefetches with it |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
@@ -407,7 +408,9 @@ You need docker or podman, `make`, `git` and `jq`. Every other tool runs from a 
 make verify                  # checks on the repo: lint, image.yaml rules, script tests
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
-scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15)
+scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15; on a branch, the manual workflow rpm-lock.yaml runs it and commits the lock, story U.2)
+scripts/lock-guard.sh rpm|pip inputs|changes ...  # the lock workflows' guards: which branch and image, and that only the lock changed (stories U.2, Y.1)
+scripts/pip-lock.sh images/<name>  # write a Python image's pip/requirements.txt and requirements-build.txt (network; ADR-003 decision 19; on a branch, the manual workflow pip-lock.yaml runs it, story Y.1)
 scripts/maven-lockfile.sh images/<name> <out>  # record a Maven image's lockfile from one build, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)

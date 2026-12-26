@@ -46,6 +46,13 @@ name=$(get .name)
 [[ "$name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || err 2 "name '$name' must be a lowercase slug: letters, digits and hyphens"
 [ "$name" = "$(basename "$DIR")" ] || err 2 "name '$name' must equal the directory name '$(basename "$DIR")'"
 
+# rule 39: notes, if present, is free text (SA-10730, DX.6). It is not a label
+# and is never built into the image, so a change to it alone neither rebuilds
+# (pr-images.sh) nor releases (changed-images.sh) the image.
+if [ "$(get 'has("notes")')" = "true" ] && [ "$(get '.notes | type')" != "string" ]; then
+  err 39 "notes must be text (a string), got $(get '.notes | type')"
+fi
+
 # rule 3: pinned upstream (ADR-003 §1)
 repo=$(get .upstream.repo)
 version=$(get .upstream.version)
@@ -84,11 +91,12 @@ elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")
   err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4), unless each download is a recorded exception in build.downloads (rule 33)"
 elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
   ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null &&
-  [ ! -f "$DIR/rpms.lock.yaml" ]; then
+  [ ! -f "$DIR/rpms.lock.yaml" ] && [ ! -e "$DIR/pip" ]; then
   # Story L.2: '[]' is for an image whose every input is a pinned source:
   # extra sources, or UBI packages from its lock, which prefetch.sh hands
-  # Hermeto's rpm fetcher (ADR-003 decision 15; Redis's deps/, SA-10700).
-  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources or an rpms.lock.yaml: with neither, the build has no dependencies at all"
+  # Hermeto's rpm fetcher (ADR-003 decision 15; Redis's deps/, SA-10700), or
+  # a Python lock in pip/, which prefetch.sh hands its pip fetcher (decision 19).
+  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources, an rpms.lock.yaml or a pip/ lock: with none, the build has no dependencies at all"
 fi
 
 # rule 7 is retired: it checked the field that named per-image secrets. No
@@ -175,6 +183,15 @@ done <<<"$listed"
 # fixes anything, but each needs a reason.
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile or kind: alignment deviation may leave fixes out)"
+# A kind: lockfile deviation names the lock it adds as a patch, or, for a
+# Python lock written by scripts/pip-lock.sh (decision 19), as files: under
+# pip/ (rule 40 says which). Only a lockfile deviation has files.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(has("files")) | select(.kind != "lockfile" or (.files | type) != "array" or (.files | length) == 0 or any(.files[]; type != "string" or (test("^pip/[A-Za-z0-9._-]+$") | not))) | .patch // ((.files // []) | tostring)')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')has files: only a kind: lockfile deviation may, and only files under pip/ (ADR-003 decision 19)"
+while IFS= read -r rel; do
+  [ -z "$rel" ] && continue
+  [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
+done < <(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "lockfile") | (.files // [])[] | strings')
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "alignment" and ((.alignedTo // "") | test("^[^:]+:[^:]+:[^:]*redhat-[^:]*$") | not)) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "alignment deviation $(echo "$bad" | tr '\n' ' ')needs alignedTo: <groupId>:<artifactId>:<redhat version>, the Red Hat POM it copies (ADR-003 decision 18)"
 
@@ -1012,6 +1029,84 @@ if [ "$(get '.upstream | has("licenseChoice")')" = "true" ]; then
   case "$stated" in
     "" | /* | ../* | */../* | *..) err 38 "upstream.licenseChoice.statedIn must name the file of the source that offers the choice, relative to the source (e.g. LICENSE.txt), got '$stated'" ;;
   esac
+fi
+
+# rule 40: a Python application's dependencies (ADR-003 decision 19, story
+# Y.1). Two hashed requirements files in pip/, written by scripts/pip-lock.sh:
+# requirements.txt (what is installed) and requirements-build.txt (every
+# package needed to build those from source). Each is checked by
+# scripts/pip-req-check.sh: --require-hashes, every requirement name==version
+# with its sha256 (or an https source archive with exactly one), no index or
+# VCS line. Sdists only: build.prefetch names no pip entry (prefetch.sh adds
+# the one entry, without a binary filter, so no wheel is fetched). The lock's
+# top-level versions are upstream's lock (upstreamLock, checked by
+# fetch-source.sh) or ours (requires); what is ours is a kind: lockfile
+# deviation naming its files. The lock was resolved in the Python the build
+# stage runs (ARG PYTHON_REGISTRY/PYTHON_IMAGE/PYTHON_TAG), and says so.
+has_pip=$([ -e "$DIR/pip" ] && echo yes || true)
+has_python=$(get '.build | has("python")' | sed 's/false//')
+if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "pip")] | length > 0' >/dev/null 2>&1; then
+  err 40 "build.prefetch names a pip entry: a Python lock lives in pip/, and prefetch.sh adds its one entry (sdists only, no binary filter; ADR-003 decision 19)"
+fi
+if [ -n "$has_pip" ] || [ -n "$has_python" ]; then
+  [ -n "$has_python" ] || err 40 "pip/ needs build.python in image.yaml (upstreamLock or requires; ADR-003 decision 19)"
+  for f in requirements.txt requirements-build.txt; do
+    if [ ! -f "$DIR/pip/$f" ]; then
+      err 40 "pip/$f is missing: a Python image needs both requirements files; run scripts/pip-lock.sh $DIR"
+    elif ! out=$("$(dirname "$0")/pip-req-check.sh" "$DIR/pip/$f" 2>&1); then
+      while IFS= read -r l; do err 40 "${l#"$DIR/"}"; done <<<"$out"
+    fi
+  done
+  up=$(get .build.python.upstreamLock)
+  nreq=$(get '(.build.python.requires // []) | length')
+  if [ -n "$up" ] && [ "$nreq" != 0 ]; then
+    err 40 "build.python.upstreamLock and build.python.requires exclude each other: the versions are upstream's lock or ours"
+  elif [ -z "$up" ] && [ "$nreq" = 0 ]; then
+    err 40 "build.python needs upstreamLock (upstream's hashed lock, a path in the source) or requires (the top-level name==version list we lock)"
+  fi
+  bad=$(get '(.build.python.requires // [])[] | select(type != "string" or (test("^[A-Za-z0-9][A-Za-z0-9._-]*(\\[[A-Za-z0-9._,-]+\\])?==[A-Za-z0-9][A-Za-z0-9.+!_-]*$") | not))')
+  [ -z "$bad" ] || err 40 "build.python.requires must be name==version, each: $(echo "$bad" | tr '\n' ' ')"
+  nrep=$(get '(.build.python.replace // []) | length')
+  if [ "$nrep" != 0 ]; then
+    [ -n "$up" ] || err 40 "build.python.replace changes upstream's lock, so it needs build.python.upstreamLock"
+    bad=$(get '(.build.python.replace // [])[] | select((.package // "") == "" or (.reason // "") == "" or ((.requirement // "") | test("^[A-Za-z0-9][A-Za-z0-9._-]* @ https://[^[:space:]]+ --hash=sha256:[a-f0-9]{64}$") | not)) | .package // "?"')
+    [ -z "$bad" ] || err 40 "build.python.replace $(echo "$bad" | tr '\n' ' ')needs package, reason, and requirement '<package> @ https://<source archive> --hash=sha256:<64 hex>' (a sdist that cannot be used, ADR-003 decision 19)"
+  fi
+  # A replaced package's sdist is not usable: neither lock may pin it by
+  # version (the build lock too, where it is a build dependency).
+  while IFS= read -r rp; do
+    [ -n "$rp" ] || continue
+    for f in requirements.txt requirements-build.txt; do
+      [ -f "$DIR/pip/$f" ] || continue
+      if awk -v p="$rp" 'function norm(s) { s = tolower(s); gsub(/[-_.]+/, "-", s); return s }
+        /^[A-Za-z0-9]/ { n = $0; sub(/[^A-Za-z0-9._-].*$/, "", n); rest = substr($0, length(n) + 1)
+          if (norm(n) == norm(p) && rest ~ /^[[:space:]]*(\[[^]]*\])?[[:space:]]*==/) found = 1 }
+        END { exit !found }' "$DIR/pip/$f"; then
+        err 40 "pip/$f pins $rp by version, but build.python.replace takes it from its source archive: run scripts/pip-lock.sh $DIR"
+      fi
+    done
+  done < <(get '(.build.python.replace // [])[] | .package // empty')
+  venv=$(get .build.python.venv)
+  [[ "$venv" =~ ^/opt/[a-z0-9][a-z0-9-]*/venv$ ]] || err 40 "build.python.venv must be /opt/<name>/venv, where the application is installed, got '$venv'"
+  # Which files are ours: the build lock always; the runtime lock unless it
+  # is upstream's own, unchanged.
+  ours="pip/requirements-build.txt"
+  { [ -n "$up" ] && [ "$nrep" = 0 ]; } || ours="pip/requirements.txt $ours"
+  for f in $ours; do
+    [ "$(printf '%s' "$JSON" | jq --arg f "$f" 'any((.deviations // [])[]; .kind == "lockfile" and any((.files // [])[]; . == $f))')" = true ] ||
+      err 40 "$f is a lock of our own: it needs a kind: lockfile deviation that lists it under files, with the reason (ADR-003 decision 10 a, 19)"
+  done
+  pyref="$(sed -n 's/^ARG PYTHON_REGISTRY=//p' "$CF" | head -n 1)/$(sed -n 's/^ARG PYTHON_IMAGE=//p' "$CF" | head -n 1):$(sed -n 's/^ARG PYTHON_TAG=//p' "$CF" | head -n 1)"
+  if ! [[ "$pyref" =~ ^[^/[:space:]]+/[^:[:space:]]+:[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+    err 40 "the Containerfile must name the build stage's Python, pinned by digest: ARG PYTHON_REGISTRY, PYTHON_IMAGE and PYTHON_TAG=tag@sha256:<digest>, got '$pyref'"
+  else
+    for f in requirements.txt requirements-build.txt; do
+      [ -f "$DIR/pip/$f" ] || continue
+      locked=$(sed -n 's/^# python: //p' "$DIR/pip/$f" | head -n 1)
+      [ "$locked" = "$pyref" ] ||
+        err 40 "pip/$f was resolved in '${locked:-(no '# python:' line)}', but the build stage's Python is $pyref: run scripts/pip-lock.sh $DIR"
+    done
+  fi
 fi
 
 [ "$errors" -eq 0 ] || exit 1
