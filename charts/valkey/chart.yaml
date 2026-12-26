@@ -116,10 +116,15 @@ overrides:
   - path: metrics.enabled
     value: false
     reason: >-
-      Rule 6 allows no silent fourth option: the exporter image
-      (ghcr.io/oliver006/redis_exporter) is not built and has no approved
-      digest, so the part that starts it is off in the defaults and recorded
-      here (SA-10549). Upstream's own ServiceMonitor, PodMonitor and
+      Rule 6 allows no silent fourth option: the exporter image upstream's
+      chart runs (ghcr.io/oliver006/redis_exporter) had no build here when
+      this chart was written. Ours,
+      ghcr.io/stakater/ubi/redis-exporter, was published on 2026-12-25
+      (v1.100.0-1, SA-10696, PR #840), but its digest is not yet in
+      approved/images.yaml (it waits in the rolling approved-list pull request,
+      #832), and whether the chart turns metrics on is C.3 step 8's decision
+      (SA-10786). Until both, the part that starts it is off in the defaults
+      and recorded here (SA-10549). Upstream's own ServiceMonitor, PodMonitor and
       PrometheusRule come with it and overlap an observability chart Stakater
       already publishes for this exporter; which owns the alerts is settled
       before either is turned on.
@@ -158,7 +163,7 @@ images:
     valuePath: metrics.exporter.image
     approved: false
     offByDefault: metrics.enabled
-    note: Not built; no approved digest (SA-10549). Reachable only with metrics.enabled.
+    note: Published 2026-12-25 as our redis-exporter image, v1.100.0-1 (PR #840); no approved digest yet (SA-10549, SA-10786). Reachable only with metrics.enabled.
 
 # ⚠️ The helm.sh/images annotation lists ONLY the image in the default render,
 # not all three. Rule 7 says the list names every image the chart "can cause to
