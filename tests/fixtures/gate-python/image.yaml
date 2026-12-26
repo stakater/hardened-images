@@ -1,0 +1,11 @@
+# The CVE gate's test fixture for Python packages in a virtual environment
+# (scripts/test-gate.sh, story Y.1, ADR-003 decision 19). Not an image: only
+# what scan-image.sh reads. The image test-gate.sh builds carries one
+# package's metadata, *.dist-info/METADATA, in a venv's site-packages, which
+# is how both scanners find an installed Python package (trivy's python-pkg
+# analyser, syft's python-installed-package cataloger). PyYAML 5.3.1 has
+# CVE-2020-14343 (critical, fixed in 5.4), filed by both databases; never
+# shipped. The control is PyYAML 6.0.3.
+name: gate-python
+build:
+  prefetch: '[]'
