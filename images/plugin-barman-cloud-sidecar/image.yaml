@@ -1,0 +1,136 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-21 (SA-10332) and again
+# 2026-12-25 for story Y.1:
+#   (a) no Red Hat image we may ship: Red Hat's catalog API, repositories
+#       matching "barman" (2026-12-21): only our own plugin image;
+#   (b) the repository is Apache-2.0 (LICENSE at v0.16.0). The image also
+#       ships Barman Cloud and its Python dependencies under their own
+#       licences: barman 3.20.1 GPL-3.0-only, psycopg2 2.9.13 LGPL with
+#       exceptions, certifi MPL-2.0, all signed off by the owner on
+#       2026-12-25 (SA-10332, docs/licences/images/plugin-barman-cloud-sidecar.yaml);
+#       every other shipped package is checked from its own sdist in each
+#       build (scripts/check-pip-licence.sh);
+#   (c) maintained: v0.16.0 released 2026-11-09;
+#   (d) SCO deploys it in production (owner, 2026-12-21, SA-10329).
+#   Lockfiles: go.sum is committed; so is a hashed Python lock,
+#   containers/sidecar-requirements.txt (41 packages, every file hashed).
+kind: container
+name: plugin-barman-cloud-sidecar
+displayName: Stakater build of plugin-barman-cloud-sidecar
+summary: "CloudNativePG Barman Cloud plugin's sidecar rebuilt from source on Red Hat UBI"
+description: >-
+  The sidecar the Barman Cloud plugin for CloudNativePG puts into every PostgreSQL pod: the plugin's instance manager and Barman Cloud, which archive the write-ahead log and take base backups to object storage (S3, Azure Blob Storage, Google Cloud Storage) and restore them. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, every Python package compiled from its source distribution.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [cloudnative-pg, cnpg, barman, postgresql, postgres, backup, restore, s3, sidecar]
+
+upstream:
+  repo: https://github.com/cloudnative-pg/plugin-barman-cloud
+  # renovate: datasource=github-tags depName=cloudnative-pg/plugin-barman-cloud
+  version: v0.16.0
+  commit: cd3b9faeb18466bc1195688589dc20db2b247f15   # tag must dereference to this (ADR-003)
+  # Upstream's published sidecar image of this version (scripts/check-parity.sh).
+  image: ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003): the Go modules of the manager binary.
+  # The Python packages come from pip/ (ADR-003 decision 19), the build
+  # stage's Rust and lz4-devel from rpms.lock.yaml; prefetch.sh adds both.
+  prefetch: '{"type": "gomod", "path": "."}'
+  python:
+    venv: /opt/plugin-barman-cloud-sidecar/venv
+    # Upstream's own hashed lock, copied byte for byte after our header,
+    # which fetch-source.sh checks at the pinned commit.
+    upstreamLock: containers/sidecar-requirements.txt
+    replace:
+      # Owner, 2026-12-25 (SA-10825): cramjam 2.14.0's sdist ships its whole
+      # workspace's Cargo.lock (47 entries of the cramjam-js member the sdist
+      # leaves out), which Hermeto's cargo backend refuses
+      # (PackageWithCorruptLockfileRejected) unless --mode permissive, which
+      # we do not use. Its release source archive's Cargo.lock matches its
+      # Cargo.toml; the same release, from source. Drop this when a cramjam
+      # sdist ships a matching lock (a person asks upstream, SA-10825).
+      - package: cramjam
+        requirement: cramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:d554c4f16111460c0feabeeb4d25169564245533644b285e16d1302fb32ee4b8
+        reason: the PyPI sdist's Cargo.lock does not match its Cargo.toml, so Hermeto refuses it; the release archive's does (owner, 2026-12-25, SA-10825)
+  # C code a Python package compiles in from a copy of its own, which no
+  # scanner sees in the image: zstandard 0.25.0 bundles zstd 1.5.7
+  # (zstandard-0.25.0/zstd/zstd.h, ZSTD_VERSION 1.5.7, read 2026-12-25).
+  # Listed in the compiled-in sources list the CVE gate scans (ADR-003
+  # decision 14, ADR-008 rev 4). The source fetched here is zstd at that
+  # tag; what is compiled is zstandard's copy of the same release.
+  extraSources:
+    - path: _sources/zstd
+      repo: https://github.com/facebook/zstd
+      # renovate: datasource=github-tags depName=facebook/zstd
+      version: v1.5.7
+      commit: f8745da6ff1ad1e7bab384bd1f9d742439278e99
+      compiledIn: true
+      purl: pkg:github/facebook/zstd@v1.5.7
+      cpe: cpe:2.3:a:facebook:zstandard:1.5.7:*:*:*:*:*:*:*
+
+# What this is, against upstream's sidecar image (containers/Dockerfile.sidecar):
+#   - The same two parts: the manager binary (cmd/manager, as /manager; the
+#     plugin runs its "instance" subcommand here) and Barman Cloud in a
+#     virtual environment, from upstream's own hashed lock.
+#   - Upstream builds the venv on Debian with pip from PyPI and ships it on
+#     distroless Python with .deb runtime libraries fetched unpinned. Here
+#     every Python package is compiled from its sdist with the network off
+#     (ADR-003 decision 19) in ubi9/python-312, and shipped on UBI minimal
+#     with UBI's python3.12, libpq and tar from the lock (liblz4 is in it).
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net, found by the CVE gate
+      on this image's first build (2026-12-04). go get raises x/net to the
+      fixed version and the x/ modules it requires with it (sync, term, text,
+      tools). Drop this when an upstream release carries it.
+    fixes: [CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.64.0
+      - golang.org/x/sync v0.23.0 -> v0.25.0
+      - golang.org/x/term v0.46.0 -> v0.48.0
+      - golang.org/x/text v0.42.0 -> v0.44.0
+      - golang.org/x/tools v0.49.0 -> v0.52.0
+    upstreamPR: none needed; upstream main already has golang.org/x/net v0.62.0 (checked 2026-12-04), not yet released
+  - kind: lockfile
+    files: [pip/requirements.txt, pip/requirements-build.txt]
+    reason: >-
+      requirements.txt is upstream's containers/sidecar-requirements.txt with
+      one recorded replacement (cramjam from its release archive,
+      build.python.replace); requirements-build.txt is ours: every package
+      needed to build those sdists offline, which upstream does not lock
+      (it installs wheels). Written by scripts/pip-lock.sh (pybuild-deps).
+
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The manager's version is a constant in the source (internal/cnpgi/metadata) that the plugin reports to CloudNativePG; no flag prints it (as images/plugin-barman-cloud). Barman Cloud's is barman 3.20.1, from the lock.
+
+# Smoke test: the sidecar runs only inside PostgreSQL pods, put there by the
+# plugin. So it deploys itself (smoke/deploy.sh): our published plugin, set to
+# put this image into PostgreSQL pods, with CloudNativePG, cert-manager and an
+# S3 store, under restricted pod security, with no route to the internet.
+# functional/test.sh is the plugin's own test, run with this image as the
+# sidecar: it backs a PostgreSQL database up to the S3 store and restores it.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+consumers:
+  - stakater-cloud-orchestrator   # every PostgreSQL pod of SCO's that the plugin backs up
+
+# Story T.3, rule 36: the image is deployed by the plugin, not by a chart of
+# its own; the plugin's chart is declared on images/plugin-barman-cloud.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): the sidecar is put into PostgreSQL pods by the plugin, which no chart of its own deploys; the plugin's charts are declared on images/plugin-barman-cloud in its own pull request."
+  until: 2027-01-18
+notes: >-
+  The plugin's sidecar, Python (Barman Cloud) and Go (the instance manager).
+  First image of story Y.1. Tested with our plugin backing up and restoring
+  a database on our CloudNativePG.

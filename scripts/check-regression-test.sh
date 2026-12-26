@@ -93,6 +93,8 @@ if (cd "$wt" && tests/run.sh) >"$wt.log" 2>&1; then
   rm -f "$wt.log"
   fail "the head's tests all pass on the base too: none of them fails without the fix, so none tests it"
 fi
-grep -E '^FAIL - ' "$wt.log" | head -10 | sed 's/^/  without the fix: /'
+# The first ten, read by awk to the end: head would close the pipe early, and
+# with pipefail a long list then failed the check (PR #873, 2026-12-25).
+awk '/^FAIL - / && n++ < 10 { print "  without the fix: " $0 }' "$wt.log"
 rm -f "$wt.log"
 say "the head's tests fail on the base, as a regression test must"
