@@ -18,12 +18,15 @@ ARG PYTHON_REGISTRY=registry.access.redhat.com
 ARG PYTHON_IMAGE=ubi9/python-312
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
 ARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
-# The runtime base: the same Python, so the venv's interpreter is the one it
-# was built for, with git-core and openssh-clients, which Ansible uses.
+# The runtime base: UBI minimal, with UBI's python3.12 (the interpreter the
+# venv was built with, its RPM), git-core and openssh-clients (Ansible uses
+# both) from the lock. Not ubi9/python-312, a builder image whose httpd, emacs
+# and the rest would ship (70 fixable findings in the sidecar on 2026-12-26,
+# none of them the application's).
 ARG BASE_REGISTRY=registry.access.redhat.com
-ARG BASE_IMAGE=ubi9/python-312
-# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
-ARG BASE_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 
 ########## Go build stage (not shipped) ##########
 FROM docker.io/library/golang:${GO_TAG} AS build
@@ -136,6 +139,15 @@ LABEL name="stakater/provider-ansible" \
       com.stakater.upstream.repo="https://github.com/crossplane-contrib/provider-ansible" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# UBI's Python, git and ssh, from rpms.lock.yaml, from the prefetched
+# repositories only, signatures checked (ADR-003 decision 15). The versions
+# are the lock's.
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d python3.12 git-core openssh-clients && \
+    microdnf clean all
 
 # Red Hat certification: /licenses (HasLicense). The repository's licence,
 # each shipped Python package's licence files (ansible-core's GPL-3.0-or-later
