@@ -4,8 +4,8 @@
 #   (a) Red Hat ships no image of it: registry.access.redhat.com/hi/falcosidekick
 #       answers 404 (hi/nginx answers 200), and the Ecosystem Catalog lists
 #       no falcosidekick repository (searched "falco", 2026-12-26);
-#   (b) Apache-2.0: LICENSE at 2.35.1 is the Apache License 2.0, and every Go
-#       file's header offers "MIT OR Apache-2.0" (licenseChoice, below);
+#   (b) Apache-2.0: LICENSE at 2.35.1 is the Apache License 2.0 (every Go
+#       file's header says "MIT OR Apache-2.0"; both are permissive);
 #   (c) maintained: 2.35.1 released 2026-10-26, upstream's newest stable
 #       release (3.0.0-beta.1 of 2026-11-12 is a pre-release);
 #   (d) by the owner's decision (ADR-002 revision 22), below: no Stakater
@@ -38,13 +38,11 @@ upstream:
   # Upstream's published image of this version (scripts/check-parity.sh), the
   # one upstream's chart (falcosecurity/charts, falcosidekick) deploys.
   image: docker.io/falcosecurity/falcosidekick:{version}
-  # LICENSE (read at 2.35.1, 2026-12-26) is the Apache License 2.0; the
-  # SPDX header of every Go file, main.go's among them, says
-  # "MIT OR Apache-2.0". We take Apache-2.0, the licence of LICENSE.
+  # LICENSE (read at 2.35.1, 2026-12-26) is the Apache License 2.0, the
+  # only licence file upstream ships. The SPDX header of every Go file says
+  # "MIT OR Apache-2.0"; no licence file offers that choice, so it is not
+  # declared as upstream.licenseChoice (rule 38 reads a licence file).
   license: Apache-2.0
-  licenseChoice:
-    offers: [Apache-2.0, MIT]
-    statedIn: main.go
 
 build:
   # Hermeto prefetch input (ADR-003). Typed fetchers only.
