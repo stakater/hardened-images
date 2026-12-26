@@ -325,6 +325,7 @@ scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShi
 scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster, and says what a finalizer still holds ("still terminating"); leftovers-allowed.txt: what may stay, and why
 scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
+.github/build-runners.yaml     the build runners' label and maximum (ADR-007 rev 7, DX.5); the runners themselves are in the organisation's runner configuration, outside this repository; tests/run.sh: no secret, login or id-token on the label, max-parallel at most the maximum
 scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/snapshot-version.sh    the snapshot name of an untagged commit, v<base>_git<UTC date>[_<n>].<hash> (ADR-002 rev 25); fetch-source.sh checks it, new-image.sh writes it
@@ -342,6 +343,7 @@ scripts/publish-rehearsal.sh   the registry half of a publish against a local re
 scripts/changed-images.sh      which images a merge touched
 scripts/ci-base.sh             the commit images.yaml compares against: a pull request's base, where a branch leaves main for a run started by hand or by the re-scan, all zeros (everything) only on main or with input all (DX.5)
 scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; an xpkg smoke script, the Crossplane packages (kind: xpkg); charts/<name>/, the images that name it; everything for any other shared file
+scripts/timed.sh               runs one step and adds its duration to the run summary (the runner pilot, runner-pilot.yaml)
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
@@ -356,6 +358,7 @@ scripts/fix-unchanged.sh       a fix branch already holds this fix (by patch-id)
 scripts/base-fix-pr.sh         every base-only fix of the day as one commit on auto/fix-base, the re-scan's one rolling pull request
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every shared tool image pinned by digest; load_image_pins <dir> adds an image's or stack's test-pins.env
+tools/build-runner/            the build runners' image: GitHub's runner image by digest plus make, gawk, kind and kubectl (an assembled tool: ARG TOOL_VERSION, no patches/); published by tools.yaml like Hermeto
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
 Makefile                       make verify (repo checks), make image (one image)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks; each section (`# ----- <name>` to the next) runs as its own process, in parallel (tests/sections.sh, SA-10754): it may use only the prelude and itself; tests/run.sh --list, tests/run.sh <section>

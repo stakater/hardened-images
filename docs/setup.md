@@ -443,6 +443,17 @@ Without it, every OpenShift test of a private image fails to pull (as on
 2026-12-20, when Red Hat's signature server failed every pull of the test's
 init image).
 
+## 13. The build runners (story DX.5 step 3, ADR-007 rev 7)
+
+The factory's own runners for pull-request builds and tests run as ephemeral
+pods on the OpenShift test cluster. They are defined in the organisation's
+runner configuration, outside this repository, by its owners.
+`docs/planning/dx5-runners-openshift.md`, "What the runner configuration must
+provide", lists what to set there, and who does each step: the organisation
+admin, the cluster's owners and the owner. This repository holds the runner
+image (`tools/build-runner`), the label and maximum
+(`.github/build-runners.yaml`) and the pilot (`runner-pilot.yaml`).
+
 ## For the next image
 
 Steps 4, 5, 6b and 7 to 9 again. The API key is already there. Steps 4 and 5 can start as soon
