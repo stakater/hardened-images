@@ -98,10 +98,13 @@ eventually 30 listable ||
   die "the API server does not serve policyreports.wgpolicyk8s.io after the CRD was established"
 echo "ok   - wgpolicyk8s.io CRDs (PolicyReport, ClusterPolicyReport) installed from kubernetes-sigs/wg-policy-prototypes at $CRD_COMMIT, checksums checked"
 
-# Upstream's RBAC, from the pinned source, for this run only.
+# Upstream's RBAC, from the pinned source, for this run only. kubectl prints
+# a multi-document file as one JSON object per document, so the stream is
+# slurped (-s) into one array first (CI run 52017456532: without it each
+# document was checked alone, and none held both roles).
 rbac=$(kubectl create --dry-run=client -o json -f "$RBAC_FILE") || die "could not read upstream's RBAC in $RBAC_FILE"
-rbac=$(jq --arg ns "$NS" '
-  [ (if .kind == "List" then .items[] else . end) | select(.kind == "ClusterRole" or .kind == "Role") ] as $roles
+rbac=$(jq -s --arg ns "$NS" '
+  [ .[] | (if .kind == "List" then .items[] else . end) | select(.kind == "ClusterRole" or .kind == "Role") ] as $roles
   | ($roles | map(select(.kind == "ClusterRole"))) as $cr
   | ($roles | map(select(.kind == "Role"))) as $r
   | if ($cr | length) != 1 or ($r | length) != 1 then error("expected one ClusterRole and one Role in upstream'"'"'s install.yaml") else . end
