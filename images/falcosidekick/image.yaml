@@ -1,0 +1,102 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10923):
+#   (a) Red Hat ships no image of it: registry.access.redhat.com/hi/falcosidekick
+#       answers 404 (hi/nginx answers 200), and the Ecosystem Catalog lists
+#       no falcosidekick repository (searched "falco", 2026-12-26);
+#   (b) Apache-2.0: LICENSE at 2.35.1 is the Apache License 2.0, and every Go
+#       file's header offers "MIT OR Apache-2.0" (licenseChoice, below);
+#   (c) maintained: 2.35.1 released 2026-10-26, upstream's newest stable
+#       release (3.0.0-beta.1 of 2026-11-12 is a pre-release);
+#   (d) by the owner's decision (ADR-002 revision 22), below: no Stakater
+#       product deploys it (approved/in-use/ names none), and the owner admits
+#       it to the catalogue as a product of its own.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: falcosidekick
+displayName: Stakater build of falcosidekick
+summary: "Falcosidekick, which forwards Falco's alerts to outputs, rebuilt from source on Red Hat UBI"
+description: >-
+  Falcosidekick receives Falco's alerts over HTTP and forwards each one to the outputs it is configured for (a webhook, chat, a SIEM, a queue or object storage), with fields and a minimum priority of its own. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [falco, falcosidekick, security, runtime-security, alerts, webhook]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10923.
+  catalogue:
+    reason: "The owner admits it to the catalogue as a product of its own (2026-12-26): Stakater Hardened Artifacts, with Falco"
+    owner: rasheedamir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/falcosecurity/falcosidekick
+  # renovate: datasource=github-tags depName=falcosecurity/falcosidekick
+  version: 2.35.1
+  commit: a31e86077a4a64d99596f39bb092a650d09e3b00   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one upstream's chart (falcosecurity/charts, falcosidekick) deploys.
+  image: docker.io/falcosecurity/falcosidekick:{version}
+  # LICENSE (read at 2.35.1, 2026-12-26) is the Apache License 2.0; the
+  # SPDX header of every Go file, main.go's among them, says
+  # "MIT OR Apache-2.0". We take Apache-2.0, the licence of LICENSE.
+  license: Apache-2.0
+  licenseChoice:
+    offers: [Apache-2.0, MIT]
+    statedIn: main.go
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image (Alpine 3.22 with gcompat), on purpose:
+# UBI 9 minimal, and USER 1001 in place of 1234 (the factory's rule). The
+# binary's path, /app/falcosidekick, the working directory, /app, the
+# entrypoint (./falcosidekick) and the port, 2801, are upstream's. The build
+# date is not compiled in, so the same source gives the same binary; the
+# version, commit and tree state are, with upstream's flags (Makefile).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist: it exits 1 and says so.
+  badConfig:
+    command: ["--config-file=/no/such/config.yaml"]
+    message: "does not exist"
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security and require /healthz. The environment turns on one output, a
+# webhook to a stub in the namespace that functional/test.sh starts, with a
+# minimum priority and a custom field, which the functional test checks.
+smoke:
+  port: 2801
+  path: /healthz
+  env:
+    WEBHOOK_ADDRESS: "http://sidekick-stub:8080/"
+    WEBHOOK_MINIMUMPRIORITY: "warning"
+    CUSTOMFIELDS: "stakater_test:functional"
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/falcosidekick, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Story T.3, rule 36: the chart that deploys it (falcosecurity/charts,
+# falcosidekick) is declared in its own pull request, in the rollout order of
+# docs/planning/t3-images-in-their-charts.md.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
+notes: >-
+  A catalogue product of its own (SA-10923), no Stakater product deploys it
+  yet. Tested forwarding to a webhook in its namespace: an alert at or above
+  the minimum priority is posted to the stub with its rule, priority, output
+  and the custom field added; (controls) an alert below the minimum priority
+  is not forwarded, and a request that is not a Falco alert is refused with
+  400. Falco itself is not in the catalogue yet.
