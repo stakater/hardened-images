@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798308692,
+  "image": "provider-azuread",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-azuread@sha256:81be92c435e4e0bbf4eb0aa93e123cce28fa2fa4db45bf197faf8d3943a9d9fb",
+  "tag": "v2.5.0-1",
+  "commit": "dbc1cb2922ab63548a1cf960ab6fa97e30ea14ca",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51905211036"
+}
