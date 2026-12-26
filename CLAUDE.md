@@ -341,7 +341,7 @@ scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
 scripts/ci-base.sh             the commit images.yaml compares against: a pull request's base, where a branch leaves main for a run started by hand or by the re-scan, all zeros (everything) only on main or with input all (DX.5)
-scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; an xpkg smoke script, the Crossplane packages (kind: xpkg); charts/<name>/, the images that name it; everything for any other shared file
+scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, verify.mk, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image (the CVE gate's, network and smoke self-tests among them); a chart test script, the images that declare charts; an xpkg smoke script, the Crossplane packages (kind: xpkg); charts/<name>/, the images that name it; everything for any other shared file
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
@@ -357,7 +357,8 @@ scripts/base-fix-pr.sh         every base-only fix of the day as one commit on a
 scripts/auto-fix.sh            prepares the fix: bump-base.sh for UBI packages, fix-go-deps.sh + update-deviations.sh for Go modules
 scripts/lib.sh, tools.env      shared: container engine, and every shared tool image pinned by digest; load_image_pins <dir> adds an image's or stack's test-pins.env
 tools/hermeto/                 a patched Hermeto (ADR-003 decision 12): upstream's image by digest, patches offered upstream with DEP-3 headers, a self-test run in its build; check-tool.sh (in make verify) and build-tool.sh; .github/workflows/tools.yaml publishes it on merge
-Makefile                       make verify (repo checks), make image (one image)
+Makefile                       make image (one image) and the other targets the image and stack jobs run (IMAGE_GOALS); make verify (repo checks)
+verify.mk                      make verify's targets, the linters, site and e2e: the Makefile reads it only for a goal outside IMAGE_GOALS, so pr-images.sh lists no image for it (SA-10773)
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks; each section (`# ----- <name>` to the next) runs as its own process, in parallel (tests/sections.sh, SA-10754): it may use only the prelude and itself; tests/run.sh --list, tests/run.sh <section>
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)
 renovate.json                  keeps upstream versions, base digests and tool images current

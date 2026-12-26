@@ -16,9 +16,15 @@
 #     cannot run, the image, as for any other change;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
 #   - what cannot change a built image or what its tests run: nothing. The rules
-#     (check-image.sh), tests/, renovate.json, the other workflows, and the
-#     scripts in STATIC_SCRIPTS, which only those use. make verify covers them
-#     on every pull request, every image included;
+#     (check-image.sh), tests/, renovate.json, the other workflows, verify.mk
+#     (the Makefile reads it only for goals no image or stack job runs;
+#     SA-10773), and the scripts in STATIC_SCRIPTS, which only those use. make
+#     verify covers them on every pull request, every image included;
+#   - a check the sweep runs on published releases (check-labels.sh,
+#     check-parity.sh): every image and stack, like any other pipeline script.
+#     The sweep fails only on a finding the new version lost, not on one it
+#     adds, and does not sweep how check-parity reads an image; the image job
+#     runs them on the image it builds (SA-10782);
 #   - tools/<name>/, the source of a pipeline tool: nothing. Images are built
 #     with its published image, pinned in tools.env; that bump is what tests
 #     them. The tools workflow builds and self-tests the source;
@@ -34,7 +40,7 @@
 #     name its directory;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
 #     use a BY_USER script that does; everything if a pipeline script, the
-#     Makefile or the image workflows name it;
+#     Makefile or the image workflows name it (verify.mk does not count);
 #   - anything else (the other scripts, Makefile, the image workflows, ...):
 #     every image and every stack. Unknown means everything, never nothing.
 # An all-zero <base> (not a pull request) lists everything. Images and stacks
@@ -57,7 +63,11 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # choice). test-gate.sh is the CVE gate's self-test: it builds only its own
 # fixture, in images.yaml's gate-selftest job, which runs on every pull request
 # that workflow starts for, whatever this script lists (SA-10710).
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|update-deviations|verify-hook'
+# test-hermetic.sh and test-smoke.sh are the same for the network and smoke
+# self-tests (jobs hermetic and smoke-selftest): they build only their
+# fixtures under tests/fixtures/ (SA-10836). What they call that the image
+# jobs also run (prefetch.sh, smoke-kind.sh) is not listed here.
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|ci-base|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|test-hermetic|test-smoke|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
 XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
@@ -143,7 +153,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
       :
