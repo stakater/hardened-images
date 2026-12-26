@@ -712,7 +712,7 @@ licence_files_match() { # every docs/licences/images/<name>.yaml names an image,
     [ -f "images/$name/image.yaml" ] || { echo "$f: no images/$name"; rc=1; continue; }
     keys=$("${ENGINE:-docker}" run --rm -i "$yq" -r 'keys | .[]' <"$f") || { echo "$f: not YAML"; rc=1; continue; }
     while IFS= read -r k; do
-      case "$k" in signoff | compiledIn | notes) ;; *) echo "$f: unknown key $k (signoff, compiledIn, notes)"; rc=1 ;; esac
+      case "$k" in signoff | compiledIn | notes | packages) ;; *) echo "$f: unknown key $k (signoff, compiledIn, notes, packages)"; rc=1 ;; esac
     done <<<"$keys"
     grep -qx signoff <<<"$keys" || continue
     lic=$("${ENGINE:-docker}" run --rm -i "$yq" -r '.signoff.license' <"$f")
@@ -1703,6 +1703,22 @@ expect_pass "new-image: a Rust scaffold builds with cargo-auditable" \
 expect_pass "new-image: the Rust scaffold's Containerfile passes hadolint" \
   make -s lint-containerfiles CONTAINERFILES="${SANDBOX#"$ROOT"/}/images/rusty/Containerfile"
 expect_fail "new-image: refuses a language it has no template for" "no template" new_image cobol example/annotated v1.0.0 cobol
+# A Python application (story Y.1, ADR-003 decision 19): the python
+# template, build.python with its venv, the lockfile deviation for pip/, and
+# the build stage's Python pinned by digest for pip-lock.sh and rule 40.
+expect_pass "new-image: scaffolds a Python upstream from the python template" new_image pyapp example/annotated v1.0.0 python
+expect_pass "new-image: a Python scaffold has build.python with its venv at /opt/<name>/venv" \
+  has images/pyapp/image.yaml "venv: /opt/pyapp/venv"
+expect_pass "new-image: a Python scaffold records pip/ as a kind: lockfile deviation" \
+  has images/pyapp/image.yaml "files: \[pip/requirements.txt, pip/requirements-build.txt\]"
+expect_pass "new-image: a Python scaffold pins the build stage's Python by digest" \
+  has images/pyapp/Containerfile "^ARG PYTHON_TAG=.*@sha256:[a-f0-9]\{64\}$"
+expect_pass "new-image: a Python scaffold installs from sdists only, with hashes, offline" \
+  has images/pyapp/Containerfile "--no-index --require-hashes --no-binary :all:\|--require-hashes --no-binary :all:"
+expect_pass "new-image: no placeholder is left in the Python scaffold" \
+  bash -c "! grep -rn '__[A-Z]*__' '$SANDBOX/images/pyapp'"
+expect_pass "new-image: the Python scaffold's Containerfile passes hadolint" \
+  make -s lint-containerfiles CONTAINERFILES="${SANDBOX#"$ROOT"/}/images/pyapp/Containerfile"
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
@@ -6364,7 +6380,7 @@ expect_pass "bump-base: an image with a lock is relocked even when the base did 
 bump_locked_gen_fails() { bump_locked genfail "$NEW_D" 1; }
 expect_fail "bump-base: a relock that fails fails the bump" "rpm-lock" bump_locked_gen_fails
 
-# rpm-lock-guard.sh and the rpm-lock workflow (story U.2, SA-10521): the
+# lock-guard.sh rpm and the rpm-lock workflow (story U.2, SA-10521): the
 # manual workflow that writes an image's lock on a GitHub runner and pushes it
 # to the branch. The guards run before anything is pushed with a write token.
 RLG="$TMP/rpm-lock-guard"
@@ -6375,7 +6391,7 @@ rlg_repo() { # a throwaway checkout with images/x/rpms.in.yaml and its lock comm
     git -C "$RLG" init -q && git -C "$RLG" add . &&
     git -C "$RLG" -c user.name=t -c user.email=t@t commit -q -m init
 }
-rlg_inputs() { rlg_repo && scripts/rpm-lock-guard.sh inputs "$1" "$2" "${3:-refs/heads/main}" "$RLG"; }
+rlg_inputs() { rlg_repo && scripts/lock-guard.sh rpm inputs "$1" "$2" "${3:-refs/heads/main}" "$RLG"; }
 expect_pass "rpm-lock-guard inputs: an image with rpms.in.yaml and a feature branch, dispatched from main, pass" rlg_inputs x feat/x
 expect_fail "rpm-lock-guard inputs: main is refused" "main" rlg_inputs x main
 expect_fail "rpm-lock-guard inputs: an auto/* branch is refused" "auto/" rlg_inputs x auto/fix-x
@@ -6386,7 +6402,7 @@ expect_fail "rpm-lock-guard inputs: an image name with a path is refused" "image
 expect_fail "rpm-lock-guard inputs: an image with no rpms.in.yaml is refused" "rpms.in.yaml" rlg_inputs y feat/x
 expect_fail "rpm-lock-guard inputs: a run dispatched from a branch, not main, is refused" "refs/heads/main" rlg_inputs x feat/x refs/heads/feat/x
 rlg_changes() { # <what to do in the checkout>: then run the changes guard
-  rlg_repo && (cd "$RLG" && eval "$1") && scripts/rpm-lock-guard.sh changes x "$RLG"
+  rlg_repo && (cd "$RLG" && eval "$1") && scripts/lock-guard.sh rpm changes x "$RLG"
 }
 expect_pass "rpm-lock-guard changes: only the lock changed says changed=true" \
   bash -c "$(declare -f rlg_repo rlg_changes); RLG='$RLG'; rlg_changes 'echo new >>images/x/rpms.lock.yaml' | grep -qx changed=true"
@@ -6399,32 +6415,52 @@ expect_fail "rpm-lock-guard changes: another file changed fails and names it" "i
 expect_fail "rpm-lock-guard changes: an untracked other file fails and names it" "tools.env" rlg_changes 'echo y >tools.env'
 expect_fail "rpm-lock-guard changes: a missing lock fails" "no lockfile|rpms.lock.yaml" rlg_changes 'rm images/x/rpms.lock.yaml'
 expect_fail "rpm-lock-guard changes: an empty lock fails" "no lockfile|empty" rlg_changes ': >images/x/rpms.lock.yaml'
-expect_fail "rpm-lock-guard: an unknown subcommand fails" "usage" scripts/rpm-lock-guard.sh push x "$RLG"
+expect_fail "rpm-lock-guard: an unknown subcommand fails" "usage" scripts/lock-guard.sh rpm push x "$RLG"
 # The workflow itself: dispatched by hand only; the job holds exactly
 # contents: write and actions: write; it never forces a push; it calls both
 # guards and rpm-lock.sh; the step that runs the generator holds no token;
 # and it starts verify and images on the branch.
-rpm_lock_workflow() {
-  local f=.github/workflows/rpm-lock.yaml triggers perms want
+rpm_lock_workflow() { # [workflow file, kind, lock script]: pip-lock.yaml (story Y.1) is the same shape
+  local f=${1:-.github/workflows/rpm-lock.yaml} kind=${2:-rpm} script=${3:-rpm-lock.sh} triggers perms want
   [ -f "$f" ] || { echo "$f is missing"; return 1; }
   triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
   [ "$triggers" = 'workflow_dispatch:' ] || { echo "triggers: $triggers"; return 1; }
   perms=$(awk '/^jobs:/ { j = 1 } j && /^    permissions:/ { p = 1; next } p && /^      [a-z-]+:/ { print $1, $2; next } p { p = 0 }' "$f" | sort | paste -sd, -)
   [ "$perms" = 'actions: write,contents: write' ] || { echo "job permissions: $perms"; return 1; }
   ! grep -qE -- '--force|-f[[:space:]]+https|\+HEAD:' "$f" || { echo "a forced push"; return 1; }
-  for want in 'scripts/rpm-lock-guard.sh inputs' 'scripts/rpm-lock-guard.sh changes' 'scripts/rpm-lock.sh' \
+  for want in "scripts/lock-guard.sh $kind inputs" "scripts/lock-guard.sh $kind changes" "scripts/$script" \
     "gh workflow run verify --ref \"\$BRANCH\"" "gh workflow run images --ref \"\$BRANCH\""; do
     grep -qF -- "$want" "$f" || { echo "it does not run: $want"; return 1; }
   done
   # Steps start at '      - '; the step whose command runs the generator
   # names no token.
-  awk '/^    steps:/ { on = 1; next } !on { next }
+  awk -v script="$script" '/^    steps:/ { on = 1; next } !on { next }
        /^      - / { if (gen && s ~ /token|GH_TOKEN|secrets\./) bad = 1; s = ""; gen = 0 }
-       /^ +(run: )?scripts\/rpm-lock\.sh / { gen = 1 } { s = s "\n" $0 }
+       $0 ~ ("^ +(run: )?scripts/" script " ") { gen = 1 } { s = s "\n" $0 }
        END { if (gen && s ~ /token|GH_TOKEN|secrets\./) bad = 1; exit bad }' "$f" ||
-    { echo "the step that runs rpm-lock.sh holds a token"; return 1; }
+    { echo "the step that runs $script holds a token"; return 1; }
 }
 expect_pass "rpm-lock workflow: by hand only, contents and actions write on the job, no forced push, both guards, no token where the generator runs, checks started" rpm_lock_workflow
+expect_pass "pip-lock workflow (story Y.1): the same guards as rpm-lock, for pip-lock.sh" rpm_lock_workflow .github/workflows/pip-lock.yaml pip pip-lock.sh
+# lock-guard.sh pip (story Y.1): build.python is the input; the two pip/
+# files are the only ones that may change.
+plg_repo() {
+  rm -rf "$RLG" && mkdir -p "$RLG/images/x/pip" &&
+    printf 'build:\n  python:\n    requires: [a==1]\n' >"$RLG/images/x/image.yaml" &&
+    printf '# lock\n' >"$RLG/images/x/pip/requirements.txt" && printf '# lock\n' >"$RLG/images/x/pip/requirements-build.txt" &&
+    git -C "$RLG" init -q && git -C "$RLG" add . && git -C "$RLG" -c user.name=t -c user.email=t@t commit -q -m init
+}
+plg_inputs() { plg_repo && scripts/lock-guard.sh pip inputs "$1" "$2" "${3:-refs/heads/main}" "$RLG"; }
+expect_pass "lock-guard pip inputs: an image with build.python and a feature branch, dispatched from main, pass" plg_inputs x feat/x
+expect_fail "lock-guard pip inputs: an image with no build.python is refused" "build.python" plg_inputs y feat/x
+expect_fail "lock-guard pip inputs: main is refused" "main" plg_inputs x main
+plg_changes() { plg_repo && (cd "$RLG" && eval "$1") && scripts/lock-guard.sh pip changes x "$RLG"; }
+expect_pass "lock-guard pip changes: both lock files changed says changed=true" \
+  bash -c "$(declare -f plg_repo plg_changes); RLG='$RLG'; plg_changes 'echo a >>images/x/pip/requirements.txt && echo b >>images/x/pip/requirements-build.txt' | grep -qx changed=true"
+expect_fail "lock-guard pip changes: image.yaml changed too fails and names it" "images/x/image.yaml" \
+  plg_changes 'echo a >>images/x/pip/requirements.txt && echo z >>images/x/image.yaml'
+expect_fail "lock-guard pip changes: a missing build lock fails" "requirements-build.txt" plg_changes 'rm images/x/pip/requirements-build.txt'
+expect_fail "lock-guard: an unknown kind fails" "usage" scripts/lock-guard.sh npm inputs x feat/x refs/heads/main "$RLG"
 
 # update-deviations.sh: record the regenerated dependency patch in image.yaml
 dev_image() {
@@ -6451,6 +6487,353 @@ d=$(dev_image 'deviations:
 expect_pass "update-deviations: an existing entry keeps its fixed IDs and its upstream PR" bash -c "
   scripts/update-deviations.sh '$d' 'CVE-2026-0002' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
   scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and (.[0].fixes | sort) == [\"CVE-2026-0001\",\"CVE-2026-0002\"] and .[0].upstreamPR == \"https://example.com/pr/1\" and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"]' >/dev/null"
+
+# ------------------------------------------------- Python images (story Y.1)
+# ADR-003 decision 19: a hashed pip lock in images/<name>/pip/, sdists only.
+# pip-req-check.sh: the shape of one requirements file (rule 40 and the
+# prefetch guard both run it; Hermeto alone would accept an unhashed file).
+PIPF="$FIX/pip-rules"
+H0=$(printf '%064d' 0)
+prq() { # <case> <file content, printf format>: a requirements file
+  mkdir -p "$TMP/prq" && printf '%b' "$2" >"$TMP/prq/$1.txt" && echo "$TMP/prq/$1.txt"
+}
+expect_pass "pip-req-check: the fixture's runtime and build locks pass" \
+  bash -c "scripts/pip-req-check.sh '$PIPF/requirements.txt' && scripts/pip-req-check.sh '$PIPF/requirements-build.txt'"
+expect_pass "pip-req-check: an https source archive with exactly one hash passes" \
+  scripts/pip-req-check.sh "$(prq url "--require-hashes\ncramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:$H0\n")"
+expect_pass "pip-req-check: extras and an environment marker pass" \
+  scripts/pip-req-check.sh "$(prq marker "--require-hashes\nq[x]==1.0 ; python_version < \"3.13\" \\\\\n    --hash=sha256:$H0\n")"
+expect_fail "pip-req-check: no --require-hashes first fails" "require-hashes" \
+  scripts/pip-req-check.sh "$(prq nohashes "a==1 --hash=sha256:$H0\n")"
+expect_fail "pip-req-check: a requirement with no --hash fails" "no --hash" \
+  scripts/pip-req-check.sh "$(prq nohash "--require-hashes\na==1\n")"
+expect_fail "pip-req-check: a requirement not pinned == fails" "pinned exactly" \
+  scripts/pip-req-check.sh "$(prq range "--require-hashes\na>=1 --hash=sha256:$H0\n")"
+expect_fail "pip-req-check: a git+ requirement fails" "VCS" \
+  scripts/pip-req-check.sh "$(prq git "--require-hashes\ngit+https://example.com/a.git#egg=a --hash=sha256:$H0\n")"
+for opt in '--index-url https://example.com/simple' '--extra-index-url https://example.com/simple' \
+  '--trusted-host example.com' '--find-links https://example.com/' '-r other.txt'; do
+  expect_fail "pip-req-check: an option line '${opt%% *}' fails" "option line" \
+    scripts/pip-req-check.sh "$(prq "opt${opt%% *}" "--require-hashes\n$opt\na==1 --hash=sha256:$H0\n")"
+done
+expect_fail "pip-req-check: a direct reference with two hashes fails" "exactly one" \
+  scripts/pip-req-check.sh "$(prq twourl "--require-hashes\na @ https://example.com/a.tar.gz --hash=sha256:$H0 --hash=sha256:$H0\n")"
+expect_fail "pip-req-check: a plain-http direct reference fails" "https" \
+  scripts/pip-req-check.sh "$(prq http "--require-hashes\na @ http://example.com/a.tar.gz --hash=sha256:$H0\n")"
+expect_fail "pip-req-check: a short or non-sha256 hash fails" "sha256" \
+  scripts/pip-req-check.sh "$(prq md5 "--require-hashes\na==1 --hash=md5:0123\n")"
+
+# check-image rule 40, on the good fixture made a Python image: the build
+# stage's Python named and pinned, build.python, the two files, and the
+# kind: lockfile deviation naming them.
+PY_REF='registry.access.redhat.com/ubi9/python-312:latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c'
+py_image() { # <case> [extra image.yaml build.python lines]: a Python image directory
+  local dir
+  dir=$(mutate "$1" Containerfile "1i\\
+ARG PYTHON_REGISTRY=registry.access.redhat.com\\
+ARG PYTHON_IMAGE=ubi9/python-312\\
+ARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+")
+  mkdir -p "$dir/pip" && cp "$PIPF/requirements.txt" "$PIPF/requirements-build.txt" "$dir/pip/"
+  EXTRA="${2:-}" awk '{ print } /^  prefetch:/ {
+    print "  python:"; print "    venv: /opt/image-good/venv"
+    if (ENVIRON["EXTRA"] != "") print ENVIRON["EXTRA"]; else print "    requires: [\"markupsafe==3.0.3\"]" }' "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml"
+  printf 'deviations:\n  - kind: lockfile\n    files: [pip/requirements.txt, pip/requirements-build.txt]\n    reason: upstream pins nothing; the lock is ours (scripts/pip-lock.sh)\n' >>"$dir/image.yaml"
+  echo "$dir"
+}
+py_sed() { sed -i.bak -e "$2" "$1" && rm -f "$1.bak"; } # <file> <sed expression>
+dir=$(py_image py-good)
+expect_pass "check-image: a Python image with both hashed locks, build.python and its lockfile deviation passes rule 40" scripts/check-image.sh "$dir"
+dir=$(py_image py-no-build) && rm "$dir/pip/requirements-build.txt"
+expect_fail "check-image: pip/requirements.txt without requirements-build.txt fails rule 40" "rule 40:.*requirements-build.txt" scripts/check-image.sh "$dir"
+dir=$(py_image py-no-runtime) && rm "$dir/pip/requirements.txt"
+expect_fail "check-image: requirements-build.txt without requirements.txt fails rule 40" "rule 40:.*requirements.txt is missing" scripts/check-image.sh "$dir"
+dir=$(py_image py-no-require-hashes) && py_sed "$dir/pip/requirements.txt" '/^--require-hashes$/d'
+expect_fail "check-image: a lock without --require-hashes fails rule 40" "rule 40:.*require-hashes" scripts/check-image.sh "$dir"
+dir=$(py_image py-unhashed) && printf 'extra==1.0\n' >>"$dir/pip/requirements.txt"
+expect_fail "check-image: a requirement with no --hash fails rule 40" "rule 40:.*no --hash" scripts/check-image.sh "$dir"
+dir=$(py_image py-unpinned) && printf 'extra>=1.0 --hash=sha256:%s\n' "$H0" >>"$dir/pip/requirements.txt"
+expect_fail "check-image: a requirement not pinned == fails rule 40" "rule 40:.*pinned exactly" scripts/check-image.sh "$dir"
+dir=$(py_image py-git) && printf 'git+https://example.com/x.git --hash=sha256:%s\n' "$H0" >>"$dir/pip/requirements-build.txt"
+expect_fail "check-image: a git+ requirement fails rule 40" "rule 40:.*VCS" scripts/check-image.sh "$dir"
+dir=$(py_image py-index) && py_sed "$dir/pip/requirements.txt" 's#^--require-hashes$#--require-hashes\n--extra-index-url https://example.com/simple#'
+expect_fail "check-image: an index line fails rule 40" "rule 40:.*option line" scripts/check-image.sh "$dir"
+dir=$(py_image py-binary) && py_sed "$dir/image.yaml" "s#^  prefetch: .*#  prefetch: '[{\"type\": \"gomod\", \"path\": \".\"}, {\"type\": \"pip\", \"path\": \".\", \"binary\": {\"packages\": \":all:\"}}]'#"
+expect_fail "check-image: a pip entry with a binary filter in build.prefetch fails rule 40" "rule 40:.*pip entry" scripts/check-image.sh "$dir"
+dir=$(py_image py-pip-entry) && py_sed "$dir/image.yaml" "s#^  prefetch: .*#  prefetch: '{\"type\": \"pip\", \"path\": \".\"}'#"
+expect_fail "check-image: any pip entry in build.prefetch fails rule 40 (it comes from pip/ only)" "rule 40:.*pip entry" scripts/check-image.sh "$dir"
+dir=$(py_image py-both "    upstreamLock: requirements.txt
+    requires: [\"markupsafe==3.0.3\"]")
+expect_fail "check-image: upstreamLock and requires both set fails rule 40" "rule 40:.*exclude each other" scripts/check-image.sh "$dir"
+dir=$(py_image py-neither "    replace: []")
+expect_fail "check-image: neither upstreamLock nor requires fails rule 40" "rule 40:.*upstreamLock .*or requires" scripts/check-image.sh "$dir"
+dir=$(py_image py-no-python) && py_sed "$dir/image.yaml" '/^  python:/,/^    requires:/d'
+expect_fail "check-image: pip/ without build.python fails rule 40" "rule 40:.*needs build.python" scripts/check-image.sh "$dir"
+dir=$(py_image py-no-deviation) && py_sed "$dir/image.yaml" "/^deviations:/,\$d"
+expect_fail "check-image: a lock of our own with no kind: lockfile deviation fails rule 40" "rule 40:.*kind: lockfile deviation" scripts/check-image.sh "$dir"
+dir=$(py_image py-upstream "    upstreamLock: requirements.txt") && py_sed "$dir/image.yaml" 's#files: \[pip/requirements.txt, pip/requirements-build.txt\]#files: [pip/requirements-build.txt]#'
+expect_pass "check-image: upstream's own lock, unchanged, needs a deviation for the build lock only" scripts/check-image.sh "$dir"
+dir=$(py_image py-upstream-replaced "    upstreamLock: requirements.txt
+    replace:
+      - package: cramjam
+        requirement: cramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:$H0
+        reason: the sdist's Cargo.lock does not match its Cargo.toml") && py_sed "$dir/image.yaml" 's#files: \[pip/requirements.txt, pip/requirements-build.txt\]#files: [pip/requirements-build.txt]#'
+expect_fail "check-image: upstream's lock with a replacement is ours too, and needs it listed in the deviation" "rule 40:.*pip/requirements.txt is a lock of our own" scripts/check-image.sh "$dir"
+dir=$(py_image py-replaced-still-pinned "    upstreamLock: requirements.txt
+    replace:
+      - package: cramjam
+        requirement: cramjam @ https://github.com/milesgranger/cramjam/archive/refs/tags/v2.14.0.tar.gz --hash=sha256:$H0
+        reason: the sdist's Cargo.lock does not match its Cargo.toml") &&
+  printf 'Cramjam==2.14.0 --hash=sha256:%s\n' "$H0" >>"$dir/pip/requirements-build.txt"
+expect_fail "check-image: a replaced package still pinned by version in the build lock fails rule 40" "rule 40:.*requirements-build.txt pins cramjam by version" scripts/check-image.sh "$dir"
+dir=$(py_image py-replace-bad "    upstreamLock: requirements.txt
+    replace:
+      - package: cramjam
+        requirement: cramjam==2.14.0")
+expect_fail "check-image: a replacement that is not an https source archive with one hash, or has no reason, fails rule 40" "rule 40:.*replace cramjam" scripts/check-image.sh "$dir"
+dir=$(py_image py-replace-no-upstream "    requires: [\"markupsafe==3.0.3\"]
+    replace:
+      - package: cramjam
+        requirement: cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0
+        reason: r")
+expect_fail "check-image: build.python.replace without upstreamLock fails rule 40" "rule 40:.*needs build.python.upstreamLock" scripts/check-image.sh "$dir"
+dir=$(py_image py-requires-range "    requires: [\"markupsafe>=3\"]")
+expect_fail "check-image: build.python.requires not name==version fails rule 40" "rule 40:.*requires must be name==version" scripts/check-image.sh "$dir"
+dir=$(py_image py-venv) && py_sed "$dir/image.yaml" 's#venv: /opt/image-good/venv#venv: /usr/local#'
+expect_fail "check-image: a venv outside /opt/<name>/venv fails rule 40" "rule 40:.*venv" scripts/check-image.sh "$dir"
+dir=$(py_image py-stale) && py_sed "$dir/Containerfile" "s#^ARG PYTHON_TAG=.*#ARG PYTHON_TAG=latest@sha256:$(printf '%064d' 2)#"
+expect_fail "check-image: a lock resolved in another Python than the build stage's fails rule 40" "rule 40:.*run scripts/pip-lock.sh" scripts/check-image.sh "$dir"
+dir=$(py_image py-no-python-arg) && py_sed "$dir/Containerfile" '/^ARG PYTHON_TAG=/d'
+expect_fail "check-image: a Python image whose Containerfile does not pin the build stage's Python fails rule 40" "rule 40:.*PYTHON_TAG" scripts/check-image.sh "$dir"
+dir=$(py_image py-files-patch) && py_sed "$dir/image.yaml" 's#^  - kind: lockfile#  - kind: other\n    fixes: [CVE-2026-0001]#'
+expect_fail "check-image: files: on a deviation that is not kind: lockfile fails rule 12" "rule 12:.*files" scripts/check-image.sh "$dir"
+dir=$(py_image py-files-outside) && py_sed "$dir/image.yaml" 's#files: \[pip/requirements.txt, pip/requirements-build.txt\]#files: [pip/requirements.txt, pip/requirements-build.txt, go.sum]#'
+expect_fail "check-image: a lockfile deviation's files outside pip/ fail rule 12" "rule 12:.*under pip/" scripts/check-image.sh "$dir"
+dir=$(py_image py-empty-prefetch) && py_sed "$dir/image.yaml" "s#^  prefetch: .*#  prefetch: '[]'#"
+expect_pass "check-image: prefetch '[]' with a pip/ lock passes rule 6" scripts/check-image.sh "$dir"
+
+# prefetch.sh with pip/ (decision 19): both files copied to .hermeto-pip in
+# the source, and one pip entry, with no binary filter, in the one fetch.
+# Without pip/ the call is unchanged (no existing image moves).
+PP="$TMP/prefetch-pip"
+PP_ENGINE="$TMP/pp-engine"
+cat >"$PP_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$PF_LOG"
+case "$*" in
+  *fetch-deps*) mkdir -p "$PF_CTX/hermeto-output" && echo '{"spdxVersion":"SPDX-2.3"}' >"$PF_CTX/hermeto-output/bom.json" ;;
+  *.build.prefetch*) printf '%s\n' "${PF_PREFETCH:-[]}" ;;
+esac
+STUB
+chmod +x "$PP_ENGINE"
+pp_run() { # <case> [setup command in the image dir]: run prefetch.sh with a stub engine
+  rm -rf "${PP:?}/$1" && mkdir -p "$PP/$1/ctx/src" "$PP/$1/img/pip" &&
+    git -C "$PP/$1/ctx/src" init -q &&
+    printf 'build:\n  prefetch: "[]"\n' >"$PP/$1/img/image.yaml" &&
+    cp "$PIPF/requirements.txt" "$PIPF/requirements-build.txt" "$PP/$1/img/pip/" &&
+    (cd "$PP/$1/img" && eval "${2:-:}") &&
+    PF_LOG="$PP/$1/log" PF_CTX="$PP/$1/ctx" ENGINE="$PP_ENGINE" scripts/prefetch.sh "$PP/$1/img" "$PP/$1/ctx"
+}
+expect_pass "prefetch: pip/ is copied to .hermeto-pip and fetched with one pip entry, sdists only" \
+  bash -c "$(declare -f pp_run); PP='$PP' PIPF='$PIPF' PP_ENGINE='$PP_ENGINE'; pp_run good >/dev/null 2>&1 &&
+    cmp -s '$PIPF/requirements.txt' '$PP/good/ctx/src/.hermeto-pip/requirements.txt' &&
+    cmp -s '$PIPF/requirements-build.txt' '$PP/good/ctx/src/.hermeto-pip/requirements-build.txt' &&
+    grep 'fetch-deps' '$PP/good/log' | grep -qF '[{\"type\":\"pip\",\"path\":\".hermeto-pip\",\"requirements_files\":[\"requirements.txt\"],\"requirements_build_files\":[\"requirements-build.txt\"]}]' &&
+    ! grep 'fetch-deps' '$PP/good/log' | grep -q binary"
+expect_pass "prefetch: an image without pip/ gets no pip entry (its fetch is unchanged)" \
+  bash -c "$(declare -f pp_run); PP='$PP' PIPF='$PIPF' PP_ENGINE='$PP_ENGINE'; PF_PREFETCH='{\"type\":\"gomod\",\"path\":\".\"}' pp_run nopip 'rm -r pip' >/dev/null 2>&1 &&
+    grep 'fetch-deps' '$PP/nopip/log' | grep -qF '{\"type\":\"gomod\",\"path\":\".\"}' && ! grep -qF '\"type\":\"pip\"' '$PP/nopip/log'"
+expect_fail "prefetch: a source that already has .hermeto-pip fails" "already has .hermeto-pip" \
+  bash -c "$(declare -f pp_run); PP='$PP' PIPF='$PIPF' PP_ENGINE='$PP_ENGINE'; mkdir -p '$PP/clash' && pp_run clash 'mkdir -p ../ctx/src/.hermeto-pip'"
+expect_fail "prefetch: an unhashed requirement fails before Hermeto runs" "not a hashed lock" \
+  bash -c "$(declare -f pp_run); PP='$PP' PIPF='$PIPF' PP_ENGINE='$PP_ENGINE'; pp_run unhashed 'echo extra==1 >>pip/requirements.txt'"
+expect_pass "prefetch: the unhashed case never ran Hermeto" bash -c "! grep -q fetch-deps '$PP/unhashed/log' 2>/dev/null"
+expect_fail "prefetch: pip/ with only one of the two files fails" "requirements-build.txt" \
+  bash -c "$(declare -f pp_run); PP='$PP' PIPF='$PIPF' PP_ENGINE='$PP_ENGINE'; pp_run onefile 'rm pip/requirements-build.txt'"
+
+# pip-upstream-lock.sh: upstream's lock with a recorded replacement, the rest
+# byte for byte; a package that is not there once fails.
+expect_pass "pip-upstream-lock: no replacement prints upstream's file unchanged" \
+  bash -c "scripts/pip-upstream-lock.sh '$PIPF/upstream-requirements.txt' | cmp -s - '$PIPF/upstream-requirements.txt'"
+pul_replaced() {
+  local out want="cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0"
+  out=$(scripts/pip-upstream-lock.sh "$PIPF/upstream-requirements.txt" Cramjam "$want") || return 1
+  printf '%s\n' "$out" | grep -qxF "$want" &&
+    [ "$(printf '%s\n' "$out" | grep -vxF "$want")" = "$(sed '/^cramjam==/,/[^\\]$/d' "$PIPF/upstream-requirements.txt")" ]
+}
+expect_pass "pip-upstream-lock: a replacement takes the package's whole requirement (continuations too), names compared as PEP 503 does" pul_replaced
+expect_fail "pip-upstream-lock: a package not in upstream's lock fails" "not once" \
+  scripts/pip-upstream-lock.sh "$PIPF/upstream-requirements.txt" nothere "nothere @ https://example.com/n.tar.gz --hash=sha256:$H0"
+
+# fetch-source.sh with build.python.upstreamLock: the image's copy must be
+# upstream's file at the pinned commit with only build.python.replace.
+FSP="$TMP/fs-pip"
+fsp_setup() { # a throwaway upstream with the lock committed and tagged v1.0.0; prints its commit
+  rm -rf "${FSP:?}" && mkdir -p "$FSP/up/containers" && cp "$PIPF/upstream-requirements.txt" "$FSP/up/containers/req.txt" &&
+    git -C "$FSP/up" init -q && git -C "$FSP/up" add . &&
+    git -C "$FSP/up" -c user.name=t -c user.email=t@t commit -q -m init && git -C "$FSP/up" tag v1.0.0 &&
+    git -C "$FSP/up" rev-parse HEAD
+}
+fsp_image() { # <case> <commit> <replace lines or ""> <how the copy differs: sed or "">
+  local d="$FSP/$1/img"
+  mkdir -p "$d/pip" &&
+    printf 'upstream:\n  repo: file://%s\n  version: v1.0.0\n  commit: %s\nbuild:\n  prefetch: "[]"\n  python:\n    upstreamLock: containers/req.txt\n%s' "$FSP/up" "$2" "$3" >"$d/image.yaml" &&
+    { printf '# header\n--require-hashes\n'; if [ -n "$3" ]; then scripts/pip-upstream-lock.sh "$PIPF/upstream-requirements.txt" cramjam "cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0"; else cat "$PIPF/upstream-requirements.txt"; fi; } >"$d/pip/requirements.txt" &&
+    { [ -z "$4" ] || sed -i.bak -e "$4" "$d/pip/requirements.txt"; } && rm -f "$d/pip/requirements.txt.bak"
+  echo "$d"
+}
+FSP_C=$(fsp_setup)
+d=$(fsp_image same "$FSP_C" "" "")
+expect_pass "fetch-source: upstreamLock whose copy equals upstream's file passes" scripts/fetch-source.sh "$d" "$FSP/same/src"
+d=$(fsp_image byte "$FSP_C" "" "s/alpha==1.0/alpha==1.1/")
+expect_fail "fetch-source: upstreamLock whose copy differs from upstream's by one character fails" "not upstream's containers/req.txt" scripts/fetch-source.sh "$d" "$FSP/byte/src"
+d=$(fsp_image repl "$FSP_C" "    replace:
+      - package: cramjam
+        requirement: cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0
+        reason: r
+" "")
+expect_pass "fetch-source: upstreamLock with its recorded replacement passes" scripts/fetch-source.sh "$d" "$FSP/repl/src"
+d=$(fsp_image unrecorded "$FSP_C" "" "") && scripts/pip-upstream-lock.sh "$PIPF/upstream-requirements.txt" cramjam "cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0" >"$TMP/unrec.txt" &&
+  { printf '# header\n--require-hashes\n'; cat "$TMP/unrec.txt"; } >"$d/pip/requirements.txt"
+expect_fail "fetch-source: a replacement that build.python.replace does not record fails" "not upstream's" scripts/fetch-source.sh "$d" "$FSP/unrecorded/src"
+
+# pip-lock.sh, with a stub engine: a run that mounts /out is the generator
+# (it writes runtime.txt from requirements.in, when there is one, and
+# build.txt, unless GEN_FAIL is set); any other run is yq.
+PIP_ENGINE="$TMP/pip-engine"
+cat >"$PIP_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+out=
+for a in "$@"; do case "$a" in *:/out) out=${a%:/out} ;; esac; done
+if [ -n "$out" ]; then
+  echo "$*" >>"$PIP_LOG"
+  [ -n "${GEN_FAIL:-}" ] && exit 1
+  h=$(printf '%064d' 0)
+  [ ! -f "$out/requirements.in" ] || printf 'markupsafe==3.0.3 \\\n    --hash=sha256:%s\n' "$h" >"$out/runtime.txt"
+  printf 'setuptools==84.2.1 \\\n    --hash=sha256:%s\n' "$h" >"$out/build.txt"
+  [ -z "${PIP_STUB_BUILD_CRAMJAM:-}" ] || printf 'cramjam==2.14.0 \\\n    --hash=sha256:%s\n    # via python-snappy\n' "$h" >>"$out/build.txt"
+  exit 0
+fi
+exec docker "$@"
+STUB
+chmod +x "$PIP_ENGINE"
+pl_dir() { # <case> [build.python lines]: a Python image directory for pip-lock.sh
+  local d="$TMP/pip-lock/$1/img"
+  rm -rf "${TMP:?}/pip-lock/$1" && mkdir -p "$d" &&
+    printf 'ARG PYTHON_REGISTRY=registry.access.redhat.com\nARG PYTHON_IMAGE=ubi9/python-312\nARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c\nFROM scratch\n' >"$d/Containerfile" &&
+    printf 'upstream:\n  repo: file://%s\n  version: v1.0.0\n  commit: %s\nbuild:\n  prefetch: "[]"\n%s' "$FSP/up" "$FSP_C" "${2-  python:
+    requires: [\"markupsafe==3.0.3\"]
+}" >"$d/image.yaml"
+  echo "$d"
+}
+pl_requires() {
+  local d
+  d=$(pl_dir requires) && PIP_LOG="$TMP/pip-lock/requires/log" ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d" >/dev/null 2>&1 || return 1
+  for f in requirements.txt requirements-build.txt; do
+    scripts/pip-req-check.sh "$d/pip/$f" &&
+      grep -qx "# python: $PY_REF" "$d/pip/$f" &&
+      grep -qx "# generator: pip-tools $(sed -n 's/^pip-tools==\([^ ]*\).*/\1/p' scripts/pip-lock.requirements.txt), pybuild-deps $(sed -n 's/^pybuild-deps==\([^ ]*\).*/\1/p' scripts/pip-lock.requirements.txt), linux/amd64" "$d/pip/$f" &&
+      [ "$(grep -v '^#' "$d/pip/$f" | head -n 1)" = --require-hashes ] || { echo "bad $f"; return 1; }
+  done
+  grep -q '^markupsafe==3.0.3' "$d/pip/requirements.txt" && grep -q '^setuptools==' "$d/pip/requirements-build.txt" &&
+    grep -qF "$PY_REF" "$TMP/pip-lock/requires/log" && grep -qF 'pip-lock.requirements.txt:/tools/requirements.txt:ro' "$TMP/pip-lock/requires/log"
+}
+expect_pass "pip-lock: requires is compiled; both files have the header (Python image, generator versions) and --require-hashes first" pl_requires
+pl_upstream() {
+  local d
+  d=$(pl_dir upstream "  python:
+    upstreamLock: containers/req.txt
+    replace:
+      - package: cramjam
+        requirement: cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0
+        reason: r
+") && PIP_STUB_BUILD_CRAMJAM=1 PIP_LOG="$TMP/pip-lock/upstream/log" ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d" >/dev/null 2>&1 || return 1
+  grep -qx "cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0" "$d/pip/requirements.txt" &&
+    grep -qx "cramjam @ https://example.com/c.tar.gz --hash=sha256:$H0" "$d/pip/requirements-build.txt" &&
+    ! grep -q '^cramjam==' "$d/pip/requirements-build.txt" && grep -q '^setuptools==' "$d/pip/requirements-build.txt" &&
+    grep -q '^alpha==1.0' "$d/pip/requirements.txt" && ! grep -q '^markupsafe' "$d/pip/requirements.txt" &&
+    mkdir -p "$TMP/pip-lock/upstream/fs" && scripts/fetch-source.sh "$d" "$TMP/pip-lock/upstream/fs/src" >/dev/null 2>&1
+}
+expect_pass "pip-lock: upstreamLock is copied with its replacement, not compiled, the build lock gets the same replacement, and fetch-source.sh accepts the copy" pl_upstream
+pl_none() { local d; d=$(pl_dir none "") && ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d"; }
+expect_fail "pip-lock: an image without build.python is refused" "no build.python" pl_none
+pl_genfail() {
+  local d
+  d=$(pl_dir genfail) && mkdir -p "$d/pip" && echo old >"$d/pip/requirements.txt" &&
+    ! GEN_FAIL=1 PIP_LOG=/dev/null ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d" >/dev/null 2>&1 &&
+    [ "$(cat "$d/pip/requirements.txt")" = old ] && [ ! -e "$d/pip/requirements-build.txt" ]
+}
+expect_pass "pip-lock: a generator that fails leaves the old lock as it was" pl_genfail
+pl_unpinned() { local d; d=$(pl_dir unpinned) && sed -i.bak 's/^ARG PYTHON_TAG=.*/ARG PYTHON_TAG=latest/' "$d/Containerfile" && ENGINE="$PIP_ENGINE" scripts/pip-lock.sh "$d"; }
+expect_fail "pip-lock: a build-stage Python not pinned by digest is refused" "digest" pl_unpinned
+expect_pass "pip-lock: its tools are a hashed lock, installed with --require-hashes" \
+  bash -c "scripts/pip-req-check.sh scripts/pip-lock.requirements.txt && grep -q -- '--require-hashes -r /tools/requirements.txt' scripts/pip-lock.sh"
+expect_pass "pip-lock: no build step runs it (a lock is an input, never written in a build)" \
+  bash -c "! cat scripts/build-image.sh scripts/prefetch.sh scripts/fetch-source.sh .github/workflows/build-certify.yaml .github/workflows/images.yaml .github/workflows/publish.yaml | grep -v '^[[:space:]]*#' | grep 'pip-lock' | grep -v 'run scripts/pip-lock.sh'"
+
+# check-pip-licence.sh (story Y.1): each shipped Python package's licence,
+# from its own sdist's PKG-INFO, against docs/licences.yaml and the image's
+# sign-off file. Throwaway sdists: <name>-<version>.tar.gz with a PKG-INFO.
+PL="$TMP/pip-licence"
+pl_sdist() { # <deps dir> <name> <version> <PKG-INFO licence lines>
+  local d="${PL:?}/sd/$2-$3"
+  rm -rf "$d" && mkdir -p "$d" "$1" &&
+    printf 'Metadata-Version: 2.4\nName: %s\nVersion: %s\n%b\nThe long description.\nLicense: not a field here\n' "$2" "$3" "$4" >"$d/PKG-INFO" &&
+    tar -czf "$1/$2-$3.tar.gz" -C "$PL/sd" "$2-$3"
+}
+pl_case() { # <case> <runtime packages, space-separated>: an image dir with pip/requirements.txt
+  local d="$PL/$1/img"
+  rm -rf "${PL:?}/$1" && mkdir -p "$d/pip" "$PL/$1/signoffs" &&
+    { echo --require-hashes; for p in $2; do echo "$p==1.0 --hash=sha256:$(printf '%064d' 0)"; done; } >"$d/pip/requirements.txt"
+  echo "$d"
+}
+pl_run() { # <case>: run the check on that case's deps
+  LICENCE_SIGNOFFS="$PL/$1/signoffs" scripts/check-pip-licence.sh "$PL/$1/img" "$PL/$1/deps" "$PL/$1/ev"
+}
+d=$(pl_case mit "alpha beta") && pl_sdist "$PL/mit/deps" alpha 1.0 'License-Expression: MIT\n' &&
+  pl_sdist "$PL/mit/deps" Beta 1.0 'License: Apache Software License\nClassifier: License :: OSI Approved :: Apache Software License\n'
+expect_pass "check-pip-licence: MIT and Apache-2.0 packages pass" pl_run mit
+expect_pass "check-pip-licence: the report lists each package, its licence and where it was read" \
+  bash -c "grep -qP '^alpha\t1.0\truntime\tMIT\tPKG-INFO License-Expression\tok$' '$PL/mit/ev/pip-licences.txt' 2>/dev/null || grep -q \"\$(printf 'alpha\t1.0\truntime\tMIT\tPKG-INFO License-Expression\tok')\" '$PL/mit/ev/pip-licences.txt'"
+d=$(pl_case classifier "gamma") && pl_sdist "$PL/classifier/deps" gamma 1.0 'Classifier: License :: OSI Approved :: MIT License\n'
+expect_pass "check-pip-licence: a licence named only by one classifier passes" pl_run classifier
+d=$(pl_case gpl "barman") && pl_sdist "$PL/gpl/deps" barman 1.0 'License-Expression: GPL-3.0-only\n'
+expect_fail "check-pip-licence: a GPL-3.0 package without a sign-off fails as ask-first" "barman 1.0 is GPL-3.0-only, 'ask-first'" pl_run gpl
+printf 'packages:\n  - name: barman\n    version: 1.0\n    license: GPL-3.0-only\n    by: Owner\n    date: 2026-12-25\n' >"$PL/gpl/signoffs/img.yaml"
+expect_pass "check-pip-licence: the same package with the owner's sign-off passes" pl_run gpl
+printf 'packages:\n  - name: barman\n    version: 1.0\n    license: GPL-2.0-only\n    by: Owner\n    date: 2026-12-25\n' >"$PL/gpl/signoffs/img.yaml"
+expect_fail "check-pip-licence: a sign-off for another licence does not count" "ask-first" pl_run gpl
+d=$(pl_case agpl "agpl-only") && pl_sdist "$PL/agpl/deps" agpl-only 1.0 'License-Expression: AGPL-3.0-only\n'
+expect_fail "check-pip-licence: an AGPL-only package with no sign-off fails" "AGPL-3.0-only, 'ask-first'" pl_run agpl
+d=$(pl_case never "busl") && pl_sdist "$PL/never/deps" busl 1.0 'License-Expression: BUSL-1.1\n'
+printf 'packages:\n  - name: busl\n    version: 1.0\n    license: BUSL-1.1\n    by: Owner\n    date: 2026-12-25\n' >"$PL/never/signoffs/img.yaml"
+expect_fail "check-pip-licence: a 'never' licence fails even with a sign-off" "'never'" pl_run never
+d=$(pl_case unknown "mystery") && pl_sdist "$PL/unknown/deps" mystery 1.0 'License: Some Custom Licence v7\n'
+expect_fail "check-pip-licence: a licence that cannot be found fails, never passes" "not in docs/licences.yaml or not found" pl_run unknown
+printf 'packages:\n  - name: mystery\n    version: 1.0\n    license: MIT\n    read: LICENSE at 1.0, read 2026-12-25\n    by: Agent\n    date: 2026-12-25\n' >"$PL/unknown/signoffs/img.yaml"
+expect_pass "check-pip-licence: a licence read by hand and recorded with where it was read passes, as that licence" pl_run unknown
+d=$(pl_case or "dual") && pl_sdist "$PL/or/deps" dual 1.0 'License-Expression: GPL-3.0-only OR MIT\n'
+expect_pass "check-pip-licence: an OR expression passes when one alternative is allowed" pl_run or
+d=$(pl_case build "app") && pl_sdist "$PL/build/deps" app 1.0 'License-Expression: MIT\n' &&
+  pl_sdist "$PL/build/deps" gpl-tool 2.0 'License-Expression: GPL-3.0-or-later\n'
+expect_pass "check-pip-licence: a build-only package is listed, not checked" \
+  bash -c "LICENCE_SIGNOFFS='$PL/build/signoffs' scripts/check-pip-licence.sh '$PL/build/img' '$PL/build/deps' '$PL/build/ev' >/dev/null 2>&1 && grep -q 'gpl-tool.*build.*listed, not checked' '$PL/build/ev/pip-licences.txt'"
+expect_fail "check-pip-licence: PIP_LICENCE_BUILD=check checks build-only packages too" "gpl-tool" \
+  env PIP_LICENCE_BUILD=check LICENCE_SIGNOFFS="$PL/build/signoffs" scripts/check-pip-licence.sh "$PL/build/img" "$PL/build/deps"
+d=$(pl_case missing "alpha ghost") && pl_sdist "$PL/missing/deps" alpha 1.0 'License-Expression: MIT\n'
+expect_fail "check-pip-licence: a shipped package with no prefetched sdist fails" "ghost is in pip/requirements.txt but no sdist" pl_run missing
+# Regressions found on the barman-cloud sidecar's 41 sdists (2026-12-25): a
+# PKG-INFO with CRLF line endings (google-crc32c 1.9.0), a licence name that
+# maps to no identifier, and a long PKG-INFO that once broke the pipe.
+d=$(pl_case crlf "crlfpkg odd") && mkdir -p "$PL/sd/crlfpkg-1.0" "$PL/crlf/deps" &&
+  printf 'Metadata-Version: 2.4\r\nName: crlfpkg\r\nVersion: 1.0\r\nLicense: Apache-2.0\r\n\r\nbody\r\n' >"$PL/sd/crlfpkg-1.0/PKG-INFO" &&
+  tar -czf "$PL/crlf/deps/crlfpkg-1.0.tar.gz" -C "$PL/sd" crlfpkg-1.0 &&
+  pl_sdist "$PL/crlf/deps" odd 1.0 "License: BSD\nClassifier: License :: OSI Approved :: BSD License\n\n$(awk 'BEGIN { for (i = 0; i < 4000; i++) print "a long description line, after the blank line" }')\n"
+expect_fail "check-pip-licence: a CRLF PKG-INFO is read (crlfpkg is Apache-2.0), and a bare 'BSD' is not found, without breaking the run" "odd 1.0: licence \(not found\)" pl_run crlf
+expect_pass "check-pip-licence: the CRLF package was read as runtime Apache-2.0" \
+  bash -c "grep -q \"\$(printf 'crlfpkg\t1.0\truntime\tApache-2.0')\" '$PL/crlf/ev/pip-licences.txt'"
+expect_pass "build-image: the licence pass runs after the prefetch, for an image with pip/" \
+  bash -c "grep -n 'prefetch.sh\|check-pip-licence.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'prefetch.sh.*check-pip-licence.sh'"
 
 # ---------------------------------------------------------- functional tests
 # A stub kubectl plays a cluster where the pod is admitted, Ready and serving,
@@ -8425,6 +8808,13 @@ d=$(rg_repo fix-test-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" 
   'tests/run.sh:#!/usr/bin/env bash
 grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
 expect_pass "regression test: a fix whose new test fails on the base passes" rg "$d" RUN_ON_BASE=1
+# 2026-12-25, PR #873: hundreds of failures on the base broke the pipe of
+# the list it prints (grep | head, with pipefail), and the check failed.
+# shellcheck disable=SC2016 # the content of a file: expanded when that file runs
+d=$(rg_repo fix-test-many-red fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  'tests/run.sh:#!/usr/bin/env bash
+grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { for i in $(seq 1 20000); do echo "FAIL - case $i"; done; exit 1; }')
+expect_pass "regression test: a fix whose new tests fail on the base by the thousand passes, listing ten" rg "$d" RUN_ON_BASE=1
 d=$(rg_repo fix-test-green fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
   'tests/run.sh:#!/usr/bin/env bash
 echo "2 passed, 0 failed"')
