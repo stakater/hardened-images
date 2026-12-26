@@ -12,8 +12,11 @@
 #   - given an AnsibleRun whose playbook makes a ConfigMap with
 #     kubernetes.core.k8s and reads it back with kubernetes.core.k8s_info,
 #     the ConfigMap exists with its data and the AnsibleRun is Synced and Ready;
-#   - when the AnsibleRun is deleted, the provider runs the playbook with
-#     state absent (run policy ObserveAndDelete), which deletes the ConfigMap.
+#   - when the AnsibleRun is deleted, the provider lets it go (it releases
+#     its finalizer). It does not run the playbook with state absent: v0.8.0's
+#     Observe sets every AnsibleRun's deletion policy to Orphan
+#     (internal/controller/ansibleRun/ansibleRun.go), so Crossplane never calls
+#     its Delete (SA-10873). The test removes the ConfigMap itself.
 # Control: the ConfigMap does not exist before the AnsibleRun does.
 # The AnsibleRun and its ProviderConfig are cluster-scoped: named after the
 # namespace, and deleted at the end (the OpenShift cluster outlives the run).
@@ -130,7 +133,10 @@ PLAY
   assert_output by-kubernetes.core
 }
 
-@test "deleting the AnsibleRun ran the playbook with state absent, which deleted the ConfigMap" {
-  kubectl delete "$OBJECT" --timeout="$((TIMEOUT * 2))s" >/dev/null
-  eventually "$TIMEOUT" gone || fail "the ConfigMap is still there ${TIMEOUT}s after its AnsibleRun was deleted"
+@test "deleting the AnsibleRun: the provider lets it go" {
+  kubectl delete "$OBJECT" --wait=false >/dev/null
+  run kubectl wait "$OBJECT" --for=delete --timeout="$((TIMEOUT * 2))s"
+  assert_success
+  kubectl -n "$NS" delete configmap "$CM" --ignore-not-found >/dev/null
+  eventually "$TIMEOUT" gone || fail "the ConfigMap could not be removed"
 }
