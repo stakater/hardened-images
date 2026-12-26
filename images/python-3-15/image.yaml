@@ -1,0 +1,154 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10607: Python 3.15 (CPython), rebuilt from source on UBI 9
+# minimal. One image per release line (owner, 2026-12-25, SA-10806):
+# python-3-15 follows 3.15.x only (renovate.json); another line is its own
+# image. Not story Y.1 (SA-10623), which is about building
+# Python applications with Hermeto's pip fetcher: this is the interpreter
+# itself, a C build, covered by ADR-003 decisions 14 to 17.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25:
+#   (a) Red Hat ships registry.access.redhat.com/hi/python (no login;
+#       catalog.redhat.com API: requires_terms false, Generally Available;
+#       its newest tags are 3.11.18, 2026-12-24) and ubi9/python-312. The
+#       owner decided to build ours anyway: admission.redHat below;
+#   (b) LICENSE at v3.15.3 (read 2026-12-25): "Python software and
+#       documentation are licensed under the Python Software Foundation
+#       License Version 2", followed by the BeOpen, CNRI and CWI licences of
+#       the earlier versions. The pinned trivy (0.76.2) classifies the file
+#       as Python-2.0 (with BeOpen, CNRI-Python-GPL-Compatible and
+#       BSD-0-Clause), SPDX's identifier for that whole text, so that is
+#       upstream.license. The owner classified the PSF licence as allowed
+#       (SA-10607, 2026-12-21; docs/licences.md). What it compiles in and
+#       bundles: docs/licences/images/python-3-15.yaml;
+#   (c) maintained: v3.15.3 tagged 2026-12-08;
+#   (d) no Stakater product deploys it: admission.catalogue below.
+kind: container
+name: python-3-15
+displayName: Stakater build of Python 3.15
+summary: "Python 3.15 (CPython) with pip, rebuilt from source on Red Hat UBI"
+description: >-
+  Python 3.15, the CPython interpreter and its standard library, with pip, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, in /usr/local as in upstream's image: python3, pip3, pydoc3 and python3-config, with the python, pip and pydoc links. ssl, hashlib, sqlite3, ctypes, decimal, lzma, bz2, zlib, zstd, curses and readline (libedit) are built in; tkinter and dbm.gnu are not. Runs as UID 1001 in group 0; with a read-only root filesystem, give pip and venv a writable volume.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [python, python3, cpython, pip, runtime, interpreter]
+
+upstream:
+  repo: https://github.com/python/cpython
+  # renovate: datasource=github-tags depName=python/cpython
+  version: v3.15.3
+  commit: 3c3c05ec04b647b404a16fc93ec6ab8bd2e1e2d3   # annotated tag fc794b27; must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # slim variant, the one built only from CPython (the full one adds
+  # Debian's build tools).
+  image: docker.io/library/python:{version}-slim
+  license: Python-2.0
+
+admission:
+  # ADR-002 revision 22, (a) by decision: the owner's words and date, from
+  # Jira SA-10607 (description, decisions of 2026-12-21).
+  redHat:
+    image: registry.access.redhat.com/hi/python
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19, applied to this image 2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+  # ADR-002 revision 22, (d) by decision, from the same ticket.
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-21); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+build:
+  # Nothing for a typed package-manager fetcher: CPython's dependencies are
+  # UBI packages, from rpms.lock.yaml, and pip comes from the wheel CPython
+  # carries in its tree (Lib/ensurepip/_bundled/pip-26.3-py3-none-any.whl),
+  # installed by make install with no network.
+  # Code CPython carries in its own tree and compiles in: libmpdec 2.5.1
+  # (decimal; UBI has no mpdecimal-devel), HACL* (hashlib's own hashes and
+  # HMAC), mimalloc 2.5.2, expat 2.11.0 (pyexpat; UBI's expat 2.5.0 fails
+  # the profile run's XMLPullParser tests, so CPython's copy, as upstream's
+  # image), and the smaller pieces Doc/license.rst lists.
+  # ⚠️ What the CVE gate sees: both scanners read pip (and what it vendors)
+  # from its dist-info, and the UBI packages from the RPM database. CPython
+  # itself and the code it vendors are not in the compiled-in sources list:
+  # scripts/sources-sbom.sh lists build.extraSources only, not the main
+  # source (SA-10699, SA-10719) or vendored code (SA-10170). grype's binary
+  # classifier does find the interpreter as python 3.15.3 and matches
+  # CPython's advisories against it (PR #850's run, 2026-12-25: only Medium
+  # and Low ones, fixed in 3.16); trivy does not, and neither sees what
+  # CPython vendors (SA-10803).
+  # trivy reports pip's vendored setuptools 70.3.0 (pip/_vendor/vendor.txt)
+  # for CVE-2025-47273; pip carries only pkg_resources of it:
+  # vex.openvex.json.
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/python, slim, Debian),
+# on purpose:
+#   - UBI 9 minimal; built from the git tag (upstream's image builds from the
+#     release tarball of the same version), with the same configure options
+#     and frame pointers, but without link-time optimisation (--with-lto),
+#     which would not fit the 60-minute CI limit next to PGO;
+#   - CPython's copy of libmpdec (Debian's image links libmpdec);
+#   - readline is libedit's (readline.backend is "editline"): UBI has no GNU
+#     readline headers. Interactive line editing works; a ~/.inputrc is not
+#     read, ~/.editrc is;
+#   - no tkinter and no IDLE GUI (no Tk in UBI's minimal set; idle3 is
+#     installed and fails to start), and no dbm.gnu (UBI has no gdbm-devel;
+#     dbm.sqlite3 is there);
+#   - the standard library's .pyc files are kept (upstream's image deletes
+#     them), so a read-only root filesystem costs no start-up time.
+
+test:
+  # Start-up test: no entrypoint, as upstream's command.
+  command: ["python3", "--version"]
+  version:
+    entrypoint: python3
+    command: ["--version"]
+  badConfig:
+    command: ["python3", "/no/such/script.py"]
+    message: "can't open file '/no/such/script.py'"
+
+# Smoke test: the standard library's own HTTP server, serving a directory of
+# the image, under restricted pod security. It is PID 1 in its container, and
+# Linux gives PID 1 no default action for SIGTERM: a Python program run that
+# way stops when asked only if it handles SIGTERM itself (upstream's image is
+# the same; the first CI run, without a handler, was killed after 30 seconds).
+# So the server runs as a program written for a container would: with a
+# handler that exits.
+smoke:
+  port: 8080
+  path: /
+  args:
+    - python3
+    - -c
+    - >-
+      import runpy, signal, sys;
+      signal.signal(signal.SIGTERM, lambda *_: sys.exit(0));
+      sys.argv = ["http.server", "8080", "--bind", "0.0.0.0", "--directory", "/usr/local/lib/python3.15/json"];
+      runpy.run_module("http.server", run_name="__main__")
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/python-3-15, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Story T.3, rule 36. A language runtime: no Helm chart deploys the bare
+# interpreter. Applications built on it bring their own chart.
+chartsWaiver:
+  reason: "A language runtime: no chart deploys the bare interpreter; applications built on it bring their own (SA-10607, 2026-12-25)."
+  until: 2027-01-24
+notes: >-
+  SA-10607. Tested: a Python HTTP server from a ConfigMap answers a client in
+  another pod with what it computed (json, hashlib, sqlite3, decimal); ssl,
+  sqlite3, ctypes, lzma, bz2, zlib, zstd, readline, curses, uuid and pyexpat
+  import and work (an HTTPS context loads UBI's CA bundle, ctypes calls libc,
+  each compressor round-trips); pip reports its version; venv makes an
+  environment with pip in it, offline, on a writable volume; (controls) a
+  script that raises exits 1 with its traceback, and importing a module that
+  does not exist fails. As PID 1, a Python program stops on SIGTERM only if it
+  handles it (the smoke test's server does). One image per release line:
+  python-3-15 follows 3.15.x only (owner, SA-10806).

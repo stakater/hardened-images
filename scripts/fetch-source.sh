@@ -366,12 +366,12 @@ $(awk -v FILE="$f" "$POM_CHECK_AWK" "$before/$f" "$OUT/$f")"
       die "patch $patch moves the Quarkus BOM, so it must set quarkus.version to Red Hat's '$rhqv' (it sets '$qv')"
   fi
 }
-# A kind: script deviation (story B.1, ADR-002 rev 26, ADR-003 rev 17 §6): a
+# A kind: script deviation (story B.1, ADR-002 rev 26, ADR-003 rev 18 §6): a
 # behaviour change to an upstream file that is not compiled, decided by the
 # owner. Its patch must change exactly the files the deviation names, each one
 # already in the source and none a compiled source, a build file or a
 # dependency manifest (script_file_problem, lib.sh); it may not add, delete,
-# rename or change the mode of a file. check-image.sh rule 40 checks the rest
+# rename or change the mode of a file. check-image.sh rule 41 checks the rest
 # of the record (owner, date, offer upstream, DEP-3 header).
 script_check() { # <patch> <patches/name> <files it touches>
   local patch=$1 rel=$2 touched named f why abs
@@ -434,6 +434,28 @@ if [ "$drop_vendor" = "true" ]; then
     die "$YAML sets build.dropVendor, but $VERSION has no vendor/modules.txt. Remove the setting."
   rm -rf "$OUT/vendor"
   echo "fetch-source: dropped upstream's vendor/ (build.dropVendor)" >&2
+fi
+
+# A Python image that installs upstream's own hashed lock (ADR-003 decision
+# 19, story Y.1): the copy in images/<name>/pip/requirements.txt, after its
+# header (everything up to its --require-hashes line), must be upstream's
+# file at this commit, with only the replacements build.python.replace
+# records (scripts/pip-upstream-lock.sh). scripts/pip-lock.sh writes the copy;
+# before it has, there is nothing to compare (check-image rule 41 fails then).
+UPSTREAM_LOCK=$(get .build.python.upstreamLock)
+if [ -n "$UPSTREAM_LOCK" ] && [ -f "$DIR/pip/requirements.txt" ]; then
+  case "$UPSTREAM_LOCK" in /* | ../* | */../* | *..) die "build.python.upstreamLock must be a path inside the source, got '$UPSTREAM_LOCK'" ;; esac
+  [ -f "$OUT/$UPSTREAM_LOCK" ] || die "build.python.upstreamLock names $UPSTREAM_LOCK, which $VERSION does not have"
+  repl=()
+  while IFS=$'\t' read -r p r; do
+    [ -n "$p" ] && repl+=("$p" "$r")
+  done < <(printf '%s' "$JSON" | jq -r '(.build.python.replace // [])[] | [.package // "", .requirement // ""] | @tsv')
+  want=$("$(dirname "$0")/pip-upstream-lock.sh" "$OUT/$UPSTREAM_LOCK" ${repl[@]+"${repl[@]}"}) ||
+    die "could not apply build.python.replace to upstream's $UPSTREAM_LOCK"
+  have=$(awk 'found { print; next } /^[[:space:]]*--require-hashes[[:space:]]*$/ { found = 1 }' "$DIR/pip/requirements.txt")
+  [ "$have" = "$want" ] ||
+    die "$DIR/pip/requirements.txt is not upstream's $UPSTREAM_LOCK at $VERSION (with build.python.replace): run scripts/pip-lock.sh $DIR"
+  echo "fetch-source: $DIR/pip/requirements.txt is upstream's $UPSTREAM_LOCK$([ "${#repl[@]}" -eq 0 ] || echo ", with $((${#repl[@]} / 2)) recorded replacement(s)")" >&2
 fi
 
 echo "fetch-source: $REPO $VERSION @ $COMMIT -> $OUT" >&2

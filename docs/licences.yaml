@@ -13,7 +13,9 @@
 # same pull request, with the reason in docs/licences.md. Every licence an
 # upstream offers as a choice (upstream.licenseChoice.offers, story Q.2) must
 # be listed too (rule 38). BSL-1.0 is Boost's permissive licence; BUSL-1.1 is
-# the Business Source License: different licences, similar names.
+# the Business Source License: different licences, similar names. PSF-2.0 is
+# the Python Software Foundation License; Python-2.0 is SPDX's name for the
+# whole text of CPython's LICENSE (PSF, BeOpen, CNRI and CWI): docs/licences.md.
 licences:
   Apache-2.0: allowed
   MIT: allowed
@@ -25,6 +27,8 @@ licences:
   CC0-1.0: allowed
   OFL-1.1: allowed
   BSL-1.0: allowed
+  PSF-2.0: allowed
+  Python-2.0: allowed
   MPL-2.0: ask-first
   PostgreSQL: ask-first
   LGPL-2.1-only: ask-first
