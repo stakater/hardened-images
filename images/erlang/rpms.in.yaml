@@ -1,0 +1,33 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build stage only (nothing of it is shipped): the C and C++ toolchain (the
+# JIT, asmjit, is C++), Perl and the modules OTP's code generators use, and
+# the headers of the libraries OTP is built with: OpenSSL (crypto, ssl),
+# ncurses (the shell) and zlib (--enable-shared-zlib). Their runtime
+# libraries, openssl-libs, ncurses-libs and zlib, are in the base already, so
+# the shipped image installs nothing.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - gcc-c++
+  - make
+  - binutils
+  - diffutils
+  - findutils
+  - gawk
+  - sed
+  - perl-interpreter
+  - perl-File-Copy
+  - perl-File-Basename
+  - perl-File-Compare
+  - perl-File-Path
+  - perl-Getopt-Long
+  - openssl-devel
+  - ncurses-devel
+  - zlib-devel
+arches: [x86_64]
