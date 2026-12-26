@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798293368,
+  "image": "plugin-barman-cloud-sidecar",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/plugin-barman-cloud-sidecar@sha256:2ce96f0751598f624e35525b2341a9498042d7bca82da582ced248ecba960b68",
+  "tag": "v0.16.0-1",
+  "commit": "e9738fe4f61091214b4b8969b9215ab99f46a187",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/51955291448"
+}
