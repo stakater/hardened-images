@@ -58,7 +58,9 @@ expect_fail() {
   shift 2
   if out=$("$@" 2>&1); then
     ko "$name" "expected failure, but it passed"
-  elif [ -n "$pattern" ] && ! printf '%s' "$out" | grep -Eq -- "$pattern"; then
+  # A here-string, not `printf | grep -q`: under pipefail grep's early exit
+  # at its match would kill printf (SIGPIPE) and fail the match (SA-10862).
+  elif [ -n "$pattern" ] && ! grep -Eq -- "$pattern" <<<"$out"; then
     ko "$name" "failed, but output did not match /$pattern/:
 $out"
   else
@@ -1565,8 +1567,8 @@ xd_two() {
   local out
   out=$(scripts/xpkg-deps.sh "$PKG/dep-two.yaml") || return 1
   if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ] &&
-    printf '%s\n' "$out" | grep -qx "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" &&
-    printf '%s\n' "$out" | grep -qE '^ghcr.io/stakater/ubi/function-kcl ghcr.io/stakater/ubi/function-kcl:[^ ]+@sha256:[a-f0-9]{64} function$'; then
+    grep -qx "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" <<<"$out" &&
+    grep -qE '^ghcr.io/stakater/ubi/function-kcl ghcr.io/stakater/ubi/function-kcl:[^ ]+@sha256:[a-f0-9]{64} function$' <<<"$out"; then
     return 0
   fi
   echo "got: $out"
@@ -1718,7 +1720,7 @@ expect_pass "new-image: a Python scaffold installs from sdists only, with hashes
 expect_pass "new-image: no placeholder is left in the Python scaffold" \
   bash -c "! grep -rn '__[A-Z]*__' '$SANDBOX/images/pyapp'"
 expect_pass "new-image: the Python scaffold's Containerfile passes hadolint" \
-  make -s lint-containerfiles CONTAINERFILES="tests/.tmp/sandbox/images/pyapp/Containerfile"
+  make -s lint-containerfiles CONTAINERFILES="${SANDBOX#"$ROOT"/}/images/pyapp/Containerfile"
 
 # The scaffold is deliberately incomplete: the licence is TODO, the start-up
 # test command is empty, the smoke test has no port and there are no tags.
@@ -2867,7 +2869,7 @@ parity_lag() { # <tags> [<STUB_NET>]: check-parity on v1.2.3 against them
 parity_lag_says() { # <pattern> <tags>: passes, and says <pattern>
   local out
   out=$(parity_lag "$2" 2>&1) || { printf '%s\n' "$out"; return 1; }
-  printf '%s\n' "$out" | grep -Eq -- "$1" || { printf 'no /%s/ in:\n%s\n' "$1" "$out"; return 1; }
+  grep -Eq -- "$1" <<<"$out" || { printf 'no /%s/ in:\n%s\n' "$1" "$out"; return 1; }
 }
 expect_pass "check-parity: upstream's exact version published is compared with as before" \
   parity_lag_says '^--- parity with upstream.s image example.com/example:1\.2\.3,' "$(printf '1.2.2\n1.2.3\n')"
@@ -2938,7 +2940,7 @@ chmod +x "$CHT/smoke"
 ct() { SMOKE_TEST="$CHT/smoke" HELM=/bin/echo scripts/chart-test.sh "$@"; }
 ct_says() { # <image dir> <pattern the output must have>
   local out
-  out=$(ct example/ref:1 "$1") && printf '%s\n' "$out" | grep -q -- "$2"
+  out=$(ct example/ref:1 "$1") && grep -q -- "$2" <<<"$out"
 }
 dir=$(ct_image waived 'chartsWaiver:\n  reason: declares its charts later\n  until: 2026-12-20\n')
 expect_pass "chart-test: an image with a charts waiver says so and passes" ct_says "$dir" '^skip - chart test: image-good declares no chart yet'
@@ -2999,7 +3001,7 @@ expect_pass "chart-deploy: the tagged reference chart-test.sh hands it is what t
 expect_pass "chart-deploy: ... and a digest-only reference gets the tag latest in the chart" grep -qx 'server.image.tag=latest@sha256:abc' "$CHT/args"
 ct_ref_says() { # <ref> <image dir> <pattern>
   local out
-  out=$(ct "$1" "$2") && printf '%s\n' "$out" | grep -q -- "$3"
+  out=$(ct "$1" "$2") && grep -q -- "$3" <<<"$out"
 }
 expect_pass "chart-test: a chart that takes a tag gets the digest-only reference with the tag latest (issue #542)" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:latest@sha256:abc deploy=chart-deploy.sh'
 expect_pass "chart-test: ... a tagged reference is left as it is" ct_ref_says ghcr.io/stakater/ubi/app:1.2.3@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:1.2.3@sha256:abc deploy='
@@ -3834,7 +3836,7 @@ promote_refuses() { # <pattern> <promote arguments...>: fails with the pattern, 
     echo "expected failure, but it passed"
     return 1
   fi
-  printf '%s' "$out" | grep -Eq -- "$pattern" || {
+  grep -Eq -- "$pattern" <<<"$out" || {
     echo "failed, but not with /$pattern/: $out"
     return 1
   }
@@ -5291,7 +5293,7 @@ extras_exist() {
   out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/r1-extras.log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes \
     STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/smoke-x' STUB_AFTER='clusterrole.rbac.authorization.k8s.io/smoke-x' \
     scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras-cr" 2>&1) && return 1
-  printf '%s\n' "$out" | grep -q 'already has clusterrole.rbac.authorization.k8s.io/smoke-x' || {
+  grep -q 'already has clusterrole.rbac.authorization.k8s.io/smoke-x' <<<"$out" || {
     printf '%s\n' "$out"
     return 1
   }
@@ -6405,14 +6407,14 @@ bump_locked() { # <case> <digest the registry reports> [GEN_FAIL]
 bump_locked_relocks() {
   local out
   out=$(bump_locked moved "$NEW_D") || return 1
-  printf '%s\n' "$out" | grep -qx 'changed=true' &&
+  grep -qx 'changed=true' <<<"$out" &&
     grep -qx "# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@$NEW_D" "$TMP/rpm-lock/moved/rpm/rpms.lock.yaml"
 }
 expect_pass "bump-base: an image with a lock is relocked against the new base, and changed=true" bump_locked_relocks
 bump_locked_same_base() {
   local out
   out=$(bump_locked same "$RPM_BASE_D") || return 1
-  printf '%s\n' "$out" | grep -qx 'changed=true' && grep -qx '# from the stub generator' "$TMP/rpm-lock/same/rpm/rpms.lock.yaml"
+  grep -qx 'changed=true' <<<"$out" && grep -qx '# from the stub generator' "$TMP/rpm-lock/same/rpm/rpms.lock.yaml"
 }
 expect_pass "bump-base: an image with a lock is relocked even when the base did not move (a fixed RPM comes first)" bump_locked_same_base
 bump_locked_gen_fails() { bump_locked genfail "$NEW_D" 1; }
@@ -6499,6 +6501,32 @@ expect_fail "lock-guard pip changes: image.yaml changed too fails and names it" 
   plg_changes 'echo a >>images/x/pip/requirements.txt && echo z >>images/x/image.yaml'
 expect_fail "lock-guard pip changes: a missing build lock fails" "requirements-build.txt" plg_changes 'rm images/x/pip/requirements-build.txt'
 expect_fail "lock-guard: an unknown kind fails" "usage" scripts/lock-guard.sh npm inputs x feat/x refs/heads/main "$RLG"
+
+# update-deviations.sh: record the regenerated dependency patch in image.yaml
+dev_image() {
+  local dir="$RT/dev/image-good"
+  rm -rf "${RT:?}/dev" && mkdir -p "$dir" && cp "$FIX/image-good/image.yaml" "$dir/"
+  [ -z "${1:-}" ] || printf '%s\n' "$1" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dev_json() { scripts/yaml-to-json.sh "$1/image.yaml"; }
+d=$(dev_image)
+expect_pass "update-deviations: adds a deviation with the fixed IDs and the bumps" bash -c "
+  scripts/update-deviations.sh '$d' 'CVE-2026-0002 CVE-2026-0003' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
+  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and .[0].patch == \"patches/0001-bump-vulnerable-go-modules.patch\" and (.[0].fixes | sort) == [\"CVE-2026-0002\",\"CVE-2026-0003\"] and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"] and (.[0].reason | length) > 0' >/dev/null"
+expect_pass "update-deviations: the rest of image.yaml is untouched" bash -c "
+  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.name == \"image-good\" and .upstream.version == \"v1.2.3\" and .smoke.port == 8080' >/dev/null && grep -q '# renovate: datasource=github-tags' '$d/image.yaml'"
+expect_pass "update-deviations: the result still passes the image rules (with the patch present)" bash -c "
+  cp '$FIX/image-good/Containerfile' '$d/' && cp -R '$FIX/image-good/functional' '$d/' && mkdir -p '$d/patches' && : > '$d/patches/0001-bump-vulnerable-go-modules.patch' && scripts/check-image.sh '$d' >/dev/null"
+d=$(dev_image 'deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: earlier
+    fixes: [CVE-2026-0001]
+    bumps: ["example.com/old v1 -> v2"]
+    upstreamPR: https://example.com/pr/1')
+expect_pass "update-deviations: an existing entry keeps its fixed IDs and its upstream PR" bash -c "
+  scripts/update-deviations.sh '$d' 'CVE-2026-0002' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
+  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and (.[0].fixes | sort) == [\"CVE-2026-0001\",\"CVE-2026-0002\"] and .[0].upstreamPR == \"https://example.com/pr/1\" and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"]' >/dev/null"
 
 # ------------------------------------------------- Python images (story Y.1)
 # ADR-003 decision 19: a hashed pip lock in images/<name>/pip/, sdists only.
@@ -6846,32 +6874,6 @@ expect_pass "check-pip-licence: the CRLF package was read as runtime Apache-2.0"
   bash -c "grep -q \"\$(printf 'crlfpkg\t1.0\truntime\tApache-2.0')\" '$PL/crlf/ev/pip-licences.txt'"
 expect_pass "build-image: the licence pass runs after the prefetch, for an image with pip/" \
   bash -c "grep -n 'prefetch.sh\|check-pip-licence.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'prefetch.sh.*check-pip-licence.sh'"
-
-# update-deviations.sh: record the regenerated dependency patch in image.yaml
-dev_image() {
-  local dir="$RT/dev/image-good"
-  rm -rf "${RT:?}/dev" && mkdir -p "$dir" && cp "$FIX/image-good/image.yaml" "$dir/"
-  [ -z "${1:-}" ] || printf '%s\n' "$1" >>"$dir/image.yaml"
-  echo "$dir"
-}
-dev_json() { scripts/yaml-to-json.sh "$1/image.yaml"; }
-d=$(dev_image)
-expect_pass "update-deviations: adds a deviation with the fixed IDs and the bumps" bash -c "
-  scripts/update-deviations.sh '$d' 'CVE-2026-0002 CVE-2026-0003' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
-  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and .[0].patch == \"patches/0001-bump-vulnerable-go-modules.patch\" and (.[0].fixes | sort) == [\"CVE-2026-0002\",\"CVE-2026-0003\"] and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"] and (.[0].reason | length) > 0' >/dev/null"
-expect_pass "update-deviations: the rest of image.yaml is untouched" bash -c "
-  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.name == \"image-good\" and .upstream.version == \"v1.2.3\" and .smoke.port == 8080' >/dev/null && grep -q '# renovate: datasource=github-tags' '$d/image.yaml'"
-expect_pass "update-deviations: the result still passes the image rules (with the patch present)" bash -c "
-  cp '$FIX/image-good/Containerfile' '$d/' && cp -R '$FIX/image-good/functional' '$d/' && mkdir -p '$d/patches' && : > '$d/patches/0001-bump-vulnerable-go-modules.patch' && scripts/check-image.sh '$d' >/dev/null"
-d=$(dev_image 'deviations:
-  - patch: patches/0001-bump-vulnerable-go-modules.patch
-    reason: earlier
-    fixes: [CVE-2026-0001]
-    bumps: ["example.com/old v1 -> v2"]
-    upstreamPR: https://example.com/pr/1')
-expect_pass "update-deviations: an existing entry keeps its fixed IDs and its upstream PR" bash -c "
-  scripts/update-deviations.sh '$d' 'CVE-2026-0002' 'golang.org/x/net v0.59.0 -> v0.62.0' >/dev/null &&
-  scripts/yaml-to-json.sh '$d/image.yaml' | jq -e '.deviations | length == 1 and (.[0].fixes | sort) == [\"CVE-2026-0001\",\"CVE-2026-0002\"] and .[0].upstreamPR == \"https://example.com/pr/1\" and .[0].bumps == [\"golang.org/x/net v0.59.0 -> v0.62.0\"]' >/dev/null"
 
 # ---------------------------------------------------------- functional tests
 # A stub kubectl plays a cluster where the pod is admitted, Ready and serving,
@@ -7428,7 +7430,7 @@ sdb_refused() { # <pattern> <registry dir> [VAR=value...]: pull fails with the p
   local pattern=$1 out
   shift
   if out=$(sdb "$1" pull "${@:2}" 2>&1); then echo "pull passed: $out"; return 1; fi
-  printf '%s' "$out" | grep -Eq -- "$pattern" || { echo "output did not match /$pattern/: $out"; return 1; }
+  grep -Eq -- "$pattern" <<<"$out" || { echo "output did not match /$pattern/: $out"; return 1; }
   [ ! -e "$SDB/out/trivy" ] && [ ! -e "$SDB/out/grype" ] || { echo "a database was left in $SDB/out"; return 1; }
 }
 r=$(sdb_registry good)
@@ -7463,21 +7465,39 @@ expect_fail "scanner-db: SCANNER_DB_ON_MISSING takes fail or download only" "mus
 expect_fail "scanner-db: check without a pulled snapshot fails" "run scripts/scanner-db.sh pull" \
   bash -c "rm -rf '$SDB/out'; mkdir -p '$SDB/out'; $(declare -f sdb); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb '$r' check"
 # build, with the scanners played by the stub: what scanner-db.yaml runs.
+# grype as the image's root user makes its schema directory (6/) mode 0700,
+# so the runner's own user cannot read what it downloaded (the first run on
+# main, 2026-12-25, run 51846894101: "a scanner wrote no database"); the stub
+# plays that with mode 000. As the runner's user it needs a writable TMPDIR:
+# the image's /tmp is root's ("unable to create listing temp file").
 cat >"$SDB/build-engine" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SDB_LOG"
 mount() { for a in "$@"; do case "$a" in *:"$MP") echo "${a%:"$MP"}" ;; esac; done; }
+me="--user $(id -u):$(id -g)"
 case " $* " in
   *" --download-db-only "*) [ -n "${SDB_NO_TRIVY:-}" ] && exit 0; d=$(MP=/cache mount "$@"); mkdir -p "$d/db"; echo t >"$d/db/trivy.db"; echo '{"UpdatedAt":"TB"}' >"$d/db/metadata.json" ;;
-  *" db update "*) d=$(MP=/db mount "$@"); mkdir -p "$d/6"; echo g >"$d/6/vulnerability.db"; echo now >"$d/6/last_update_check" ;;
+  *" db update "*)
+    d=$(MP=/db mount "$@")
+    case " $* " in
+      *" $me "*) case " $* " in *" -e TMPDIR="*) ;; *) echo "unable to create listing temp file: open /tmp/grype-db-listing1: permission denied" >&2; exit 1 ;; esac ;;
+    esac
+    mkdir -p "$d/6"; echo g >"$d/6/vulnerability.db"; echo now >"$d/6/last_update_check"
+    case " $* " in *" $me "*) ;; *) chmod 000 "$d/6" ;; esac
+    ;;
   *" db status "*) echo '{"schemaVersion":"v6","built":"GB"}' ;;
   *) exit 1 ;;
 esac
 STUB
 chmod +x "$SDB/build-engine"
 sdb_build() { # [VAR=value...]: scanner-db.sh build with no repository
+  local rc=0
   rm -f "$SDB/log"
-  env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build"
+  env SDB_LOG="$SDB/log" ENGINE="$SDB/build-engine" SCANNER_DB_NOW="$SDB_NOW" "$@" scripts/scanner-db.sh build "$SDB/build" || rc=$?
+  # What the stub's "root" left unreadable must not outlive the case (the
+  # test directory is removed at the end).
+  [ ! -d "$SDB/build" ] || chmod -R u+rwx "$SDB/build"
+  return "$rc"
 }
 sdb_build_ok() {
   local out tag
@@ -7491,6 +7511,9 @@ sdb_build_ok() {
     [ ! -e "$SDB/unpacked/grype/6/last_update_check" ] || { find "$SDB/unpacked"; cat "$SDB/unpacked/scanner-db.json"; return 1; }
 }
 expect_pass "scanner-db: build packs both databases and their build times, under a tag of its UTC time" sdb_build_ok
+expect_pass "scanner-db: build runs the scanners as the runner's user, with a TMPDIR of its own, so it can read what they wrote" \
+  bash -c "$(declare -f sdb_build); SDB='$SDB' SDB_NOW=$SDB_NOW; sdb_build >/dev/null 2>&1 &&
+    [ \$(grep -E ' --download-db-only | db update$' '$SDB/log' | grep -c -- '--user $(id -u):$(id -g)') = 2 ] && [ ! -e '$SDB/build/tmp' ]"
 expect_fail "scanner-db: build with a database missing fails and pushes nothing" "wrote no database" sdb_build SDB_NO_TRIVY=1
 expect_pass "scanner-db: build with a database missing does not reach crane" bash -c "$(declare -f sdb_build); SDB='$SDB' SDB_NOW=$SDB_NOW; ! sdb_build SDB_NO_TRIVY=1 >/dev/null 2>&1; ! grep -q crane '$SDB/log'"
 
@@ -9383,3 +9406,28 @@ expect_fail "sections: an unknown section is refused, never an empty green run" 
 expect_pass "sections: --list numbers the sections" sx_is "$(printf '  1 s1\n  2 s2\n  3 s3')" "$SX_OK" --list
 sx_jobs0() { SX_JOBS=0 sx_run "$SX_OK"; }
 expect_fail "sections: TEST_JOBS must be a positive number" "TEST_JOBS must be a positive number" sx_jobs0
+
+# ------------------------------------------- the prelude's helpers (SA-10862)
+# expect_fail matches the whole output, however long. Under pipefail, a
+# `printf | grep -q` fails when grep exits at its match before printf has
+# written everything (SIGPIPE): a case whose output matched counted as not
+# matching, at random, on long outputs.
+long_fail() { echo "the needle"; head -c 4000000 /dev/zero | tr '\0' 'x'; echo; return 1; }
+helper_verdict() { # the verdict of one expect_fail, in a subshell, without counting it here
+  (pass=0 fail=0; expect_fail "inner" "needle" long_fail >/dev/null; echo "$pass $fail")
+}
+helpers_long_match() {
+  local i v
+  for i in 1 2 3 4 5; do
+    v=$(helper_verdict)
+    [ "$v" = "1 0" ] || { echo "run $i: expect_fail counted a matching long output as failed (pass fail: $v)"; return 1; }
+  done
+}
+expect_pass "expect_fail: a long output that matches its pattern passes, every time" helpers_long_match
+long_other() { echo "something else"; head -c 4000000 /dev/zero | tr '\0' 'x'; echo; return 1; }
+helpers_long_nomatch() {
+  local v
+  v=$( (pass=0 fail=0; expect_fail "inner" "needle" long_other >/dev/null; echo "$pass $fail") )
+  [ "$v" = "0 1" ] || { echo "a long output without the pattern was not refused (pass fail: $v)"; return 1; }
+}
+expect_pass "expect_fail: a long output without its pattern still fails" helpers_long_nomatch
