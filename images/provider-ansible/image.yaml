@@ -23,23 +23,19 @@ displayName: Stakater build of Crossplane provider-ansible
 summary: "Crossplane provider-ansible rebuilt from source on Red Hat UBI"
 description: >-
   provider-ansible is a Crossplane provider that runs Ansible playbooks and roles for its AnsibleRun resources, with ansible-runner. This build ships ansible-core with the kubernetes.core collection and the Python libraries it needs. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, every Python package compiled from its source distribution.
-
 # io.openshift.tags (ADR-009): what people search the catalog for.
 tags: [crossplane, provider, ansible, provider-ansible]
-
 upstream:
   repo: https://github.com/crossplane-contrib/provider-ansible
   # renovate: datasource=github-tags depName=crossplane-contrib/provider-ansible
   version: v0.8.0
-  commit: 656474ad7b2e916883f7f90e40be47faee4cf043   # tag must dereference to this (ADR-003)
+  commit: 656474ad7b2e916883f7f90e40be47faee4cf043 # tag must dereference to this (ADR-003)
   # Upstream's published image of this version (scripts/check-parity.sh).
   image: xpkg.crossplane.io/crossplane-contrib/provider-ansible:v{version}
   license: Apache-2.0
-
 # What kind of Crossplane package this is (scripts/check-package.sh).
 package:
   type: provider
-
 build:
   # Hermeto prefetch input (ADR-003): the Go modules of the provider. The
   # Python packages come from pip/ (ADR-003 decision 19), the build stage's
@@ -53,7 +49,10 @@ build:
     # 2026-12-25), except the three libraries kubernetes.core needs, which
     # upstream's image lacks: the newest release of each on 2026-12-25.
     requires:
-      - ansible-core==2.20.3
+      # 2.20.12, not upstream's 2.20.3: CVE-2026-11332 (GHSA-w8p5-mx5w-cpqj,
+      # HIGH, ansible-galaxy argument injection), fixed in 2.20.7; the newest
+      # 2.20 release on 2026-12-26, the same minor line upstream ships.
+      - ansible-core==2.20.12
       - ansible-runner==2.4.2
       - distlib==0.4.0
       - kubernetes==37.0.3
@@ -82,7 +81,6 @@ build:
       compiledIn: true
       purl: pkg:github/yelp/dumb-init@v1.2.5
       cpe: cpe:2.3:a:yelp:dumb-init:1.2.5:*:*:*:*:*:*:*
-
 # Differences from upstream's image, on purpose (parity below):
 #   - ansible-core with kubernetes.core, not the community ansible package
 #     (about 90 collections), and no sshpass (owner, 2026-12-25, SA-10337).
@@ -98,11 +96,32 @@ deviations:
   - kind: lockfile
     files: [pip/requirements.txt, pip/requirements-build.txt]
     reason: >-
-      Upstream pins no Python package: its Dockerfile runs pip wheel ansible
-      ansible-runner distlib with no version and no hash. The lock is ours,
-      written by scripts/pip-lock.sh from build.python.requires (pip-compile,
-      pybuild-deps), every package from its sdist.
-
+      Upstream pins no Python package: its Dockerfile runs pip wheel ansible ansible-runner distlib with no version and no hash. The lock is ours, written by scripts/pip-lock.sh from build.python.requires (pip-compile, pybuild-deps), every package from its sdist.
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules, not yet fixed in the pinned upstream release. Found by the CVE gate on this image's first full CI run (2026-12-26); patch written by scripts/fix-go-deps.sh. Upstream's main has newer modules (not released); drop when an upstream release carries the fixes.
+    fixes:
+      - CVE-2026-25681
+      - CVE-2026-56851
+      - CVE-2026-33186
+      - CVE-2026-84304
+      - GO-2026-4918
+      - GO-2026-5026
+      - GO-2026-6603
+      - GO-2026-6610
+      - GO-2026-6611
+      - GO-2026-6612
+      - GO-2026-6617
+      - GO-2026-7051
+      - GO-2026-5970
+      - GHSA-p77j-4mvh-x3m3
+      - GHSA-hrxh-6v49-42gf
+      - GHSA-2v4p-qf9q-27wj
+      - GHSA-vp52-pcj8-j9qc
+    bumps:
+      - golang.org/x/net v0.42.0 -> v0.64.0
+      - golang.org/x/text v0.28.0 -> v0.44.0
+      - google.golang.org/grpc v1.65.0 -> v1.83.1
+    upstreamPR: none yet
 parity:
   - difference: /usr/local/bin/ansible-community
     reason: "The community ansible package (about 90 collections) is not shipped, ansible-core with kubernetes.core instead (owner, 2026-12-25, SA-10337)."
@@ -132,7 +151,6 @@ parity:
     reason: "UBI's Python 3.12 in a venv, in place of Alpine's 3.13 (python and python3 are at upstream's paths, linked into the venv); no headers or config tool at run time."
   - difference: /usr/local/bin/python3-config
     reason: "UBI's Python 3.12 in a venv, in place of Alpine's 3.13 (python and python3 are at upstream's paths, linked into the venv); no headers or config tool at run time."
-
 test:
   # Start-up test: the image must exit 0 when run with these arguments.
   command: ["--help"]
@@ -140,7 +158,6 @@ test:
   version:
     none: >-
       The provider's version is compiled in (internal/version) and reported to Crossplane; no flag prints it (as provider-kubernetes).
-
 # Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
 # published image) under restricted pod security, with a read-only root
 # filesystem: Ansible writes its runs under /ansibleDir, its own files under
@@ -148,13 +165,10 @@ test:
 # then has the provider run a playbook that uses kubernetes.core.
 smoke:
   writable: ["/ansibleDir", "/home/ansible", "/tmp"]
-
 redhat:
   componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
-  - stakater-cloud-orchestrator   # SCO runs Ansible through it (owner, 2026-12-21, SA-10329)
-
+  - stakater-cloud-orchestrator # SCO runs Ansible through it (owner, 2026-12-21, SA-10329)
 # Story T.3, rule 36: the Helm charts that deploy this image are declared in
 # its own pull request, in the order docs/planning/t3-images-in-their-charts.md
 # gives. Until then, this waiver (the rule fails after the date).
@@ -162,6 +176,4 @@ chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
 notes: >-
-  Second image of story Y.1. ansible-core with the kubernetes.core
-  collection; tested running a playbook that creates and reads a ConfigMap
-  with kubernetes.core, with no route to the internet.
+  Second image of story Y.1. ansible-core with the kubernetes.core collection; tested running a playbook that creates and reads a ConfigMap with kubernetes.core, with no route to the internet.

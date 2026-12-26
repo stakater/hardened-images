@@ -9,9 +9,9 @@
 # precisely, read by hand from the package's own files at its locked version.
 packages:
   - name: ansible-core
-    version: 2.20.3
+    version: 2.20.12
     license: GPL-3.0-or-later
-    read: "COPYING at 2.20.3 (sdist, read 2026-12-25), the GPLv3 text, and PKG-INFO's classifier 'GNU General Public License v3 or later (GPLv3+)'; it names no License field"
+    read: "COPYING at 2.20.3 (sdist, read 2026-12-25) and again at 2.20.12 (2026-12-26, bumped for CVE-2026-11332): the GPLv3 text, and PKG-INFO's classifier 'GNU General Public License v3 or later (GPLv3+)'; it names no License field. The owner's sign-off of the licence holds"
     by: Rasheed Amir (owner)
     date: 2026-12-25
     ticket: SA-10337
@@ -40,6 +40,6 @@ packages:
     license: ISC
     read: "LICENSE at 0.7.0 (sdist, read 2026-12-25): 'Ptyprocess is under the ISC license'; PKG-INFO names none"
 compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
-  Apache-2.0 (the repository, LICENSE at v0.8.0). Ships ansible-core 2.20.3 and the collection kubernetes.core 6.3.0 (both GPL-3.0-or-later) and certifi 2026.11.20 (MPL-2.0), signed off by the owner on 2026-12-25 (SA-10337); dumb-init 1.2.5 (MIT, LICENSE at v1.2.5); every other shipped Python package is MIT, BSD, Apache-2.0, ISC, PSF-2.0 or MIT-0, read 2026-12-25 from each sdist (scripts/check-pip-licence.sh's report, pip-licences.txt, in each build's evidence). sshpass (GPL-2.0-or-later) is not shipped. /licenses has the repository's licence, each package's licence files, kubernetes.core's and dumb-init's.
+  Apache-2.0 (the repository, LICENSE at v0.8.0). Ships ansible-core 2.20.12 and the collection kubernetes.core 6.3.0 (both GPL-3.0-or-later) and certifi 2026.11.20 (MPL-2.0), signed off by the owner on 2026-12-25 (SA-10337); dumb-init 1.2.5 (MIT, LICENSE at v1.2.5); every other shipped Python package is MIT, BSD, Apache-2.0, ISC, PSF-2.0 or MIT-0, read 2026-12-25 from each sdist (scripts/check-pip-licence.sh's report, pip-licences.txt, in each build's evidence). sshpass (GPL-2.0-or-later) is not shipped. /licenses has the repository's licence, each package's licence files, kubernetes.core's and dumb-init's.
 notes: |-
   Story Y.1, step 7. Build-only Python packages are listed in pip-licences.txt and not checked (owner, 2026-12-25).
