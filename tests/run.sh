@@ -8980,6 +8980,16 @@ d=$(rg_repo fix-test-green fix/x "Fix the add script" "scripts/add.sh:echo fixed
   'tests/run.sh:#!/usr/bin/env bash
 echo "2 passed, 0 failed"')
 expect_fail "regression test: a fix whose tests pass on the base too fails (they do not test the fix)" "pass on the base" rg "$d" RUN_ON_BASE=1
+# SA-10864 (PR #891): with many cases failing on the base, the gate's
+# "first ten failures" pipe broke (SIGPIPE under pipefail) and the gate failed
+# where it should pass.
+# shellcheck disable=SC2016 # the stub tests/run.sh's own $(...) and $i
+d=$(rg_repo fix-test-red-many fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  'tests/run.sh:#!/usr/bin/env bash
+grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" && exit 0
+for i in $(seq 1 5000); do echo "FAIL - case $i fails without the fix, with a long enough line"; done; exit 1')
+expect_pass "regression test: a fix whose new tests fail on the base by the thousand passes, and names the first ten (SA-10864)" \
+  bash -c "$(declare -f rg); RG='$RG'; ROOT='$ROOT'; out=\$(rg '$d' RUN_ON_BASE=1) && [ \"\$(grep -c 'without the fix: FAIL - ' <<<\"\$out\")\" = 10 ]"
 d=$(rg_repo fix-cve feat/bump "Fix CVE-2026-12345 in golang.org/x/net" "scripts/add.sh:echo bumped")
 expect_pass "regression test: a vulnerability fix that names its CVE is left to the CVE gate" rg "$d"
 d=$(rg_repo fix-auto auto/fix-opencost "bump x/net" "scripts/add.sh:echo bumped")
