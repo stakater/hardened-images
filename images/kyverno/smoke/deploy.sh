@@ -125,6 +125,10 @@ manifests=$(jq -s --arg c "$COMPONENT" --arg uid "$uid" --arg init "$init" --arg
       | .spec.template.spec.initContainers |= ((. // []) | map(.image = $img.init | secure($c == "init")))
       | if $pod then
           .spec.template.metadata.labels["stakater.com/no-internet"] = "true"
+          # The chart sets no pod-level securityContext: the init container
+          # handed over sets none of its own, so restricted needs these here.
+          | .spec.template.spec.securityContext += { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
+            + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)
           | .spec.template.spec.initContainers = (if $init == "" then [] else [ $init | fromjson ] end) + .spec.template.spec.initContainers
         else . end
     else . end)' <<<"$manifests")
@@ -138,8 +142,11 @@ for d in $(kubectl -n "$NS" get deployments -l app.kubernetes.io/part-of=kyverno
   }
 done
 want=$(jq -r '[.admission, .init, .background, .cleanup, .reports] | sort | join(" ")' <<<"$images")
+# Not counted: the init container handed over for no route to the internet.
+skip=""
+[ -z "$init" ] || skip=$(jq -r '.name' <<<"$init")
 got=$(kubectl -n "$NS" get deployments -l app.kubernetes.io/part-of=kyverno -o json |
-  jq -r '[.items[].spec.template.spec | (.containers[], (.initContainers // [])[]) | select(.name != "no-internet") | .image] | sort | join(" ")')
+  jq -r --arg skip "$skip" '[.items[].spec.template.spec | (.containers[], (.initContainers // [])[]) | select(.name != $skip) | .image] | sort | join(" ")')
 [ "$got" = "$want" ] || die "Kyverno runs '$got', expected '$want'"
 echo "ok   - Kyverno $APP_VERSION is up from upstream's chart $CHART_VERSION; its $COMPONENT runs the image under test (UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities${init:+, no route to the internet})"
 
