@@ -58,7 +58,9 @@ expect_fail() {
   shift 2
   if out=$("$@" 2>&1); then
     ko "$name" "expected failure, but it passed"
-  elif [ -n "$pattern" ] && ! printf '%s' "$out" | grep -Eq -- "$pattern"; then
+  # A here-string, not `printf | grep -q`: under pipefail grep's early exit
+  # at its match would kill printf (SIGPIPE) and fail the match (SA-10862).
+  elif [ -n "$pattern" ] && ! grep -Eq -- "$pattern" <<<"$out"; then
     ko "$name" "failed, but output did not match /$pattern/:
 $out"
   else
@@ -1565,8 +1567,8 @@ xd_two() {
   local out
   out=$(scripts/xpkg-deps.sh "$PKG/dep-two.yaml") || return 1
   if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ] &&
-    printf '%s\n' "$out" | grep -qx "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" &&
-    printf '%s\n' "$out" | grep -qE '^ghcr.io/stakater/ubi/function-kcl ghcr.io/stakater/ubi/function-kcl:[^ ]+@sha256:[a-f0-9]{64} function$'; then
+    grep -qx "ghcr.io/stakater/ubi/provider-family-aws $x2_pin provider" <<<"$out" &&
+    grep -qE '^ghcr.io/stakater/ubi/function-kcl ghcr.io/stakater/ubi/function-kcl:[^ ]+@sha256:[a-f0-9]{64} function$' <<<"$out"; then
     return 0
   fi
   echo "got: $out"
@@ -2821,7 +2823,7 @@ parity_lag() { # <tags> [<STUB_NET>]: check-parity on v1.2.3 against them
 parity_lag_says() { # <pattern> <tags>: passes, and says <pattern>
   local out
   out=$(parity_lag "$2" 2>&1) || { printf '%s\n' "$out"; return 1; }
-  printf '%s\n' "$out" | grep -Eq -- "$1" || { printf 'no /%s/ in:\n%s\n' "$1" "$out"; return 1; }
+  grep -Eq -- "$1" <<<"$out" || { printf 'no /%s/ in:\n%s\n' "$1" "$out"; return 1; }
 }
 expect_pass "check-parity: upstream's exact version published is compared with as before" \
   parity_lag_says '^--- parity with upstream.s image example.com/example:1\.2\.3,' "$(printf '1.2.2\n1.2.3\n')"
@@ -2892,7 +2894,7 @@ chmod +x "$CHT/smoke"
 ct() { SMOKE_TEST="$CHT/smoke" HELM=/bin/echo scripts/chart-test.sh "$@"; }
 ct_says() { # <image dir> <pattern the output must have>
   local out
-  out=$(ct example/ref:1 "$1") && printf '%s\n' "$out" | grep -q -- "$2"
+  out=$(ct example/ref:1 "$1") && grep -q -- "$2" <<<"$out"
 }
 dir=$(ct_image waived 'chartsWaiver:\n  reason: declares its charts later\n  until: 2026-12-20\n')
 expect_pass "chart-test: an image with a charts waiver says so and passes" ct_says "$dir" '^skip - chart test: image-good declares no chart yet'
@@ -2953,7 +2955,7 @@ expect_pass "chart-deploy: the tagged reference chart-test.sh hands it is what t
 expect_pass "chart-deploy: ... and a digest-only reference gets the tag latest in the chart" grep -qx 'server.image.tag=latest@sha256:abc' "$CHT/args"
 ct_ref_says() { # <ref> <image dir> <pattern>
   local out
-  out=$(ct "$1" "$2") && printf '%s\n' "$out" | grep -q -- "$3"
+  out=$(ct "$1" "$2") && grep -q -- "$3" <<<"$out"
 }
 expect_pass "chart-test: a chart that takes a tag gets the digest-only reference with the tag latest (issue #542)" ct_ref_says ghcr.io/stakater/ubi/app@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:latest@sha256:abc deploy=chart-deploy.sh'
 expect_pass "chart-test: ... a tagged reference is left as it is" ct_ref_says ghcr.io/stakater/ubi/app:1.2.3@sha256:abc "$dir" '^smoke ghcr.io/stakater/ubi/app:1.2.3@sha256:abc deploy='
@@ -3788,7 +3790,7 @@ promote_refuses() { # <pattern> <promote arguments...>: fails with the pattern, 
     echo "expected failure, but it passed"
     return 1
   fi
-  printf '%s' "$out" | grep -Eq -- "$pattern" || {
+  grep -Eq -- "$pattern" <<<"$out" || {
     echo "failed, but not with /$pattern/: $out"
     return 1
   }
@@ -5245,7 +5247,7 @@ extras_exist() {
   out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/r1-extras.log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes \
     STUB_BEFORE='clusterrole.rbac.authorization.k8s.io/smoke-x' STUB_AFTER='clusterrole.rbac.authorization.k8s.io/smoke-x' \
     scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-extras-cr" 2>&1) && return 1
-  printf '%s\n' "$out" | grep -q 'already has clusterrole.rbac.authorization.k8s.io/smoke-x' || {
+  grep -q 'already has clusterrole.rbac.authorization.k8s.io/smoke-x' <<<"$out" || {
     printf '%s\n' "$out"
     return 1
   }
@@ -6359,14 +6361,14 @@ bump_locked() { # <case> <digest the registry reports> [GEN_FAIL]
 bump_locked_relocks() {
   local out
   out=$(bump_locked moved "$NEW_D") || return 1
-  printf '%s\n' "$out" | grep -qx 'changed=true' &&
+  grep -qx 'changed=true' <<<"$out" &&
     grep -qx "# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@$NEW_D" "$TMP/rpm-lock/moved/rpm/rpms.lock.yaml"
 }
 expect_pass "bump-base: an image with a lock is relocked against the new base, and changed=true" bump_locked_relocks
 bump_locked_same_base() {
   local out
   out=$(bump_locked same "$RPM_BASE_D") || return 1
-  printf '%s\n' "$out" | grep -qx 'changed=true' && grep -qx '# from the stub generator' "$TMP/rpm-lock/same/rpm/rpms.lock.yaml"
+  grep -qx 'changed=true' <<<"$out" && grep -qx '# from the stub generator' "$TMP/rpm-lock/same/rpm/rpms.lock.yaml"
 }
 expect_pass "bump-base: an image with a lock is relocked even when the base did not move (a fixed RPM comes first)" bump_locked_same_base
 bump_locked_gen_fails() { bump_locked genfail "$NEW_D" 1; }
@@ -7382,7 +7384,7 @@ sdb_refused() { # <pattern> <registry dir> [VAR=value...]: pull fails with the p
   local pattern=$1 out
   shift
   if out=$(sdb "$1" pull "${@:2}" 2>&1); then echo "pull passed: $out"; return 1; fi
-  printf '%s' "$out" | grep -Eq -- "$pattern" || { echo "output did not match /$pattern/: $out"; return 1; }
+  grep -Eq -- "$pattern" <<<"$out" || { echo "output did not match /$pattern/: $out"; return 1; }
   [ ! -e "$SDB/out/trivy" ] && [ ! -e "$SDB/out/grype" ] || { echo "a database was left in $SDB/out"; return 1; }
 }
 r=$(sdb_registry good)
@@ -9358,3 +9360,28 @@ expect_fail "sections: an unknown section is refused, never an empty green run" 
 expect_pass "sections: --list numbers the sections" sx_is "$(printf '  1 s1\n  2 s2\n  3 s3')" "$SX_OK" --list
 sx_jobs0() { SX_JOBS=0 sx_run "$SX_OK"; }
 expect_fail "sections: TEST_JOBS must be a positive number" "TEST_JOBS must be a positive number" sx_jobs0
+
+# ------------------------------------------- the prelude's helpers (SA-10862)
+# expect_fail matches the whole output, however long. Under pipefail, a
+# `printf | grep -q` fails when grep exits at its match before printf has
+# written everything (SIGPIPE): a case whose output matched counted as not
+# matching, at random, on long outputs.
+long_fail() { echo "the needle"; head -c 4000000 /dev/zero | tr '\0' 'x'; echo; return 1; }
+helper_verdict() { # the verdict of one expect_fail, in a subshell, without counting it here
+  (pass=0 fail=0; expect_fail "inner" "needle" long_fail >/dev/null; echo "$pass $fail")
+}
+helpers_long_match() {
+  local i v
+  for i in 1 2 3 4 5; do
+    v=$(helper_verdict)
+    [ "$v" = "1 0" ] || { echo "run $i: expect_fail counted a matching long output as failed (pass fail: $v)"; return 1; }
+  done
+}
+expect_pass "expect_fail: a long output that matches its pattern passes, every time" helpers_long_match
+long_other() { echo "something else"; head -c 4000000 /dev/zero | tr '\0' 'x'; echo; return 1; }
+helpers_long_nomatch() {
+  local v
+  v=$( (pass=0 fail=0; expect_fail "inner" "needle" long_other >/dev/null; echo "$pass $fail") )
+  [ "$v" = "0 1" ] || { echo "a long output without the pattern was not refused (pass fail: $v)"; return 1; }
+}
+expect_pass "expect_fail: a long output without its pattern still fails" helpers_long_nomatch
