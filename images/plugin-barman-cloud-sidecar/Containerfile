@@ -74,17 +74,22 @@ RUN . /tmp/hermeto.env && export PIP_FIND_LINKS="$PIP_FIND_LINKS /tmp/links" && 
     /opt/plugin-barman-cloud-sidecar/venv/bin/barman-cloud-backup --version && \
     /opt/plugin-barman-cloud-sidecar/venv/bin/python -c 'import psycopg2, cryptography.hazmat.bindings._rust, cramjam, lz4.frame, zstandard, snappy; print("native extensions import")'
 # The Rust crates compiled into those extensions are in no Python metadata:
-# ship each Rust sdist's Cargo.lock, which trivy reads in the image (as a Rust
-# image ships its own, ADR-003 decision 13 a).
+# ship the Cargo.lock of each sdist whose Rust code is built, which trivy
+# reads in the image (as a Rust image ships its own, ADR-003 decision 13 a):
+# cryptography and cramjam. Not zstandard's: its Rust backend is off unless
+# asked for (setup.py RUST_BACKEND = False, 0.25.0); its C one is built, and
+# its zstd is in the compiled-in sources list. The build fails if either lock
+# is missing.
 RUN mkdir -p /out/cargo && \
-    for f in /tmp/hermeto-output/deps/pip/*.tar.gz /tmp/hermeto-output/deps/pip/*/*.tar.gz; do \
-      [ -f "$f" ] || continue; \
-      top=$(tar -tzf "$f" | head -n 1 | cut -d/ -f1); \
+    for f in /tmp/hermeto-output/deps/pip/*.tar.gz; do \
+      top=$(tar -tzf "$f" | awk -F/ 'NR == 1 { print $1 }'); \
+      case "$top" in cryptography-* | cramjam-*) ;; *) continue ;; esac; \
       if tar -tzf "$f" "$top/Cargo.lock" >/dev/null 2>&1; then \
         mkdir -p "/out/cargo/$top" && tar -xzOf "$f" "$top/Cargo.lock" >"/out/cargo/$top/Cargo.lock"; \
       fi; \
     done && \
-    ls /out/cargo
+    ls /out/cargo && \
+    test "$(find /out/cargo -name Cargo.lock | wc -l)" -eq 2
 # Every shipped package's licence files, from its dist-info, for /licenses.
 RUN mkdir -p /out/licenses && \
     for d in /opt/plugin-barman-cloud-sidecar/venv/lib/python3.12/site-packages/*.dist-info; do \
