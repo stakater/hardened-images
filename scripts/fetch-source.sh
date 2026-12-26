@@ -14,7 +14,8 @@
 #    pinned at the commit that parent records for its path (story L.2).
 # 4. Applies images/<name>/patches/*.patch, which may touch dependency
 #    manifests and lockfiles only; in a pom.xml, only what ADR-003 decision
-#    16 allows (pom_check).
+#    18 allows (pom_check); or, for a kind: script deviation, exactly the
+#    non-compiled files it names (story B.1, script_check).
 # 5. Removes upstream's vendor/ directory when image.yaml sets
 #    build.dropVendor (ADR-003 §7).
 # .git is left in place: Hermeto refuses a source directory that is not a git
@@ -240,7 +241,8 @@ done <<EOF2
 $extras
 EOF2
 
-# Patches: dependency manifests and lockfiles only (ADR-003 §6).
+# Patches: dependency manifests and lockfiles only (ADR-003 §6), unless the
+# patch is a kind: script deviation (script_check, below).
 allowed() {
   case "$(basename "$1")" in
     go.mod | go.sum | go.work | go.work.sum | requirements*.txt | package.json | package-lock.json | Cargo.lock) return 0 ;;
@@ -364,6 +366,30 @@ $(awk -v FILE="$f" "$POM_CHECK_AWK" "$before/$f" "$OUT/$f")"
       die "patch $patch moves the Quarkus BOM, so it must set quarkus.version to Red Hat's '$rhqv' (it sets '$qv')"
   fi
 }
+# A kind: script deviation (story B.1, ADR-002 rev 26, ADR-003 rev 18 §6): a
+# behaviour change to an upstream file that is not compiled, decided by the
+# owner. Its patch must change exactly the files the deviation names, each one
+# already in the source and none a compiled source, a build file or a
+# dependency manifest (script_file_problem, lib.sh); it may not add, delete,
+# rename or change the mode of a file. check-image.sh rule 41 checks the rest
+# of the record (owner, date, offer upstream, DEP-3 header).
+script_check() { # <patch> <patches/name> <files it touches>
+  local patch=$1 rel=$2 touched named f why abs
+  touched=$(printf '%s\n' "$3" | sed '/^$/d' | LC_ALL=C sort -u)
+  named=$(printf '%s' "$JSON" | jq -r --arg p "$rel" '[(.deviations // [])[] | select(.patch == $p)][0].files // [] | .[]' | LC_ALL=C sort -u)
+  [ -n "$named" ] || die "patch $patch: its kind: script deviation names no files"
+  [ "$touched" = "$named" ] ||
+    die "patch $patch touches [$(echo "$touched" | paste -sd, -)], but its kind: script deviation names [$(echo "$named" | paste -sd, -)]: they must be the same files (story B.1)"
+  while IFS= read -r f; do
+    why=$(script_file_problem "$f")
+    [ -z "$why" ] || die "patch $patch touches $f, $why: a kind: script deviation may change only a file that is not compiled (story B.1)"
+    [ -f "$OUT/$f" ] || die "patch $patch touches $f, which does not exist in the source: a kind: script deviation only changes files that exist (story B.1)"
+  done <<<"$touched"
+  abs="$(cd "$(dirname "$patch")" && pwd)/$(basename "$patch")"
+  why=$(git -C "$OUT" apply --summary "$abs" | grep -E '^ (create|delete|rename|copy|mode change) ' || true)
+  [ -z "$why" ] || die "patch $patch: $(echo "$why" | head -n 1 | sed 's/^ //'): a kind: script deviation only changes files that exist, in place (story B.1)"
+}
+
 # SKIP_PATCHES=1 gives upstream's pristine source: scripts/fix-go-deps.sh
 # regenerates the dependency patch from it.
 shopt -s nullglob
@@ -372,10 +398,16 @@ patches=("$DIR"/patches/*.patch)
 for patch in ${patches[@]+"${patches[@]}"}; do
   files=$(git -C "$OUT" apply --numstat "$(cd "$(dirname "$patch")" && pwd)/$(basename "$patch")" | cut -f3) ||
     die "patch $patch does not apply to $VERSION"
-  while IFS= read -r f; do
-    [ -z "$f" ] && continue
-    allowed "$f" || die "patch $patch touches $f. Patches may change dependency manifests and lockfiles only (ADR-003 §6)."
-  done <<<"$files"
+  rel="patches/$(basename "$patch")"
+  kind=$(printf '%s' "$JSON" | jq -r --arg p "$rel" '[(.deviations // [])[] | select(.patch == $p)][0].kind // ""')
+  if [ "$kind" = script ]; then
+    script_check "$patch" "$rel" "$files"
+  else
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      allowed "$f" || die "patch $patch touches $f. Patches may change dependency manifests and lockfiles only (ADR-003 §6), or a script a kind: script deviation names (story B.1)."
+    done <<<"$files"
+  fi
   # pom.xml: keep the files as they were, apply, then compare (pom_check).
   poms=$(printf '%s\n' "$files" | grep -E '(^|/)pom\.xml$' || true)
   before="" new_poms=""
@@ -409,7 +441,7 @@ fi
 # header (everything up to its --require-hashes line), must be upstream's
 # file at this commit, with only the replacements build.python.replace
 # records (scripts/pip-upstream-lock.sh). scripts/pip-lock.sh writes the copy;
-# before it has, there is nothing to compare (check-image rule 40 fails then).
+# before it has, there is nothing to compare (check-image rule 41 fails then).
 UPSTREAM_LOCK=$(get .build.python.upstreamLock)
 if [ -n "$UPSTREAM_LOCK" ] && [ -f "$DIR/pip/requirements.txt" ]; then
   case "$UPSTREAM_LOCK" in /* | ../* | */../* | *..) die "build.python.upstreamLock must be a path inside the source, got '$UPSTREAM_LOCK'" ;; esac

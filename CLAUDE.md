@@ -110,7 +110,12 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    snapshot name, `v<base>_git<UTC date>.<hash>`, instead of a tag (ADR-002 rev
    25; images not yet moved keep a Go pseudo-version, rev 16). The only allowed deviations from upstream are a
    toolchain patch bump or a dependency bump that fixes a vulnerability in the
-   patch SLA, recorded in `image.yaml` and offered upstream.
+   patch SLA, recorded in `image.yaml` and offered upstream. One narrow
+   exception (ADR-002 rev 26, story B.1): a `kind: script` deviation, a
+   behaviour change to an upstream file that is not compiled (a shell script),
+   only by the owner's recorded decision, with a DEP-3 header, offered upstream
+   by a person, and only for the files it names (check-image rule 41). An agent
+   never writes one the owner has not decided; never to compiled source.
 2. **No network inside the build.** Dependencies are prefetched with Hermeto
    using typed fetchers, then the build runs with `--network=none` (ADR-003).
 3. **Every image input is pinned by digest**: the UBI runtime base, the
@@ -267,7 +272,7 @@ Rules for working with it:
 ```
 images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component, notes (free text: what is tested, who deploys it, a caveat; never a label, so a change to notes alone neither rebuilds nor releases the image, rule 39, SA-10730)
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
-images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
+images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations; or a kind: script deviation's change to an upstream script, by the owner's decision (rule 41, story B.1)
 images/<name>/vex.openvex.json optional CVE exceptions
 images/<name>/artifacts.lock.yaml, keys/  optional: build tools from their signed release tarballs (Bison, Flex for PostgreSQL), declared in build.buildTools, never shipped (ADR-003 decision 16, rule 29)
 images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
@@ -286,7 +291,7 @@ scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for e
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ (go, rust or python) (licence.yaml: a sign-off file); writes nothing outside it, so two admissions never conflict (story DX.6, tests/run.sh "admissions")
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
-scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
+scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches (and a kind: script patch to exactly the files its deviation names), drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml, and one pip entry (sdists only, both files checked first) when it has pip/ (ADR-003 decision 19)
 scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it, and so does the manual workflow rpm-lock.yaml, which commits the lock to a branch (story U.2); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
 scripts/lock-guard.sh          the guards of the lock workflows rpm-lock.yaml and pip-lock.yaml (lock-guard.sh rpm|pip): inputs (run from main only; never main or auto/*; an image with rpms.in.yaml, or build.python) and changes (only the lock files changed, and none is empty)

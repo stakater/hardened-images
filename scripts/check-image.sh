@@ -176,18 +176,21 @@ while IFS= read -r rel; do
   [ -z "$rel" ] && continue
   [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
 done <<<"$listed"
-# Two exceptions. A deviation of kind "lockfile" adds a lockfile upstream does
+# Three exceptions. A deviation of kind "lockfile" adds a lockfile upstream does
 # not commit (ADR-003 decision 10); one of kind "alignment" aligns Maven
 # dependencies to Red Hat's builds, and names the Red Hat POM it copies,
-# alignedTo <groupId>:<artifactId>:<redhat version> (decision 18). Neither
-# fixes anything, but each needs a reason.
-bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
-[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile or kind: alignment deviation may leave fixes out)"
+# alignedTo <groupId>:<artifactId>:<redhat version> (decision 18); one of kind
+# "script" changes an upstream file that is not compiled, by the owner's
+# decision (story B.1, rule 41). None fixes anything, but each needs a reason.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (.kind // "") != "script" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile, alignment or script deviation may leave fixes out)"
 # A kind: lockfile deviation names the lock it adds as a patch, or, for a
 # Python lock written by scripts/pip-lock.sh (decision 19), as files: under
-# pip/ (rule 40 says which). Only a lockfile deviation has files.
-bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(has("files")) | select(.kind != "lockfile" or (.files | type) != "array" or (.files | length) == 0 or any(.files[]; type != "string" or (test("^pip/[A-Za-z0-9._-]+$") | not))) | .patch // ((.files // []) | tostring)')
-[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')has files: only a kind: lockfile deviation may, and only files under pip/ (ADR-003 decision 19)"
+# pip/ (rule 40 says which). A kind: script deviation names, as files:, the
+# upstream files its patch changes (rule 41 checks them). No other deviation
+# has files.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(has("files") and .kind != "script") | select(.kind != "lockfile" or (.files | type) != "array" or (.files | length) == 0 or any(.files[]; type != "string" or (test("^pip/[A-Za-z0-9._-]+$") | not))) | .patch // ((.files // []) | tostring)')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')has files: only a kind: lockfile deviation (files under pip/, ADR-003 decision 19) or a kind: script deviation (rule 41) may"
 while IFS= read -r rel; do
   [ -z "$rel" ] && continue
   [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
@@ -1108,6 +1111,60 @@ if [ -n "$has_pip" ] || [ -n "$has_python" ]; then
     done
   fi
 fi
+
+# rule 41: a kind: script deviation (story B.1, SA-10810; ADR-002 rev 26 rule
+# 2, ADR-003 rev 18 decision 6). It changes the behaviour of an upstream file
+# that is shipped and run as it is (a shell script or similar), never a
+# compiled source, a build file or a dependency manifest. It needs the owner
+# who decided it and the date (reason says why); the exact files, which the
+# patch must touch and nothing else; how a person offers it upstream, and
+# upstream's AI policy (forbidden: a person writes the offer, an agent writes
+# nothing); and a DEP-3 header in the patch (Description, Author or Origin,
+# Forwarded other than not-needed, Bug-Stakater). fetch-source.sh checks the
+# files against the source.
+today=$(date -u +%Y-%m-%d)
+while IFS= read -r dev; do
+  [ -n "$dev" ] || continue
+  sd() { jq -r "$1 // \"\"" <<<"$dev"; }
+  sp=$(sd .patch)
+  [ -n "$(sd .owner)" ] || err 41 "script deviation $sp needs owner: the person who decided it (only the owner may)"
+  decided=$(sd .decided)
+  if ! [[ "$decided" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    err 41 "script deviation $sp needs decided: the date of the owner's decision (YYYY-MM-DD), got '$decided'"
+  elif [[ "$decided" > "$today" ]]; then
+    err 41 "script deviation $sp: decided $decided is in the future"
+  fi
+  named=$(jq -r 'if (.files | type) == "array" then .files[] | select(type == "string") else empty end' <<<"$dev" | LC_ALL=C sort -u)
+  [ -n "$named" ] || err 41 "script deviation $sp needs files: the exact paths, relative to the source, its patch changes"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    why=$(script_file_problem "$f")
+    [ -z "$why" ] || err 41 "script deviation $sp names $f, $why: a script deviation may change only a file that is not compiled"
+  done <<<"$named"
+  [ -n "$(sd .offer.by)" ] && [ -n "$(sd .offer.where)" ] ||
+    err 41 "script deviation $sp needs offer.by (who offers it upstream: a person) and offer.where (the upstream project or issue tracker)"
+  case "$(sd .offer.aiPolicy)" in
+    allowed | forbidden) ;;
+    *) err 41 "script deviation $sp needs offer.aiPolicy: allowed or forbidden, as upstream's contributing policy says (forbidden: a person writes the offer)" ;;
+  esac
+  pf="$DIR/$sp"
+  [ -f "$pf" ] || continue # rule 12 reports it
+  header=$(awk '/^(diff --git |--- |Index: )/ { exit } { print }' "$pf")
+  for field in 'Description|Subject' 'Author|From|Origin' 'Bug-Stakater'; do
+    grep -Eq "^($field): [^[:space:]]" <<<"$header" ||
+      err 41 "$sp needs a DEP-3 header before the diff, with $field: Description, Author (or Origin), Forwarded and Bug-Stakater (the ticket that drops it)"
+  done
+  fwd=$(sed -n 's/^Forwarded: *//p' <<<"$header" | head -n 1)
+  case "$fwd" in
+    "") err 41 "$sp needs a DEP-3 Forwarded: field: no until a person offers it upstream, then the URL" ;;
+    not-needed) err 41 "$sp: Forwarded: not-needed, but a script deviation is always offered upstream" ;;
+  esac
+  touched=$(sed -n 's|^diff --git a/\(.*\) b/.*|\1|p' "$pf" | LC_ALL=C sort -u)
+  [ "$touched" = "$named" ] ||
+    err 41 "$sp touches [$(echo "$touched" | paste -sd, -)], but its deviation names [$(echo "$named" | paste -sd, -)]: they must be the same files"
+  ! grep -Eq '^(new file mode|deleted file mode|rename from|copy from|old mode) ' "$pf" ||
+    err 41 "$sp adds, deletes, renames or changes the mode of a file: a script deviation only changes files that exist"
+done < <(printf '%s' "$JSON" | jq -c '(.deviations // [])[] | select(.kind == "script")')
 
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

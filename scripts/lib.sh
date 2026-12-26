@@ -18,6 +18,33 @@ while IFS='=' read -r _key _value; do
 done <"$_lib_root/tools.env"
 unset _lib_root _key _value
 
+# script_file_problem <path>: why a kind: script deviation (story B.1, ADR-002
+# rev 26, ADR-003 rev 18 §6) may not change this file of upstream's source, or
+# nothing when it may. Such a deviation changes a file that is shipped and run
+# as it is (a shell script or similar), never a source that is compiled, a
+# build file, or a dependency manifest (those have their own deviations).
+# Shared by fetch-source.sh and check-image.sh rule 41, so the two cannot drift.
+script_file_problem() {
+  local p=$1 base ext
+  case "/$p/" in
+    //* | */../* | */./* | *//*) echo "not a relative path inside the source" && return ;;
+    */.git/* | */vendor/* | */node_modules/* | */third_party/*) echo "inside a vendored or generated directory" && return ;;
+  esac
+  base=${p##*/}
+  ext=""
+  case "$base" in *.*) ext=${base##*.} ;; esac
+  case "$ext" in
+    go | c | h | cc | cpp | cxx | c++ | hh | hpp | hxx | inc | m | mm | rs | java | kt | kts | scala | groovy | clj | cs | fs | vb | swift | zig | d | nim | cr | hs | ml | mli | erl | ex | exs | dart | f | f90 | for | s | S | asm | wasm | proto | y | yy | l | ll | js | mjs | cjs | jsx | ts | mts | cts | tsx | vue | svelte | sass | scss | less)
+      echo "a compiled (or bundled) source, by its extension .$ext" && return ;;
+    mk | cmake | am | ac | m4 | in | bazel | bzl | gradle | sbt | csproj | sln | gyp | gypi | ninja | spec | lock)
+      echo "a build file, by its extension .$ext" && return ;;
+  esac
+  case "$base" in
+    Makefile | GNUmakefile | makefile | CMakeLists.txt | configure | meson.build | meson_options.txt | BUILD | WORKSPACE | MODULE.bazel | build.rs | Cargo.toml | Containerfile | Dockerfile | Dockerfile.* | Containerfile.* | Justfile | justfile | Taskfile.yml | Taskfile.yaml | Rakefile | setup.py | setup.cfg | pyproject.toml | go.mod | go.sum | go.work | go.work.sum | package.json | package-lock.json | pnpm-lock.yaml | yarn.lock | requirements*.txt | pom.xml | lockfile.json | artifacts.lock.yaml | build.xml | .goreleaser.yml | .goreleaser.yaml)
+      echo "a build file or dependency manifest, by its name" && return ;;
+  esac
+}
+
 # load_image_pins <images/<name> or stacks/<name>>: export the test-fixture
 # pins in its test-pins.env, the way tools.env is loaded above: a variable
 # already set wins. A pin only one image's or stack's tests use lives there,

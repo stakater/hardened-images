@@ -863,6 +863,66 @@ mkdir -p "$dir/patches" && : >"$dir/patches/0001-x.patch"
 printf 'deviations:\n  - patch: patches/0001-x.patch\n    reason: because\n' >>"$dir/image.yaml"
 expect_fail "check-image: a deviation that names no vulnerability fails rule 12" "rule 12:.*fixes" scripts/check-image.sh "$dir"
 
+# rule 41 (story B.1, SA-10810, ADR-002 rev 26, ADR-003 rev 18): a kind:
+# script deviation changes the behaviour of an upstream file that is not
+# compiled. It names the owner who decided, the date, the exact files, how a
+# person offers it upstream, and its patch carries a DEP-3 header.
+script_patch() { # <file the diff touches> <header, or none>: a patch to stdout
+  [ "$2" = none ] || printf '%s\n' "$2" ''
+  printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-s3cmd put\n+rclone copyto\n' "$1" "$1" "$1" "$1"
+}
+SCRIPT_HEADER='Description: upload with rclone, not s3cmd
+Author: Example Person <person@example.com>
+Forwarded: no
+Bug-Stakater: SA-10810
+Last-Update: 2026-12-25'
+SCRIPT_DEV='deviations:
+  - patch: patches/0001-script.patch
+    kind: script
+    reason: the owner chose rclone over s3cmd, which is unmaintained
+    files: [kubernetes/run.sh]
+    owner: Example Owner
+    decided: 2026-12-25
+    offer:
+      by: a person (an agent writes nothing for this upstream)
+      where: https://github.com/example/example/issues
+      aiPolicy: forbidden'
+with_script_dev() { # <case> <deviation yaml> [file the patch touches] [header]
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  mkdir -p "$dir/patches"
+  script_patch "${3:-kubernetes/run.sh}" "${4:-$SCRIPT_HEADER}" >"$dir/patches/0001-script.patch"
+  printf '%s\n' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+expect_pass "check-image: a kind: script deviation with its owner, files, offer and DEP-3 header passes" \
+  scripts/check-image.sh "$(with_script_dev script-ok "$SCRIPT_DEV")"
+expect_fail "check-image: a script deviation without the owner fails rule 41" "rule 41:.*owner" \
+  scripts/check-image.sh "$(with_script_dev script-no-owner "$(printf '%s\n' "$SCRIPT_DEV" | grep -v '    owner:')")"
+expect_fail "check-image: a script deviation without the decision date fails rule 41" "rule 41:.*decided" \
+  scripts/check-image.sh "$(with_script_dev script-no-date "$(printf '%s\n' "$SCRIPT_DEV" | grep -v 'decided:')")"
+expect_fail "check-image: a script deviation decided in the future fails rule 41" "rule 41:.*decided" \
+  scripts/check-image.sh "$(with_script_dev script-future "$(printf '%s\n' "$SCRIPT_DEV" | sed 's/decided: .*/decided: 2999-01-01/')")"
+expect_fail "check-image: a script deviation naming a .go file fails rule 41" "rule 41:.*main.go.*compiled" \
+  scripts/check-image.sh "$(with_script_dev script-go "$(printf '%s\n' "$SCRIPT_DEV" | sed 's|kubernetes/run.sh|cmd/main.go|')" cmd/main.go)"
+expect_fail "check-image: a script deviation naming a Makefile fails rule 41" "rule 41:.*Makefile" \
+  scripts/check-image.sh "$(with_script_dev script-make "$(printf '%s\n' "$SCRIPT_DEV" | sed 's|kubernetes/run.sh|Makefile|')" Makefile)"
+expect_fail "check-image: a script deviation whose patch touches a file it does not name fails rule 41" "rule 41:.*kubernetes/other.sh" \
+  scripts/check-image.sh "$(with_script_dev script-other "$SCRIPT_DEV" kubernetes/other.sh)"
+expect_fail "check-image: a script deviation without an upstream offer fails rule 41" "rule 41:.*offer" \
+  scripts/check-image.sh "$(with_script_dev script-no-offer "$(printf '%s\n' "$SCRIPT_DEV" | sed '/offer:/,$d')")"
+expect_fail "check-image: a script deviation with an unknown aiPolicy fails rule 41" "rule 41:.*aiPolicy" \
+  scripts/check-image.sh "$(with_script_dev script-ai "$(printf '%s\n' "$SCRIPT_DEV" | sed 's/aiPolicy: forbidden/aiPolicy: maybe/')")"
+expect_fail "check-image: a script patch without a DEP-3 header fails rule 41" "rule 41:.*DEP-3" \
+  scripts/check-image.sh "$(with_script_dev script-no-header "$SCRIPT_DEV" kubernetes/run.sh none)"
+expect_fail "check-image: a script patch marked Forwarded: not-needed fails rule 41" "rule 41:.*Forwarded" \
+  scripts/check-image.sh "$(with_script_dev script-not-needed "$SCRIPT_DEV" kubernetes/run.sh 'Description: x
+Author: Example Person <person@example.com>
+Forwarded: not-needed
+Bug-Stakater: SA-10810')"
+expect_fail "check-image: a script deviation needs no CVE, but still a reason (rule 12)" "rule 12:.*reason" \
+  scripts/check-image.sh "$(with_script_dev script-no-reason "$(printf '%s\n' "$SCRIPT_DEV" | grep -v 'reason:')")"
+
 expect_fail "check-image: missing directory fails" "" scripts/check-image.sh "$TMP/does-not-exist"
 
 # rule 39 (SA-10730, DX.6): notes is free text about the image, never a
@@ -1909,6 +1969,76 @@ d=$(fs_image patch-maven-lock v1.0.0 "$SHA1")
 mkdir -p "$d/patches" && make_patch lockfile.json '{}' >/dev/null &&
   git -C "$TMP/fs/patchwork" add -N lockfile.json && git -C "$TMP/fs/patchwork" diff >"$d/patches/0001-maven-lock.patch"
 expect_pass "fetch-source: a patch adding a Maven lockfile.json applies" scripts/fetch-source.sh "$d" "$TMP/fs/patch-maven-lock/src"
+
+# A kind: script deviation (story B.1, SA-10810, ADR-003 rev 18 §6): a patch
+# to an upstream file that is not compiled applies only when the deviation
+# names exactly the files the patch touches, each an existing script.
+UPS="$TMP/upstream-script"
+mkdir -p "$UPS"
+(
+  cd "$UPS" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  mkdir -p kubernetes
+  printf "#!/bin/sh\ns3cmd put file s3://bucket/\n" >kubernetes/run.sh
+  printf '#!/bin/sh\necho other\n' >kubernetes/other.sh
+  printf 'package main\n\nfunc main() {}\n' >main.go
+  git add . && git commit -q -m one
+  git tag v1.0.0
+) >/dev/null 2>&1
+SHAS=$(git -C "$UPS" rev-parse 'v1.0.0^{commit}')
+# fs_script <case> <files named, as a YAML list> <patch: files to change, or +new>
+fs_script() {
+  local dir="$TMP/fs/$1/img" w="$TMP/fs/$1/work" f
+  mkdir -p "$dir/patches"
+  rm -rf "$w" && git clone -q "$UPS" "$w" 2>/dev/null
+  for f in $3; do
+    case "$f" in
+      +*) printf 'new\n' >"$w/${f#+}" && git -C "$w" add -N "${f#+}" ;;
+      *) printf '# patched\n' >>"$w/$f" ;;
+    esac
+  done
+  { printf '%s\n' 'Description: upload with rclone' 'Author: Example Person <person@example.com>' 'Forwarded: no' 'Bug-Stakater: SA-10810' ''
+    git -C "$w" diff; } >"$dir/patches/0001-script.patch"
+  cat >"$dir/image.yaml" <<YAML
+kind: container
+name: img
+upstream:
+  repo: file://$UPS
+  version: v1.0.0
+  commit: $SHAS
+deviations:
+  - patch: patches/0001-script.patch
+    kind: ${KIND:-script}
+    reason: test
+    files: $2
+YAML
+  echo "$dir"
+}
+d=$(KIND=lockfile fs_script script-undeclared '[kubernetes/run.sh]' kubernetes/run.sh)
+expect_fail "fetch-source: a patch to a script without a kind: script deviation fails" "kubernetes/run.sh.*ADR-003" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-undeclared/src"
+d=$(fs_script script-declared '[kubernetes/run.sh]' kubernetes/run.sh)
+expect_pass "fetch-source: a patch to the script its kind: script deviation names applies" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-declared/src"
+expect_pass "fetch-source: the script patch changed the script" src_has "$TMP/fs/script-declared/src/kubernetes/run.sh" "# patched"
+d=$(fs_script script-go '[main.go]' main.go)
+expect_fail "fetch-source: a kind: script patch touching a .go file fails" "main.go.*compiled" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-go/src"
+d=$(fs_script script-unnamed '[kubernetes/run.sh]' 'kubernetes/run.sh kubernetes/other.sh')
+expect_fail "fetch-source: a kind: script patch touching a file the deviation does not name fails" "kubernetes/other.sh" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-unnamed/src"
+d=$(fs_script script-unused '[kubernetes/run.sh, kubernetes/other.sh]' kubernetes/run.sh)
+expect_fail "fetch-source: a kind: script deviation naming a file its patch does not touch fails" "kubernetes/other.sh" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-unused/src"
+d=$(fs_script script-new '[kubernetes/new.sh]' +kubernetes/new.sh)
+expect_fail "fetch-source: a kind: script patch that adds a file fails" "new.sh.*(adds|exist)" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-new/src"
+d=$(fs_script script-dep '[go.mod]' +go.mod)
+expect_fail "fetch-source: a kind: script patch may not touch a dependency manifest" "go.mod" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-dep/src"
 
 # pom.xml (ADR-003 decision 18, story L.3): version-only changes (SA-10100),
 # or an alignment to Red Hat's builds that scripts/maven-align.sh writes from
