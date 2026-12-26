@@ -1,0 +1,10 @@
+# redis-7-2: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). BSD-3-Clause is allowed (docs/licences.yaml), so there is no
+# sign-off.
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  BSD-3-Clause (`COPYING` at 7.2.17, read 2026-12-24 and again 2026-12-25; 7.2 has no `LICENSE.txt` and no licence choice). What `deps/` vendors and the build compiles in is permissive: jemalloc's BSD-2, Lua's MIT, hiredis's BSD-3, linenoise's BSD-2 (in `linenoise.c`'s header), hdr_histogram's CC0-1.0 and fpconv's BSL-1.0 (7.2 has no fast_float, xxhash, tre or CRoaring). The image carries `COPYING`, each `deps/` licence, and where the source of its exact build is (`/licenses/SOURCE`).
+notes: |-
+  docs/licences.md, "Where we stand": Redis (`redis-7-2`), 7.2.17.
+
+  Status: Admitted without sign-off (SA-10543). Admitted to the catalogue; no Stakater product deploys it yet.

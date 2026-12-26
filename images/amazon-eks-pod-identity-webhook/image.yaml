@@ -105,3 +105,8 @@ parity:
 chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
+notes: >-
+  Tested registering it for the test's own pods: a pod whose service account
+  names a role gets `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE` and a
+  projected token for `sts.amazonaws.com`; (control) one that names none is
+  unchanged. Consumer ⚠️ SCO assumed, owner to confirm.

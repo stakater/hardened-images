@@ -107,7 +107,7 @@ everyone else, so that one day's re-scan does not stop the organisation's CI.*
   run yet: it needs the nodes, the runner definition and the published runner
   image.
 
-**Story DX.6 — an image's pull request changes only that image's files** 👍 *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md))*
+**Story DX.6 — an image's pull request changes only that image's files** ✅ *(raised 2026-12-23, Jira SA-10697; approved by the owner 2026-12-24: "yes do that so, we don't have any unnecessary conflicts"; planning: [dx6-image-pr-own-files](planning/dx6-image-pr-own-files.md); done 2026-12-25)*
 *As an engineer adding or changing an image, I want my pull request to touch
 only `images/<name>/`, so that merging another image's pull request never
 makes mine conflict, go stale, or need its checks run again.*
@@ -154,8 +154,25 @@ makes mine conflict, go stale, or need its checks run again.*
   is not checked yet: Homebrew keeps one file per formula and has no
   hand-kept central list. A reference goes in `docs/references.md` before
   step 1 (ADR-002 rule 7).
+- **Done (2026-12-25), in five pull requests:** the story and plan (#802);
+  the README lists no image and points to the catalogue site (#808); each
+  image's licence facts and the owner's sign-off in
+  `docs/licences/images/<name>.yaml`, which rule 37 reads, and
+  `docs/licences.yaml` keeps only the policy (#817); a test-fixture pin only
+  one image's tests use in its `images/<name>/test-pins.env`, loaded by
+  `lib.sh` `load_image_pins` and kept current by Renovate, with a name set in
+  one place only: 22 pins left `tools.env` (#821); `new-image.sh`, the
+  templates and the `/add-image` and `/pick-up-ticket` skills write nothing
+  shared, and `tests/run.sh` ("admissions") proves it: two admissions from
+  the same commit, each with a fixture pin and one with an ask-first
+  sign-off, merge into each other in both orders with no conflict, and
+  `new-image.sh` changes nothing outside `images/<name>/` and
+  `docs/licences/images/`; its controls show two pins appended to
+  `tools.env` conflict and a scaffold that writes the README is refused
+  (steps 4 and 5, #825). Prior art: `docs/references.md` §33, with its
+  ⚠️ kept. Still open: where the README rows' text goes (SA-10730).
 
-**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 👍 *(raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
+**Story DX.7 — what a job downloads again comes from a cache it cannot poison** 🔨 *(step 1 in progress, from 2026-12-25; raised and approved by the owner 2026-12-25: "while we are touching the ARC configurations then why don't we start caching stuff if it makes sense between builds so, stuff happens far faster?"; Jira SA-10753; planning: [dx7-build-caching](planning/dx7-build-caching.md))*
 *As an engineer waiting on a pull request, I want each job to stop
 downloading what the last job already downloaded, so that CI is faster and
 Docker Hub's refusals stop failing jobs, without a pull request being able to
@@ -834,10 +851,10 @@ without a Red Hat login.*
   functional test (a realm, a client, a login through the OIDC flow, with a
   control), on the approved list; SCO's in-use entry updated.
 
-**Story L.4 — Erlang and Elixir as an image's main language, starting with RabbitMQ** 👍 *(approved by the owner 2026-12-20: "add story so, we can start on it"; raised by an agent's stop on RabbitMQ, SA-10462: the factory had no way to build Erlang; Jira SA-10501; planning: [l4-erlang-rabbitmq](planning/l4-erlang-rabbitmq.md))*
+**Story L.4 — Erlang and Elixir as an image's main language, starting with RabbitMQ** 👍 *(approved by the owner 2026-12-20: "add story so, we can start on it"; raised by an agent's stop on RabbitMQ, SA-10462: the factory had no way to build Erlang; Jira SA-10501; planning: [l4-erlang-elixir](planning/l4-erlang-elixir.md), rewritten 2026-12-25 with upstream's build read at the source)*
 *As the owner of a catalogue that must include RabbitMQ, I want Erlang/OTP, Elixir and an Erlang project's dependencies built from pinned sources with the network off, so that RabbitMQ and later Erlang software can be admitted like any other image.*
 - **Why:** checked 2026-12-20: Hermeto 0.66.0 has no fetcher for Erlang or Elixir dependencies (its README lists gomod, maven, npm, pnpm, yarn, pip, uv, bundler, cargo, rpm, generic), and UBI 9's repositories carry no `erlang` package (`dnf list --available 'erlang*'` in `ubi9/ubi`: none).
-- **Shape (to settle in the planning doc, step 0):** Erlang/OTP (OTP-29.2, 2026-12-09) and Elixir (v1.20.5, 2026-10-29) built from pinned sources as build stages, as C is (ADR-003 decision 14); the runtime keeps only the Erlang runtime RabbitMQ needs. RabbitMQ's dependencies: ⚠️ upstream publishes a signed source tarball, `rabbitmq-server-<version>.tar.xz` with `.asc` (seen on v4.4.2), which may carry every third-party dependency; if it does, decision 16's signed-tarball rule extended to a main source may be enough (an ADR-003 revision); if not, a Hex fetcher in our patched Hermeto, offered upstream (ADR-003 decision 12). RabbitMQ is MPL-2.0: the owner's sign-off is needed (SA-10462).
+- **Shape (planning doc, 2026-12-25; step 0 confirms):** Erlang/OTP (OTP-29.2.1, 2026-12-21) built from its tag on UBI 9 with OpenSSL, ncurses and zlib from locked UBI packages, as a factory image `images/erlang` (RabbitMQ's toolchain and runtime base, by digest; the owner's `admission.catalogue` needed). Elixir (v1.20.5; RabbitMQ 4.4.2 needs `>= 1.17.0 and < 1.21.0`) as an extra source built in a stage and compiled into the CLI escripts. RabbitMQ's dependencies: ✅ the signed source archive `rabbitmq-server-4.4.2.tar.xz` (good signature by `0A9AF2115F4687BD29803A206B73A36E6026DFCA`, checked 2026-12-25) bundles all 30 third-party dependencies with erlang.mk's `lock.mk` (Hex versions and sha256, git commits), and upstream's own RPM spec, Debian packaging and Fedora build from it offline. So: that archive as the main source (an ADR-003 decision 19), every byte checked before the build against the pinned commit's tree and each dependency's origin (hex.pm at `lock.mk`'s checksum, or its git commit). No Hex fetcher: Hermeto has none (0.66.0 and `main`, 2026-12-25), and RabbitMQ has no `mix.lock` or `rebar.lock` one could read. The CVE gate sees OTP, its vendored C (`vendor.info`), Elixir and the Hex packages through the compiled-in sources list. RabbitMQ is MPL-2.0: signed off by the owner on SA-10462 (2026-12-20). ⚠️ Red Hat ships `hi/rabbitmq` 4.4.2, which both operators' tests already run: admission (a) is the owner's question (SA-10462).
 - **Done:** an ADR-003 revision for the language; RabbitMQ's image passes its pull request's pipeline offline, with a functional test (publish and consume a message, with a control) that fails against the stand-in; `/add-image` names the precedent.
 
 **Story DS.1 — one address for customers: registry.stakater.com, with credentials Stakater issues** 📝 *(raised by the owner 2026-12-20: "can we setup registry.stakater.com and it points to ghcr and so, later we can switch to harbor without end customers having to change?"; after DS.2–DS.4, by the owner's order of 2026-12-20 ("in start we serve them through stakater/registry but we need to bring in registry.stakater.com later"): customers then change address and credentials once more; Jira SA-10502; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
@@ -885,31 +902,33 @@ made and what changed in it, so that I do not have to diff SBOMs and git logs.*
 - **Where it shows:** the release notes of story R.1 and the catalogue site, per release; the bump pull request (SA-10472, which moves such pins forward) waits for a person when anything is breaking.
 - **Done:** step 0's convention chosen and recorded (ADR-002 revision); ratelimit and the other three rebuilt under it, old tags kept (rule 3); the compatibility checks run on a bump, red first on a CRD field removal and a proto field removal; their findings on the site.
 
-**Story Y.1 — Python images: the barman-cloud sidecar of plugin-barman-cloud** 📝 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own)*
-*As SCO, which backs its PostgreSQL databases up with the Barman Cloud plugin,
-I want the plugin's sidecar image built here too, so that every image the
-plugin puts into a PostgreSQL pod is rebuilt from source and gated like the
-rest, not pulled from upstream.*
-- **Today:** `images/plugin-barman-cloud` is the plugin's operator-side image
-  (Go). The plugin injects a second image into every PostgreSQL pod,
-  upstream's `plugin-barman-cloud-sidecar`: the same Go binary plus Barman
-  Cloud, a Python program, in a Python virtual environment. The factory has
-  no Python build, so the functional test uses upstream's sidecar as a
-  fixture (`BARMAN_CLOUD_SIDECAR_IMAGE` in `tools.env`), and SCO would pull it
-  from upstream.
-- **Needed:** Hermeto's `pip` fetcher with hashes (`--require-hashes`; ADR-003
-  names the fetcher, nothing uses it yet), and a test that a requirement
-  without a hash fails the prefetch; a Python template in `scripts/templates/`
-  (a build stage that installs into a virtual environment offline, a UBI
-  runtime with Python); the sidecar's requirements as a lock with hashes
-  (upstream's `containers/sidecar-requirements.txt` pins versions, ⚠️ hashes
-  not checked); its native libraries (libpq, lz4, snappy) from UBI RPMs, which
-  needs the `rpm` fetcher (story U.1) or a base that has them; and a scanner that sees the
-  Python packages, which trivy and grype both read from a virtual
-  environment (⚠️ not tried here).
-- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically, passes
-  both scanners and preflight, and replaces upstream's sidecar in the
-  plugin's functional test; the fixture pin is removed.
+**Story Y.1 — Python applications built from source, with Hermeto's pip prefetch and hashes, and a Python template** 🔨 *(raised 2026-12-04 with issue #118: the owner decided to build the plugin's Go image now and this one as a story of its own; re-scoped 2026-12-21 when provider-ansible stopped on the same gap; approved by the owner 2026-12-25: "approve all four"; Jira SA-10623; unblocks SA-10332 and SA-10337; base: the factory's Python, SA-10607; planning: [y1-python-apps](planning/y1-python-apps.md); step 0 stopped 2026-12-25 on cramjam's sdist; owner's decision 2026-12-25: cramjam from its release archive, SA-10825; steps 1 to 5, the pipeline, in progress 2026-12-25; step 6, plugin-barman-cloud-sidecar, in progress 2026-12-25; step 7, provider-ansible, in progress 2026-12-25 after the owner's sign-off of kubernetes.core and certifi, SA-10337)*
+*As SCO, which runs Barman Cloud in every PostgreSQL pod and Ansible through
+a Crossplane provider, I want the factory to build Python applications from
+source like every other image, so that no Python package in them is
+someone else's binary or pulled unpinned from PyPI.*
+- **Today:** the factory has no Python build. `images/plugin-barman-cloud`
+  is the plugin's Go image; the sidecar the plugin injects into every
+  PostgreSQL pod (the same Go binary plus Barman Cloud in a virtual
+  environment) is upstream's, a test fixture (`BARMAN_CLOUD_SIDECAR_IMAGE`
+  in `test-pins.env`). provider-ansible's upstream runs `pip wheel ansible
+  ansible-runner distlib` with no versions and no hashes. `/add-image` stops
+  for Python. Hermeto's `pip` fetcher is named in ADR-003 and unused, and it
+  does not require hashes by itself (`main.py` at 0.64.0, read 2026-12-25).
+- **Needed:** a hashed lock in `images/<name>/pip/` (runtime and build
+  requirements, `--require-hashes`), upstream's own where it commits one,
+  otherwise written by `scripts/pip-lock.sh` (`pip-compile
+  --generate-hashes`, `pybuild-deps`; networked, never in a build, by a
+  manual workflow like U.2's) and recorded as a `kind: lockfile` deviation;
+  sdists only, every wheel built here offline (no `binary` prefetch, rule
+  40); a fixture that builds offline from one sdist and fails on a wrong
+  hash; both scanners shown to see a venv's packages; every package's
+  licence checked from its own source; `scripts/templates/python/`;
+  ADR-003 revision 17.
+- **Done:** `images/plugin-barman-cloud-sidecar` builds hermetically,
+  passes both scanners and preflight, and replaces upstream's sidecar in the
+  plugin's functional test, with the fixture pin removed; provider-ansible
+  admitted the same way, or its stop recorded with the owner's decision.
 
 **Story D.1 — PostgreSQL for CloudNativePG: Red Hat's hardened image, proven feature by feature** 👍 *(raised by the owner 2026-12-13, Jira SA-10296: "does our CloudNativePG operator work with Red Hat's PostgreSQL images, across several major versions, for all of the operator's features, or must the factory build its own operand?"; approved by the owner 2026-12-14; planning and spike findings: [d1-cnpg-redhat-postgres](planning/d1-cnpg-redhat-postgres.md))*
 *As SCO, which runs every tenant database under our CloudNativePG, I want its
@@ -1014,7 +1033,7 @@ mirror, so that showback works without internet access.*
 
 **Story C.2 — a hardened chart we publish ourselves, for a service no product deploys** 🔨 *(raised and approved by the owner on 2026-12-20, in progress since 2026-12-21; decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 4, proposed; commercial decision on the sales side, ADR-S004, kept private; Jira: epic SA-10535, with SA-10544 to SA-10553. Nothing is built)*
 
-*As a customer buying Stakater's hardened images for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
+*As a customer buying Stakater Hardened Artifacts for a datastore no Stakater product deploys, I want the image to arrive in a chart that already has its digest as a default, its security settings right for OpenShift and an install test behind it, so that I am not handed a digest and left to write the chart myself — which is the hard part of the work.*
 
 - **Why this is not story C.1.** C.1 hardens the wrapper charts a product already ships, and ADR-012 revision 2 settled that the factory publishes none of its own. Revision 2's decision 4 left one door open, for "an upstream chart that no product repository wraps, or if Stakater ever offers hardened charts outside a product". Valkey is both at once, so revision 4 re-opens revision 1's archived `kind: chart` design for that third case, and changes nothing about C.1.
 - **Cheaper than revision 1 priced it:** story T.3 already installs an image's chart with no route to the internet, on kind and on OpenShift, with an upgrade and a do-nothing control (`scripts/chart-test.sh`). The chart this story publishes becomes the entry in `images/valkey`'s `charts:`, so the factory tests exactly what it ships. Only two checks are still unwritten: the image list checked both ways, and the offline policy gate.
@@ -1028,7 +1047,7 @@ mirror, so that showback works without internet access.*
 
 **Story C.3 — a Redis chart written by the factory, on our own Redis image, proven at every level** 🔨 *(approved by the owner on 2026-12-23: "we need to build Redis! some customers want Redis and that's it! all approved and get it built! i want redis helm chart which is battle tested and which works perfectly and has tons of automated tests on different levels so, its becomes the most well known helm chart for redis in the market and it will be for our hardened image! you should look into existing implementations; find their short comings; and then build on top the best possible helm chart which works perfectly"; published private, the same as the packages (owner, 2026-12-23, ADR-012 revision 5, PR #790); decision: [ADR-012](adr/ADR-012-hardened-helm-charts.md) revision 6 (proposed: the third case, rules 35 to 48); planning: [c3-redis-chart](planning/c3-redis-chart.md); prior art: `docs/references.md` §32; Jira: epic SA-10535; the image: SA-10461; the exporter: SA-10696. Nothing is built)*
 
-*As a customer buying Stakater's hardened images who wants Redis itself, not Valkey, I want a Redis chart that installs our Redis image by digest, runs under OpenShift's `restricted-v2` and Kubernetes' `restricted` with no route to the internet, fails over without split brain, keeps acknowledged writes within a bound it states, and carries the test evidence for all of it, so that I am not left choosing between a chart that pulls `:latest`, one with authentication off, and one that nobody has ever failed over in public.*
+*As a customer buying Stakater Hardened Artifacts who wants Redis itself, not Valkey, I want a Redis chart that installs our Redis image by digest, runs under OpenShift's `restricted-v2` and Kubernetes' `restricted` with no route to the internet, fails over without split brain, keeps acknowledged writes within a bound it states, and carries the test evidence for all of it, so that I am not left choosing between a chart that pulls `:latest`, one with authentication off, and one that nobody has ever failed over in public.*
 
 - **Why this is not story C.2.** C.2 wraps an upstream chart (`valkey-io/valkey-helm`), ADR-012's second case. Redis has no official chart for Redis Open Source, and none of the community charts is good enough to wrap (research of 2026-12-23, summarised in the plan): Bitnami's free chart now defaults to `:latest` images, its public tests were deleted on 2025-10-01 and its Sentinel runs as a sidecar, the design behind most of its failover bugs; `redis-ha` ships authentication off and has one maintainer; CloudPirates' chart is 0.x, with one maintainer and an open "fully stopped Cluster never comes up again" bug. So the chart is **written here, from scratch**: ADR-012's third case, which revision 4 left undecided and names Redis 8 as its first instance. Revision 6 decides it.
 - **What makes it the best chart, each traced to a shortcoming found:** only factory images, by digest (no `kubectl`, `busybox` or `os-shell`); Sentinel as its own StatefulSet with hostnames, not IPs; a bootstrap that cannot elect two masters; Cluster that survives a full stop; authentication on by default with ACL users per job; no fixed UID; NetworkPolicy on; durability guards that refuse persistence off with replicas; failover before a master restarts; non-empty alert rules; backup and restore. The tests are the larger half: none of the seven charts studied tests failover, durability, upgrade or OpenShift in public CI.
@@ -1060,6 +1079,92 @@ sidecar's native libraries) can be built here without giving up ADR-003.*
   off, shows it in the dependency SBOM, and shows that the same build without
   the prefetched repository fails; ADR-003 revision 12 accepted. Not done
   here: the Argo CD image (story B).
+
+**Story U.2 — an image's UBI package lockfile is written by a workflow, not on a workstation** 👍 *(raised by the owner 2026-12-25: "draft the rpm-lock story"; approved by the owner 2026-12-25: "allow actions: write for U.2, approve it"; Jira SA-10521; extends story U.1; precedent: story L.3's `maven-lockfile.yaml`; planning: [u2-rpm-lock-workflow](planning/u2-rpm-lock-workflow.md))*
+*As an engineer adding or bumping an image that installs UBI packages, I want
+to start a workflow that writes its `rpms.lock.yaml` and commits it to my
+branch, so that the lockfile does not depend on my machine's network and an
+image is not left on a branch with check-image rules 6 and 27 failing.*
+- **Why:** `scripts/rpm-lock.sh` is the only way to write `rpms.lock.yaml`
+  (a lock is never written by hand), and nothing runs it for a new image:
+  `bump-base.sh` runs it only from the re-scan's auto-fix, for images already
+  published. It needs the network inside the container engine at six separate
+  steps (the UBI image, the generator's dependencies from UBI's repositories,
+  two wheels from PyPI, the generator's source from GitHub, the runtime base,
+  UBI's repository metadata), and a container VM that drops outbound
+  connections fails at any of them. It has happened twice to the same
+  colleague:
+  - **redis-8-4** (SA-10541, 2026-12-24): six failed runs on his machine; the
+    image was committed "lockfile still to write", with rules 6 and 27
+    failing, and the lock was written from another machine and pushed to the
+    branch the same day before PR #810 could merge.
+  - **redis-7-2** (SA-10543, 2026-12-24): committed "lockfile pending",
+    because `rpm-lock.sh` could not reach UBI's repositories from his machine;
+    the branch waits on the lockfile.
+  - Before both, on 2026-12-20 (SA-10468, nginx), 42 attempts over about 2.5
+    hours each failed at a different step, while the host itself reached
+    every URL; one ran to the end and said "the generator wrote no lockfile"
+    (SA-10521).
+- **Proposal:** a manual workflow, `.github/workflows/rpm-lock.yaml`
+  (`workflow_dispatch`), with inputs `image` (the directory under `images/`)
+  and `branch`. One job on a GitHub runner (`linux/amd64`, what the image is
+  built on):
+  - refuses `main` and every `auto/*` branch (the re-scan's and the approved
+    list's, which their workflows rebuild and force-push), and an `image`
+    that is not `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$` with an `rpms.in.yaml`;
+  - checks out `branch` with `persist-credentials: false` beside `main`'s
+    checkout, runs `main`'s `scripts/rpm-lock.sh` on the branch's
+    `images/<image>` (decided below), and fails if it exits non-zero or
+    leaves no `rpms.lock.yaml` (the "wrote no lockfile" case);
+  - fails if anything but `images/<image>/rpms.lock.yaml` changed, and does
+    nothing when the lock is unchanged;
+  - otherwise commits that one file, with a message naming the run, the base
+    digest and the generator's pin, and pushes it to `branch` (a fast-forward,
+    never `--force`): a branch that moved meanwhile fails the push, and the
+    engineer starts the workflow again; then starts `verify` and `images`
+    on `branch` (decided below);
+  - uses only `stakater/actions` pinned by SHA (harden-runner first, as
+    `maven-lockfile.yaml`), with `permissions: contents: read` at the top and
+    `contents: write` and `actions: write` on the one job, nothing else; the
+    token is given only to the push step and the step that starts the checks,
+    never to the step that runs the generator;
+  - writes the diff and the generator's log to the run's summary and
+    artifact.
+- **What it must not do:** run inside a build, or be called by
+  `build-certify.yaml`, `images.yaml` or `publish.yaml` (ADR-003: the build
+  has no network; the lock is an input, reviewed in the pull request); change
+  any file but the one lockfile; write a lock by any means but
+  `rpm-lock.sh`; push to `main` or an `auto/*` branch; open, approve or merge
+  a pull request.
+- **Done when:** the workflow and its guards (the branch refusals, the
+  one-file rule, the missing-lockfile case) are checked by cases in
+  `tests/run.sh`, which fail without them; actionlint and zizmor pass; and one
+  real run writes the lockfile of an image waiting on one (redis-7-2 if it
+  still is) to its branch, and that branch's checks then pass rules 6 and 27.
+  `docs/setup.md` or the `/add-image` skill says to run it, with
+  `gh workflow run rpm-lock.yaml -f image=<name> -f branch=<branch>`.
+- **Decided:**
+  - **`actions: write`: yes** (owner, 2026-12-25: "allow actions: write for
+    U.2"). A push with the workflow's own token starts no pull-request checks,
+    so after pushing the lockfile the job starts `verify` and `images` on the
+    branch itself, as the re-scan does (`rescan.yaml`). The job holds
+    `contents: write` and `actions: write`, nothing else.
+  - **`main`'s `rpm-lock.sh` and `tools.env`, not the branch's** (the
+    planning doc's default, 2026-12-25). The scripts that run in a job with a
+    write token are the reviewed ones; the branch gives only data (its
+    `rpms.in.yaml` and its Containerfile's base). The workflow runs only when
+    dispatched from `main`. A branch that changes the generator's pin merges
+    that first, then relocks.
+  - The rest (GitHub-hosted runner; `/add-image` tells authors to run it; the
+    re-scan keeps its own relock path through `bump-base.sh`) are in the
+    planning doc.
+  - Should the re-scan's auto-fix (`bump-base.sh`) call this workflow rather
+    than run `rpm-lock.sh` itself? It already runs on a GitHub runner, so it
+    has no network problem; one way of writing a lock would be simpler, but a
+    dispatch from a run is one more moving part.
+  - Should `/add-image` and `/pick-up-ticket` start it themselves when an
+    image has `rpms.in.yaml` and no lock, instead of trying locally first?
+  - On which runners: GitHub's, or the factory's own once DX.5 step 3 lands?
 
 **Story A.4 — admit upstreams that do not release, by a recorded exception** 👍 *(approved by the owner 2026-12-13: "we use them regularly and need all 3"; decision: ADR-002 revision 16, rule 1(c); Jira SA-10292, SA-10293, SA-10294)*
 *As a product team that runs an upstream which no longer cuts releases, I want the factory to admit it by an exception the owner records and reviews, and to pin it at a default-branch commit when it has no release at all, so that we can ship it rebuilt and patched instead of pulling an unpatched upstream image by tag.*
@@ -1159,6 +1264,7 @@ clusters from images we patch, and never pulls Redis.*
 
 ## Backlog (one line each, all 📝 Draft)
 
+- **Story T.3, one image at several values paths** (drafted 2026-12-25, found while declaring the charts of `images/external-secrets`, Jira SA-10596): rule 36 and `scripts/chart-deploy.sh` set the image under test at one values path (`image.repository`/`tag`, or `reference`). Upstream's External Secrets chart takes the same image at three (`image`, `webhook.image`, `certController.image`), so its webhook and cert-controller would stay on upstream's image and the chart test fails, as it should. Shape: `image` may also be a list of such path sets, each set to the image under test; rule 36 checks each; the do-nothing control replaces them all. Until then `images/external-secrets` keeps its dated `chartsWaiver`.
 - **Story T.1, what is left** (planning doc `t1-proven-images.md`, decision ADR-010; recorded 2026-11-29 so it is not forgotten):
   - More than one scenario per image, compared with Hummingbird's lists (`docs/references.md` §10). Started with Prometheus (data survives a restart and a kill). Done since: Dex (it issues a token; its SQLite storage is not in our build) and NetBird management (its data survives a restart and a kill). Next, in this order: the etcd pair (a restart; snapshot and restore), OpenBao (not in development mode: initialise, unseal, restart), kube-state-metrics (a bad kubeconfig fails loudly), a configuration reload and TLS for Prometheus.
   - A bad configuration gives a non-zero exit and a message: built as an optional check (`test.badConfig`, rule 23) and declared for kube-state-metrics, prometheus, dex, openbao and netbird-management. Left: the other images that take a configuration file (opencost, etcd-backup-restore, etcd-wrapper, kcp, netbird-signal, netbird-relay), and deciding whether it becomes required.
@@ -1210,7 +1316,7 @@ clusters from images we patch, and never pulls Redis.*
 - NetBird: the signal and relay servers are added (`images/netbird-signal`, `images/netbird-relay`). AGPL-3.0, approved by the owner on 2026-11-28; for SCO's private networks. The **management server** (`images/netbird-management`) was added on 2026-11-29: the first image compiled with cgo (it embeds SQLite; ADR-003 decision 9). Its functional test creates the first user through the API. ⚠️ For an air-gapped install it needs `NB_DISABLE_GEOLOCATION=true`, or it tries to download a geolocation database at start-up and exits. ⚠️ Not shown working together yet. Next: a NetBird stack test with a client, the three servers and two peers. ⚠️ The signal and relay servers have no functional test. ⚠️ NetBird ships its own UBI images of all three and has its client certified with Red Hat; if it certifies the servers too, re-check whether we still need to build them. ⚠️ Ask NetBird about a commercial or partner licence before SCO installs these at customers.
 - Crossplane packages are story X.1, built as `kind: xpkg` without the Crossplane CLI (ADR-005, second spike). Added 2026-11-29: `provider-kubernetes` (with a functional test), `provider-keycloak`, `function-auto-ready`, `function-environment-configs` (⚠️ these three are only shown to install and become healthy; no functional test). `provider-helm` followed the same day, with a functional test (it installs a chart): upstream's package build adds a conversion webhook to one CRD with kustomize and a plugin; ours adds the same block in the Containerfile, and the result was compared with upstream's published package. ⚠️ Re-compare on every bump. It needs `/tmp` writable (`smoke.writable`). `provider-vault` was added on the owner's word (2026-11-29): it compiles in HashiCorp's Terraform provider for Vault, MPL-2.0, unchanged; ⚠️ no functional test yet, our OpenBao image is the one to test it against. `function-kcl` is story K.1: its KCL engine is a Rust library upstream ships prebuilt, so the image is built from two sources (the function, and `kcl-lang/kcl` at an untagged commit, with a lockfile of ours). With it, all seven packages the owner asked for on 2026-11-29 are built. ⚠️ provider-keycloak compiles in HashiCorp's Terraform plugin libraries (MPL-2.0) as dependencies. Next after these: a Crossplane stack test that runs our Crossplane, the providers and the functions together through one composition.
 - cert-manager (issue #119): the controller, CA injector and webhook are added (`images/cert-manager-controller`, `-cainjector`, `-webhook`), all three from v1.21.3 at one commit, for SCO on vanilla Kubernetes; on OpenShift SCO uses Red Hat's cert-manager Operator (owner, 2026-12-02). Admission 2026-12-04: (a) by that decision, (b) Apache-2.0, (c) released 2026-10-23, (d) SCO. Not built: `startupapicheck` (SCO's values turn it off) and `acmesolver` (HTTP-01 only; SCO's issuers are DNS-01). Each image's smoke test installs upstream's chart (pinned by checksum) with upstream's images for the other two; the stack `stacks/cert-manager` runs our three together. The **ACME HTTP-01 solver** (`images/cert-manager-acmesolver`) was added on 2026-12-11, on the owner's decision of that day, from the same commit: the chart always hands its reference to the controller (`--acme-http01-solver-image`), so without ours an HTTP-01 issuer pulls upstream's image by tag (ADR-012, story C.1). Admission is the siblings'. It runs as one bare pod; its functional test asks it for the challenge key (controls: another token, another domain and another path get 404). ⚠️ It is not in `stacks/cert-manager`: the controller starts a solver only for a challenge of a registered ACME account, which needs an ACME server in the cluster (for example Pebble), and none is pinned yet. `startupapicheck` is still not built.
-- External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (⚠️ owner to confirm). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
+- External Secrets Operator (`images/external-secrets`, Jira SA-10167) is added from v2.15.0, for SCO on vanilla Kubernetes; on OpenShift SCO is proposed to use Red Hat's External Secrets Operator for Red Hat OpenShift, which needs a Red Hat login to pull (confirmed by the owner 2026-12-25, Jira SA-10596: this build also replaces the archived community OLM operator, through SCO's wrapper chart). Admission 2026-12-07: (a) by that split, (b) Apache-2.0, (c) released 2026-11-10, (d) SCO. One image runs the controller, webhook and cert-controller; the smoke test installs upstream's chart 2.15.0 (pinned by checksum, CRDs included) with this image for all three. Its functional test syncs Secrets from the fake provider (no network): a value, a template, a change in the store, a Password generator, and a duplicate key the webhook refuses. ⚠️ No upgrade test until a first release is published.
 - ExternalDNS (`images/external-dns`) is added from v0.24.0, at the owner's request of 2026-12-12. Admission that day: (a) Red Hat ships it only as the operand of its ExternalDNS Operator for OpenShift (`edo/external-dns-rhel9`), which needs a Red Hat login to pull; (b) Apache-2.0; (c) released 2026-10-23; (d) consumer SCO (owner, 2026-12-12). Its smoke pod reads only its own namespace (a Role, no cluster-scoped object) and writes through the CoreDNS provider to an etcd fixture; the functional test checks the records in etcd: a Service's and an Ingress's A records, the TXT ownership record, an update, a deletion, and (control) nothing for a host outside the domain filter. ⚠️ Not tested: the Gateway API sources (`gateway-httproute`), the CRD source (`DNSEndpoint`), and any cloud provider.
 - The Amazon EKS Pod Identity Webhook (`images/amazon-eks-pod-identity-webhook`) is added from v0.6.20, at the owner's request of 2026-12-13. Admission that day: (a) Red Hat ships it only as part of OpenShift (`openshift4/ose-aws-pod-identity-webhook-rhel9`), which needs a Red Hat login to pull; (b) Apache-2.0; (c) released 2026-12-08; (d) ⚠️ consumer SCO assumed, the owner to confirm. Its smoke test runs it with a serving certificate made by the test (no cert-manager) and a ClusterRole to watch service accounts; the functional test registers a MutatingWebhookConfiguration for its own pods only and checks the role, the token file and the projected token (audience `sts.amazonaws.com`) are injected, and (control) that a pod whose service account names no role is not changed. ⚠️ Not tested: an exchange of the token with AWS STS (no AWS, no internet), the in-cluster certificate mode (a CertificateSigningRequest), and the container-credentials (EKS Pod Identity) mode.
 - First SCO Crossplane provider (ADR-005), after its open questions are answered.
