@@ -63,14 +63,14 @@ jobs:
           path: branch
           persist-credentials: false
       - name: Refuse what this workflow must not touch
-        run: scripts/rpm-lock-guard.sh inputs "$IMAGE" "$BRANCH" "$GITHUB_REF" branch
+        run: scripts/lock-guard.sh rpm inputs "$IMAGE" "$BRANCH" "$GITHUB_REF" branch
       - name: Write the lock
         run: |
           mkdir -p "$RUNNER_TEMP/rpm-lock"
           scripts/rpm-lock.sh "branch/images/$IMAGE" 2>&1 | tee "$RUNNER_TEMP/rpm-lock/rpm-lock.log"
       - name: Only the lock changed
         id: changes
-        run: scripts/rpm-lock-guard.sh changes "$IMAGE" branch | tee -a "$GITHUB_OUTPUT"
+        run: scripts/lock-guard.sh rpm changes "$IMAGE" branch | tee -a "$GITHUB_OUTPUT"
       - name: Summary
         if: ${{ !cancelled() }}
         env:
