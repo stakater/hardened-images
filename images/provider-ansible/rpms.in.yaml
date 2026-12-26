@@ -1,0 +1,17 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Resolved against the runtime base, UBI minimal (ADR-003 decision 15 e).
+# Runtime: python3.12 (the interpreter the venv was built with), git-core and
+# openssh-clients, which Ansible runs (upstream installs git and
+# openssh-client); bash and ca-certificates are in the base. dumb-init is not
+# in UBI 9: it is built from its pinned source (image.yaml). sshpass is not
+# shipped (owner, 2026-12-25). Build stage (decision 16 e), installed into
+# ubi9/python-312: Rust and cargo, for cryptography's extension.
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages: [python3.12, git-core, openssh-clients, rust, cargo]
+arches: [x86_64]
