@@ -50,6 +50,7 @@ The product is called Hardened Artifacts since 2026-12-25 (owner's decision: nam
 | **Red Hat, when Red Hat hosts** (setup A): login, copy by digest, signing, submit | Works. First run 2026-11-27 with OpenCost: logged in, copied the same digest, signed, submitted. Red Hat published it on 2026-12-06, once the export approval was through, and the owner pulled `v1.121.5-11` from Red Hat's address with a Red Hat login the same day (`docs/red-hat-distribution.md`) |
 | **Daily re-scan** of published images, one issue per image, automatic fix pull request | Runs. Scheduled runs succeeded on 2026-12-24 and 2026-12-25, and its automatic fix pull requests have been opened and merged (for example #771, 2026-12-23) |
 | **UBI packages in an image, from a lockfile** (ADR-003 decision 15, story U.1) | Built, ⚠️ not yet used by an image: `make test-hermetic` (every PR) prefetches a test fixture's locked UBI package with Hermeto's `rpm` fetcher and installs it with the network off. Argo CD (story B) is the first image to use it. A Renovate base bump of an image with a lock fails check-image rule 27 until `scripts/rpm-lock.sh` is run on it |
+| **Python applications, built from their sdists** (ADR-003 decision 19, story Y.1) | Built; the first image, `plugin-barman-cloud-sidecar` (SA-10332), is in review: check-image rule 40 checks the hashed lock in `images/<name>/pip/`; `scripts/prefetch.sh` hands it to Hermeto's `pip` fetcher, sdists only; `scripts/pip-lock.sh` (and the manual workflow `pip-lock.yaml`) writes it; `scripts/check-pip-licence.sh` reads each shipped package's licence from its sdist; `make test-hermetic` builds a fixture's C extension (MarkupSafe) offline from its sdist and `make test-gate` shows both scanners see a package in a venv, on every PR; `scripts/new-image.sh <name> <repo> <tag> python` |
 | **Patched Hermeto** (ADR-003 decision 12, for Vector, issue #221) | Published 2026-12-04, public and signed: `ghcr.io/stakater/tools/hermeto:0.64.0-1`, pinned by digest in `tools.env`; every build prefetches with it |
 | `CODEOWNERS`, branch protection, Renovate app | Not set up. They need a repository admin |
 
@@ -408,7 +409,8 @@ make verify                  # checks on the repo: lint, image.yaml rules, scrip
 make image IMAGE=opencost    # build, test, scan and dry-run certify one image
 make test-hermetic           # prove a build step cannot reach the network, and a locked UBI package installs offline
 scripts/rpm-lock.sh images/<name>  # write the image's rpms.lock.yaml from rpms.in.yaml (network; ADR-003 decision 15; on a branch, the manual workflow rpm-lock.yaml runs it and commits the lock, story U.2)
-scripts/rpm-lock-guard.sh inputs|changes ...  # the rpm-lock workflow's guards: which branch and image, and that only the lock changed (story U.2)
+scripts/lock-guard.sh rpm|pip inputs|changes ...  # the lock workflows' guards: which branch and image, and that only the lock changed (stories U.2, Y.1)
+scripts/pip-lock.sh images/<name>  # write a Python image's pip/requirements.txt and requirements-build.txt (network; ADR-003 decision 19; on a branch, the manual workflow pip-lock.yaml runs it, story Y.1)
 scripts/maven-lockfile.sh images/<name> <out>  # record a Maven image's lockfile from one build, one OCI image on GHCR when pushed (network; run by the manual workflow maven-lockfile.yaml, story L.3)
 make test-gate               # prove the CVE gate sees compiled-in C/C++ (real scanners)
 make smoke IMAGE=opencost    # run a built image as a pod on a local kind cluster (needs kind and kubectl)

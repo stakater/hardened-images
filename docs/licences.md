@@ -2,7 +2,7 @@
 
 **In a hurry? Read [licences-tldr.md](licences-tldr.md), one page.**
 
-**The policy itself is data: [licences.yaml](licences.yaml).** Each licence's group (allowed, ask-first, never) lives there. Each image's own licence facts, and the owner's sign-off for an ask-first licence, live in one file per image, [licences/images/](licences/images/)`<name>.yaml` (story DX.6), so two admissions never edit the same file. `scripts/check-image.sh` rule 37 reads both: it fails an image whose licence is not listed, is never, or is ask-first without the owner's sign-off for that image (story Q.1, gate 6). This page explains the groups; when they differ, change both in one pull request. Every build also scans the fetched source (`scripts/check-source-licence.sh`, trivy offline): it must find `upstream.license`, and nothing in 'never', anywhere in what is fetched, extra sources included. Its report, each licence and the files it was found in, is in the build's evidence (`source-licences.txt`).
+**The policy itself is data: [licences.yaml](licences.yaml).** Each licence's group (allowed, ask-first, never) lives there. Each image's own licence facts, and the owner's sign-off for an ask-first licence, live in one file per image, [licences/images/](licences/images/)`<name>.yaml` (story DX.6), so two admissions never edit the same file. `scripts/check-image.sh` rule 37 reads both: it fails an image whose licence is not listed, is never, or is ask-first without the owner's sign-off for that image (story Q.1, gate 6). This page explains the groups; when they differ, change both in one pull request. Every build also scans the fetched source (`scripts/check-source-licence.sh`, trivy offline): it must find `upstream.license`, and nothing in 'never', anywhere in what is fetched, extra sources included. Its report, each licence and the files it was found in, is in the build's evidence (`source-licences.txt`). A Python image (ADR-003 decision 19, story Y.1) is checked package by package too: `scripts/check-pip-licence.sh` reads each shipped package's licence from its own prefetched sdist (`PKG-INFO`) and applies the same groups; an ask-first package needs the owner's sign-off under `packages` in the image's file (name, version, license, by, date, ticket), and a package whose licence its metadata does not name is recorded there with the licence read by hand and where (`read`). Build-only packages are listed with their licence, not checked (owner, 2026-12-25). The report is `pip-licences.txt` in the evidence.
 
 **When upstream offers a choice of licences** (story Q.2, SA-10506), we take one, and `image.yaml` says so: `upstream.license` is the licence we take, and `upstream.licenseChoice` lists every licence upstream offers (`offers`) and the file of the source that offers them (`statedIn`). Rule 38 checks that the licence taken is one of the offers, that every offer is in [licences.yaml](licences.yaml) (a 'never' one included), and that `statedIn` is a file in the source. Rule 37 applies to the licence taken as to any other: an ask-first one needs the owner's sign-off. The source scan then requires the licence taken to be found in `statedIn`, and sets aside, and names in its output, a 'never' licence found in `statedIn` **only** if it is one of the offers. The same licence found in any other file, or a 'never' licence that is not offered, still fails. Redis 8 is the example: its `LICENSE.txt` at 8.12.2 offers "your choice of: (a) the Redis Source Available License v2 (RSALv2);or (b) the Server Side Public License v1 (SSPLv1); or (c) the GNU Affero General Public License v3 (AGPLv3)" (read 2026-12-21). We take AGPLv3 (owner's sign-off, SA-10461). The pinned trivy (0.76.2, the gate's own offline scan, 2026-12-21) reports `AGPL-3.0` and `SSPL-1.0` in `LICENSE.txt` and does not name RSALv2; SPDX has no identifier for RSALv2, so this policy calls it `LicenseRef-RSALv2` (never). Redis's `image.yaml` declares:
 
@@ -28,7 +28,7 @@ is recorded in the image's own file, `docs/licences/images/<name>.yaml` (`signof
 
 | | Licences | For the factory |
 |---|---|---|
-| **Go ahead** | Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost), PSF-2.0 and Python-2.0 (Python) | Admitted without sign-off. Keep the notices |
+| **Go ahead** | Apache-2.0, MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, BSL-1.0 (Boost), PSF-2.0 and Python-2.0 (Python) | Admitted without sign-off. Keep the notices |
 | **Ask first** | MPL-2.0, PostgreSQL License, LGPL, GPL, AGPL | Needs sign-off. Usable, with duties that grow from left to right |
 | **Do not use** | BUSL (Business Source License; not Boost's BSL-1.0), SSPL, RSAL, Elastic License, "Commons Clause", anything "source-available", no licence at all | Not admitted. These forbid what the factory does |
 
@@ -68,6 +68,16 @@ What the factory does with every image, and what each licence has to permit:
 - **Apache-2.0 also grants patent rights**, and withdraws them from anyone who
   sues over patents in the software. MIT and BSD say nothing about patents.
 - Every image we build today is Apache-2.0.
+- **MIT-0 and PSF-2.0** (allowed; added 2026-12-25 for the barman-cloud
+  sidecar's Python packages, story Y.1, SA-10332, ⚠️ for the owner to confirm
+  in that pull request's review). MIT-0, "MIT No Attribution", is MIT without
+  its one condition: cffi 2.1.1's `LICENSE` grants the same rights "to deal in
+  the Software without restriction" and asks for no notice. PSF-2.0, the
+  Python Software Foundation License, typing_extensions 4.16.0's `LICENSE`
+  (read 2026-12-25): "a nonexclusive, royalty-free, world-wide license to
+  reproduce, analyze, test, perform and/or display publicly, prepare
+  derivative works, distribute, and otherwise use", provided "PSF's License
+  Agreement and PSF's notice of copyright" are retained. Both are permissive.
 - **BSL-1.0, the Boost Software License** (allowed; owner's approval of story
   Q.2, 2026-12-21, SA-10507). Not to be confused with BUSL, the Business Source
   License, which is never. Its text at boost.org/LICENSE_1_0.txt (read

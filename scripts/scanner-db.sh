@@ -98,18 +98,30 @@ build() {
   mkdir -p "$dir/snapshot/trivy" "$dir/snapshot/grype" "$dir/out"
   dir=$(cd "$dir" && pwd)
   snap="$dir/snapshot"
-  "$ENGINE" run --rm -v "$snap/trivy:/cache" "$TRIVY_IMAGE" image --download-db-only --cache-dir /cache --no-progress >&2 ||
+  # As this user, not the images' root: grype makes its schema directory
+  # mode 0700, so what root downloaded the runner's user could not read (the
+  # first run on main, 2026-12-25). As this user, the images' own /tmp is not
+  # writable, so each gets a TMPDIR of its own, outside the snapshot.
+  local user tmp
+  user="$(id -u):$(id -g)"
+  tmp="$dir/tmp"
+  mkdir -p "$tmp"
+  "$ENGINE" run --rm --user "$user" -v "$tmp:/scratch" -e TMPDIR=/scratch -v "$snap/trivy:/cache" "$TRIVY_IMAGE" \
+    image --download-db-only --cache-dir /cache --no-progress >&2 ||
     die "trivy could not download its database"
-  "$ENGINE" run --rm -v "$snap/grype:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" db update >&2 ||
+  "$ENGINE" run --rm --user "$user" -v "$tmp:/scratch" -e TMPDIR=/scratch -v "$snap/grype:/db" -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" db update >&2 ||
     die "grype could not download its database"
+  rm -rf "$tmp"
   databases_present "$snap" || die "a scanner wrote no database into $snap: nothing is pushed"
-  status=$("$ENGINE" run --rm -v "$snap/grype:/db:ro" -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false "$GRYPE_IMAGE" db status -o json) ||
+  status=$("$ENGINE" run --rm --user "$user" -v "$snap/grype:/db:ro" -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false "$GRYPE_IMAGE" db status -o json) ||
     die "grype could not read the database it downloaded"
   grype_built=$(jq -r '.built // empty' <<<"$status")
   trivy_built=$(jq -r '.UpdatedAt // empty' "$snap/trivy/db/metadata.json")
   [ -n "$grype_built" ] && [ -n "$trivy_built" ] || die "could not read the databases' build times"
   # A time-stamp of grype's own; it has no meaning in a snapshot.
   rm -f "$snap"/grype/*/last_update_check
+  # Readable by whoever unpacks it, whatever user a scanner runs as.
+  chmod -R a+rX "$snap"
   created=$(now)
   tag=$(utc "$created" '%Y%m%dT%H%M%SZ')
   jq -n --arg tag "$tag" --arg created "$(utc "$created" '%Y-%m-%dT%H:%M:%SZ')" --argjson epoch "$created" \

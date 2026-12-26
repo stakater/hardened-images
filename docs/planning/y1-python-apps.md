@@ -133,10 +133,13 @@ later Python image is routine `/add-image` work.
    source "gives you an important guarantee which using pre-built wheels does
    not: what you installed matches the source code". Even pure-Python
    (`py3-none-any`) wheels are refused: one rule, no judgement per package,
-   and a pure-Python sdist builds in seconds. When a package publishes no
-   sdist, the order is: (a) Hermeto's documented workaround, an `https` URL to
-   upstream's release source archive with exactly one `--hash` (it is source,
-   so rule 2 holds); else (b) stop and file it. A `binary` exception would be
+   and a pure-Python sdist builds in seconds. When a package's sdist cannot
+   be used (it publishes none, or Hermeto refuses it: cramjam 2.14.0, step 0;
+   widened by the owner's decision of 2026-12-25, SA-10825), the order is:
+   (a) Hermeto's documented workaround, an `https` URL to upstream's release
+   source archive with exactly one `--hash` (it is source, so rule 2 holds),
+   recorded in `build.python.replace` when the lock is upstream's; else
+   (b) stop and file it. A `binary` exception would be
    an ADR decision of its own, not part of Y.1. Cost, accepted: longer builds
    and a Rust toolchain in the build stage for cryptography and cramjam.
 3. **Where the lock's top-level versions come from.**
@@ -393,6 +396,51 @@ run on the venv (step 3's gate case does that).
 - **Not answered by step 0:** both scanners on the venv (decision 7),
   x86_64.
 
+### Steps 1 and 2 as built (2026-12-25)
+
+What the pull request for steps 1 and 2 settled, where it differs from the
+design above:
+
+- **The lock's Python is the build stage's, read from the Containerfile**
+  (`ARG PYTHON_REGISTRY`, `PYTHON_IMAGE`, `PYTHON_TAG`), as `rpm-lock.sh`
+  reads the base. No `PIP_LOCK_PYTHON_IMAGE` in `tools.env`: one pin, not
+  two. Until SA-10607's image is published, an image names Red Hat's
+  `ubi9/python-312` by digest there.
+- **The generators' lock is `scripts/pip-lock.requirements.txt`**, not
+  `tools/pip-lock/requirements.txt`: `tools/<name>/` is for patched pipeline
+  tools, and `make check-tools` checks each as one (ADR-003 decision 12).
+- **No date in the header**: a re-run that changes nothing writes the same
+  bytes, so the workflow's guard says `changed=false` (git has the date).
+- **The guard is generalised**: `scripts/rpm-lock-guard.sh` became
+  `scripts/lock-guard.sh <rpm|pip>`; U.2's cases run unchanged against it.
+- **Upstream's lock keeps its bytes after our header**: `requirements.txt`
+  is a header, `--require-hashes`, then upstream's file
+  (`scripts/pip-upstream-lock.sh` applies `build.python.replace`), and
+  `fetch-source.sh` compares everything after `--require-hashes`.
+- **`pybuild-deps` reads upstream's file as upstream has it** when a
+  requirement is replaced: the replacement is the same project from its
+  source archive, with the same build backend.
+- **One checker for a requirements file**, `scripts/pip-req-check.sh`, run
+  by rule 40 and by `prefetch.sh` before Hermeto.
+- **The runtime base is UBI minimal, not the build stage's Python image**
+  (found on the sidecar's first CI run, 2026-12-26): `ubi9/python-312` is
+  an s2i builder image, and its own RPMs (httpd, dbus, glibc,
+  emacs-filesystem, ...) carried 70 fixable findings while every Python
+  package carried none. The build stage stays on it (the lock's Python,
+  rule 40); the runtime is UBI minimal with UBI's `python3.12` RPM (the
+  venv's interpreter, `/usr/bin/python3.12` in both) and the libraries the
+  extensions link, from the image's lock. The template does the same.
+- **A replaced package may be a build dependency too** (found on the
+  sidecar, 2026-12-25: python-snappy 0.7.3's `setup_requires` names
+  cramjam, so `pybuild-deps` put `cramjam==2.14.0`, the refused sdist, in
+  the build lock). `pip-lock.sh` applies `build.python.replace` to the build
+  lock as well, and rule 40 fails on a replaced package still pinned by
+  version in either file. Hermeto stores an external archive flat in
+  `deps/pip/` as `<package>-<sha256>.tar.gz` (Hermeto's `docs/pip.md`), a
+  name pip's find-links cannot read a version from, so an image whose
+  isolated builds ask for a replaced package by name links the same file
+  under `<package>-<version>.tar.gz` for them (the sidecar's Containerfile).
+
 ### Not changing
 
 `build-certify.yaml`, `images.yaml`, `publish.yaml` (the pip entry is added by
@@ -512,7 +560,11 @@ Each is written and seen to fail before the change that makes it pass.
    2026-12-25**: listed, not checked. Step 4 keeps a switch to gate them.
 4. **cramjam 2.14.0's sdist is refused by Hermeto (step 0, 2026-12-25).**
    The stop rule of step 0 holds (Jira SA-10825); see *Step 0 findings*.
-   The owner chooses one of the options listed there before steps 1 to 6.
+   **Decided, owner 2026-12-25** ("take cramjam from the release archive"):
+   option (a), cramjam 2.14.0 from `v2.14.0.tar.gz` by sha256, a
+   `build.python.replace` entry; option (d), asking cramjam upstream to fix
+   its sdist, is a person's step (after reading its contribution and AI
+   policy).
 
 ## Done means
 
