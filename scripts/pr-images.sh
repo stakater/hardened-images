@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
-# What a pull request must build and test, as JSON (story DX.3):
+# What a pull request must build and test, and what it only re-tests, as JSON
+# (stories DX.3 and DX.4):
 #   scripts/pr-images.sh <base-sha> <head-sha>
-#   {"dirs":["images/<name>",...],"stacks":["stacks/<name>",...]}
+#   {"dirs":[...],"stacks":[...],"retest":["images/<name>",...],"retestStacks":["stacks/<name>",...]}
+# dirs and stacks are built from this checkout and tested. retest and
+# retestStacks are tested on their newest published release, with this
+# checkout's scripts and tests (retest-resolve.sh moves an image with no such
+# release to dirs). Build wins: nothing is in both.
 #
 # Only what the change can affect:
-#   - a file under images/<name>/ (any file, tests included): that image; every
-#     image whose own files read its directory (images/<name>/), repeated until
-#     nothing is added; and every stack that lists any of those images. An image
-#     that only uses our published build of it (pinned in tools.env) is not
-#     listed: a source change does not change what its test runs, and a
-#     tools.env bump tests everything;
+#   - a file under images/<name>/ that a merge would publish a new release
+#     for (change-kind-lib.sh, the same rule as changed-images.sh): that image
+#     is built; so is every image whose own files read its directory
+#     (images/<name>/), repeated until nothing is added; and every stack that
+#     lists any of those. An image that only uses our published build of it
+#     (pinned in tools.env) is not listed: a source change does not change what
+#     its test runs, and a tools.env bump tests everything;
+#   - a file under images/<name>/ that changes only its tests (functional/,
+#     smoke/, the test fields of image.yaml): the same images and stacks,
+#     re-tested (DX.4);
 #   - a file under stacks/<name>/: that stack and the images it lists;
 #   - images/<name>/image.yaml changed only in notes (free text, never built
 #     into the image; SA-10730, DX.6), compared parsed with yq: nothing. If yq
@@ -22,16 +31,20 @@
 #   - tools/<name>/, the source of a pipeline tool: nothing. Images are built
 #     with its published image, pinned in tools.env; that bump is what tests
 #     them. The tools workflow builds and self-tests the source;
-#   - a script only tests use (BY_USER): the images and stacks that name it;
+#   - a script only tests use (BY_USER): the images and stacks that name it,
+#     re-tested;
+#   - a script that only tests an image (TEST_SCRIPTS): every image and stack,
+#     re-tested. tests/run.sh checks that nothing the build runs calls one;
 #   - a script of the chart test (CHART_SCRIPTS): the images whose image.yaml
-#     declares charts. smoke-kind.sh runs chart-test.sh for every image, but
-#     for one without charts it stops before any cluster work, and that path
-#     is in tests/run.sh, which make verify runs on every pull request;
+#     declares charts, re-tested. smoke-kind.sh runs chart-test.sh for every
+#     image, but for one without charts it stops before any cluster work, and
+#     that path is in tests/run.sh, which make verify runs on every pull request;
 #   - a script of a Crossplane package's smoke test (XPKG_SCRIPTS): the images
 #     whose image.yaml says kind: xpkg (smoke-test.sh hands only those to
-#     xpkg-smoke.sh), and the images and stacks that name it (SA-10771);
+#     xpkg-smoke.sh), and the images and stacks that name it (SA-10771),
+#     re-tested;
 #   - charts/<name>/, a chart the factory builds: the images and stacks that
-#     name its directory;
+#     name its directory, re-tested;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
 #     use a BY_USER script that does; everything if a pipeline script, the
 #     Makefile or the image workflows name it;
@@ -40,6 +53,7 @@
 # An all-zero <base> (not a pull request) lists everything. Images and stacks
 # that no longer exist at <head> are left out. The publish workflow does not
 # use this: it publishes what changed-images.sh lists.
+# Everything built means nothing only re-tested.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 export LC_ALL=C # one sort order for sort, comm and the JSON lists
@@ -57,10 +71,17 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # choice). test-gate.sh is the CVE gate's self-test: it builds only its own
 # fixture, in images.yaml's gate-selftest job, which runs on every pull request
 # that workflow starts for, whatever this script lists (SA-10710).
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|update-deviations|verify-hook'
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
 XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
+# Scripts that only test a built image (DX.4): tests/run.sh checks that nothing
+# the build runs calls one. xpkg-smoke and xpkg-smoke-cleanup are also
+# XPKG_SCRIPTS, which is matched first: a change to one re-tests the Crossplane
+# packages, not every image.
+TEST_SCRIPTS='check-hygiene|check-labels|check-package|check-parity|platform-info|previous-release|published-release|retest-image|retest-resolve|smoke-kind|smoke-test|test-image|xpkg-smoke|xpkg-smoke-cleanup'
+# shellcheck source=scripts/change-kind-lib.sh
+. "$(dirname "$0")/change-kind-lib.sh"
 
 json() { jq -R 'select(. != "")' | jq -cs .; }
 # Directories under <top> at HEAD with a plain slug name that hold <file>.
@@ -100,7 +121,7 @@ fi
 users() {
   { git grep -lwE "$1" "$HEAD" -- images/ stacks/ || true; } | sed -nE "s#^[^:]*:((images|stacks)/$SLUG)/.*#\\1#p" | sort -u
 }
-# add <paths from users>
+# add <paths from users>: built. rt_add: re-tested.
 add() {
   local u
   while IFS= read -r u; do
@@ -109,6 +130,18 @@ add() {
       stacks/*)
         stacks+="$u"$'\n'
         stack_imgs+="$(stack_images "$u")"$'\n'
+        ;;
+    esac
+  done <<<"$1"
+}
+rt_add() {
+  local u
+  while IFS= read -r u; do
+    case "$u" in
+      images/*) rt_stack_imgs+="$u"$'\n' ;;
+      stacks/*)
+        rt_stacks+="$u"$'\n'
+        rt_stack_imgs+="$(stack_images "$u")"$'\n'
         ;;
     esac
   done <<<"$1"
@@ -132,14 +165,14 @@ notes_only() {
     jq -e 'length == 2 and .[0] == .[1]' >/dev/null
 }
 
-images='' stacks='' stack_imgs=''
+images='' stacks='' stack_imgs='' touched='' rt_images='' rt_stacks='' rt_stack_imgs='' rt_all=0
 if [ "$everything" = 0 ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     if [[ "$f" =~ ^images/($SLUG)/image\.yaml$ ]] && notes_only "images/${BASH_REMATCH[1]}"; then
       :
     elif [[ "$f" =~ ^images/($SLUG)/ ]]; then
-      images+="images/${BASH_REMATCH[1]}"$'\n'
+      touched+="images/${BASH_REMATCH[1]}"$'\n'
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
@@ -150,14 +183,16 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^\.github/workflows/ && ! "$f" =~ /(images|build-certify)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/($BY_USER)\.sh$ ]]; then
-      add "$(users "${BASH_REMATCH[1]}\.sh")"
-    elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
-      images+="$(chart_images)"$'\n'
+      rt_add "$(users "${BASH_REMATCH[1]}\.sh")"
     elif [[ "$f" =~ ^scripts/($XPKG_SCRIPTS)\.sh$ ]]; then
-      images+="$(xpkg_images)"$'\n'
-      add "$(users "${BASH_REMATCH[1]}\.sh")"
+      rt_images+="$(xpkg_images)"$'\n'
+      rt_add "$(users "${BASH_REMATCH[1]}\.sh")"
+    elif [[ "$f" =~ ^scripts/($TEST_SCRIPTS)\.sh$ ]]; then
+      rt_all=1
+    elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
+      rt_images+="$(chart_images)"$'\n'
     elif [[ "$f" =~ ^charts/($SLUG)/ ]]; then
-      add "$(users "charts/${BASH_REMATCH[1]}")"
+      rt_add "$(users "charts/${BASH_REMATCH[1]}")"
     elif [ "$f" = tools.env ] && pins=$(tool_pins); then
       for pin in $pins; do
         # Every script that names the pin, but for the static ones.
@@ -178,30 +213,58 @@ if [ "$everything" = 0 ]; then
 fi
 
 if [ "$everything" = 1 ]; then
-  jq -cn --argjson d "$(json <<<"$all_images")" --argjson s "$(json <<<"$all_stacks")" '{dirs: $d, stacks: $s}'
+  jq -cn --argjson d "$(json <<<"$all_images")" --argjson s "$(json <<<"$all_stacks")" '{dirs: $d, stacks: $s, retest: [], retestStacks: []}'
   exit 0
 fi
 
-# Images whose own files read the directory of one already in the set, until none is added.
-images=$(sort -u <<<"$images")
-while [ -n "$images" ]; do
-  pattern=''
-  while IFS= read -r dir; do
-    [ -z "$dir" ] || pattern+="|$dir/"
-  done <<<"$images"
-  more=$({ git grep -l -E "${pattern#|}" "$HEAD" -- images/ || true; } | sed -E 's|^[^:]*:images/([^/]+)/.*|images/\1|' | sort -u |
-    comm -23 - <(printf '%s\n' "$images"))
-  [ -n "$more" ] || break
-  images=$(printf '%s\n%s\n' "$images" "$more" | sort -u)
-done
+# A touched image a merge would publish is built; one whose only changes are its tests is re-tested.
+publish=$(publishing_images "$BASE" "$HEAD")
+while IFS= read -r dir; do
+  [ -n "$dir" ] || continue
+  if grep -qxF "$dir" <<<"$publish"; then images+="$dir"$'\n'; else rt_images+="$dir"$'\n'; fi
+done < <(sort -u <<<"$touched")
 
-# Stacks that run any of those images.
+# closure <images>: those images, and every image whose own files read the
+# directory of one already in the set, until none is added.
+closure() {
+  local set more pattern dir
+  set=$(sed '/^$/d' <<<"$1" | sort -u)
+  while [ -n "$set" ]; do
+    pattern=''
+    while IFS= read -r dir; do
+      [ -z "$dir" ] || pattern+="|$dir/"
+    done <<<"$set"
+    more=$({ git grep -l -E "${pattern#|}" "$HEAD" -- images/ || true; } | sed -E 's|^[^:]*:images/([^/]+)/.*|images/\1|' | sort -u |
+      comm -23 - <(printf '%s\n' "$set"))
+    [ -n "$more" ] || break
+    set=$(printf '%s\n%s\n' "$set" "$more" | sort -u)
+  done
+  printf '%s\n' "$set"
+}
+images=$(closure "$images")
+rt_images=$(closure "$rt_images")
+if [ "$rt_all" = 1 ]; then
+  rt_images=$all_images
+  rt_stacks="$all_stacks"$'\n'
+fi
+
+# Stacks that run any of those images: built, or else re-tested.
 for s in $all_stacks; do
-  if stack_images "$s" | grep -qxF -f <(printf '%s\n' "$images"); then stacks+="$s"$'\n'; fi
+  if stack_images "$s" | grep -qxF -f <(printf '%s\n' "$images"); then
+    stacks+="$s"$'\n'
+  elif stack_images "$s" | grep -qxF -f <(printf '%s\n' "$rt_images"); then
+    rt_stacks+="$s"$'\n'
+  fi
 done
 
-# Only what exists at HEAD.
+# Only what exists at HEAD; build wins.
 keep() { grep -xF -f <(printf '%s\n' "$1") || true; }
-dirs=$(printf '%s\n%s\n' "$images" "$stack_imgs" | sort -u | keep "$all_images" | json)
-stacks=$(printf '%s\n' "$stacks" | sort -u | keep "$all_stacks" | json)
-jq -cn --argjson d "$dirs" --argjson s "$stacks" '{dirs: $d, stacks: $s}'
+# minus <list>: stdin without the lines of <list> (an empty list removes nothing).
+minus() { grep -vxF -f <(printf '%s\n' "$1" | sed '/^$/d') || true; }
+dirs_l=$(printf '%s\n%s\n' "$images" "$stack_imgs" | sort -u | keep "$all_images")
+stacks_l=$(printf '%s\n' "$stacks" | sort -u | keep "$all_stacks")
+rt_l=$(printf '%s\n%s\n' "$rt_images" "$rt_stack_imgs" | sort -u | keep "$all_images" | minus "$dirs_l")
+rts_l=$(printf '%s\n' "$rt_stacks" | sort -u | keep "$all_stacks" | minus "$stacks_l")
+jq -cn --argjson d "$(json <<<"$dirs_l")" --argjson s "$(json <<<"$stacks_l")" \
+  --argjson r "$(json <<<"$rt_l")" --argjson rs "$(json <<<"$rts_l")" \
+  '{dirs: $d, stacks: $s, retest: $r, retestStacks: $rs}'

@@ -319,7 +319,7 @@ scripts/bats.sh                runs a functional/test.bats with bats from the pi
 tests/e2e/, scripts/e2e.sh     payload and upgrade tests in Go (sigs.k8s.io/e2e-framework) on a throwaway kind cluster; make e2e, and nightly in CI
 scripts/functional-lib.sh      helpers a functional test may source: restart a pod from its own definition (cleanly or by force), start a client pod that has curl
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
-scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster
+scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster; STACK_FROM_PUBLISHED=1 runs their published releases instead (DX.4)
 scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
 scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShift test cluster, taken by every job of every repository that tests there (story P.2h)
 scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster, and says what a finalizer still holds ("still terminating"); leftovers-allowed.txt: what may stay, and why
@@ -341,7 +341,10 @@ scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
 scripts/ci-base.sh             the commit images.yaml compares against: a pull request's base, where a branch leaves main for a run started by hand or by the re-scan, all zeros (everything) only on main or with input all (DX.5)
-scripts/pr-images.sh           what a pull request must test: the images and stacks it can affect; a pin in tools.env, what uses it; nothing for the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; a chart test script, the images that declare charts; an xpkg smoke script, the Crossplane packages (kind: xpkg); charts/<name>/, the images that name it; everything for any other shared file
+scripts/pr-images.sh           what a pull request must build, and what it only re-tests (DX.4): an image change a merge would publish (change-kind-lib.sh, as changed-images.sh) is built; a change to tests only (an image's functional/, smoke/ or test-pins.env, its test waivers, TEST_SCRIPTS, BY_USER, the chart test's scripts, charts/<name>/; an xpkg smoke script, the Crossplane packages (kind: xpkg)) re-tests the published releases; a pin in tools.env, what uses it; nothing for a change to image.yaml's notes only, the rules, the tests, the source of a pipeline tool (tools/) and the scripts it lists as unable to change an image; everything for any other shared file
+scripts/change-kind-lib.sh     the one definition of a change a merge publishes, for changed-images.sh and pr-images.sh (DX.4)
+scripts/retest-resolve.sh      pr-images.sh's re-test lists, less what has no release of its current version (built instead); a registry that does not answer fails it
+scripts/published-release.sh   the newest published release of an image's current version, or nothing; for retest-image.sh, retest-resolve.sh and stack-test.sh
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
@@ -349,7 +352,7 @@ site/                          the catalogue site's pages (static; they render s
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings
 scripts/test-result.sh         what was tested, from the tests' own logs, as an in-toto test-result predicate; the publish step signs it and attaches it to the image
-scripts/retest-image.sh        tests the newest published release again, without rebuilding, stopped after RETEST_TIMEOUT; report-test.sh keeps one issue per image that fails
+scripts/retest-image.sh        tests the newest published release again, without rebuilding, stopped after RETEST_TIMEOUT; report-test.sh keeps one issue per image that fails; in a pull request (DX.4) also the image checks (RETEST_IMAGE_CHECKS) and the upgrade test (RETEST_UPGRADE)
 scripts/retest-openshift.sh    one image's daily re-test on OpenShift (one job per image, P.2f): the result, the waiver, the record
 scripts/fix-kind.sh            what auto-fix.sh changed: none, base (the Containerfile, and rpms.lock.yaml) or other (DX.5)
 scripts/fix-unchanged.sh       a fix branch already holds this fix (by patch-id): the re-scan pushes nothing and starts no checks

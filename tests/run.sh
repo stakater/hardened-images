@@ -1121,6 +1121,30 @@ expect_pass "retest-image: an outage on both tries is infrastructure, with its c
   bash -c "$(declare -f rt_infra rwl); RTI='$RTI' RT_REF='$RT_REF' FIX='$FIX'; out=\$(rt_infra outage.sh); grep -qx 'result=infrastructure' <<<\"\$out\" && grep -q '^cause=.*HTTP status: 500' <<<\"\$out\""
 expect_pass "retest-image: a real failure is not tried again, and stays failed" \
   bash -c "$(declare -f rwl); out=\$(rwl 30 env RETEST_REF='$RT_REF' RETEST_SMOKE='$RT/fail.sh' RETEST_INFRA_WAIT=0 scripts/retest-image.sh '$FIX/image-good' '$RTI/out-real' 2>/dev/null); grep -qx 'result=failed' <<<\"\$out\""
+# A pull request's re-test (DX.4): the image checks too (RETEST_IMAGE_CHECKS,
+# with the tag's release), and the upgrade from the release before
+# (RETEST_UPGRADE, SMOKE_PREVIOUS_IMAGE); both off for the daily re-test.
+RTP="$TMP/retest-pr"
+mkdir -p "$RTP"
+# shellcheck disable=SC2016 # the stand-ins' own variables
+printf '#!/usr/bin/env bash\necho "release=$RELEASE ref=$1" >"%s/checks.txt"\n' "$RTP" >"$RTP/checks-ok.sh"
+printf '#!/usr/bin/env bash\necho "FAIL - label release"; exit 1\n' >"$RTP/checks-fail.sh"
+# shellcheck disable=SC2016 # the stand-ins' own variables
+printf '#!/usr/bin/env bash\necho "previous=[${SMOKE_PREVIOUS_IMAGE:-}]" >"%s/smoke.txt"\necho "ok   - served"\n' "$RTP" >"$RTP/smoke.sh"
+chmod +x "$RTP/checks-ok.sh" "$RTP/checks-fail.sh" "$RTP/smoke.sh"
+rtp() { rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RTP/smoke.sh" "$@" scripts/retest-image.sh "$FIX/image-good" "$RTP/out" 2>/dev/null; }
+rtp_checks() {
+  rm -f "$RTP/checks.txt"
+  rtp RETEST_IMAGE_CHECKS=1 RETEST_CHECKS="$RTP/checks-ok.sh" | grep -qx result=passed &&
+    grep -qx "release=1 ref=${RT_REF%@*}" "$RTP/checks.txt"
+}
+expect_pass "retest-image: RETEST_IMAGE_CHECKS runs the image checks on the published release, with its tag's release" rtp_checks
+expect_pass "retest-image: ... and a failing check fails the re-test, before the smoke test" \
+  bash -c "$(declare -f rtp rwl); RTP='$RTP' RT_REF='$RT_REF' FIX='$FIX'; rm -f '$RTP/smoke.txt'; rtp RETEST_IMAGE_CHECKS=1 RETEST_CHECKS='$RTP/checks-fail.sh' | grep -qx result=failed && [ ! -e '$RTP/smoke.txt' ]"
+expect_pass "retest-image: RETEST_UPGRADE hands the smoke test the release before" \
+  bash -c "$(declare -f rtp rwl); RTP='$RTP' RT_REF='$RT_REF' FIX='$FIX'; rtp RETEST_UPGRADE=1 RETEST_PREVIOUS=ghcr.io/stakater/ubi/image-good:0.9.0-1 | grep -qx result=passed && grep -qx 'previous=\[ghcr.io/stakater/ubi/image-good:0.9.0-1\]' '$RTP/smoke.txt'"
+expect_pass "retest-image: without RETEST_UPGRADE the smoke test gets no previous release (the daily re-test is unchanged)" \
+  bash -c "$(declare -f rtp rwl); RTP='$RTP' RT_REF='$RT_REF' FIX='$FIX'; rtp | grep -qx result=passed && grep -qx 'previous=\[\]' '$RTP/smoke.txt'"
 # The publish run's OpenShift job has no build of its own, like the daily
 # re-test: it must fetch the pinned source (deploy scripts install upstream's
 # chart or CRDs from it) and pull the image (the Crossplane package test saves
@@ -4108,7 +4132,7 @@ expect_fail "fix-go-deps: no Go module is an error" "Go module" scripts/fix-go-d
 # -------------------------------------------------------- changed-images.sh
 CH="$TMP/changed"
 mkdir -p "$CH/scripts" "$CH/images/a" "$CH/images/b" "$CH/docs"
-cp scripts/changed-images.sh scripts/freshness-lib.sh "$CH/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh "$CH/scripts/" 2>/dev/null
 (
   cd "$CH" || exit 1
   git init -q -b main .
@@ -4147,7 +4171,7 @@ expect_pass "changed-images: an all-zero before lists every image" \
 # re-test runs it on the published release (T.2, owner's decision 2026-12-03).
 CT="$TMP/changed-tests"
 mkdir -p "$CT/scripts" "$CT/images/a/functional" "$CT/images/a/smoke"
-cp scripts/changed-images.sh scripts/freshness-lib.sh "$CT/scripts/" 2>/dev/null
+cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh "$CT/scripts/" 2>/dev/null
 (
   cd "$CT" || exit 1
   git init -q -b main .
@@ -4182,7 +4206,7 @@ expect_pass "changed-images: a change to an image's test pins only (test-pins.en
 # 2026-12-04, ADR-007 rev 5). Any other change to image.yaml still does.
 CW="$TMP/changed-waivers"
 mkdir -p "$CW/scripts" "$CW/images/a"
-cp scripts/changed-images.sh scripts/freshness-lib.sh scripts/lib.sh "$CW/scripts/" 2>/dev/null && cp tools.env "$CW/"
+cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh scripts/lib.sh "$CW/scripts/" 2>/dev/null && cp tools.env "$CW/"
 (
   cd "$CW" || exit 1
   git init -q -b main .
@@ -4231,7 +4255,7 @@ expect_pass "changed-images: a field after the consumers lists the image" \
 parity_change() { # <image.yaml before> <after> <expected-json>
   local dir got
   dir=$(mktemp -d "$TMP/changed-parity.XXXXXX")
-  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh scripts/freshness-lib.sh scripts/lib.sh "$dir/scripts/" && cp tools.env "$dir/"
+  mkdir -p "$dir/scripts" "$dir/images/a" && cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh scripts/lib.sh "$dir/scripts/" && cp tools.env "$dir/"
   (
     cd "$dir" || exit 1
     git init -q -b main . && git config user.email test@example.com && git config user.name test
@@ -4285,7 +4309,7 @@ rm -rf "$FR" && mkdir -p "$FR"
   git clone -q "$FR/origin.git" "$FR/up" 2>/dev/null
   cd "$FR/up" || exit 1
   git config user.email t@example.com && git config user.name t
-  mkdir -p scripts images/a && cp "$ROOT/scripts/changed-images.sh" "$ROOT/scripts/freshness-lib.sh" scripts/
+  mkdir -p scripts images/a && cp "$ROOT/scripts/changed-images.sh" "$ROOT/scripts/change-kind-lib.sh" "$ROOT/scripts/freshness-lib.sh" scripts/
   printf 'name: a\n' >images/a/image.yaml && git add . && git commit -q -m one && git push -q origin main
   git clone -q "$FR/origin.git" "$FR/stale" 2>/dev/null
   printf 'name: a\nkind: container\n' >images/a/image.yaml && git commit -qam two && git push -q origin main
@@ -4451,6 +4475,39 @@ expect_pass "base-fix-pr: no base bump today is nothing to push" bf_says "$TMP/r
 printf 'not a patch\n' >"$TMP/rescan-fix-bad.patch" && mkdir -p "$TMP/rescan-fix-bad" && mv "$TMP/rescan-fix-bad.patch" "$TMP/rescan-fix-bad/c.patch"
 expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" "c.patch" bf "$TMP/rescan-fix-bad"
 
+# --------------------------------------------------------- retest-resolve.sh
+# Re-test only what is published (DX.4): an image with no release of its
+# current version, and a stack with one such image, are built instead. A
+# lookup that fails fails the run; it is never "nothing published".
+RR="$TMP/retest-resolve"
+mkdir -p "$RR"
+cat >"$RR/lookup" <<'SH'
+#!/usr/bin/env bash
+case "$1" in
+  images/published | images/p2) echo "ghcr.io/stakater/ubi/${1#images/}:v1-1" ;;
+  images/unpublished) : ;;
+  *) echo "registry did not answer" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$RR/lookup"
+mkdir -p "$RR/stacks/s1" "$RR/stacks/s2"
+printf 'published\np2\n' >"$RR/stacks/s1/images"
+printf 'published\nunpublished\n' >"$RR/stacks/s2/images"
+rr() { (cd "$RR" && RETEST_RESOLVE_LOOKUP="$RR/lookup" "$ROOT/scripts/retest-resolve.sh" <<<"$1"); }
+rr_is() { local got; got=$(rr "$1") || return 1; [ "$got" = "$2" ] || { echo "expected $2, got $got"; return 1; }; }
+expect_pass "retest-resolve: a published image stays re-tested" \
+  rr_is '{"dirs":[],"stacks":[],"retest":["images/published"],"retestStacks":[]}' \
+  '{"dirs":[],"stacks":[],"retest":["images/published"],"retestStacks":[]}'
+expect_pass "retest-resolve: an image with no release of its version is built instead" \
+  rr_is '{"dirs":["images/b"],"stacks":[],"retest":["images/published","images/unpublished"],"retestStacks":[]}' \
+  '{"dirs":["images/b","images/unpublished"],"stacks":[],"retest":["images/published"],"retestStacks":[]}'
+expect_pass "retest-resolve: a stack whose images are all published stays re-tested; one with an unpublished image is built" \
+  rr_is '{"dirs":[],"stacks":[],"retest":[],"retestStacks":["stacks/s1","stacks/s2"]}' \
+  '{"dirs":[],"stacks":["stacks/s2"],"retest":[],"retestStacks":["stacks/s1"]}'
+expect_fail "retest-resolve: a lookup that fails fails the run" "images/broken" \
+  rr '{"dirs":[],"stacks":[],"retest":["images/broken"],"retestStacks":[]}'
+expect_fail "retest-resolve: input without the retest lists is refused" "no retest lists" rr '{"dirs":[],"stacks":[]}'
+
 # ------------------------------------------------------------ pr-images.sh
 # What a pull request builds and tests (story DX.3): only what it can affect.
 # Fixture: stack s runs a and b; c's smoke test reads images/a/ (a checkout
@@ -4460,7 +4517,7 @@ expect_fail "base-fix-pr: a patch that does not apply fails, it is not skipped" 
 PR="$TMP/pr-images"
 mkdir -p "$PR/scripts" "$PR/docs" "$PR/stacks/s"
 for i in a b c d e ee f g; do mkdir -p "$PR/images/$i/functional"; done
-cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2>/dev/null
+cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2>/dev/null
 (
   cd "$PR" || exit 1
   git init -q -b main .
@@ -4511,6 +4568,11 @@ cp scripts/pr-images.sh scripts/freshness-lib.sh scripts/lib.sh "$PR/scripts/" 2
   for s in chart-test chart-deploy chart-postrender chart-cleanup; do echo y >>"scripts/$s.sh"; done
   git add . && git commit -qm "the chart test's scripts" && git tag chart-scripts
   echo y >>charts/hc/chart/values.yaml && git commit -qam "the chart" && git tag chart-dir
+  # DX.4: c's test waiver (a test-only image.yaml change); a test script; a test script and an image.
+  printf 'test:\n  functionalWaiver:\n    reason: one\n' >images/c/image.yaml && git commit -qam "c waives" && git tag waiver-base
+  sed -i.bak 's/one/two/' images/c/image.yaml && rm -f images/c/image.yaml.bak && git commit -qam "c renews" && git tag waiver
+  echo x >scripts/smoke-test.sh && git add . && git commit -qm "the smoke test" && git tag test-script
+  echo y >>scripts/smoke-test.sh && echo y >>images/b/Containerfile && git commit -qam "the smoke test and b" && git tag test-and-image
   echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
   echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
   # notes: free text about the image, never a label (SA-10730, DX.6).
@@ -4536,53 +4598,80 @@ pr_images() { # <before-tag> <after-tag> <expected-json>
     return 1
   }
 }
-PR_ALL='{"dirs":["images/a","images/b","images/c","images/d","images/e","images/ee","images/f","images/g"],"stacks":["stacks/s"]}'
+PR_ALL='{"dirs":["images/a","images/b","images/c","images/d","images/e","images/ee","images/f","images/g"],"stacks":["stacks/s"],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: one image changed lists it and the stacks that run it" \
-  pr_images base b '{"dirs":["images/b"],"stacks":["stacks/s"]}'
-expect_pass "pr-images: an image's test changed also lists the images whose tests read its directory" \
-  pr_images b a '{"dirs":["images/a","images/c"],"stacks":["stacks/s"]}'
+  pr_images base b '{"dirs":["images/b"],"stacks":["stacks/s"],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: an image's test changed re-tests it, the images whose tests read its directory and its stacks (DX.4)" \
+  pr_images b a '{"dirs":[],"stacks":[],"retest":["images/a","images/c"],"retestStacks":["stacks/s"]}'
 expect_pass "pr-images: an image changed does not list the images that only use our published, pinned build of it" \
-  pr_images a e '{"dirs":["images/e"],"stacks":[]}'
+  pr_images a e '{"dirs":["images/e"],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a stack-only change lists the stack and its images" \
-  pr_images e stack '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
+  pr_images e stack '{"dirs":["images/a","images/b"],"stacks":["stacks/s"],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a docs-only change lists nothing" \
-  pr_images stack docs '{"dirs":[],"stacks":[]}'
+  pr_images stack docs '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a script change lists every image and stack" \
   pr_images docs script "$PR_ALL"
 expect_pass "pr-images: a tools.env line that is no pin lists every image and stack" \
   pr_images script tools "$PR_ALL"
-expect_pass "pr-images: renovate.json lists nothing" pr_images tools other '{"dirs":[],"stacks":[]}'
+expect_pass "pr-images: renovate.json lists nothing" pr_images tools other '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a removed image is not listed" \
-  pr_images other rm-g '{"dirs":[],"stacks":[]}'
+  pr_images other rm-g '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 PR_ALL2=$(jq -c '.dirs -= ["images/g"]' <<<"$PR_ALL")
 expect_pass "pr-images: the rules, their tests, the Go tests and other workflows list nothing" \
-  pr_images rm-g static '{"dirs":[],"stacks":[]}'
-expect_pass "pr-images: a pin in tools.env lists what names it" pr_images pins bump-e '{"dirs":["images/d"],"stacks":[]}'
-expect_pass "pr-images: a pin no image, stack or shared script names lists nothing" pr_images bump-e bump-u '{"dirs":[],"stacks":[]}'
+  pr_images rm-g static '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: a pin in tools.env lists what names it" pr_images pins bump-e '{"dirs":["images/d"],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: a pin no image, stack or shared script names lists nothing" pr_images bump-e bump-u '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a pin a pipeline script names lists every image and stack" pr_images bump-u bump-s "$PR_ALL2"
-expect_pass "pr-images: an image's test-pins.env lists that image only (DX.6)" \
-  pr_images chart-dir test-pins '{"dirs":["images/d"],"stacks":[]}'
+expect_pass "pr-images: an image's test-pins.env re-tests that image only (DX.6, DX.4)" \
+  pr_images test-and-image test-pins '{"dirs":[],"stacks":[],"retest":["images/d"],"retestStacks":[]}'
 expect_pass "pr-images: a stack's test-pins.env lists that stack and its images (DX.6)" \
-  pr_images test-pins stack-pins '{"dirs":["images/a","images/b"],"stacks":["stacks/s"]}'
-expect_pass "pr-images: the test library lists the images whose tests use it" pr_images lib lib2 '{"dirs":["images/f"],"stacks":[]}'
-expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[]}'
+  pr_images test-pins stack-pins '{"dirs":["images/a","images/b"],"stacks":["stacks/s"],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: the test library re-tests the images whose tests use it (DX.4)" pr_images lib lib2 '{"dirs":[],"stacks":[],"retest":["images/f"],"retestStacks":[]}'
+expect_pass "pr-images: a pin the test library names lists those images too" pr_images lib2 bump-e2 '{"dirs":["images/d","images/f"],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: the images workflow lists every image and stack" pr_images bump-e2 workflow "$PR_ALL2"
 expect_pass "pr-images: a pipeline tool's source lists nothing: images use the build tools.env pins" \
-  pr_images workflow tool-src '{"dirs":[],"stacks":[]}'
+  pr_images workflow tool-src '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: the pull-request gates' own scripts list nothing" \
-  pr_images tool-src gates '{"dirs":[],"stacks":[]}'
-expect_pass "pr-images: the chart test's scripts list only the images that declare charts" \
-  pr_images charts-img chart-scripts '{"dirs":["images/h"],"stacks":[]}'
-expect_pass "pr-images: a chart the factory builds lists the images that deploy it" \
-  pr_images chart-scripts chart-dir '{"dirs":["images/h"],"stacks":[]}'
-expect_pass "pr-images: the xpkg smoke scripts list only the Crossplane packages (kind: xpkg)" \
-  pr_images xpkg-img xpkg-scripts '{"dirs":["images/x"],"stacks":[]}'
+  pr_images tool-src gates '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: the chart test's scripts re-test only the images that declare charts (DX.4)" \
+  pr_images charts-img chart-scripts '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
+expect_pass "pr-images: a chart the factory builds re-tests the images that deploy it (DX.4)" \
+  pr_images chart-scripts chart-dir '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
 # The fixture's tools.env has no yq pin; the repository's is the one CI uses.
 PR_YQ=$(sed -n 's/^YQ_IMAGE=//p' tools.env)
 with_yq() { YQ_IMAGE="$PR_YQ" "$@"; }
-expect_pass "pr-images: a change to an image's notes only lists nothing" with_yq pr_images n notes '{"dirs":[],"stacks":[]}'
-expect_pass "pr-images: notes and another field changed list the image" with_yq pr_images notes notes-more '{"dirs":["images/n"],"stacks":[]}'
-expect_pass "pr-images: notes only, when yq cannot run, list the image" with_yq no_engine pr_images n notes '{"dirs":["images/n"],"stacks":[]}'
+# One definition (change-kind-lib.sh): over every pair of fixture commits, an
+# image a merge would publish (changed-images.sh) is built (pr-images.sh dirs),
+# never only re-tested (DX.4).
+publish_is_built() {
+  local tags prev t pub out
+  tags=$(git -C "$PR" tag --sort=creatordate)
+  prev=''
+  for t in $tags; do
+    if [ -n "$prev" ]; then
+      pub=$(cd "$PR" && scripts/changed-images.sh "$(git rev-parse "$prev")" "$(git rev-parse "$t")" 2>/dev/null | jq -r '.[]')
+      out=$(cd "$PR" && scripts/pr-images.sh "$(git rev-parse "$prev")" "$(git rev-parse "$t")" 2>/dev/null)
+      for d in $pub; do
+        jq -e --arg d "$d" '(.dirs | index($d)) and ((.retest | index($d)) | not)' <<<"$out" >/dev/null ||
+          { echo "$prev..$t: $d is published by a merge but not built: $out"; return 1; }
+      done
+    fi
+    prev=$t
+  done
+}
+expect_pass "pr-images: an image a merge would publish is always built, never only re-tested (DX.4)" with_yq publish_is_built
+PR_RT='"images/a","images/b","images/c","images/d","images/e","images/ee","images/f","images/h","images/i"'
+expect_pass "pr-images: a test waiver renewed re-tests the image, as a merge does not publish it (DX.4)" \
+  with_yq pr_images waiver-base waiver '{"dirs":[],"stacks":[],"retest":["images/c"],"retestStacks":[]}'
+expect_pass "pr-images: a test script re-tests every image and stack, and builds none (DX.4)" \
+  pr_images waiver test-script "{\"dirs\":[],\"stacks\":[],\"retest\":[$PR_RT],\"retestStacks\":[\"stacks/s\"]}"
+expect_pass "pr-images: a test script and an image: that image and its stacks built, every other image re-tested (DX.4)" \
+  pr_images test-script test-and-image "{\"dirs\":[\"images/b\"],\"stacks\":[\"stacks/s\"],\"retest\":[${PR_RT/\"images\/b\",/}],\"retestStacks\":[]}"
+expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg; SA-10771, DX.4)" \
+  pr_images xpkg-img xpkg-scripts '{"dirs":[],"stacks":[],"retest":["images/x"],"retestStacks":[]}'
+expect_pass "pr-images: a change to an image's notes only lists nothing" with_yq pr_images n notes '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: notes and another field changed list the image" with_yq pr_images notes notes-more '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: notes only, when yq cannot run, list the image" with_yq no_engine pr_images n notes '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).
@@ -4598,6 +4687,44 @@ static_scripts_stay_static() {
   return "$bad"
 }
 expect_pass "pr-images: nothing the image and stack jobs run calls a script listed as unable to change an image" static_scripts_stay_static
+# DX.4: a change to a TEST_SCRIPTS script re-tests the published releases
+# instead of building, which is only right if no build can run one. Nothing
+# make build runs (build-image.sh and every script it calls, transitively)
+# may call a TEST_SCRIPTS script.
+build_reaches() { # <repo root>: the scripts make build runs, one per line
+  local root=$1 todo seen s calls
+  todo=$(sed -n '/^build:/,/^[^[:space:]]/p' "$root/Makefile" | grep -oE 'scripts/[a-z0-9-]+\.sh' | sort -u)
+  seen=''
+  while [ -n "$todo" ]; do
+    s=$(head -n1 <<<"$todo")
+    todo=$(sed 1d <<<"$todo")
+    case " $seen " in *" $s "*) continue ;; esac
+    seen+=" $s"
+    echo "$s"
+    [ -f "$root/$s" ] || continue
+    # shellcheck disable=SC2016 # literal text for a generated stand-in
+    calls=$(grep -vE '^[[:space:]]*#' "$root/$s" | grep -oE '(scripts/|\$\(dirname "\$0"\)/)[a-z0-9-]+\.sh' | sed -E 's#^.*/#scripts/#' | sort -u)
+    todo=$(printf '%s\n%s\n' "$todo" "$calls" | sed '/^$/d')
+  done
+}
+test_scripts_stay_out_of_the_build() { # <repo root>
+  local names hits
+  names=$(sed -n "s/^TEST_SCRIPTS='\(.*\)'$/\1/p" "$1/scripts/pr-images.sh")
+  [ -n "$names" ] || { echo "no TEST_SCRIPTS in pr-images.sh"; return 1; }
+  hits=$(build_reaches "$1" | grep -E "^scripts/($names)\.sh$" || true)
+  [ -z "$hits" ] || { echo "make build runs a test-only script: $hits"; return 1; }
+}
+expect_pass "pr-images: nothing make build runs calls a script listed as only testing an image (DX.4)" \
+  test_scripts_stay_out_of_the_build "$ROOT"
+TB="$TMP/test-out-of-build"
+mkdir -p "$TB/scripts"
+printf 'build:\n\tscripts/build-image.sh x\n' >"$TB/Makefile"
+# shellcheck disable=SC2016 # literal text for a generated stand-in
+printf '#!/usr/bin/env bash\n"$(dirname "$0")/prefetch.sh"\n' >"$TB/scripts/build-image.sh"
+printf '#!/usr/bin/env bash\nscripts/smoke-test.sh\n' >"$TB/scripts/prefetch.sh"
+grep "^TEST_SCRIPTS=" scripts/pr-images.sh >"$TB/scripts/pr-images.sh"
+expect_fail "pr-images: ... a build that reaches one, two calls deep, is refused" "smoke-test.sh" \
+  test_scripts_stay_out_of_the_build "$TB"
 # The same for tools/<name>/: those jobs may use a tool only as the published
 # image tools.env pins, never from its source here.
 tool_sources_stay_out() {
@@ -7218,6 +7345,25 @@ d=$(st no-test 'dex\nopencost\n' '')
 expect_fail "stack-test: a stack without test.sh fails, it is not skipped" "test.sh is missing" stack "$d"
 d=$(st notexec 'dex\nopencost\n' 'exit 0') && chmod -x "$d/test.sh"
 expect_fail "stack-test: a test.sh that is not executable fails, it is not skipped" "not executable" stack "$d"
+# STACK_FROM_PUBLISHED (DX.4): each image's newest published release, not a build.
+STP="$TMP/stack-published"
+mkdir -p "$STP"
+# shellcheck disable=SC2016 # literal text for a generated stand-in
+printf '#!/usr/bin/env bash\ncase "$1" in */dex) echo ghcr.io/stakater/ubi/dex:v2-1 ;; */opencost) echo ghcr.io/stakater/ubi/opencost:v1-3 ;; */nothing) : ;; *) exit 1 ;; esac\n' >"$STP/lookup"
+chmod +x "$STP/lookup"
+stack_pub() { STACK_FROM_PUBLISHED=1 STACK_PUBLISHED_LOOKUP="$STP/lookup" STACK_NO_CLUSTER=1 scripts/stack-test.sh "$@"; }
+# shellcheck disable=SC2016 # the variables are for the generated script
+d=$(st published 'dex\nopencost\n' '[ "$TEST_IMAGE_DEX" = ghcr.io/stakater/ubi/dex:v2-1 ] && [ "$TEST_IMAGE_OPENCOST" = ghcr.io/stakater/ubi/opencost:v1-3 ] && [ -n "$TEST_SOURCE_DEX" ]')
+expect_pass "stack-test: STACK_FROM_PUBLISHED gives the test each image's newest published release" stack_pub "$d"
+STP_LOOKUP_NONE="$STP/lookup-none"
+# shellcheck disable=SC2016 # literal text for a generated stand-in
+printf '#!/usr/bin/env bash\ncase "$1" in */dex) echo ghcr.io/stakater/ubi/dex:v2-1 ;; *) : ;; esac\n' >"$STP_LOOKUP_NONE" && chmod +x "$STP_LOOKUP_NONE"
+d=$(st published-none 'dex\nopencost\n' 'exit 0')
+expect_fail "stack-test: ... an image with no release fails, it is not built behind the caller's back" "opencost has no release" \
+  env STACK_FROM_PUBLISHED=1 STACK_PUBLISHED_LOOKUP="$STP_LOOKUP_NONE" STACK_NO_CLUSTER=1 scripts/stack-test.sh "$d"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$STP/lookup-broken" && chmod +x "$STP/lookup-broken"
+expect_fail "stack-test: ... a lookup that fails fails the stack" "could not look up" \
+  env STACK_FROM_PUBLISHED=1 STACK_PUBLISHED_LOOKUP="$STP/lookup-broken" STACK_NO_CLUSTER=1 scripts/stack-test.sh "$d"
 # Every stack in the repository names real images and has an executable test.
 for sdir in stacks/*/; do
   [ -d "$sdir" ] || continue

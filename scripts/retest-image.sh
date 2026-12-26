@@ -22,9 +22,20 @@
 # passed, the last 200 lines of test.log go to stderr, so the job's log shows
 # why without opening an artifact.
 #
+# A pull request's re-test (story DX.4) also sets, both off for the daily
+# re-test:
+#   RETEST_IMAGE_CHECKS=1  scripts/test-image.sh (labels, /licenses, hygiene,
+#                          parity, a package's checks) on the published
+#                          release first, with RELEASE from its tag; a failure
+#                          is result=failed, and the smoke test does not run
+#   RETEST_UPGRADE=1       the upgrade test, from the newest other release of
+#                          the image (SMOKE_PREVIOUS_IMAGE); none if there is
+#                          no other release, and the log says so
+#
 # For tests/run.sh only: RETEST_REF=<repo>:<tag>@<digest> names the release,
 # skipping the registry lookup, the pull and the source fetch; RETEST_SMOKE is
-# run instead of the smoke test, with the same arguments.
+# run instead of the smoke test, with the same arguments; RETEST_CHECKS instead
+# of test-image.sh; RETEST_PREVIOUS names the release before.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -56,17 +67,13 @@ if [ -n "${RETEST_REF:-}" ]; then
   digest=${RETEST_REF##*@}
   tag=${ref##*:}
 else
-  plan=$("$ROOT/scripts/publish-plan.sh" "$DIR")
-  repo=$(printf '%s\n' "$plan" | sed -n 's/^staging_repository=//p')
-  version=$(printf '%s\n' "$plan" | sed -n 's/^version=//p')
-  tags=$("$ROOT/scripts/list-tags.sh" "$repo")
-  tag=$(printf '%s\n' "$tags" | "$ROOT/scripts/latest-release.sh" "$version")
-  if [ -z "$tag" ]; then
+  ref=$("$ROOT/scripts/published-release.sh" "$DIR")
+  if [ -z "$ref" ]; then
     echo "published=false"
-    echo "retest-image: no release of $version is published at $repo" >&2
+    echo "retest-image: no release of $(basename "$DIR")'s current version is published" >&2
     exit 0
   fi
-  ref="$repo:$tag"
+  tag=${ref##*:}
 
   "$ENGINE" pull --platform linux/amd64 "$ref" >&2 || {
     echo "retest-image: could not pull $ref" >&2
@@ -95,8 +102,36 @@ else
   smoke=("$ROOT/scripts/smoke-kind.sh" "$ref" "$DIR")
 fi
 [ -z "${RETEST_SMOKE:-}" ] || smoke[0]=$RETEST_SMOKE
+
+if [ "${RETEST_IMAGE_CHECKS:-}" = 1 ]; then
+  checks=${RETEST_CHECKS:-$ROOT/scripts/test-image.sh}
+  if ! RELEASE="${tag##*-}" "$checks" "$ref" "$DIR" >"$OUT/test-image.log" 2>&1; then
+    cp "$OUT/test-image.log" "$OUT/test.log"
+    echo "result=failed"
+    echo "stage=image-checks"
+    tail -n 200 "$OUT/test-image.log" >&2
+    exit 0
+  fi
+fi
+
+previous=''
+if [ "${RETEST_UPGRADE:-}" = 1 ]; then
+  if [ -n "${RETEST_PREVIOUS+x}" ]; then
+    previous=$RETEST_PREVIOUS
+  else
+    repo=${ref%:*}
+    before=$("$ROOT/scripts/list-tags.sh" "$repo" | "$ROOT/scripts/latest-release.sh" --newest-first | grep -vxF "$tag" | head -n1) || true
+    [ -z "$before" ] || previous="$repo:$before"
+  fi
+  if [ -n "$previous" ]; then
+    echo "previous=$previous"
+  else
+    echo "retest-image: no other release of $(basename "$DIR") is published: the upgrade test does not run" >&2
+  fi
+fi
+
 run_test() {
-  run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" \
+  run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_PREVIOUS_IMAGE="$previous" \
     SMOKE_CLUSTER="retest-$(basename "$DIR")" "${smoke[@]}" >"$OUT/test.log" 2>&1
 }
 # An outside outage (a registry's or signature server's 5xx, rate limiting, a
