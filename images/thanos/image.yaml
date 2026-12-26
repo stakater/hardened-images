@@ -55,6 +55,25 @@ build:
   # Upstream commits no vendor/ directory.
   prefetch: '[{"type": "gomod", "path": "."}, {"type": "npm", "path": "pkg/ui/react-app"}]'
 
+# Deviations from upstream (ADR-002 rule 2): one lockfile completed, at the
+# same versions.
+deviations:
+  - patch: patches/0001-complete-ui-lockfile.patch
+    kind: lockfile
+    reason: >-
+      Upstream's pkg/ui/react-app/package-lock.json (v0.42.5, lockfile
+      version 2) gives 465 of its packages an integrity but no resolved URL;
+      npm wrote it that way, and upstream's online npm ci looks each one up
+      in the registry. Hermeto prefetches only packages with a resolved URL,
+      so the offline npm ci failed on the first one (yaml 1.10.2,
+      ENOTCACHED; CI run 52017318937, 2026-12-26). This patch adds, to those
+      465 entries only, the registry tarball URL registry.npmjs.org publishes
+      for that exact name and version, after checking that the lockfile's
+      own integrity is the registry's for it (read 2026-12-26), as
+      images/operaton does. No version, integrity, dependency or package is
+      added, removed or changed. Regenerate on every upstream bump.
+    upstreamPR: none; upstream's online build does not need it. Offering upstream a lockfile written with resolved URLs is a follow-up
+
 # Differences from upstream's image (quay.io/thanos/thanos), on purpose:
 #   - UBI minimal in place of Prometheus's busybox image. The same user, 1001,
 #     the same binary path, /bin/thanos, and the same entrypoint, with no
