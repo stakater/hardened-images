@@ -21,5 +21,9 @@ data:
     {{- .Files.Get "files/acl.sh" | nindent 4 }}
   probe.sh: |
     {{- .Files.Get "files/probe.sh" | nindent 4 }}
+  {{- if include "redis.replicated" . }}
+  replication.sh: |
+    {{- .Files.Get "files/replication.sh" | nindent 4 }}
+  {{- end }}
   helm-test.sh: |
     {{- .Files.Get "files/helm-test.sh" | nindent 4 }}

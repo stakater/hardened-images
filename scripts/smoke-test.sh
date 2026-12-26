@@ -882,6 +882,12 @@ if [ -d "$DIR/functional" ]; then
     # gets the stand-in instead; pods a controller owns follow their
     # controller. Deployments switch to Recreate, because a rolling update
     # would keep the old pod until the stand-in is Ready, which it never is.
+    # StatefulSets switch to OnDelete for the same reason: a rolling update
+    # of several pods stops at the first stand-in and leaves the others on
+    # the image under test (charts/redis's replicas, story C.3 step 3).
+    # No resourceVersion: the replace is unconditional, so a workload whose
+    # status moved since it was read (pods that just failed over) is not
+    # refused with Conflict (#838, run 51793517489).
     replaced=$(kubectl -n "$NS" get pods,deployments,statefulsets,daemonsets -o json | jq --arg ref "$REF" --arg mutant "$MUTANT" '
       def uses: [ (.spec.template.spec // .spec) | (.containers // [])[], (.initContainers // [])[] | .image ] | index($ref);
       def swap: (.spec.template.spec // .spec) |= ((.containers, .initContainers) |= (if . == null then null else map(if .image == $ref then .image = $mutant else . end) end));
@@ -889,17 +895,18 @@ if [ -d "$DIR/functional" ]; then
           | select(uses)
           | select(.kind != "Pod" or ((.metadata.ownerReferences // []) | length) == 0)
           | swap
-          | if .kind == "Deployment" then .spec.strategy = { type: "Recreate" } else . end ] }')
+          | if .kind == "Deployment" then .spec.strategy = { type: "Recreate" } else . end
+          | if .kind == "StatefulSet" then .spec.updateStrategy = { type: "OnDelete" } else . end
+          | del(.metadata.resourceVersion) ] }')
     [ "$(jq '.items | length' <<<"$replaced")" -gt 0 ] ||
       fail "mutation: nothing in the namespace runs the image under test, so it cannot be replaced (does the deploy script use TEST_IMAGE?)"
     kubectl -n "$NS" replace -f - <<<"$replaced" >/dev/null || fail "mutation: could not replace the image under test"
-    # A StatefulSet whose update strategy is OnDelete (openbao-helm's default)
-    # keeps its running pods on the old template: delete the ones that still
-    # run the image under test, so the StatefulSet makes them again with the
-    # stand-in.
-    # Only those: every other workload moves its pods itself.
-    ondelete=$(kubectl -n "$NS" get statefulsets -o json | jq -c '[.items[] | select(.spec.updateStrategy.type == "OnDelete") | .metadata.name]') ||
-      fail "mutation: could not list the StatefulSets"
+    # Every StatefulSet replaced is OnDelete now (openbao-helm's default, or
+    # set above), so it keeps its running pods on the old template: delete
+    # the ones that still run the image under test, so the StatefulSet makes
+    # them again with the stand-in. Only those: every other workload moves
+    # its pods itself.
+    ondelete=$(jq -c '[.items[] | select(.kind == "StatefulSet") | .metadata.name]' <<<"$replaced")
     kubectl -n "$NS" get pods -o json | jq -r --arg ref "$REF" --argjson sts "$ondelete" '.items[]
       | select(.metadata.deletionTimestamp == null)
       | select(any(.metadata.ownerReferences[]?; .kind == "StatefulSet" and (.name as $n | $sts | index($n))))

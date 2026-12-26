@@ -1,0 +1,17 @@
+{{- include "redis.validate" . -}}
+{{- if include "redis.replicated" . }}
+# R13: a drain or a node upgrade takes one Redis pod at a time. None in
+# standalone, where it would either block every drain or do nothing.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "redis.fullname" . }}
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "redis.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+{{- end }}
