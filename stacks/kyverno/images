@@ -1,0 +1,8 @@
+# Kyverno: its admission controller, the admission controller's init
+# container, and its background, cleanup and reports controllers, built from
+# one commit. They only work together (Jira SA-10920).
+kyverno
+kyvernopre
+kyverno-background-controller
+kyverno-cleanup-controller
+kyverno-reports-controller
