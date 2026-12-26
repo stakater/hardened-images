@@ -1,0 +1,104 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# The NetBird client, for SCO (Jira SA-10330): the peer side of the NetBird
+# servers built here (netbird-management, netbird-signal, netbird-relay). Built
+# as upstream's rootless image (client/Dockerfile-rootless.ubi): userspace
+# networking, so a pod needs no TUN device and no privileges (the owner,
+# SA-10330, 2026-12-20: a test pod must need none).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-21:
+#   (a) Red Hat's catalog has no Red Hat image of it. NetBird lists its own
+#       partner-certified client (ghcr.io/netbirdio/netbird, rootless), which
+#       is not a Red Hat-provided image; the same holds for the three NetBird
+#       servers built here.
+#   (b) BSD-3-Clause: LICENSE at v0.84.0 puts everything except management/,
+#       signal/, relay/ and combined/ under BSD-3-Clause, and
+#       'go list -deps ./client' (linux, amd64 and arm64, CGO_ENABLED=0) at the
+#       pinned commit compiles in no package from those four directories.
+#   (c) Maintained: v0.85.2 released 2026-12-17.
+#   (d) SCO deploys it (production inventory, SA-10329; the owner's comment
+#       on SA-10330, 2026-12-21).
+#   Lockfile: go.sum, committed.
+# Pinned at v0.84.0, the version of the NetBird servers built here, so the
+# client and its servers move together.
+kind: container
+name: netbird
+displayName: Stakater build of the NetBird client
+summary: "NetBird client rebuilt from source on Red Hat UBI"
+description: >-
+  The NetBird client joins a machine or a pod to a NetBird private network: it registers with the management server, finds its peers through the signal server and connects to them over WireGuard. This image runs it in userspace mode, so it needs no network interface and no privileges. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [netbird, vpn, wireguard, networking, mesh, client]
+upstream:
+  repo: https://github.com/netbirdio/netbird
+  # renovate: datasource=github-tags depName=netbirdio/netbird
+  version: v0.84.0
+  commit: 22eac80ddcb056b2c4738309240bda2711bafd98 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): its
+  # rootless UBI image, the one this build follows.
+  image: docker.io/netbirdio/netbird:{version}-rootless-ubi
+  # BSD-3-Clause for the client and every package it compiles in (see the
+  # admission note above). The repository's AGPL-3.0 parts are the servers,
+  # which are not in this image.
+  license: BSD-3-Clause
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable CRITICAL and HIGH vulnerabilities in Go modules the client compiles in, reported by the CVE gate of this image's first build (run 50850895575, 2026-12-21). Not fixed in the pinned release, nor in v0.85.2 (go.mod there still has compress v1.18.7, dtls v3.0.9, x/net v0.60.0). The same patch as images/netbird-relay's: one go.mod for the whole repository, at the same commit. Since 2026-12-22 also grpc-gateway/v2 v2.29.0 (CVE-2026-37236, found by the CVE gate after the base bump). Drop when an upstream release carries the fixes.
+    fixes: [CVE-2026-116591, CVE-2026-135388, CVE-2026-135389, CVE-2026-135390, CVE-2026-135392, CVE-2026-78661, CVE-2026-78669, CVE-2026-84304, CVE-2026-84445, CVE-2026-97044, GHSA-hrxh-6v49-42gf, CVE-2026-37236]
+    bumps:
+      - github.com/grpc-ecosystem/grpc-gateway/v2 v2.26.3 -> v2.29.0
+      - github.com/klauspost/compress v1.18.7 -> v1.20.2
+      - github.com/pion/dtls/v3 v3.0.9 -> v3.1.14
+      - golang.org/x/net v0.58.0 -> v0.64.0
+      - google.golang.org/grpc v1.80.0 -> v1.83.2
+    upstreamPR: none yet # ADR-002 rule 2 says offer it upstream; a person does that
+test:
+  # Start-up test: the image must exit 0 when run with this command. The
+  # image's command is upstream's entrypoint script, which needs a management
+  # server; the binary itself is asked for its help.
+  command: ["/usr/local/bin/netbird", "--help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["/usr/local/bin/netbird", "version"]
+  # No test.badConfig: the client writes a new configuration file when the
+  # one it is given does not exist, so there is no refusal to check.
+# Not a server: it has no HTTP endpoint. smoke/deploy.sh starts a NetBird
+# network in the namespace (our published management and signal servers,
+# NETBIRD_MANAGEMENT_IMAGE in tools.env, NETBIRD_SIGNAL_IMAGE in test-pins.env) and runs the
+# client under test as a peer of it; functional/test.sh proves it joins it.
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+consumers:
+  - stakater-cloud-orchestrator # SCO: peers of its private networks (production inventory, SA-10329; owner, 2026-12-21)
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Upstream's image has its entrypoint script as the entrypoint; ours has
+      none. The script ignores its arguments and always starts the daemon and
+      runs 'netbird up', so with it as the entrypoint no other command can be
+      run in the image (the start-up and version tests, 'netbird status').
+  - difference: cmd
+    reason: >-
+      The same script is our command, so a pod that sets no command or
+      arguments runs exactly what upstream's image runs. A pod that sets only
+      args would run those as the command; with upstream's image they were
+      ignored.
+
+# Story T.3, rule 36: the chart that deploys the client is declared in its own
+# pull request. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): no Helm chart declared for the NetBird client yet; it is added in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
+notes: >-
+  BSD-3-Clause, nothing from the AGPL-3.0 server directories compiled in;
+  upstream's rootless settings (SA-10330).

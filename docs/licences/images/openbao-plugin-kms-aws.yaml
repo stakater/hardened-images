@@ -1,0 +1,18 @@
+# openbao-plugin-kms-aws: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-24 from docs/licences.yaml
+# (signoffs), docs/licences.md ("Where we stand") and docs/licences-tldr.md
+# ("Who said yes to what").
+signoff:
+  license: MPL-2.0
+  by: Rasheed Amir (owner)
+  date: 2026-12-05
+  version: kms-aws-v0.1.1
+notes: |-
+  docs/licences.md, "Where we stand": OpenBao's AWS KMS plugin (openbao/openbao-plugins, `kms/aws`).
+
+  Licence: MPL-2.0.
+
+  Status: Same project and licence as OpenBao; added on the owner's decision on 2026-12-05. We change no upstream file.
+
+  docs/licences-tldr.md, "Who said yes to what": OpenBao's AWS KMS plugin (openbao-plugins); MPL-2.0: ⚠️ Same project and licence as OpenBao; added on the owner's decision, 2026-12-05.

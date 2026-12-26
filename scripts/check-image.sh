@@ -46,6 +46,13 @@ name=$(get .name)
 [[ "$name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || err 2 "name '$name' must be a lowercase slug: letters, digits and hyphens"
 [ "$name" = "$(basename "$DIR")" ] || err 2 "name '$name' must equal the directory name '$(basename "$DIR")'"
 
+# rule 39: notes, if present, is free text (SA-10730, DX.6). It is not a label
+# and is never built into the image, so a change to it alone neither rebuilds
+# (pr-images.sh) nor releases (changed-images.sh) the image.
+if [ "$(get 'has("notes")')" = "true" ] && [ "$(get '.notes | type')" != "string" ]; then
+  err 39 "notes must be text (a string), got $(get '.notes | type')"
+fi
+
 # rule 3: pinned upstream (ADR-003 §1)
 repo=$(get .upstream.repo)
 version=$(get .upstream.version)
@@ -83,9 +90,13 @@ elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")
   ! printf '%s' "$JSON" | jq -e '(.build.downloads // []) | length > 0' >/dev/null; then
   err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4), unless each download is a recorded exception in build.downloads (rule 33)"
 elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
-  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null; then
-  # Story L.2: '[]' is for an image whose every input is a pinned source.
-  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources: with neither, the build has no dependencies at all"
+  ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null &&
+  [ ! -f "$DIR/rpms.lock.yaml" ] && [ ! -e "$DIR/pip" ]; then
+  # Story L.2: '[]' is for an image whose every input is a pinned source:
+  # extra sources, or UBI packages from its lock, which prefetch.sh hands
+  # Hermeto's rpm fetcher (ADR-003 decision 15; Redis's deps/, SA-10700), or
+  # a Python lock in pip/, which prefetch.sh hands its pip fetcher (decision 19).
+  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources, an rpms.lock.yaml or a pip/ lock: with none, the build has no dependencies at all"
 fi
 
 # rule 7 is retired: it checked the field that named per-image secrets. No
@@ -172,6 +183,15 @@ done <<<"$listed"
 # fixes anything, but each needs a reason.
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile or kind: alignment deviation may leave fixes out)"
+# A kind: lockfile deviation names the lock it adds as a patch, or, for a
+# Python lock written by scripts/pip-lock.sh (decision 19), as files: under
+# pip/ (rule 40 says which). Only a lockfile deviation has files.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(has("files")) | select(.kind != "lockfile" or (.files | type) != "array" or (.files | length) == 0 or any(.files[]; type != "string" or (test("^pip/[A-Za-z0-9._-]+$") | not))) | .patch // ((.files // []) | tostring)')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')has files: only a kind: lockfile deviation may, and only files under pip/ (ADR-003 decision 19)"
+while IFS= read -r rel; do
+  [ -z "$rel" ] && continue
+  [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
+done < <(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "lockfile") | (.files // [])[] | strings')
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "alignment" and ((.alignedTo // "") | test("^[^:]+:[^:]+:[^:]*redhat-[^:]*$") | not)) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "alignment deviation $(echo "$bad" | tr '\n' ' ')needs alignedTo: <groupId>:<artifactId>:<redhat version>, the Red Hat POM it copies (ADR-003 decision 18)"
 
@@ -874,6 +894,9 @@ EOF2
 # repository (and tag, and registry), or reference for a full image
 # reference. upgradeFrom (a remote chart's earlier version, pinned by
 # upgradeFromDigest) and testPod (the pod the functional test talks to) are
+# optional. A chart is named one of three ways: chart (a published oci:// or
+# https:// chart, pinned by digest), source (a path inside the pinned upstream
+# source) or local (a chart this repository builds, SA-10572) - exactly one.
 # optional. Until an
 # image declares its charts, chartsWaiver: a reason, and a date at most 30
 # days ahead on which this rule fails (like rule 21). NOW overrides the time.
@@ -907,10 +930,13 @@ else
     ([.[] | .name // ""] | group_by(.)[] | select(length > 1) | "the chart name \(.[0]) is declared twice"),
     (.[] | (.name // "") as $n |
       (if ($n | test("^[a-z0-9][a-z0-9-]*$") | not) then "a chart needs a name, a lowercase slug, got \"\($n)\"" else empty end),
-      (if (.chart != null) == (.source != null) then "\($n): give either chart (oci:// or https://) or source (a path in the pinned upstream source)" else empty end),
+      ((([.chart, .source, .local] | map(select(. != null)) | length)) as $forms |
+       if $forms != 1 then "\($n): give exactly one of chart (oci:// or https://), source (a path in the pinned upstream source) or local (a chart directory in this repository)" else empty end),
       (if .chart != null and ((.chart | test("^(oci|https)://\\S+$")) | not) then "\($n): chart must be an oci:// or https:// address, got \(.chart)" else empty end),
       (if (.chart // "" | startswith("https://")) and ((.repoChart // "") == "") then "\($n): an https:// chart repository needs repoChart, the chart name in it" else empty end),
       (if .source != null and (((.source | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.source | split("/") | index("..")) != null)) then "\($n): source must be a relative path inside the upstream source, got \(.source)" else empty end),
+      (if .local != null and (((.local | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")) | not) or ((.local | split("/") | index("..")) != null)) then "\($n): local must be a relative path inside this repository, with no .., got \(.local)" else empty end),
+      (if .local != null and .digest != null then "\($n): a local chart is the one in this commit and has no published archive, so it takes no digest" else empty end),
       (if (.version // "" | tostring) == "" then "\($n): version, the chart version, is required" else empty end),
       (if .chart != null and ((.digest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): a remote chart is pinned by digest (sha256:<64 hex>), got \(.digest // "nothing")" else empty end),
       (if (.image | type) != "object" then "\($n): image names the values paths that set the image under test (repository and tag, or reference)"
@@ -918,41 +944,64 @@ else
        elif (.image.tag != null and (.image.tag | path_ok | not)) then "\($n): image.tag must be a values path, got \(.image.tag)"
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
+      (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
       (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
       (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
-      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to ({release} is the release name)" else empty end))')
-  while IFS=$'\t' read -r cname cvalues; do
-    [ -n "$cvalues" ] || continue
-    case "$cvalues" in /* | *..*) err 36 "$cname: values must be a file in the image's directory, got $cvalues"; continue ;; esac
-    [ -f "$DIR/$cvalues" ] || err 36 "$cname: the values file $cvalues is not in $DIR"
-  done < <(printf '%s' "$charts" | jq -r '.[] | select(.values != null) | [.name // "?", .values] | @tsv')
+      (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to, or a label selector matching it ({release} is the release name)" else empty end))')
+  while IFS=$'\t' read -r cname cfield cpath; do
+    [ -n "$cpath" ] || continue
+    case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
+    [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
+    # A preInstall script is executed, so it must be executable.
+    if [ "$cfield" = preInstall ] && [ ! -x "$DIR/$cpath" ]; then
+      err 36 "$cname: the preInstall script $cpath is not executable"
+    fi
+  done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
+    (if .values != null then [$n, "values", .values] | @tsv else empty end),
+    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end)')
 fi
 
 # rule 37: the licence policy is data (story Q.1, gate 6). upstream.license is
 # in docs/licences.yaml; a 'never' licence fails; an 'ask-first' licence needs
 # the owner's sign-off for this image, for this licence, with who, when and the
 # version read. A policy that cannot be read fails, never passes.
+# The sign-off is in the image's own file, docs/licences/images/<name>.yaml,
+# under signoff (story DX.6, SA-10697: one file per image, so two admissions
+# never edit the same file). docs/licences.yaml holds only the policy: a
+# signoffs key left there fails, so no sign-off is read from the old place.
+# LICENCE_SIGNOFFS=<dir> reads the sign-offs from another directory (tests).
 POLICY_FILE=${LICENCE_POLICY:-$(dirname "$0")/../docs/licences.yaml}
+SIGNOFF_DIR=${LICENCE_SIGNOFFS:-$(dirname "$0")/../docs/licences/images}
 POLICY=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$POLICY_FILE") || {
   echo "$DIR: could not read the licence policy $POLICY_FILE (docs/licences.yaml)" >&2
   exit 1
 }
 pget() { printf '%s' "$POLICY" | jq -r "$1 // \"\""; }
+[ "$(printf '%s' "$POLICY" | jq 'has("signoffs")')" = "false" ] ||
+  err 37 "docs/licences.yaml has signoffs: each image's sign-off moved to docs/licences/images/<name>.yaml, under signoff (story DX.6); move it there"
 group=$(pget ".licences[\"$license\"]")
 case "$group" in
   allowed) ;;
   never) err 37 "upstream.license '$license' is 'never' in docs/licences.yaml: not admitted" ;;
   ask-first)
-    so=".signoffs[\"$name\"]"
-    if [ -z "$(pget "$so")" ]; then
-      err 37 "upstream.license '$license' is 'ask-first': docs/licences.yaml needs the owner's sign-off for $name (signoffs.$name)"
+    sofile="$SIGNOFF_DIR/$name.yaml"
+    SIGNOFF='{}'
+    if [ -f "$sofile" ]; then
+      SIGNOFF=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.signoff // {}' <"$sofile") || {
+        echo "$DIR: could not read the sign-off file $sofile" >&2
+        exit 1
+      }
+    fi
+    sget() { printf '%s' "$SIGNOFF" | jq -r "$1 // \"\""; }
+    if [ "$(printf '%s' "$SIGNOFF" | jq 'type == "object" and length > 0')" != "true" ]; then
+      err 37 "upstream.license '$license' is 'ask-first': it needs the owner's sign-off for $name in docs/licences/images/$name.yaml (signoff: license, by, date, version)"
     else
-      [ "$(pget "$so.license")" = "$license" ] ||
-        err 37 "the sign-off for $name is for '$(pget "$so.license")', not upstream.license '$license': a changed licence needs a new sign-off"
-      [ -n "$(pget "$so.by")" ] || err 37 "the sign-off for $name must say who signed off (by)"
-      [[ "$(pget "$so.date")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 37 "the sign-off for $name must have a date (YYYY-MM-DD)"
-      [ -n "$(pget "$so.version")" ] || err 37 "the sign-off for $name must name the upstream version the licence was read at (version)"
+      [ "$(sget .license)" = "$license" ] ||
+        err 37 "the sign-off for $name is for '$(sget .license)', not upstream.license '$license': a changed licence needs a new sign-off"
+      [ -n "$(sget .by)" ] || err 37 "the sign-off for $name must say who signed off (by)"
+      [[ "$(sget .date)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 37 "the sign-off for $name must have a date (YYYY-MM-DD)"
+      [ -n "$(sget .version)" ] || err 37 "the sign-off for $name must name the upstream version the licence was read at (version)"
     fi
     ;;
   *) err 37 "upstream.license '$license' is not in docs/licences.yaml: add it to its group (allowed, ask-first or never), with the reason in docs/licences.md" ;;
@@ -980,6 +1029,84 @@ if [ "$(get '.upstream | has("licenseChoice")')" = "true" ]; then
   case "$stated" in
     "" | /* | ../* | */../* | *..) err 38 "upstream.licenseChoice.statedIn must name the file of the source that offers the choice, relative to the source (e.g. LICENSE.txt), got '$stated'" ;;
   esac
+fi
+
+# rule 40: a Python application's dependencies (ADR-003 decision 19, story
+# Y.1). Two hashed requirements files in pip/, written by scripts/pip-lock.sh:
+# requirements.txt (what is installed) and requirements-build.txt (every
+# package needed to build those from source). Each is checked by
+# scripts/pip-req-check.sh: --require-hashes, every requirement name==version
+# with its sha256 (or an https source archive with exactly one), no index or
+# VCS line. Sdists only: build.prefetch names no pip entry (prefetch.sh adds
+# the one entry, without a binary filter, so no wheel is fetched). The lock's
+# top-level versions are upstream's lock (upstreamLock, checked by
+# fetch-source.sh) or ours (requires); what is ours is a kind: lockfile
+# deviation naming its files. The lock was resolved in the Python the build
+# stage runs (ARG PYTHON_REGISTRY/PYTHON_IMAGE/PYTHON_TAG), and says so.
+has_pip=$([ -e "$DIR/pip" ] && echo yes || true)
+has_python=$(get '.build | has("python")' | sed 's/false//')
+if printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "pip")] | length > 0' >/dev/null 2>&1; then
+  err 40 "build.prefetch names a pip entry: a Python lock lives in pip/, and prefetch.sh adds its one entry (sdists only, no binary filter; ADR-003 decision 19)"
+fi
+if [ -n "$has_pip" ] || [ -n "$has_python" ]; then
+  [ -n "$has_python" ] || err 40 "pip/ needs build.python in image.yaml (upstreamLock or requires; ADR-003 decision 19)"
+  for f in requirements.txt requirements-build.txt; do
+    if [ ! -f "$DIR/pip/$f" ]; then
+      err 40 "pip/$f is missing: a Python image needs both requirements files; run scripts/pip-lock.sh $DIR"
+    elif ! out=$("$(dirname "$0")/pip-req-check.sh" "$DIR/pip/$f" 2>&1); then
+      while IFS= read -r l; do err 40 "${l#"$DIR/"}"; done <<<"$out"
+    fi
+  done
+  up=$(get .build.python.upstreamLock)
+  nreq=$(get '(.build.python.requires // []) | length')
+  if [ -n "$up" ] && [ "$nreq" != 0 ]; then
+    err 40 "build.python.upstreamLock and build.python.requires exclude each other: the versions are upstream's lock or ours"
+  elif [ -z "$up" ] && [ "$nreq" = 0 ]; then
+    err 40 "build.python needs upstreamLock (upstream's hashed lock, a path in the source) or requires (the top-level name==version list we lock)"
+  fi
+  bad=$(get '(.build.python.requires // [])[] | select(type != "string" or (test("^[A-Za-z0-9][A-Za-z0-9._-]*(\\[[A-Za-z0-9._,-]+\\])?==[A-Za-z0-9][A-Za-z0-9.+!_-]*$") | not))')
+  [ -z "$bad" ] || err 40 "build.python.requires must be name==version, each: $(echo "$bad" | tr '\n' ' ')"
+  nrep=$(get '(.build.python.replace // []) | length')
+  if [ "$nrep" != 0 ]; then
+    [ -n "$up" ] || err 40 "build.python.replace changes upstream's lock, so it needs build.python.upstreamLock"
+    bad=$(get '(.build.python.replace // [])[] | select((.package // "") == "" or (.reason // "") == "" or ((.requirement // "") | test("^[A-Za-z0-9][A-Za-z0-9._-]* @ https://[^[:space:]]+ --hash=sha256:[a-f0-9]{64}$") | not)) | .package // "?"')
+    [ -z "$bad" ] || err 40 "build.python.replace $(echo "$bad" | tr '\n' ' ')needs package, reason, and requirement '<package> @ https://<source archive> --hash=sha256:<64 hex>' (a sdist that cannot be used, ADR-003 decision 19)"
+  fi
+  # A replaced package's sdist is not usable: neither lock may pin it by
+  # version (the build lock too, where it is a build dependency).
+  while IFS= read -r rp; do
+    [ -n "$rp" ] || continue
+    for f in requirements.txt requirements-build.txt; do
+      [ -f "$DIR/pip/$f" ] || continue
+      if awk -v p="$rp" 'function norm(s) { s = tolower(s); gsub(/[-_.]+/, "-", s); return s }
+        /^[A-Za-z0-9]/ { n = $0; sub(/[^A-Za-z0-9._-].*$/, "", n); rest = substr($0, length(n) + 1)
+          if (norm(n) == norm(p) && rest ~ /^[[:space:]]*(\[[^]]*\])?[[:space:]]*==/) found = 1 }
+        END { exit !found }' "$DIR/pip/$f"; then
+        err 40 "pip/$f pins $rp by version, but build.python.replace takes it from its source archive: run scripts/pip-lock.sh $DIR"
+      fi
+    done
+  done < <(get '(.build.python.replace // [])[] | .package // empty')
+  venv=$(get .build.python.venv)
+  [[ "$venv" =~ ^/opt/[a-z0-9][a-z0-9-]*/venv$ ]] || err 40 "build.python.venv must be /opt/<name>/venv, where the application is installed, got '$venv'"
+  # Which files are ours: the build lock always; the runtime lock unless it
+  # is upstream's own, unchanged.
+  ours="pip/requirements-build.txt"
+  { [ -n "$up" ] && [ "$nrep" = 0 ]; } || ours="pip/requirements.txt $ours"
+  for f in $ours; do
+    [ "$(printf '%s' "$JSON" | jq --arg f "$f" 'any((.deviations // [])[]; .kind == "lockfile" and any((.files // [])[]; . == $f))')" = true ] ||
+      err 40 "$f is a lock of our own: it needs a kind: lockfile deviation that lists it under files, with the reason (ADR-003 decision 10 a, 19)"
+  done
+  pyref="$(sed -n 's/^ARG PYTHON_REGISTRY=//p' "$CF" | head -n 1)/$(sed -n 's/^ARG PYTHON_IMAGE=//p' "$CF" | head -n 1):$(sed -n 's/^ARG PYTHON_TAG=//p' "$CF" | head -n 1)"
+  if ! [[ "$pyref" =~ ^[^/[:space:]]+/[^:[:space:]]+:[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+    err 40 "the Containerfile must name the build stage's Python, pinned by digest: ARG PYTHON_REGISTRY, PYTHON_IMAGE and PYTHON_TAG=tag@sha256:<digest>, got '$pyref'"
+  else
+    for f in requirements.txt requirements-build.txt; do
+      [ -f "$DIR/pip/$f" ] || continue
+      locked=$(sed -n 's/^# python: //p' "$DIR/pip/$f" | head -n 1)
+      [ "$locked" = "$pyref" ] ||
+        err 40 "pip/$f was resolved in '${locked:-(no '# python:' line)}', but the build stage's Python is $pyref: run scripts/pip-lock.sh $DIR"
+    done
+  fi
 fi
 
 [ "$errors" -eq 0 ] || exit 1

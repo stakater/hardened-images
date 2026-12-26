@@ -20,6 +20,9 @@
 #     smoke/, the test fields of image.yaml): the same images and stacks,
 #     re-tested (DX.4);
 #   - a file under stacks/<name>/: that stack and the images it lists;
+#   - images/<name>/image.yaml changed only in notes (free text, never built
+#     into the image; SA-10730, DX.6), compared parsed with yq: nothing. If yq
+#     cannot run, the image, as for any other change;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
 #   - what cannot change a built image or what its tests run: nothing. The rules
 #     (check-image.sh), tests/, renovate.json, the other workflows, and the
@@ -36,6 +39,10 @@
 #     declares charts, re-tested. smoke-kind.sh runs chart-test.sh for every
 #     image, but for one without charts it stops before any cluster work, and
 #     that path is in tests/run.sh, which make verify runs on every pull request;
+#   - a script of a Crossplane package's smoke test (XPKG_SCRIPTS): the images
+#     whose image.yaml says kind: xpkg (smoke-test.sh hands only those to
+#     xpkg-smoke.sh), and the images and stacks that name it (SA-10771),
+#     re-tested;
 #   - charts/<name>/, a chart the factory builds: the images and stacks that
 #     name its directory, re-tested;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
@@ -61,12 +68,17 @@ SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # tests/run.sh checks that nothing the image and stack jobs run calls one, but
 # for check-image.sh (the build runs it first; make verify runs it for every
 # image), this script and ci-base.sh (they only choose; tests/run.sh tests the
-# choice).
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-openshift|rpm-lock|scan-findings|site-data|update-deviations|verify-hook'
+# choice). test-gate.sh is the CVE gate's self-test: it builds only its own
+# fixture, in images.yaml's gate-selftest job, which runs on every pull request
+# that workflow starts for, whatever this script lists (SA-10710).
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-image|ci-base|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
+XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
 # Scripts that only test a built image (DX.4): tests/run.sh checks that nothing
-# the build runs calls one.
+# the build runs calls one. xpkg-smoke and xpkg-smoke-cleanup are also
+# XPKG_SCRIPTS, which is matched first: a change to one re-tests the Crossplane
+# packages, not every image.
 TEST_SCRIPTS='check-hygiene|check-labels|check-package|check-parity|platform-info|previous-release|published-release|retest-image|retest-resolve|smoke-kind|smoke-test|test-image|xpkg-smoke|xpkg-smoke-cleanup'
 # shellcheck source=scripts/change-kind-lib.sh
 . "$(dirname "$0")/change-kind-lib.sh"
@@ -90,6 +102,11 @@ chart_images() {
     while IFS= read -r y; do
       git show "$HEAD:$y" | grep -qE '^charts:[[:space:]]*\[\][[:space:]]*$' || dirname "$y"
     done
+}
+# The Crossplane packages: the images whose image.yaml says kind: xpkg.
+xpkg_images() {
+  { git grep -lE '^kind:[[:space:]]*xpkg[[:space:]]*$' "$HEAD" -- 'images/*/image.yaml' || true; } |
+    sed 's/^[^:]*://' | while IFS= read -r y; do dirname "$y"; done
 }
 all_stacks=$(dirs_with stacks images | sort)
 
@@ -138,11 +155,23 @@ tool_pins() {
   sed -E 's/^.([A-Z0-9_]+)=.*/\1/' <<<"$lines" | sort -u
 }
 
+# notes_only <dir>: its image.yaml at BASE and at HEAD, parsed with one yq run,
+# are equal once notes is deleted. Fails if yq cannot run, so the image is
+# listed: unknown means test it.
+# shellcheck source=scripts/lib.sh
+notes_only() {
+  { git show "$BASE:$1/image.yaml" && printf '\n---\n' && git show "$HEAD:$1/image.yaml"; } 2>/dev/null |
+    (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
+    jq -e 'length == 2 and .[0] == .[1]' >/dev/null
+}
+
 images='' stacks='' stack_imgs='' touched='' rt_images='' rt_stacks='' rt_stack_imgs='' rt_all=0
 if [ "$everything" = 0 ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if [[ "$f" =~ ^images/($SLUG)/ ]]; then
+    if [[ "$f" =~ ^images/($SLUG)/image\.yaml$ ]] && notes_only "images/${BASH_REMATCH[1]}"; then
+      :
+    elif [[ "$f" =~ ^images/($SLUG)/ ]]; then
       touched+="images/${BASH_REMATCH[1]}"$'\n'
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
@@ -154,6 +183,9 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^\.github/workflows/ && ! "$f" =~ /(images|build-certify)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/($BY_USER)\.sh$ ]]; then
+      rt_add "$(users "${BASH_REMATCH[1]}\.sh")"
+    elif [[ "$f" =~ ^scripts/($XPKG_SCRIPTS)\.sh$ ]]; then
+      rt_images+="$(xpkg_images)"$'\n'
       rt_add "$(users "${BASH_REMATCH[1]}\.sh")"
     elif [[ "$f" =~ ^scripts/($TEST_SCRIPTS)\.sh$ ]]; then
       rt_all=1

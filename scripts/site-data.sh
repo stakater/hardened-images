@@ -27,6 +27,12 @@
 #     (SITE_GIT_DIR, default the repository): what changed in it against the
 #     release before (S.1 extension, Jira SA-10290)
 #
+#   - charts/<name>/ (chart.yaml, the ledger, and chart/Chart.yaml, the
+#     wrapper; ADR-012 rev 4, rule 21): the Helm charts the factory builds, and
+#     each image's charts: list, for the chart test that installs each one
+#     (rule 23). A chart is private, as the packages are (owner, 2026-12-23;
+#     ADR-002 rev 23): no address or pull reference of it is carried.
+#
 # Also writes <out-dir>/daily.json (the daily page, story N.2: the daily
 # re-tests of the last 30 days) and <out-dir>/details/<name>.json (configuration, SBOM packages, scan
 # findings, test history) and <out-dir>/sbom/<name>.<kind>.spdx.json (the signed SBOMs, for
@@ -44,7 +50,7 @@
 # favourable answer: nothing is "verified" or "listed" unless it was seen.
 #
 # SITE_OFFLINE=1 skips the registry, GitHub and Red Hat (the unit tests).
-# SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_EXTERNAL point at other inputs;
+# SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_CHARTS_DIR, SITE_EXTERNAL point at other inputs;
 # SITE_HISTORY_DIR at a checkout of the history branch (read even offline).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -56,6 +62,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:?usage: site-data.sh <out-dir>}
 IMAGES=${SITE_IMAGES_DIR:-$ROOT/images}
 STACKS=${SITE_STACKS_DIR:-$ROOT/stacks}
+CHARTS=${SITE_CHARTS_DIR:-$ROOT/charts}
 EXTERNAL=${SITE_EXTERNAL:-$ROOT/site/external.json}
 PREFIX=${SITE_REGISTRY_PREFIX:-ghcr.io/stakater/ubi}
 REPO=${SITE_REPO:-stakater/hardened-images}
@@ -618,6 +625,9 @@ one_image() {
     die "$dir/image.yaml is not an image manifest; fix it, the image is not skipped"
   visibility=$(printf '%s' "$json" | jq -r 'if .staging.visibility == "public" then "public" else "private" end')
   printf '%s' "$json" | jq -c '{name, waiver: (.test.openshiftWaiver.reason // null)}' >>"$work/daily-images.jsonl"
+  # The charts of this repository the image's chart test installs (ADR-012 rule 23).
+  printf '%s' "$json" | jq -c '.name as $image | (.charts // [])[] | select(.local != null)
+    | {local, image: $image, helmTest: (.helmTest == true)}' >>"$work/chart-tests.jsonl"
 
   cf="$dir/Containerfile"
   base_registry=$(sed -n 's/^ARG BASE_REGISTRY=//p' "$cf" | head -n 1)
@@ -641,10 +651,20 @@ one_image() {
   excepted=$(exceptions "$dir" "$name")
   hist=$(history_of "$name")
   # A recorded run names the image it tested by its address; for a private
-  # image only the digest (or tag) is kept (ADR-002 rev 24).
+  # image only the digest (or tag) is kept (ADR-002 rev 24). A case's text may
+  # name an address too, its own or another image's (xpkg-smoke.sh: "installed
+  # as <address>:<tag>", "its dependency <address>:<tag>@<digest>"; SA-10840):
+  # in every image's history, a private image's address becomes its bare name,
+  # with its tag and digest. A public image's address stays.
   if [ "$visibility" = private ]; then
     hist=$(printf '%s' "$hist" | jq -c --arg r "$repo" \
       'walk(if type == "string" and (startswith($r + "@") or startswith($r + ":")) then .[($r | length) + 1:] else . end)')
+  fi
+  if [ "$PRIVATE_NAMES" != '[]' ]; then
+    hist=$(printf '%s' "$hist" | jq -c --arg p "$PREFIX/" --argjson names "$PRIVATE_NAMES" '
+      def re: gsub("(?<c>[.\\\\^$|?*+()\\[\\]{}])"; "\\\(.c)");
+      ("(?:" + ($p | re) + ")(?<n>" + ($names | map(re) | join("|")) + ")(?![A-Za-z0-9._-])") as $rx
+      | walk(if type == "string" then gsub($rx; .n) else . end)')
   fi
   printf '%s' "$rels" >"$work/d-rels.json"
   printf '%s' "$hist" | jq -c .runs >"$work/d-runs.json"
@@ -697,6 +717,14 @@ dirs=()
 for dir in "$IMAGES"/*/; do
   [ ! -f "${dir}image.yaml" ] || dirs+=("${dir%/}")
 done
+# The names of the private images (staging.visibility not public), read in one
+# run of yq: their addresses are taken out of every image's test history.
+PRIVATE_NAMES='[]'
+if [ "${#dirs[@]}" -gt 0 ]; then
+  PRIVATE_NAMES=$(for dir in "${dirs[@]}"; do cat "$dir/image.yaml"; printf '\n---\n'; done |
+    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(.name != null and .staging.visibility != "public") | .name' |
+    jq -cs 'map(strings)') || die "could not read which images are private"
+fi
 worker() { # <number, from 0>
   local n=$1
   while [ "$n" -lt "${#dirs[@]}" ]; do
@@ -704,6 +732,7 @@ worker() { # <number, from 0>
     mkdir "$work"
     : >"$work/images.jsonl"
     : >"$work/daily-images.jsonl"
+    : >"$work/chart-tests.jsonl"
     one_image "${dirs[$n]}"
     n=$((n + WORKERS))
   done
@@ -722,10 +751,12 @@ for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 # In the images' order, whichever worker finished first.
 : >"$work/images.jsonl"
 : >"$work/daily-images.jsonl"
+: >"$work/chart-tests.jsonl"
 for dir in "$shared"/image-*/; do
   [ -d "$dir" ] || continue
   cat "${dir}images.jsonl" >>"$work/images.jsonl"
   cat "${dir}daily-images.jsonl" >>"$work/daily-images.jsonl"
+  cat "${dir}chart-tests.jsonl" >>"$work/chart-tests.jsonl"
 done
 [ -s "$work/images.jsonl" ] || die "no image under $IMAGES; the site would be empty"
 
@@ -735,6 +766,43 @@ for sdir in "$STACKS"/*/; do
   grep -v '^[[:space:]]*#' "${sdir}images" | tr -d '[:blank:]' | grep . | jq -R . |
     jq -cs --arg name "$(basename "$sdir")" '{name: $name, images: .}' >>"$work/stacks.jsonl"
 done
+
+# The Helm charts the factory builds (owner, 2026-12-23; ADR-012 rev 4): one
+# entry per charts/<name>/chart.yaml, with its wrapper's version, the upstream
+# chart it wraps, the images it runs and the chart test of each image that
+# declares it. None is fine: the page says so. A chart that cannot be read
+# fails, as an image does; it is never skipped. Charts are private: the ledger
+# records each image's reference, and none of it is carried.
+: >"$work/charts.jsonl"
+for cdir in "$CHARTS"/*/; do
+  [ -f "${cdir}chart.yaml" ] || continue
+  cname=$(basename "$cdir")
+  ledger=$("$ROOT/scripts/yaml-to-json.sh" "${cdir}chart.yaml" 2>/dev/null) ||
+    die "could not read ${cdir}chart.yaml; fix it, the chart is not skipped"
+  printf '%s' "$ledger" | jq -e '.kind == "chart" and (.name | type == "string")' >/dev/null 2>&1 ||
+    die "${cdir}chart.yaml is not a chart ledger (kind: chart, name); fix it, chart $cname is not skipped"
+  [ -f "${cdir}chart/Chart.yaml" ] || die "chart $cname has no wrapper at ${cdir}chart/Chart.yaml; it is not skipped"
+  wrapper=$("$ROOT/scripts/yaml-to-json.sh" "${cdir}chart/Chart.yaml" 2>/dev/null) ||
+    die "could not read ${cdir}chart/Chart.yaml; fix it, chart $cname is not skipped"
+  printf '%s' "$ledger" >"$work/c-ledger.json"
+  printf '%s' "$wrapper" >"$work/c-wrapper.json"
+  jq -s '.' "$work/chart-tests.jsonl" >"$work/c-tests.json"
+  jq -cn --slurpfile l "$work/c-ledger.json" --slurpfile w "$work/c-wrapper.json" --slurpfile t "$work/c-tests.json" \
+    --slurpfile images "$work/images.jsonl" --arg local "charts/$cname/chart" '
+    $l[0] as $l | $w[0] as $w | ([ $images[].name ]) as $known |
+    { name: $l.name, displayName: ($l.displayName // null), summary: ($l.summary // null),
+      visibility: "private",
+      chart: { name: $w.name, version: ($w.version | tostring), appVersion: ($w.appVersion // null | if . == null then null else tostring end) },
+      upstream: { chart: $l.upstream.chart, version: ($l.upstream.version | tostring), repo: $l.upstream.repo, license: $l.upstream.license },
+      overrides: (($l.overrides // []) | length),
+      images: [ ($l.images // [])[] | { name, job: (.job // null), inCatalogue: (.name as $n | $known | index($n) != null),
+        offByDefault: (.offByDefault // null), note: (.note // null) } ],
+      tests: [ $t[0][] | select(.local == $local) | { image, script: "scripts/chart-test.sh", helmTest } ] }' >>"$work/charts.jsonl"
+done
+# A chart is private: its data names no registry address, archive or digest.
+if grep -E 'ghcr\.io|oci://|sha256:' "$work/charts.jsonl" >/dev/null; then
+  die "the charts' data names an address or digest; a chart is private and the site would show it"
+fi
 
 # external_scan <address> <tag>: a scan of an image we use from elsewhere, the
 # same way as ours (scan_release), without its findings. trivy reads no
@@ -818,8 +886,8 @@ jq -n --slurpfile runs "$work/daily-runs.jsonl" --slurpfile images "$work/daily-
             cells: $cells } ] end) }' >"$OUT/daily.json"
 
 commit=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
-jq -n --slurpfile images "$work/images.jsonl" --slurpfile stacks "$work/stacks.jsonl" --slurpfile external "$work/external.jsonl" \
+jq -n --slurpfile images "$work/images.jsonl" --slurpfile stacks "$work/stacks.jsonl" --slurpfile external "$work/external.jsonl" --slurpfile charts "$work/charts.jsonl" \
   --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg commit "$commit" --arg repo "$REPO" --argjson offline "$offline" '
   { generated: $generated, commit: $commit, source: ("https://github.com/" + $repo), offline: $offline,
-    images: ($images | sort_by(.name)), stacks: $stacks, external: $external }' >"$OUT/catalog.json"
+    images: ($images | sort_by(.name)), charts: ($charts | sort_by(.name)), stacks: $stacks, external: $external }' >"$OUT/catalog.json"
 echo "site-data: $(jq '.images | length' "$OUT/catalog.json") images ($(jq '[.images[] | select(.visibility == "private")] | length' "$OUT/catalog.json") private) written to $OUT/catalog.json" >&2

@@ -351,6 +351,44 @@ parity:
 # Story T.3, rule 36: the Helm charts that deploy this image are declared in
 # its own pull request, in the order docs/planning/t3-images-in-their-charts.md
 # gives. Until then, this waiver (the rule fails after the date).
-chartsWaiver:
-  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
-  until: 2027-01-18
+# The charts that deploy this image (rule 36, story T.3). The waiver this
+# replaces said the charts would be declared in their own pull request; this is
+# it.
+#
+# The chart is OUR chart, charts/valkey/chart, the first the factory publishes
+# (ADR-012 revision 4 rule 23, story C.2). It is named with `local:` rather than
+# by digest because the chart under test is the one in this commit: SA-10572
+# added that form, because without it the harness could not install a
+# factory-published chart until it was already published, which would have made
+# the first publish of every chart the one nobody tested.
+#
+# What this buys, concretely: the chart sets the container's command and args,
+# which replaces this image's ENTRYPOINT and CMD and so drops the --loadmodule
+# arguments that load the JSON and search modules (SA-10546). The chart puts
+# them back through valkey.conf. Nothing in a render can see whether that
+# worked; only this install can, which is why functional/test.bats now talks to
+# the chart's own pod (TEST_POD) instead of starting one of its own.
+charts:
+  - name: valkey
+    local: charts/valkey/chart
+    version: "0.1.0"
+    # The values paths are under the upstream chart's own name, because the
+    # wrapper takes no dependency alias (ADR-012 rule 2).
+    image:
+      registry: valkey.image.registry
+      repository: valkey.image.repository
+      tag: valkey.image.tag
+    # The chart's defaults enable ACL authentication and read the password from
+    # a secret, so the secret must exist before the install. Creating it is what
+    # lets this test install the chart's real defaults rather than a weakened
+    # copy of them.
+    preInstall: charts/valkey.pre-install.sh
+    # The chart ships its own authentication test (templates/tests/auth.yaml).
+    helmTest: true
+    # Standalone Valkey is a Deployment, so its pod has no predictable name: a
+    # label selector, resolved after the install. component=valkey excludes the
+    # helm test pod, which carries no component label.
+    testPod: app.kubernetes.io/instance={release},app.kubernetes.io/component=valkey
+notes: >-
+  Tagged by the server's version (story L.2a); replaces the retired
+  `valkey-json` and `valkey-search` module images.

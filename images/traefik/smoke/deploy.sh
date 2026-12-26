@@ -13,7 +13,7 @@
 #      for the Gateway's HTTPS listener (Secret gateway-tls), and
 #      backend.example.test for the TLS backend (Secret backend-tls). The CA is
 #      ConfigMap test-ca (ca.crt), which BackendTLSPolicy and the client use.
-#   3. Backends, Traefik's whoami (WHOAMI_IMAGE, tools.env): "whoami" serves
+#   3. Backends, Traefik's whoami (WHOAMI_IMAGE, test-pins.env): "whoami" serves
 #      HTTP, gRPC (h2c) and a websocket echo on 8080; "whoami-tls" serves HTTPS
 #      on 8443 with backend.example.test, behind two Services, whoami-tls and
 #      whoami-tls-wrong.
@@ -32,7 +32,7 @@ NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 uid=${TEST_RUN_AS_USER:-}
-WHOAMI=${WHOAMI_IMAGE:?WHOAMI_IMAGE must be set (tools.env)}
+WHOAMI=${WHOAMI_IMAGE:?WHOAMI_IMAGE must be set (test-pins.env)}
 UBI=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
 # The image starts only once the pod has no route to the internet
 # (scripts/smoke-test.sh hands over the init container that waits for that).

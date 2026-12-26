@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prove the CVE gate sees C/C++ compiled into an image (ADR-008 rev 4, story
-# L.2, SA-10138), with the real scanners:
+# L.2, SA-10138), and Python packages in a virtual environment (story Y.1,
+# part 2 below), with the real scanners:
 #   scripts/test-gate.sh
 #
 # Builds two images from UBI minimal that carry only a compiled-in sources
@@ -37,9 +38,23 @@ COPY sources.spdx.json /usr/share/gate-zlib/sources.spdx.json
 CF
   "$ENGINE" build -q --build-arg "BASE=$UBI_MINIMAL_IMAGE" -f "$dir/build/Containerfile" -t "$ref" "$dir/build" >&2
   echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SCAN/hermeto-output/bom.json"
+  rm -rf "$SCAN/evidence" # this case's reports only, never the last case's
   "$ROOT/scripts/scan-image.sh" "$ref" "$dir/img" "$SCAN" >"$dir/scan.log" 2>&1 || gate_rc=$?
   rm -rf "$dir/evidence" && cp -R "$SCAN/evidence" "$dir/evidence"
   "$ENGINE" rmi -f "$ref" >/dev/null 2>&1 || true
+}
+
+# packages <evidence dir>: the packages the scanners' reports name, one line,
+# comma-separated: trivy's table (its Library column) and grype's (NAME).
+packages() {
+  {
+    if [ -f "$1/trivy.txt" ]; then
+      awk -F'│' 'NF > 3 && $3 ~ /(CVE|GHSA)-/ { gsub(/^ +| +$/, "", $2); if ($2 != "") print $2 }' "$1/trivy.txt"
+    fi
+    for f in "$1/grype.txt" "$1/grype-sources.txt"; do
+      if [ -f "$f" ]; then awk '$0 ~ /(CVE|GHSA)-[0-9]/ && $1 != "NAME" { print $1 }' "$f"; fi
+    done
+  } | sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
 gate vulnerable 's/x/x/'
@@ -58,8 +73,59 @@ echo "       grype on the list: $(grep -Eo 'CVE-[0-9]+-[0-9]+ +[A-Za-z]+' "$OUT/
 gate fixed 's/v1\.3/v1.4/; s/@1\.3/@1.4/; s/zlib:1\.3:/zlib:1.4:/; s/09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851/99623ef7097352da7993ba614161fd6a311e046e/'
 if [ "$gate_rc" != 0 ]; then
   tail -n 30 "$OUT/fixed/scan.log" >&2
-  echo "FAIL - zlib v1.4 failed the gate: the control is not clean, so the first case proves nothing" >&2
+  pkgs=$(packages "$OUT/fixed/evidence")
+  [ -n "$pkgs" ] || pkgs="no package named in the scanners' reports (see the log above)"
+  echo "FAIL - zlib v1.4 failed the gate: the control is not clean, so the first case proves nothing. In the control: $pkgs" >&2
+  echo "       The control is UBI minimal ($UBI_MINIMAL_IMAGE) and the zlib v1.4 list. A finding in a UBI package most often means this branch pins UBI minimal older than main does: merge main, or move UBI_MINIMAL_IMAGE in tools.env (SA-10710)" >&2
   exit 1
 fi
 echo "ok   - zlib v1.4 in the compiled-in sources passes the gate"
 echo "test-gate: the CVE gate sees compiled-in C/C++. Evidence in $OUT"
+
+# Part 2 (story Y.1, ADR-003 decision 19): a Python package installed in a
+# virtual environment, as a Python image ships it. The image carries only the
+# package's metadata in a venv's site-packages (tests/fixtures/gate-python):
+#   3. PyYAML 5.3.1: the gate must fail, and trivy and grype must each name
+#      PyYAML in their own report (CVE-2020-14343, critical, fixed in 5.4);
+#   4. PyYAML 6.0.3: the gate must pass (control).
+PY_FIXTURE="$ROOT/tests/fixtures/gate-python"
+pygate() { # <case> <PyYAML version>: builds and scans; sets gate_rc
+  local dir="$OUT/$1" ref="localhost/stakater/gate-python:$1" meta
+  gate_rc=0
+  meta="opt/gate-python/venv/lib/python3.12/site-packages/PyYAML-$2.dist-info"
+  rm -rf "$dir" && mkdir -p "$dir/build/files/$meta" "$SCAN/hermeto-output"
+  printf 'Metadata-Version: 2.1\nName: PyYAML\nVersion: %s\nSummary: YAML parser and emitter for Python\nLicense: MIT\n' "$2" \
+    >"$dir/build/files/$meta/METADATA"
+  printf 'yaml/__init__.py,,\nPyYAML-%s.dist-info/METADATA,,\n' "$2" >"$dir/build/files/$meta/RECORD"
+  cat >"$dir/build/Containerfile" <<'CF'
+ARG BASE
+FROM ${BASE}
+COPY files/ /
+CF
+  "$ENGINE" build -q --build-arg "BASE=$UBI_MINIMAL_IMAGE" -f "$dir/build/Containerfile" -t "$ref" "$dir/build" >&2
+  echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SCAN/hermeto-output/bom.json"
+  "$ROOT/scripts/scan-image.sh" "$ref" "$PY_FIXTURE" "$SCAN" >"$dir/scan.log" 2>&1 || gate_rc=$?
+  rm -rf "$dir/evidence" && cp -R "$SCAN/evidence" "$dir/evidence"
+  "$ENGINE" rmi -f "$ref" >/dev/null 2>&1 || true
+}
+pygate py-vulnerable 5.3.1
+if [ "$gate_rc" = 0 ]; then
+  echo "FAIL - PyYAML 5.3.1 in a venv passed the gate: the gate does not see Python packages" >&2
+  exit 1
+fi
+for s in trivy grype; do
+  grep -qi 'pyyaml' "$OUT/py-vulnerable/evidence/$s.txt" || {
+    tail -n 30 "$OUT/py-vulnerable/scan.log" >&2
+    echo "FAIL - $s did not report PyYAML 5.3.1 in the venv: each scanner must see a Python package on its own" >&2
+    exit 1
+  }
+done
+echo "ok   - PyYAML 5.3.1 in a venv fails the gate, and trivy and grype each report it"
+pygate py-fixed 6.0.3
+if [ "$gate_rc" != 0 ]; then
+  tail -n 30 "$OUT/py-fixed/scan.log" >&2
+  echo "FAIL - PyYAML 6.0.3 failed the gate: the control is not clean, so the case above proves nothing" >&2
+  exit 1
+fi
+echo "ok   - PyYAML 6.0.3 in a venv passes the gate"
+echo "test-gate: the CVE gate sees Python packages in a virtual environment. Evidence in $OUT"

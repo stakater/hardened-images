@@ -18,14 +18,14 @@ report; do not scaffold.
 | Condition | How to check |
 |---|---|
 | (a) No Red Hat image we are entitled to ship as an operand | Search the Red Hat Ecosystem Catalog, and `registry.access.redhat.com/hi/<name>` first. An image licensed only as part of another Red Hat product does not count. If Red Hat ships one, the image is admitted only if the owner decided to build ours anyway (ADR-002 rev 22): record `admission.redHat` (`image`, `reason`, `owner`, `decided`) with the owner's words and date, from the ticket or the owner. Never decide it yourself |
-| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires. A licence choice upstream offers (one of them taken): `upstream.licenseChoice` (step 3) |
+| (b) Permissive licence (Apache-2.0, MIT, BSD) | Read `LICENSE` at the tag, and the licence of the directory you build: one repository can hold several. Anything else needs sign-off from a person, or is not admitted at all. `docs/licences.md` says which, and what each licence requires. An ask-first licence's sign-off, the owner's decision from the ticket or the owner, goes in `docs/licences/images/<name>.yaml` (`signoff`: `license`, `by`, `date`, `version`, `ticket`; from `scripts/templates/licence.yaml`), with what the image compiles in under other licences (`compiledIn`): rule 37 reads it there (story DX.6). Never write one the owner has not made, and never edit `docs/licences.yaml` or the two licence pages for one image. A licence choice upstream offers (one of them taken): `upstream.licenseChoice` (step 3) |
 | (c) Upstream is maintained | A release in the last 6 months. If not, only the owner can grant an exception (ADR-002 rev 16): ask, and if granted record `admission.exception` in `image.yaml` with `reason`, `owner`, `decided` and `review` (at most 6 months ahead; check-image rule 28). An upstream with no release at all is pinned at a default-branch commit: pass the commit instead of a tag (below) |
 | (d) A Stakater product deploys it | Ask which product if it was not stated. It goes in `consumers`. If none does, the image is admitted only if the owner decided to admit it to the catalogue as a product of its own (ADR-002 rev 22): record `admission.catalogue` (`reason`, `owner`, `decided`) from the ticket or the owner, and leave `consumers` empty. Never decide it yourself |
 
 Also confirm upstream commits a lockfile (`go.sum` for Go). Without one the
 image is not admitted (ADR-003).
 
-Go and Rust upstreams have a template (`scripts/templates/go/`, `rust/`). For
+Go, Rust and Python upstreams have a template (`scripts/templates/go/`, `rust/`, `python/`). For
 a Rust upstream pass `rust` as a fourth argument to `new-image.sh`, and read
 ADR-003 decision 13 and `images/vector`: the image builds with cargo-auditable
 and ships upstream's `Cargo.lock` (check-image rule 25), and a build tool the
@@ -43,9 +43,27 @@ sources, headers), `images/valkey` (C/C++ modules on Red Hat's Valkey).
 **Java with Maven** is covered by decision 18: see `images/keycloak` and
 `scripts/maven-lockfile.sh` (story L.3).
 
-For any other language or build system (Erlang/Elixir, Python, Ruby, .NET,
-...), stop and say that a template and a Hermeto fetcher check are needed
-first; that is a story.
+**Python applications** are covered by decision 19 (story Y.1): pass
+`python` to `new-image.sh` (`scripts/templates/python/`). Every package is
+built here from its sdist, offline, from a hashed lock in `images/<name>/pip/`
+(`requirements.txt` and `requirements-build.txt`), which only
+`scripts/pip-lock.sh` writes (or the manual workflow `pip-lock.yaml`):
+`build.python.upstreamLock` when upstream commits a hashed lock (its file is
+copied, and `fetch-source.sh` checks the copy), otherwise
+`build.python.requires`, each `==` the version upstream's published image of
+the same tag ships. What is ours is a `kind: lockfile` deviation with
+`files:`. Never a wheel: a package whose sdist cannot be used comes from
+upstream's release source archive, one sha256, recorded in
+`build.python.replace` with the reason (cramjam, SA-10825); with neither,
+stop. C compilers, `-devel` headers and Rust for sdists come from the image's
+`rpms.lock.yaml` in the build stage. Each shipped package's licence is read
+from its own sdist by `scripts/check-pip-licence.sh`; an ask-first one needs
+the owner's sign-off under `packages` in `docs/licences/images/<name>.yaml`.
+Check rule 40 with `scripts/check-image.sh images/<name>`.
+
+For any other language or build system (Erlang/Elixir, Ruby, .NET, ...),
+stop and say that a template and a Hermeto fetcher check are needed first;
+that is a story.
 A Go program with a web UI built with pnpm is covered (ADR-003 §8): see
 `images/prometheus` for the extra build stage and the `pnpm` prefetch entries.
 A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
@@ -55,11 +73,11 @@ for the lockfile of our own that brings Yarn, and the checksum check.
 ## 2. Scaffold
 
 ```
-scripts/new-image.sh <name> <owner/repo> <tag> [go|rust]
+scripts/new-image.sh <name> <owner/repo> <tag> [go|rust|python]
 ```
 
 It resolves the tag to its commit and writes `images/<name>/image.yaml` and
-`images/<name>/Containerfile` from `scripts/templates/go/`.
+`images/<name>/Containerfile` from `scripts/templates/<language>/` (go by default).
 
 An upstream with no release (ADR-002 rev 16), or none recent enough to build
 from (rev 19, with the reason in `admission.exception`): pin a commit of the
@@ -67,7 +85,7 @@ default branch and give `new-image.sh` the full commit instead of a tag:
 
 ```
 c=$(git ls-remote https://github.com/<owner/repo> HEAD | cut -f1)
-scripts/new-image.sh <name> <owner/repo> "$c" [go|rust]
+scripts/new-image.sh <name> <owner/repo> "$c" [go|rust|python]
 ```
 
 It names the commit by its **snapshot name** (rev 25),
@@ -98,7 +116,7 @@ In `image.yaml`:
   `upstream.licenseChoice` lists every licence offered (`offers`, each in
   `docs/licences.yaml`) and the file that offers them (`statedIn`, e.g.
   `LICENSE.txt`); rule 38, story Q.2. The licence taken still needs its
-  sign-off if it is ask-first (rule 37). Never declare a choice upstream does
+  sign-off if it is ask-first (rule 37), in `docs/licences/images/<name>.yaml`. Never declare a choice upstream does
   not state.
 - `upstream.image`: upstream's published image of the same version, as
   `<repository>:v{version}` (`{version}` stands for the pinned number), the
@@ -158,7 +176,11 @@ In `image.yaml`:
   happen when it should not). Show it fails once by running it where the image
   is not present, and say so in the PR. Cover the image's main jobs, not one.
   If what it does needs something to talk to (a server, a second function),
-  run one in the namespace, pinned in `tools.env`. Only if the test truly
+  run one in the namespace, pinned in the image's own
+  `images/<name>/test-pins.env` (the format of `tools.env`: a
+  `# renovate:` comment, then `NAME_IMAGE=<repo>:<tag>@sha256:<digest>`; the
+  test scripts load it, story DX.6). Only a pin another image's tests
+  already use stays in, or moves to, `tools.env`. Only if the test truly
   cannot be written yet, set `test.functionalWaiver` in `image.yaml` with a
   reason and an `until` date at most 30 days ahead. See
   `images/kubectl/functional/test.sh`.
@@ -191,7 +213,37 @@ make verify
 
 It must pass. It rejects the scaffold until the TODOs are filled in.
 
+Do not add the image to `README.md`: it lists no image, and `make verify`
+fails if it gets a row (story DX.6). The catalogue site lists it from
+`images/<name>/`. The pull request changes only `images/<name>/` and, for
+an ask-first licence, `docs/licences/images/<name>.yaml`: never `README.md`,
+`docs/licences.yaml` or the licence pages, and `tools.env` only to move a pin
+another image's tests already use, so two admissions never conflict (check
+with `git diff --name-only origin/main...`).
+
+What a reader should know about the image that no other field says (what
+its functional test proves, who deploys it, a caveat) goes in `image.yaml`
+`notes:`, free text (rule 39). Not in `description`: that is an image label,
+so changing it rebuilds and releases the image; a change to `notes` alone
+does neither (SA-10730). Write only what is true at the pinned version.
+
 ## 5. Open a PR and read the CI run
+
+**An image that installs UBI packages** (`rpms.in.yaml`) needs its
+`rpms.lock.yaml` before rules 6 and 27 pass. Do not leave the branch without
+it, and do not write it by hand. Once the branch is pushed, start the
+`rpm-lock` workflow (story U.2). It runs `scripts/rpm-lock.sh` on a GitHub
+runner, commits only that file to the branch, and starts `verify` and
+`images` on it:
+
+```
+gh workflow run rpm-lock.yaml -f image=<name> -f branch=<branch>
+```
+
+Run it again whenever `rpms.in.yaml` or the runtime base changes. It refuses
+`main` and `auto/*` branches. If the branch moved while it ran, the push
+fails: start it again. Running `scripts/rpm-lock.sh images/<name>` locally
+also works, when your container engine reaches the network.
 
 The `images` workflow builds and checks the new image. Read each stage:
 

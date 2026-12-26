@@ -16,27 +16,29 @@ publishing_images() { # <before> <after>: one image directory per line
     files=$(git ls-tree -r --name-only "$AFTER" -- images/)
   else
     files=$(git diff --name-only "$BEFORE" "$AFTER" -- images/ |
-      { grep -Ev '^images/[^/]+/(functional|smoke)/' || true; })
+      { grep -Ev '^images/[^/]+/((functional|smoke)/|test-pins\.env$)' || true; })
   fi
 
-  # image.yaml at <rev> without comments, blank lines, the test waivers
-  # (test.functionalWaiver, test.openshiftWaiver, chartsWaiver), the consumers,
-  # what check-parity.sh reads (upstream.image, upstream.noImage, parity) and
-  # the charts the chart test installs (charts, story T.3): adding or renewing a
-  # waiver changes what is tested, not the image (owner, 2026-12-04, ADR-007 rev
-  # 5), so does a parity record or a declared chart, and a consumer says only
-  # who uses it.
-  without_waivers() { # <rev> <dir>
-    git show "$1:$2/image.yaml" 2>/dev/null | awk '
-      /^[[:space:]]*(#|$)/ { next }
-      /^  (functionalWaiver|openshiftWaiver):/ { skip = 1; next }
-      /^consumers:/ { skip = 2; next }
-      /^(parity|charts|chartsWaiver):/ { skip = 3; next }
-      skip != 3 && /^  (image|noImage): / { skip = 0; next }
-      skip == 1 && /^    / { next }
-      skip == 2 && /^ *- / { next }
-      skip == 3 && /^ / { next }
-      { skip = 0; print }'
+  # image.yaml at <before> and at <after>, parsed with one yq run, equal once
+  # these are deleted by their paths: the test waivers (test.functionalWaiver,
+  # test.openshiftWaiver, chartsWaiver), the consumers, what check-parity.sh
+  # reads (upstream.image, upstream.noImage, parity), the charts the chart test
+  # installs (charts, story T.3) and notes. Adding or renewing a waiver changes
+  # what is tested, not the image (owner, 2026-12-04, ADR-007 rev 5), so does a
+  # parity record or a declared chart; a consumer says only who uses it, and
+  # notes is free text about the image, never a label (SA-10730, DX.6).
+  # Comments and layout are not compared. Deleted by path, not by stripping
+  # lines: a value over several lines left text that was not YAML (SA-10767).
+  # Fails if yq cannot run or a file does not parse, and then the image is
+  # listed: unknown means publish, never skip.
+  local NOT_THE_IMAGE='del(.test.functionalWaiver, .test.openshiftWaiver, .chartsWaiver, .consumers, .upstream.image, .upstream.noImage, .parity, .charts, .notes)'
+  local here
+  here=$(dirname "${BASH_SOURCE[0]}")
+  # shellcheck source=scripts/lib.sh
+  same_image() { # <dir>
+    { git show "$BEFORE:$1/image.yaml" 2>/dev/null && printf '\n---\n' && git show "$AFTER:$1/image.yaml" 2>/dev/null; } |
+      (. "$here/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 "[.] | map($NOT_THE_IMAGE)") |
+      jq -e 'length == 2 and .[0] == .[1]' >/dev/null
   }
 
   printf '%s\n' "$files" |
@@ -44,10 +46,10 @@ publishing_images() { # <before> <after>: one image directory per line
     while IFS= read -r dir; do
       # Only images that exist at <after>, with a plain slug name.
       [[ "$dir" =~ ^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || continue
-      # Only image.yaml changed, and only in its waivers, consumers, parity, charts or comments: not listed.
+      # Only image.yaml changed, and only in its waivers, consumers, parity, charts, notes or comments: not listed.
       if [ "$(printf '%s\n' "$files" | grep "^$dir/")" = "$dir/image.yaml" ] &&
         git cat-file -e "$BEFORE:$dir/image.yaml" 2>/dev/null &&
-        [ "$(without_waivers "$BEFORE" "$dir")" = "$(without_waivers "$AFTER" "$dir")" ]; then
+        same_image "$dir"; then
         continue
       fi
       # `if`, not `&&`: a missing image must not fail the pipeline.

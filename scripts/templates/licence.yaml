@@ -1,0 +1,34 @@
+# docs/licences/images/<name>.yaml: one image's licence facts and, for an
+# ask-first licence (docs/licences.yaml), the owner's sign-off, which
+# check-image rule 37 reads (story DX.6). Copy it there only when there is
+# something to record; an image under a licence in 'allowed' with nothing
+# compiled in to note needs no file.
+#
+# signoff: only for an ask-first licence, and only with the owner's decision
+# (from the ticket or the owner; an agent never writes one he has not made).
+# license must equal upstream.license; version is the upstream version the
+# licence was read at.
+signoff:
+  license: TODO
+  by: TODO (owner)
+  date: TODO   # YYYY-MM-DD
+  version: TODO
+  ticket: TODO # the Jira key that records the decision
+# packages: a Python image only (story Y.1): each shipped package that needs
+# an entry for scripts/check-pip-licence.sh, as read at its locked version.
+# An ask-first licence needs the owner's sign-off (by, date, ticket); a
+# licence its metadata does not name is recorded with where it was read (read).
+# packages:
+#   - name: TODO
+#     version: TODO
+#     license: TODO
+#     by: TODO (owner)
+#     date: TODO
+#     ticket: TODO
+# compiledIn: what the image compiles in or bundles under licences of their
+# own, with the version, the file read and the date read.
+compiledIn: |-
+  TODO
+# notes: anything else a reviewer needs (status, what is optional, open ⚠️).
+notes: |-
+  TODO

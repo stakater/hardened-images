@@ -24,7 +24,9 @@ on:
       - .github/workflows/build-certify.yaml
       - tests/fixtures/network/**
       - tests/fixtures/rpm/**
+      - tests/fixtures/pip/**
       - tests/fixtures/gate-zlib/**
+      - tests/fixtures/gate-python/**
       - tests/fixtures/smoke-*/**
 
 permissions:
@@ -91,7 +93,9 @@ jobs:
   hermetic:
     name: builds cannot reach the network
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # 25: part 3 builds MarkupSafe and setuptools from their sdists in
+    # ubi9/python-312 (story Y.1).
+    timeout-minutes: 25
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -102,9 +106,10 @@ jobs:
       - run: make test-hermetic
 
   # ADR-008 rev 4 (story L.2): the gate fails an image whose compiled-in
-  # sources list has zlib v1.3, and passes one with v1.4. Real scanners.
+  # sources list has zlib v1.3, and passes one with v1.4; and (story Y.1) one
+  # whose venv has PyYAML 5.3.1, and passes 6.0.3. Real scanners.
   gate-selftest:
-    name: the CVE gate sees compiled-in sources
+    name: the CVE gate sees compiled-in sources and Python packages
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

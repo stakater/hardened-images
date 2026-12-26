@@ -26,6 +26,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 REF=${1:?usage: chart-test.sh <image-ref> images/<name> [<chart name>]}
 DIR=${2:?usage: chart-test.sh <image-ref> images/<name> [<chart name>]}
 DIR=${DIR%/}
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 ONLY=${3:-}
 SMOKE_TEST=${SMOKE_TEST:-$ROOT/scripts/smoke-test.sh}
 
@@ -73,7 +75,7 @@ rc=0
 for name in $names; do
   [ -z "$ONLY" ] || [ "$name" = "$ONLY" ] || continue
   c=$(jq -c --arg n "$name" '.charts[] | select(.name == $n)' <<<"$JSON")
-  where=$(jq -r '.chart // ("the upstream source, " + .source)' <<<"$c")
+  where=$(jq -r 'if .chart then .chart elif .source then "the upstream source, " + .source else "this repository, " + .local end' <<<"$c")
   echo "--- chart test: $name, chart $(jq -r '.version' <<<"$c") from $where"
   pod=$(jq -r --arg r "ct-$name" '.testPod // "" | gsub("\\{release\\}"; $r)' <<<"$c")
   # A chart that takes a tag renders <name>:<tag>@<digest>: the smoke test

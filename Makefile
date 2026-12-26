@@ -124,7 +124,8 @@ SITE_OUT ?= _site
 
 site: ## generate the catalogue site into _site/
 	@rm -rf "$(SITE_OUT)" && mkdir -p "$(SITE_OUT)"
-	cp site/index.html site/image.html site/daily.html site/app.js site/style.css "$(SITE_OUT)/"
+	# every page by glob: a new page then needs no Makefile change (any Makefile change rebuilds every image)
+	cp site/*.html site/*.js site/*.css "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"
 
 smoke-openshift: ## run a staged image (REF=<digest ref>) as a pod on OpenShift under restricted-v2
@@ -136,10 +137,10 @@ test-smoke: ## prove the smoke test rejects images that do not work
 scan: ## SBOMs + CVE gate (fixable CRITICAL and HIGH)
 	ENGINE=$(ENGINE) scripts/scan-image.sh $(REF) $(IMAGE_DIR) "$(CTX)"
 
-test-hermetic: ## prove a build step cannot reach the network
+test-hermetic: ## prove a build step cannot reach the network, and that a locked UBI package and a locked Python sdist install from the prefetch offline
 	ENGINE=$(ENGINE) scripts/test-hermetic.sh
 
-test-gate: ## prove the CVE gate sees compiled-in C/C++ (real scanners; zlib v1.3 must fail, v1.4 pass)
+test-gate: ## prove the CVE gate sees compiled-in C/C++ and Python packages in a venv (real scanners; zlib v1.3 and PyYAML 5.3.1 must fail, v1.4 and 6.0.3 pass)
 	ENGINE=$(ENGINE) scripts/test-gate.sh
 
 publish-rehearsal: ## release numbering and push against a throwaway local registry

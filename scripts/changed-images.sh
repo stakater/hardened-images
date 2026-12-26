@@ -5,10 +5,12 @@
 # Used by the publish workflow so a merge publishes only the images it touched.
 # An all-zero <before> (first push of a branch) lists every image. Images that
 # no longer exist at <after> are left out. So is an image whose only changes
-# are its tests (functional/, smoke/): the pull request built it and ran the
-# new tests, and the daily re-test runs them on the published release, so a
+# are its tests (functional/, smoke/, and test-pins.env, the pins of its test
+# fixtures, story DX.6): the pull request ran the new tests on the published
+# release (DX.4), and the daily re-test runs them on the published release, so a
 # merge need not publish a new release of the same software (T.2, owner's
-# decision 2026-12-03).
+# decision 2026-12-03). Nor is one whose only change is image.yaml's notes,
+# free text that is never built into the image (SA-10730, DX.6).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 

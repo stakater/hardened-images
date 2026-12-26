@@ -1,0 +1,125 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25 (Jira SA-10560):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/mysqld-exporter
+#       and hi/mysqld_exporter answer 404. The Ecosystem Catalog's
+#       rhoso-operators/mysqld-exporter-rhel9 (and the beta -rhel10) come only
+#       with Red Hat OpenStack Services on OpenShift (requires_terms, and
+#       registry.access.redhat.com answers 403 without a login), so they do
+#       not count;
+#   (b) Apache-2.0 (LICENSE at v0.21.0), with a NOTICE;
+#   (c) maintained: v0.21.0 released 2026-10-22, upstream's latest;
+#   (d) by the owner's decision (ADR-002 rev 22): admitted to the catalogue
+#       as a product of its own, no Stakater product deploys it yet
+#       (admission.catalogue below).
+kind: container
+name: mysqld-exporter
+displayName: Stakater build of the Prometheus MySQL server exporter
+summary: "Prometheus MySQL server exporter rebuilt from source on Red Hat UBI"
+description: >-
+  The Prometheus MySQL server exporter reads a MySQL or MariaDB server's status and exposes it as Prometheus metrics. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [mysql, mariadb, exporter, prometheus, metrics, monitoring]
+
+admission:
+  # Admission (d) by the owner's decision (ADR-002 rev 22), on Jira
+  # SA-10560: "yes, admit mysqld-exporter to the catalogue".
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-25); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-25
+
+upstream:
+  repo: https://github.com/prometheus/mysqld_exporter
+  # renovate: datasource=github-tags depName=prometheus/mysqld_exporter
+  version: v0.21.0
+  commit: 8feed91b970d346a15c12f164957c8f9a0e3291e   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). The
+  # community chart's default is the same build (quay.io/prometheus/mysqld-exporter).
+  image: quay.io/prometheus/mysqld-exporter:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      golang.org/x/net v0.61.0, compiled into the binary (go list -deps at
+      v0.21.0, 2026-12-25: x/net/trace, idna, httpproxy, bpf), has fixable
+      vulnerabilities (OSV, queried 2026-12-25: GO-2026-6860, -6866, -7051,
+      -7052), the same as memcached-exporter's, where the gate reported
+      them HIGH. Not fixed in v0.21.0, upstream's latest release. go get
+      also raised the x/ modules x/net requires.
+    fixes: [CVE-2026-78661, CVE-2026-97044, CVE-2026-97045, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.61.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+      - golang.org/x/sync v0.24.0 -> v0.25.0
+      - golang.org/x/sys v0.49.0 -> v0.50.0
+      - golang.org/x/text v0.43.0 -> v0.44.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Differences from upstream's image, on purpose: UBI minimal in place of
+# upstream's busybox base, and USER 1001 in place of nobody (the factory's
+# rule). The binary's path, /bin/mysqld_exporter, the entrypoint and the
+# port are the same. The build user and date are not compiled in, so the same
+# source gives the same binary; the version and revision are.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A web configuration file that does not exist: it exits 1 and says so
+  # (exporter-toolkit, as for the other Prometheus exporters). The user is
+  # given, because without one it stops earlier, on its MySQL settings ("no
+  # user specified in section or parent", the first CI run, 2026-12-25); a
+  # missing --config.my-cnf alone is not an error (upstream loads it loosely).
+  badConfig:
+    command: ["--mysqld.username=exporter", "--web.config.file=/no/such/web-config.yml"]
+    message: "no such file or directory"
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security and require /metrics. It serves with or without a server behind
+# it; functional/test.sh starts a MariaDB (MARIADB_IMAGE, test-pins.env) at
+# the address given here, with the user and password given here, and checks
+# what the exporter reads from it. The password is the test's own, for a
+# server that lives only in the test namespace.
+smoke:
+  port: 9104
+  path: /metrics
+  args:
+    - --mysqld.address=mariadb:3306
+    - --mysqld.username=exporter
+  env:
+    MYSQLD_EXPORTER_PASSWORD: functional-test-only
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/mysqld-exporter, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue (admission.catalogue).
+consumers: []
+
+# Story T.3, rule 36: no Stakater product deploys this image with a chart yet
+# (docs/planning/t3-images-in-their-charts.md: a dated waiver). The community's
+# chart is prometheus-community/prometheus-mysql-exporter; mariadb-operator
+# runs it as a sidecar of its own (RELATED_IMAGE_EXPORTER), without a chart.
+chartsWaiver:
+  reason: "No Stakater product deploys it with a chart yet (admitted to the catalogue, SA-10560); its chart, prometheus-community's prometheus-mysql-exporter, is to be declared in its own pull request under story T.3."
+  until: 2027-01-24
+notes: >-
+  Tested against a MariaDB in the test namespace (Docker's official image, a
+  fixture, until the factory's own MariaDB exists, SA-10534): mysql_up 1, the
+  server's version, and a global status counter (Questions) that moves when a
+  client runs queries; (control) with the server refusing the exporter's
+  password, mysql_up 0. mariadb-operator runs this exporter next to every
+  MariaDB that enables metrics; its chart pins upstream's v0.15.1, and whether
+  the operator works with v0.21.0 is not checked yet. SA-10560.

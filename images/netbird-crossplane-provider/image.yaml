@@ -1,0 +1,128 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider, built as a Crossplane package (story X.1, ADR-005).
+# Crossplane does not run an image we hand it: it pulls a package, reads
+# /package.yaml from it, installs the CRDs, and runs the package image as the
+# provider's pod. This image is that package.
+#
+# Admission (ADR-002 rule 1, ADR-005 rule 6), checked 2026-12-21 (Jira SA-10331):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/netbird-crossplane-provider,
+#       hi/crossplane-provider-netbird, hi/provider-netbird and hi/netbird answer
+#       404 (hi/nginx answers 200, so the query works), and the Ecosystem
+#       Catalog's API lists no repository matching netbird or crossplane other
+#       than NetBird's own server and client images and our own listings;
+#   (b) Apache-2.0: LICENSE at v0.4.5 is the Apache License 2.0, the only
+#       licence file in the repository, and package/crossplane.yaml says the
+#       same. The binary links five packages of github.com/netbirdio/netbird
+#       v0.71.4, all under shared/ (go list -deps ./cmd/provider), which that
+#       repository's LICENSE puts under BSD-3-Clause; none of its AGPL-3.0
+#       directories (management/, signal/, relay/, combined/) is linked;
+#   (c) maintained: v0.4.5 released 2026-07-08; upstream's latest, v0.4.6,
+#       released 2026-12-03; last push 2026-12-03; not archived;
+#   (d) SCO deploys it in production (owner, on SA-10331, 2026-12-21, from the
+#       production inventory SA-10329). v0.4.5 is the version that inventory
+#       found running.
+# Lockfile: upstream commits go.sum (ADR-003).
+kind: xpkg
+name: netbird-crossplane-provider
+displayName: Stakater build of the NetBird Crossplane provider
+summary: "NetBird's Crossplane provider rebuilt from source on Red Hat UBI"
+description: >-
+  netbird-crossplane-provider is a Crossplane provider that manages a NetBird account through the NetBird management API: groups, setup keys, policies, networks, routers, nameservers, DNS settings, users and access tokens. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, netbird, vpn, wireguard, netbird-crossplane-provider]
+
+upstream:
+  repo: https://github.com/netbirdio/netbird-crossplane-provider
+  # renovate: datasource=github-tags depName=netbirdio/netbird-crossplane-provider
+  version: v0.4.5
+  commit: a6e5e57f8974c148eaebdc30e47cfa8cbd08084f   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: ghcr.io/netbirdio/netbird-crossplane-provider:v{version}
+  license: Apache-2.0
+
+# What kind of Crossplane package this is. The smoke test creates a Provider
+# or a Function accordingly, and scripts/check-package.sh checks package.yaml
+# against it.
+package:
+  type: provider
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's package, on purpose:
+#   - UBI 9 in place of distroless, and USER 1001 in place of 65532.
+#   - package.yaml is a file in the image, not a separately annotated layer:
+#     the package is built by the Containerfile, not by the Crossplane CLI.
+#     Crossplane's package specification allows both. Compared on 2026-12-21
+#     with upstream's published v0.4.5 package (amd64): the same fifteen
+#     objects (the Provider and fourteen CRDs), apart from the empty fields
+#     upstream's tools leave behind (creationTimestamp, an empty status on
+#     each CRD, an empty spec.controller on the Provider).
+#   - upstream's examples/ are not in the package (Crossplane does not use them).
+# The same: the binary's path and name, the entrypoint, the CRDs and their API
+# groups, and crossplane.yaml, byte for byte.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      No flag prints a version: cmd/provider/main.go at v0.4.5 declares none (kingpin with no Version), and the source has no internal/version package for upstream's ldflag to set (read 2026-12-21).
+
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security. functional/test.sh then
+# runs our NetBird management server in the namespace and has the provider
+# create and delete a group and a setup key in it, with a ProviderConfig whose
+# token is wrong as the control.
+
+redhat:
+  # Partner Connect component ID: a person fills it in (add-image step 6).
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/netbird-crossplane-provider, private. Never
+# public: customers get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO deploys it in production (owner, SA-10331, 2026-12-21)
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in google.golang.org/grpc v1.80.0 and
+      golang.org/x/net v0.53.0, and fixable ones in golang.org/x/sys v0.43.0
+      and golang.org/x/text v0.36.0, found by querying OSV for every module
+      the binary links before the first build (2026-12-21). Not fixed in
+      v0.4.5; upstream's v0.4.6 does not change go.mod's dependency versions
+      either (checked 2026-12-21). Made with `go get golang.org/x/net@v0.64.0
+      google.golang.org/grpc@v1.83.2` (Go 1.27.5), which also raised the
+      golang.org/x modules they require and go.mod's go directive to 1.26.0;
+      OSV then reports none for the linked modules.
+    fixes: [CVE-2026-84445, CVE-2026-84303, CVE-2026-84304, GHSA-hrxh-6v49-42gf, GO-2026-6061, CVE-2026-25680, CVE-2026-25681, CVE-2026-27136, CVE-2026-39821, CVE-2026-42502, CVE-2026-42506, CVE-2026-46600, CVE-2026-78659, CVE-2026-78660, CVE-2026-78661, CVE-2026-78663, CVE-2026-78669, CVE-2026-97032, CVE-2026-97044, CVE-2026-97045, CVE-2026-97047, CVE-2026-39824, CVE-2026-56851, CVE-2026-56852]
+    bumps:
+      - google.golang.org/grpc v1.80.0 -> v1.83.2
+      - google.golang.org/genproto/googleapis/rpc v0.0.0-20260401024825-9d38bb4040a9 -> v0.0.0-20260526163538-3dc84a4a5aaa
+      - golang.org/x/net v0.53.0 -> v0.64.0
+      - golang.org/x/mod v0.34.0 -> v0.42.0
+      - golang.org/x/sync v0.20.0 -> v0.25.0
+      - golang.org/x/sys v0.43.0 -> v0.50.0
+      - golang.org/x/term v0.42.0 -> v0.48.0
+      - golang.org/x/text v0.36.0 -> v0.44.0
+      - golang.org/x/tools v0.43.0 -> v0.52.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): a Crossplane package is installed by Crossplane, not by a chart of its own; this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
+notes: >-
+  Links only the BSD-3-Clause `shared/` packages of netbirdio/netbird;
+  SA-10331. Tested against our own `netbird-management`: an NbGroup and an
+  NbSetupKey are created in NetBird and deleted with their resources;
+  (control) an NbGroup under a ProviderConfig with a wrong token is never
+  Ready and makes no group.

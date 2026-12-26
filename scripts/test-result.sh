@@ -9,11 +9,13 @@
 # attestation, predicate type https://in-toto.io/attestation/test-result/v0.1
 # (docs/references.md section 10):
 #   result          PASSED, or WARNED when the image has no functional test
-#                   yet and carries a waiver
+#                   yet and carries a waiver, or a log holds a WARN line (a
+#                   check that passed with a caveat, SA-10738)
 #   configuration   the files that define the tests, with their checksums
 #   url             where the run can be read
 #   passedTests     every check that passed, by name, as the logs have them
-#   warnedTests     the waiver, with its reason and date
+#   warnedTests     each WARN line, as "<log>: <text>", and the waiver, with
+#                   its reason and date
 #   failedTests     always empty: a failure stops the pipeline before this
 #   x-stakater-platform  where it ran (platform.json from scripts/platform-info.sh),
 #                   or {"platform": "unknown"}: the standard has no field for it
@@ -44,7 +46,8 @@ sha256() {
 
 passed=$(mktemp)
 config=$(mktemp)
-trap 'rm -f "$passed" "$config"' EXIT
+warned=$(mktemp)
+trap 'rm -f "$passed" "$config" "$warned"' EXIT
 
 # Each log: no failure in it, at least one passed check.
 for log in test-image smoke; do
@@ -57,6 +60,9 @@ for log in test-image smoke; do
   # "ok   - <name>" -> "<log>: <name>"; the functional test's own summary line
   # is the smoke test's, not a check of the image.
   sed -n 's/^ok   - //p' "$file" | sed "s/^/$log: /" >>"$passed"
+  # A check that passed with a caveat says so on a WARN line (check-parity.sh
+  # compared with an earlier upstream image, SA-10738): the result is WARNED.
+  sed -n 's/^WARN - //p' "$file" | sed "s/^/$log: /" >>"$warned"
 done
 
 # What defined the tests: the image's manifest and its own test scripts, and
@@ -71,7 +77,7 @@ add() { # <file>
 add "$DIR/image.yaml"
 # Every file of the functional test (test.sh and, for bats, test.bats), the smoke fixtures, and the chart test's values files (T.3).
 for f in "$DIR"/functional/* "$DIR"/smoke/* "$DIR"/charts/*; do add "$f"; done
-for f in test-image.sh check-labels.sh check-hygiene.sh check-parity.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh chart-test.sh chart-deploy.sh chart-postrender.sh chart-cleanup.sh; do
+for f in test-image.sh check-labels.sh check-hygiene.sh check-parity.sh check-package.sh smoke-test.sh smoke-kind.sh xpkg-smoke.sh xpkg-deps.sh chart-test.sh chart-deploy.sh chart-postrender.sh chart-cleanup.sh; do
   add "$ROOT/scripts/$f"
 done
 
@@ -86,12 +92,14 @@ if [ -s "$EVIDENCE/platform.json" ] && jq -e 'type == "object" and has("platform
   platform=$(jq -c . "$EVIDENCE/platform.json")
 fi
 
-jq -n --arg url "$URL" --arg waiver "$waiver" --argjson platform "$platform" \
-  --slurpfile configuration "$config" --rawfile passed "$passed" '
-  { result: (if $waiver == "" then "PASSED" else "WARNED" end),
+[ -z "$waiver" ] || echo "$waiver" >>"$warned"
+jq -n --arg url "$URL" --argjson platform "$platform" \
+  --slurpfile configuration "$config" --rawfile passed "$passed" --rawfile warned "$warned" '
+  ($warned | split("\n") | map(select(. != ""))) as $warnings
+  | { result: (if $warnings == [] then "PASSED" else "WARNED" end),
     configuration: $configuration,
     passedTests: ($passed | split("\n") | map(select(. != ""))),
-    warnedTests: (if $waiver == "" then [] else [$waiver] end),
+    warnedTests: $warnings,
     failedTests: [],
     "x-stakater-platform": $platform }
   + (if $url == "" then {} else { url: $url } end)' >"$EVIDENCE/test-result.json"

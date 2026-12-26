@@ -46,6 +46,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DIR=${1:?usage: retest-image.sh images/<name> <output-dir>}
 OUT=${2:?usage: retest-image.sh images/<name> <output-dir>}
 DIR=$(cd "${DIR%/}" && pwd)
+# Its own test-fixture pins (images/<name>/test-pins.env, story DX.6).
+load_image_pins "$DIR"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
