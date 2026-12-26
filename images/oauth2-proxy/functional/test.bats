@@ -111,7 +111,9 @@ b64url() { base64 | tr -d '=\n' | tr '/+' '_-'; }
   # 2. The provider's login form.
   out=$(req "$login")
   [ "$(status "$out")" = 200 ] || fail "the provider's login page: HTTP $(status "$out")"
-  action=$(sed -n 's/.*id="kc-form-login"[^>]*action="\([^"]*\)".*/\1/p; s/.*action="\([^"]*\)"[^>]*id="kc-form-login".*/\1/p' <<<"$out" | head -n 1 | sed 's/&amp;/\&/g')
+  # The form posts to the realm's login-actions/authenticate, with the HTML
+  # entity &amp; between its parameters.
+  action=$(grep -o 'action="[^"]*/login-actions/authenticate[^"]*"' <<<"$out" | head -n 1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
   [ -n "$action" ] || fail "no login form on the provider's page"
   # 3. The user's name and password; the provider sends the browser back to the proxy.
   out=$(req "$action" "Cookie: $(cookies "$out")" "username=alice&password=$USER_PASSWORD&credentialId=")
