@@ -1,0 +1,37 @@
+# Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+# The access upstream's chart gives the controller (helm/sealed-secrets,
+# templates/cluster-role.yaml at v0.41.2), as a Role in the test namespace
+# only, because the smoke test runs it with --all-namespaces=false: read
+# SealedSecrets and update their status, make and keep the Secrets they
+# unseal and its own sealing keys, and record events. Granted to the test
+# pod's ServiceAccount; namespaced, so it goes with the namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: smoke-sealed-secrets
+rules:
+  - apiGroups: [bitnami.com]
+    resources: [sealedsecrets]
+    verbs: [get, list, watch]
+  - apiGroups: [bitnami.com]
+    resources: [sealedsecrets/status]
+    verbs: [update]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, create, update, delete, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: smoke-sealed-secrets
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: smoke-sealed-secrets
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: __NAMESPACE__
