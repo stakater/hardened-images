@@ -1094,6 +1094,18 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-route53
     dmap:
       "sha256:5cc3aecb4dcf7a2d35a75680f4265389f885af65056d19254ff0b4d79ee67cc1": ["v2.10.0-1"]
+  - name: python-3-15
+    purpose: "Python 3.15 (CPython) with pip, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/python-3-15
+    dmap:
+      "sha256:d0cf94a9406fde3903d05b537a182cf6e3d2784dfefb4c7ef8a19c873e303642": ["v3.15.3-1"]
+  - name: plugin-barman-cloud-sidecar
+    purpose: "CloudNativePG Barman Cloud plugin's sidecar rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/plugin-barman-cloud-sidecar
+    dmap:
+      "sha256:2ce96f0751598f624e35525b2341a9498042d7bca82da582ced248ecba960b68": ["v0.16.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
