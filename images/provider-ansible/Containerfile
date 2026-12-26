@@ -83,6 +83,15 @@ RUN /opt/provider-ansible/venv/bin/ansible-galaxy collection build --output-path
 # -static (UBI has no glibc-static): it links the base's glibc, the runtime's.
 RUN gcc -std=gnu99 -s -Wall -Werror -O3 -o /out/dumb-init /src/_sources/dumb-init/dumb-init.c && \
     /out/dumb-init --version
+# The Rust crates compiled into cryptography's extension are in no Python
+# metadata: ship its Cargo.lock, which trivy reads in the image (as a Rust
+# image ships its own, ADR-003 decision 13 a). The build fails without it.
+RUN mkdir -p /out/cargo && \
+    for f in /tmp/hermeto-output/deps/pip/cryptography-*.tar.gz; do \
+      top=$(tar -tzf "$f" | awk -F/ 'NR == 1 { print $1 }'); \
+      mkdir -p "/out/cargo/$top" && tar -xzOf "$f" "$top/Cargo.lock" >"/out/cargo/$top/Cargo.lock"; \
+    done && \
+    test "$(find /out/cargo -name Cargo.lock | wc -l)" -eq 1
 # Every shipped package's licence files, from its dist-info, for /licenses.
 RUN mkdir -p /out/licenses && \
     for d in /opt/provider-ansible/venv/lib/python3.12/site-packages/*.dist-info; do \
@@ -169,6 +178,7 @@ COPY --from=deps /src/_sources/dumb-init/LICENSE /licenses/dumb-init/LICENSE
 COPY sources.spdx.json /usr/share/provider-ansible/sources.spdx.json
 
 COPY --from=deps /opt/provider-ansible/venv /opt/provider-ansible/venv
+COPY --from=deps /out/cargo/ /usr/share/provider-ansible/cargo/
 COPY --from=deps /out/collections/ /usr/share/ansible/collections/
 COPY --from=deps --chmod=0555 /out/dumb-init /usr/bin/dumb-init
 # Same path and name as upstream's image.
