@@ -10,7 +10,7 @@ Not legal advice. When in doubt, ask before you build.
 
 | | Licences | In plain words |
 |---|---|---|
-| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0 (ICU), CC0-1.0, OFL-1.1 (fonts), BSL-1.0 (Boost; not BUSL), PSF-2.0 and Python-2.0 (Python) | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
+| ✅ **Fine** | Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0 (ICU), CC0-1.0, OFL-1.1 (fonts), BSL-1.0 (Boost; not BUSL), MIT-0, PSF-2.0 and Python-2.0 (Python) | Use it, change it, ship it, sell it. Just keep the licence file and the credits |
 | ⚠️ **Ask first** | MPL-2.0, PostgreSQL, LGPL, GPL, AGPL | Allowed, but you owe something back. A person at Stakater must say yes |
 | ⛔ **Never** | BUSL, SSPL, Elastic License, "source-available", no licence file | Not allowed for what we do. Do not build it |
 
@@ -18,7 +18,7 @@ Not legal advice. When in doubt, ask before you build.
 
 | Licence | You can | You must | You must not |
 |---|---|---|---|
-| **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0, CC0-1.0, BSL-1.0, PSF-2.0, Python-2.0** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
+| **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode-3.0, CC0-1.0, BSL-1.0, MIT-0, PSF-2.0, Python-2.0** | Do almost anything, including sell it | Keep the licence file and the credits | Pretend the original project backs you |
 | **PostgreSQL** | Same as above | Same as above | Same as above |
 | **MPL-2.0** | Change it, ship it, sell it | Share the files **you changed** | Hide your changes to their files |
 | **GPL** | Change it, ship it, sell it | Share the **whole** source of what you ship | Build it into closed software and ship that |

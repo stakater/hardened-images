@@ -422,6 +422,14 @@ design above:
   source archive, with the same build backend.
 - **One checker for a requirements file**, `scripts/pip-req-check.sh`, run
   by rule 40 and by `prefetch.sh` before Hermeto.
+- **The runtime base is UBI minimal, not the build stage's Python image**
+  (found on the sidecar's first CI run, 2026-12-26): `ubi9/python-312` is
+  an s2i builder image, and its own RPMs (httpd, dbus, glibc,
+  emacs-filesystem, ...) carried 70 fixable findings while every Python
+  package carried none. The build stage stays on it (the lock's Python,
+  rule 40); the runtime is UBI minimal with UBI's `python3.12` RPM (the
+  venv's interpreter, `/usr/bin/python3.12` in both) and the libraries the
+  extensions link, from the image's lock. The template does the same.
 - **A replaced package may be a build dependency too** (found on the
   sidecar, 2026-12-25: python-snappy 0.7.3's `setup_requires` names
   cramjam, so `pybuild-deps` put `cramjam==2.14.0`, the refused sdist, in

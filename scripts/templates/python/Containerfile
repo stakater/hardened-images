@@ -11,12 +11,15 @@ ARG PYTHON_REGISTRY=registry.access.redhat.com
 ARG PYTHON_IMAGE=ubi9/python-312
 # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
 ARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
-# The runtime base: the same Python, so the virtual environment's interpreter
-# is the one it was built for.
+# The runtime base: UBI minimal, with UBI's python3.12 (the interpreter the
+# venv is built with, its RPM) and the libraries the extensions link, from
+# the image's rpms.in.yaml and rpms.lock.yaml (scripts/rpm-lock.sh). Not
+# ubi9/python-312: a builder image, whose httpd, emacs and the rest would ship
+# (70 fixable findings in the first image, 2026-12-26, none the application's).
 ARG BASE_REGISTRY=registry.access.redhat.com
-ARG BASE_IMAGE=ubi9/python-312
-# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
-ARG BASE_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
 
 ########## dependencies stage (not shipped) ##########
 FROM ${PYTHON_REGISTRY}/${PYTHON_IMAGE}:${PYTHON_TAG} AS deps
@@ -84,6 +87,14 @@ LABEL name="stakater/__NAME__" \
       com.stakater.upstream.repo="https://github.com/__REPO__" \
       com.stakater.upstream.version="${UPSTREAM_VERSION}" \
       com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# TODO: rpms.in.yaml with python3.12 and the runtime libraries the extensions
+# link (and the build stage's compilers), then scripts/rpm-lock.sh (rule 27).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d python3.12 && \
+    microdnf clean all
 
 # Red Hat certification: /licenses (HasLicense). Keep upstream's licence files.
 # TODO: and the licence of each shipped package (scripts/check-pip-licence.sh reports them).
