@@ -6829,6 +6829,178 @@ expect_pass "check-pip-licence: the CRLF package was read as runtime Apache-2.0"
 expect_pass "build-image: the licence pass runs after the prefetch, for an image with pip/" \
   bash -c "grep -n 'prefetch.sh\|check-pip-licence.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'prefetch.sh.*check-pip-licence.sh'"
 
+# ------------------------------------------------- Gradle images (story L.5)
+# ADR-003 decision 21: a Gradle build recorded once with the network, every
+# file of Gradle's download cache with its URL and sha256, and Gradle's own
+# verification metadata, kept as one OCI image and replayed offline through
+# Hermeto's x-maven. The recorder names each file's URL by the repositories'
+# published checksums; the repositories here are directories, read by curl
+# as file:// URLs, as a Maven repository's https URLs are.
+glsha1() { if command -v sha1sum >/dev/null; then sha1sum "$1"; else shasum -a 1 "$1"; fi | cut -d' ' -f1; }
+glsha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+gl_put() { # <gradle home> <group> <module> <version> <file> <content>: one file in Gradle's download cache
+  local t="$TMP/gl-put" d
+  printf '%s' "$6" >"$t"
+  d="$1/caches/modules-2/files-2.1/$2/$3/$4/$(glsha1 "$t")"
+  mkdir -p "$d" && mv "$t" "$d/$5"
+}
+gl_serve() { # <repository dir> <group> <module> <version> <file> <content> [sha1 to publish | none]
+  local d
+  d="$1/$(printf '%s' "$2" | tr . /)/$3/$4"
+  mkdir -p "$d" && printf '%s' "$6" >"$d/$5"
+  case "${7:-}" in
+    none) ;;
+    "") glsha1 "$d/$5" >"$d/$5.sha1" ;;
+    *) printf '%s\n' "$7" >"$d/$5.sha1" ;;
+  esac
+}
+GH="$TMP/gl-home" R1="$TMP/gl-r1" R2="$TMP/gl-r2"
+gl_put "$GH" org.x lib 1.0 lib-1.0.jar 'lib jar'
+gl_put "$GH" org.x lib 1.0 lib-1.0.module 'lib module'
+gl_put "$GH" org.y plug 2.0 plug-2.0.jar 'plug jar'
+gl_put "$GH" org.z other 3.0 other-3.0.pom 'other pom'
+# lib: in R1 with its .sha1. plug: R1 publishes another .sha1, R2 has it with
+# none (matched by sha256). other: only R2, with its .sha1.
+gl_serve "$R1" org.x lib 1.0 lib-1.0.jar 'lib jar'
+gl_serve "$R1" org.x lib 1.0 lib-1.0.module 'lib module'
+gl_serve "$R1" org.y plug 2.0 plug-2.0.jar 'not the same' 0000000000000000000000000000000000000000
+gl_serve "$R2" org.y plug 2.0 plug-2.0.jar 'plug jar' none
+gl_serve "$R2" org.z other 3.0 other-3.0.pom 'other pom'
+mkdir -p "$TMP/gl-rec"
+expect_pass "gradle-lockfile record: writes a lockfile" bash -c "scripts/gradle-lockfile.sh record '$GH' x 1.0 'file://$R1' 'file://$R2' >'$TMP/gl-rec/lockfile.json'"
+expect_pass "gradle-lockfile record: each file at the first repository whose checksum matches (its .sha1, or the file's sha256 where it publishes none)" \
+  test "$(jq -r '[.dependencies[].resolved] | join(" ")' "$TMP/gl-rec/lockfile.json" 2>&1)" = "file://$R1/org/x/lib/1.0/lib-1.0.jar file://$R1/org/x/lib/1.0/lib-1.0.module file://$R2/org/y/plug/2.0/plug-2.0.jar file://$R2/org/z/other/3.0/other-3.0.pom"
+expect_pass "gradle-lockfile record: coordinates and sha256 of each" \
+  test "$(jq -r '.dependencies[0] | [.groupId, .artifactId, .version, .checksumAlgorithm, .checksum] | join(" ")' "$TMP/gl-rec/lockfile.json" 2>&1)" = "org.x lib 1.0 SHA-256 $(printf 'lib jar' >"$TMP/gl-c" && glsha256 "$TMP/gl-c")"
+expect_pass "gradle-lockfile record: the lockfile passes maven-lockfile.sh check (x-maven's format)" scripts/maven-lockfile.sh check "$TMP/gl-rec"
+cp -R "$GH" "$TMP/gl-home-unknown" && gl_put "$TMP/gl-home-unknown" org.nodejs node 24.0.0 node-24.0.0-linux-x64.tar.gz 'node'
+expect_fail "gradle-lockfile record: a file no listed repository serves fails, naming it" "org.nodejs:node:24.0.0/node-24.0.0-linux-x64.tar.gz" \
+  scripts/gradle-lockfile.sh record "$TMP/gl-home-unknown" x 1.0 "file://$R1" "file://$R2"
+cp -R "$GH" "$TMP/gl-home-wrong" && gl_serve "$TMP/gl-r3" org.x lib 1.0 lib-1.0.jar 'lib jar' 1111111111111111111111111111111111111111
+expect_fail "gradle-lockfile record: a repository whose checksum differs is not where a file came from" "org.x:lib:1.0" \
+  scripts/gradle-lockfile.sh record "$TMP/gl-home-wrong" x 1.0 "file://$TMP/gl-r3"
+cp -R "$GH" "$TMP/gl-home-snap" && gl_put "$TMP/gl-home-snap" org.s snap 1.0-SNAPSHOT snap-1.0-SNAPSHOT.jar 'snap'
+expect_fail "gradle-lockfile record: a SNAPSHOT fails" "SNAPSHOT" scripts/gradle-lockfile.sh record "$TMP/gl-home-snap" x 1.0 "file://$R1"
+cp -R "$GH" "$TMP/gl-home-sum" && mkdir -p "$TMP/gl-home-sum/caches/modules-2/files-2.1/org.q/q/1/2222222222222222222222222222222222222222" &&
+  printf 'q' >"$TMP/gl-home-sum/caches/modules-2/files-2.1/org.q/q/1/2222222222222222222222222222222222222222/q-1.jar"
+expect_fail "gradle-lockfile record: a cache directory that is not its file's SHA-1 fails" "SHA-1" scripts/gradle-lockfile.sh record "$TMP/gl-home-sum" x 1.0 "file://$R1"
+cp -R "$GH" "$TMP/gl-home-jdk" && mkdir -p "$TMP/gl-home-jdk/jdks/eclipse_adoptium-21" && : >"$TMP/gl-home-jdk/jdks/eclipse_adoptium-21/release"
+expect_fail "gradle-lockfile record: a JDK Gradle provisioned for itself fails" "JDK" scripts/gradle-lockfile.sh record "$TMP/gl-home-jdk" x 1.0 "file://$R1" "file://$R2"
+mkdir -p "$TMP/gl-home-empty"
+expect_fail "gradle-lockfile record: a Gradle home with nothing downloaded fails" "nothing" scripts/gradle-lockfile.sh record "$TMP/gl-home-empty" x 1.0 "file://$R1"
+expect_fail "gradle-lockfile record: no repository fails" "usage" scripts/gradle-lockfile.sh record "$GH" x 1.0
+
+# unpack (prefetch.sh, after fetching the lockfile image by digest): only the
+# lockfile, PROVENANCE.json and one verification file per build, as plain
+# files; each verification file goes to its build's gradle/ directory.
+G="$TMP/gl-tar"
+mkdir -p "$G" && cp "$TMP/gl-rec/lockfile.json" "$G/" && echo '{}' >"$G/PROVENANCE.json" &&
+  echo '<verification-metadata/>' >"$G/verification-metadata-0.xml" && echo '<verification-metadata>1</verification-metadata>' >"$G/verification-metadata-1.xml"
+(cd "$G" && tar -cf "$TMP/gl-ok.tar" lockfile.json PROVENANCE.json verification-metadata-0.xml verification-metadata-1.xml &&
+  tar -cf "$TMP/gl-one.tar" lockfile.json verification-metadata-0.xml &&
+  echo 'echo pwned' >build.sh && tar -cf "$TMP/gl-extra.tar" lockfile.json verification-metadata-0.xml build.sh &&
+  ln -s /etc/passwd verification-metadata-2.xml && tar -cf "$TMP/gl-link.tar" lockfile.json verification-metadata-2.xml)
+mkdir -p "$TMP/gl-nosum" && jq '.dependencies[0].checksum = ""' "$G/lockfile.json" >"$TMP/gl-nosum/lockfile.json" && cp "$G/verification-metadata-0.xml" "$TMP/gl-nosum/" &&
+  (cd "$TMP/gl-nosum" && tar -cf "$TMP/gl-nosum.tar" lockfile.json verification-metadata-0.xml)
+gl_src() { mkdir -p "$TMP/$1/plugins/p" && echo "$TMP/$1"; } # a source with builds at . and plugins/p
+S=$(gl_src gl-src)
+expect_pass "gradle-lockfile unpack: prints the directory it made" test "$(scripts/gradle-lockfile.sh unpack "$TMP/gl-ok.tar" "$S" . plugins/p 2>/dev/null)" = .hermeto-gradle
+expect_pass "gradle-lockfile unpack: the lockfile is in it" test -s "$S/.hermeto-gradle/lockfile.json"
+expect_pass "gradle-lockfile unpack: each build gets its own verification file" \
+  bash -c "grep -qx '<verification-metadata/>' '$S/gradle/verification-metadata.xml' && grep -q '>1<' '$S/plugins/p/gradle/verification-metadata.xml'"
+expect_fail "gradle-lockfile unpack: a source that already has the directory fails" "already" scripts/gradle-lockfile.sh unpack "$TMP/gl-ok.tar" "$S" . plugins/p
+expect_fail "gradle-lockfile unpack: any other file fails" "build.sh" scripts/gradle-lockfile.sh unpack "$TMP/gl-extra.tar" "$(gl_src gl-src2)" .
+expect_fail "gradle-lockfile unpack: a link fails" "plain files" scripts/gradle-lockfile.sh unpack "$TMP/gl-link.tar" "$(gl_src gl-src3)" .
+expect_fail "gradle-lockfile unpack: a lockfile without a checksum fails" "org.x:lib:1.0" scripts/gradle-lockfile.sh unpack "$TMP/gl-nosum.tar" "$(gl_src gl-src4)" .
+expect_fail "gradle-lockfile unpack: a build with no verification file fails" "one verification-metadata" scripts/gradle-lockfile.sh unpack "$TMP/gl-one.tar" "$(gl_src gl-src5)" . plugins/p
+expect_fail "gradle-lockfile unpack: a verification file for no build fails" "one verification-metadata" scripts/gradle-lockfile.sh unpack "$TMP/gl-ok.tar" "$(gl_src gl-src6)" .
+S=$(gl_src gl-src7) && mkdir -p "$S/gradle" && : >"$S/gradle/verification-metadata.xml"
+expect_fail "gradle-lockfile unpack: upstream's own verification file is not replaced" "upstream's" scripts/gradle-lockfile.sh unpack "$TMP/gl-one.tar" "$S" .
+expect_fail "gradle-lockfile unpack: a build path the source does not have fails" "no build at" scripts/gradle-lockfile.sh unpack "$TMP/gl-ok.tar" "$(gl_src gl-src8)" . plugins/q
+
+# The init script both the recording and the offline build apply: it removes
+# every repository the build declares, in settings, build scripts and
+# projects, and adds only the given ones; a local file: repository stays.
+gl_init_has() { grep -qF -- "$1" scripts/gradle-init.gradle; }
+expect_pass "gradle-init: removes repositories (Gradle's enterprise-repository pattern)" gl_init_has 'handler.remove(repo)'
+expect_pass "gradle-init: covers plugin resolution" gl_init_has 'settings.pluginManagement.repositories'
+expect_pass "gradle-init: covers settings-level dependency resolution" gl_init_has 'settings.dependencyResolutionManagement.repositories'
+expect_pass "gradle-init: covers every build script" gl_init_has 'project.buildscript.repositories'
+expect_pass "gradle-init: keeps a local file: repository (mavenLocal)" gl_init_has "repo.url.scheme == 'file'"
+expect_pass "gradle-init: fails without the repositories" gl_init_has "throw new GradleException('factory.gradle.repositories is not set"
+
+# rule 43 (ADR-003 decision 21): a Gradle image. Its record pinned by digest,
+# its repositories https, its builds each with a path and arguments, Gradle a
+# declared build tool (rule 29 checks the rest of that), never ./gradlew, and
+# every gradle the Containerfile runs is offline, with the init script and
+# the prefetched repository.
+GRADLE_RUN='RUN gradle --offline --no-daemon --init-script /tmp/gradle-init.gradle -Dfactory.gradle.repositories=file:///tmp/hermeto-output/deps/maven -p /src build'
+gr_image() { # <case> [sed on image.yaml] [the Containerfile's gradle line]
+  local dir
+  # shellcheck disable=SC2016 # the Containerfile's own ${...}, not the shell's
+  dir=$(mutate "$1" Containerfile 's#^FROM docker.io/library/golang:#FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS gradle-dist\
+COPY hermeto-output/deps/generic/ /tmp/generic/\
+COPY keys/ /tmp/keys/\
+RUN gpg --dearmor </tmp/keys/gradle.asc >/tmp/keys.gpg \&\& gpgv --keyring /tmp/keys.gpg /tmp/generic/gradle-9.2.0-bin.zip.sig /tmp/generic/gradle-9.2.0-bin.zip \&\& mkdir /opt/gradle\
+\
+FROM docker.io/library/golang:#')
+  cat >"$dir/gradle.yaml" <<'YAML'
+  gradle:
+    lockfiles: ghcr.io/stakater/lockfiles/img@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    repositories: [https://maven-central.storage-download.googleapis.com/maven2, https://plugins.gradle.org/m2]
+    builds:
+      - path: .
+        args: [":app:build", "-x", "test"]
+  buildTools:
+    - name: gradle
+      version: 9.2.0
+      tarball: gradle-9.2.0-bin.zip
+      key: keys/gradle.asc
+      fingerprint: 1BD97A6A154E7810EE0BC832E2F38302C8075E3D
+      reason: Gradle runs the build; its wrapper downloads it (ADR-003 decision 21 c)
+YAML
+  sed -e "/^  prefetch:/r $dir/gradle.yaml" "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml" && rm -f "$dir/gradle.yaml"
+  [ -z "${2:-}" ] || { sed -e "$2" "$dir/image.yaml" >"$dir/y" && mv "$dir/y" "$dir/image.yaml"; }
+  sed -e "s#^RUN echo \"\${UPSTREAM_VERSION}.*#${3-$GRADLE_RUN}#" "$dir/Containerfile" >"$dir/c" && mv "$dir/c" "$dir/Containerfile"
+  printf 'metadata:\n  version: "1.0"\nartifacts:\n  - download_url: https://services.gradle.org/distributions/gradle-9.2.0-bin.zip\n    checksum: sha256:df67a32e86e3276d011735facb1535f64d0d88df84fa87521e90becc2d735444\n    filename: gradle-9.2.0-bin.zip\n  - download_url: https://services.gradle.org/distributions/gradle-9.2.0-bin.zip.asc\n    checksum: sha256:%s\n    filename: gradle-9.2.0-bin.zip.sig\n' "$(printf '1%.0s' $(seq 64))" >"$dir/artifacts.lock.yaml"
+  mkdir -p "$dir/keys" && cp "$FIX/generic/keys/tool.asc" "$dir/keys/gradle.asc"
+  echo "$dir"
+}
+dir=$(gr_image gr-good)
+expect_pass "check-image: a Gradle image (record by digest, https repositories, its builds, Gradle as a signed build tool, an offline gradle) passes rule 43" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-tag 's#lockfiles/img@sha256:.*#lockfiles/img:9.2.0-1#')
+expect_fail "check-image: a Gradle record by tag fails rule 43" "rule 43:.*digest" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-http 's#https://plugins.gradle.org/m2#http://plugins.gradle.org/m2#')
+expect_fail "check-image: a Gradle repository not over https fails rule 43" "rule 43:.*https" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-norepo 's#^    repositories: .*#    repositories: []#')
+expect_fail "check-image: a Gradle image with no repository fails rule 43" "rule 43:.*repositor" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-nobuild '/^    builds:/,/^        args:/d')
+expect_fail "check-image: a Gradle image with no build fails rule 43" "rule 43:.*builds" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-noargs 's#^        args: .*#        args: []#')
+expect_fail "check-image: a Gradle build with no arguments fails rule 43" "rule 43:.*args" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-notool 's#^    - name: gradle#    - name: tool#')
+expect_fail "check-image: a Gradle image without Gradle as a build tool fails rule 43" "rule 43:.*build tool" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-maven 's#^  gradle:#  maven:\n    lockfiles: ghcr.io/stakater/lockfiles/img@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n  gradle:#')
+expect_fail "check-image: build.maven and build.gradle together fail rule 43" "rule 43:.*both" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-wrapper "" 'RUN ./gradlew --offline build')
+expect_fail "check-image: a Containerfile running ./gradlew fails rule 43" "rule 43:.*gradlew" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-online "" 'RUN gradle --no-daemon --init-script /tmp/gradle-init.gradle -Dfactory.gradle.repositories=file:///tmp/hermeto-output/deps/maven build')
+expect_fail "check-image: a gradle run without --offline fails rule 43" "rule 43:.*--offline" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-noinit "" 'RUN gradle --offline --no-daemon build')
+expect_fail "check-image: a gradle run without the init script fails rule 43" "rule 43:.*init" scripts/check-image.sh "$dir"
+dir=$(gr_image gr-nogradle "" 'RUN true')
+expect_fail "check-image: a Gradle image whose Containerfile never runs gradle fails rule 43" "rule 43:.*runs no gradle" scripts/check-image.sh "$dir"
+
+# The manual workflow that records the lockfile: like maven-lockfile.yaml, it
+# may only be dispatched, reads the repository and writes packages only in
+# its one job.
+GLW=.github/workflows/gradle-lockfile.yaml
+expect_pass "gradle-lockfile.yaml: dispatched by hand only" bash -c "[ -f $GLW ] && awk '/^on:/{f=1;next} f && /^[a-z]/{exit} f' $GLW | grep -qx '  workflow_dispatch:' && [ \"\$(awk '/^on:/{f=1;next} f && /^[a-z]/{exit} f && /^  [a-z_]+:/' $GLW | wc -l | tr -d ' ')\" = 1 ]"
+expect_pass "gradle-lockfile.yaml: contents: read at the top, packages: write only in its job" \
+  bash -c "awk '/^permissions:/{f=1;next} f && /^[a-z]/{exit} f' $GLW | grep -qx '  contents: read' && [ \"\$(grep -c 'packages: write' $GLW)\" = 1 ]"
+expect_pass "gradle-lockfile.yaml: runs scripts/gradle-lockfile.sh with the push to ghcr.io/stakater/lockfiles/<image>" \
+  bash -c "grep -q 'GRADLE_LOCKFILE_PUSH=\"ghcr.io/stakater/lockfiles/\$IMAGE\"' $GLW && grep -q 'scripts/gradle-lockfile.sh \"images/\$IMAGE\"' $GLW"
+
 # ---------------------------------------------------------- functional tests
 # A stub kubectl plays a cluster where the pod is admitted, Ready and serving,
 # so what is tested here is only whether the image's own functional test is
