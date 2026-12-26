@@ -20,6 +20,12 @@ FROM docker.io/library/golang:${GO_TAG} AS build
 ARG UPSTREAM_VERSION=v3.7.11
 ARG UPSTREAM_COMMIT=56f8c86a518e652c21f4d13db10e193b729115d8
 COPY src/ /src/
+# The checkout's git metadata, tagged with the release (scripts/prefetch.sh,
+# story V.4): go build stamps the release as the main module's version, so
+# the scanners match advisories against the project itself. The build fails
+# unless it does (v<release>, or v<release>+dirty when a deviation patch
+# changed the tree).
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 WORKDIR /src
@@ -35,6 +41,9 @@ RUN . /tmp/hermeto.env && \
         -X github.com/grafana/loki/v3/pkg/util/build.Version=${UPSTREAM_VERSION#v} \
         -X github.com/grafana/loki/v3/pkg/util/build.Revision=${UPSTREAM_COMMIT}" \
       -o /out/loki ./cmd/loki && \
+    stamped=$(go version -m /out/loki | awk '$1 == "mod" { print $3 }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; } && \
     mkdir -p /out/rootfs/etc/loki /out/rootfs/loki/rules /out/rootfs/loki/rules-temp && \
     chmod 0770 /out/rootfs/loki /out/rootfs/loki/rules /out/rootfs/loki/rules-temp && \
     cp cmd/loki/loki-docker-config.yaml /out/rootfs/etc/loki/local-config.yaml && \
