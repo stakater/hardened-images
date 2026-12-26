@@ -1,0 +1,128 @@
+# Manual: writes a Python image's hashed lock (images/<image>/pip/
+# requirements.txt and requirements-build.txt) with scripts/pip-lock.sh on a
+# GitHub runner, commits those two files to a branch and starts the branch's
+# checks (story Y.1, SA-10623, ADR-003 decision 19). A copy of rpm-lock.yaml
+# (story U.2): pip-compile and pybuild-deps need the network, and run in the
+# Python the image's build stage pins, on x86_64.
+#
+#   gh workflow run pip-lock.yaml -f image=<name> -f branch=<branch>
+#
+# It runs only from main: the scripts that run here are main's, reviewed; the
+# branch gives only data (its image.yaml's build.python, its Containerfile's
+# build-stage Python, and upstream's lock at the pinned commit). It refuses
+# main and auto/* branches, writes nothing but the two lock files, never
+# forces a push, and opens, approves or merges no pull request. A branch that
+# moved while it ran fails the push: start it again. Never called by a build
+# (ADR-003: the lock is an input, reviewed in the pull request).
+name: pip-lock
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image name (the directory under images/), e.g. plugin-barman-cloud-sidecar
+        required: true
+        type: string
+      branch:
+        description: Branch to commit the lock to (not main, not auto/*)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# bash, named explicitly, runs with pipefail. The default shell does not, and
+# then a failure on the left of a pipe is silently ignored.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # push the two lock files to the branch
+      actions: write # start verify and images on it: a push by this token starts no workflow
+    env:
+      IMAGE: ${{ inputs.image }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      # main: the scripts and tools.env that run.
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      # The branch: only its image directory is read. No token is left in its
+      # .git/config: the one push below passes it explicitly.
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          ref: ${{ inputs.branch }}
+          path: branch
+          persist-credentials: false
+      - name: Refuse what this workflow must not touch
+        run: scripts/lock-guard.sh pip inputs "$IMAGE" "$BRANCH" "$GITHUB_REF" branch
+      - name: Write the lock
+        run: |
+          mkdir -p "$RUNNER_TEMP/pip-lock"
+          scripts/pip-lock.sh "branch/images/$IMAGE" 2>&1 | tee "$RUNNER_TEMP/pip-lock/pip-lock.log"
+      - name: Only the lock changed
+        id: changes
+        run: scripts/lock-guard.sh pip changes "$IMAGE" branch | tee -a "$GITHUB_OUTPUT"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        env:
+          CHANGED: ${{ steps.changes.outputs.changed }}
+        run: |
+          for f in requirements.txt requirements-build.txt; do
+            [ ! -f "branch/images/$IMAGE/pip/$f" ] || cp "branch/images/$IMAGE/pip/$f" "$RUNNER_TEMP/pip-lock/"
+          done
+          {
+            echo "### pip-lock: \`images/$IMAGE\` on \`$BRANCH\`"
+            case "$CHANGED" in
+              true) echo "The lock changed; it is committed and pushed below." ;;
+              false) echo "The lock is unchanged: nothing pushed, no checks started." ;;
+              *) echo "Failed before the lock was checked: see the log in the artifact \`pip-lock\`." ;;
+            esac
+            echo '```'
+            git -C branch diff --stat || true
+            git -C branch status --short || true
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload the log and the lock
+        if: ${{ !cancelled() }}
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: pip-lock
+          path: ${{ runner.temp }}/pip-lock
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Commit and push the lock (never forced)
+        if: ${{ steps.changes.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          lock="images/$IMAGE/pip"
+          python=$(sed -n 's/^# python: //p' "branch/$lock/requirements.txt" | head -n 1)
+          generator=$(sed -n 's/^# generator: //p' "branch/$lock/requirements.txt" | head -n 1)
+          git -C branch config user.name "github-actions[bot]"
+          git -C branch config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C branch add -- "$lock/requirements.txt" "$lock/requirements-build.txt"
+          git -C branch commit -q -m "$IMAGE: write pip/ with scripts/pip-lock.sh
+
+          python: $python
+          generator: $generator
+          Written by the pip-lock workflow (story Y.1): $RUN_URL"
+          git -C branch push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+      # A push by this workflow's token does not start pull-request workflows,
+      # so start the checks on the branch, as the re-scan does.
+      - name: Start the branch's checks
+        if: ${{ steps.changes.outputs.changed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run verify --ref "$BRANCH"
+          gh workflow run images --ref "$BRANCH"
