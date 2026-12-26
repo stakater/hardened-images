@@ -26,7 +26,7 @@ upstream's unpinned, unscanned image.
   the prefetch; the refusal of any other file stays, except for the files a
   `kind: script` deviation names.
 - ADR-001: both ADRs are revised (archived as `ADR-002…v25.md`,
-  `ADR-003…v16.md`), accepted by the owner's review of the pull request.
+  `ADR-003…v17.md`), accepted by the owner's review of the pull request.
 - Invariant 5's spirit: only the owner decides; an agent never writes a
   script deviation the owner has not decided.
 - Invariant 6 (no invention): DEP-3 is the reference for the record; the
@@ -36,7 +36,7 @@ upstream's unpinned, unscanned image.
 
 ## Prior art
 
-`docs/references.md` §35: Debian DEP-3 (read 2026-12-25) for the patch
+`docs/references.md` §36: Debian DEP-3 (read 2026-12-25) for the patch
 header, the same one `tools/hermeto/patches/` uses (§16). Fedora's "Patch
 Upstream Status" ⚠️ not re-read (the page refused an automated fetch). No
 reference limits downstream patches by file type: named as a gap.
@@ -84,8 +84,8 @@ Bug-Stakater: SA-NNNNN
   DEP-3 header; `Forwarded` present and not `not-needed`; the `diff --git`
   paths equal `files`; no new, deleted, renamed or re-moded file. `files` on
   any other kind fails.
-- Docs: ADR-002 rev 26 (rule 2, consequences), ADR-003 rev 17 (decision 6,
-  consequences), `docs/references.md` §35 and Gaps, `CLAUDE.md` invariant 1
+- Docs: ADR-002 rev 26 (rule 2, consequences), ADR-003 rev 18 (decision 6,
+  consequences), `docs/references.md` §36 and Gaps, `CLAUDE.md` invariant 1
   and layout, `/add-image`.
 
 Not changing: the two vulnerability deviations, lockfile and alignment
@@ -102,7 +102,7 @@ Unit, `tests/run.sh` (both seen failing before the change, 17 of 20, on
   under `kind: script` fails ("compiled"); a touched file not named fails; a
   named file not touched fails; an added file fails; a dependency manifest
   fails.
-- check-image rule 40 on the good fixture: a complete script deviation passes;
+- check-image rule 41 on the good fixture: a complete script deviation passes;
   without `owner`, without `decided`, decided in the future, naming `.go` or a
   `Makefile`, the patch touching another file, without `offer`, an unknown
   `aiPolicy`, no DEP-3 header, `Forwarded: not-needed`, and no `reason` (rule

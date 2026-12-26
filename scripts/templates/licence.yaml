@@ -14,6 +14,17 @@ signoff:
   date: TODO   # YYYY-MM-DD
   version: TODO
   ticket: TODO # the Jira key that records the decision
+# packages: a Python image only (story Y.1): each shipped package that needs
+# an entry for scripts/check-pip-licence.sh, as read at its locked version.
+# An ask-first licence needs the owner's sign-off (by, date, ticket); a
+# licence its metadata does not name is recorded with where it was read (read).
+# packages:
+#   - name: TODO
+#     version: TODO
+#     license: TODO
+#     by: TODO (owner)
+#     date: TODO
+#     ticket: TODO
 # compiledIn: what the image compiles in or bundles under licences of their
 # own, with the version, the file read and the date read.
 compiledIn: |-

@@ -19,11 +19,11 @@ done <"$_lib_root/tools.env"
 unset _lib_root _key _value
 
 # script_file_problem <path>: why a kind: script deviation (story B.1, ADR-002
-# rev 26, ADR-003 rev 17 §6) may not change this file of upstream's source, or
+# rev 26, ADR-003 rev 18 §6) may not change this file of upstream's source, or
 # nothing when it may. Such a deviation changes a file that is shipped and run
 # as it is (a shell script or similar), never a source that is compiled, a
 # build file, or a dependency manifest (those have their own deviations).
-# Shared by fetch-source.sh and check-image.sh rule 40, so the two cannot drift.
+# Shared by fetch-source.sh and check-image.sh rule 41, so the two cannot drift.
 script_file_problem() {
   local p=$1 base ext
   case "/$p/" in

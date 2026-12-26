@@ -476,17 +476,34 @@ signed OCI artifact from a single scheduled job, read by digest by every
 other job. It is trivy's "host it yourself" applied to both; listed under
 Gaps.
 
-## 35. A downstream change to an upstream script (read 2026-12-25, story B.1, ADR-002 rev 26)
+## 35. Python applications built from sdists (read 2026-12-25, story Y.1, SA-10623, ADR-003 decision 19)
+
+✅ read on 2026-12-25; ⚠️ not re-read.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Hermeto 0.64.0, `docs/pip.md` and `hermeto/core/package_managers/python/pip/` (the version `tools.env` `HERMETO_IMAGE` is built from) ✅ | Only sdists by default ("No Binaries (default) ... source-only mode"); a fully resolved `requirements-build.txt` for offline builds; Rust sdists' crates through its cargo backend; a stale `Cargo.lock` refused unless `--mode permissive`; hashes required only with `--require-hashes` or a `--hash`; an https URL with one hash for a package with no sdist; `generate-env` sets `PIP_FIND_LINKS` and `PIP_NO_INDEX` | One `pip` entry with both files, no `binary` filter; the https archive for an unusable sdist; hashes made our own rule (`pip-req-check.sh`), since Hermeto alone would accept a file without them |
+| Konflux, [prefetching pip dependencies](https://konflux-ci.dev/docs/building/prefetching-dependencies/) ✅ | Requirements files are the lockfiles, every transitive dependency pinned; only sdists by default, "pip builds every dependency from source"; `pybuild-deps` for `requirements-build.txt` | The same files and the same generator |
+| pip-tools, `pip-compile --generate-hashes` ✅ | Resolves and hashes a requirements file; upstream's barman-cloud sidecar lock was written with it (its header, plugin-barman-cloud v0.16.0) | `pip-lock.sh` runs it for a lock of our own |
+| This repository, `scripts/rpm-lock.sh` and `rpm-lock.yaml` (ADR-003 decision 15, story U.2) ✅ | A pinned generator, networked, never in a build; a header naming what it resolved against; a manual workflow with guards | `pip-lock.sh` and `pip-lock.yaml` copy their shape; the guard is shared (`lock-guard.sh`) |
+
+**Not found:** a public reference that builds a Python application
+hermetically on UBI with every package from sdist, Rust extensions
+included (Red Hat builds `python3-cryptography` from source as an RPM, the
+nearest). The plan's step 0 is the evidence so far; listed under Gaps.
+
+## 36. A downstream change to an upstream script (read 2026-12-25, story B.1, ADR-002 rev 26)
 
 | Source | What it gives | What we copy |
 |---|---|---|
-| Debian DEP-3, "Patch Tagging Guidelines" (dep-team.pages.debian.net/deps/dep3/, State: ACCEPTED, 2009-11-26; page last edited 2025-11-29) ✅ read 2026-12-25 | The header starts on the patch's first non-empty line and ends at the first empty line. `Description` (or `Subject`) is the only field always required; `Origin` is required unless `Author` (or `From`) is present; `Forwarded`, `Bug`, `Bug-<Vendor>`, `Last-Update`, `Applied-Upstream` are optional. `Forwarded: no` means not sent upstream yet, `not-needed` means vendor-specific and never to be sent, any other value (ideally a URL) means sent | The header of every `kind: script` patch, checked by rule 40, stricter than DEP-3: `Description`, `Author` or `Origin`, `Forwarded` required and never `not-needed` (ADR-002 rule 2 requires the offer upstream), and `Bug-Stakater`, the ticket that drops it (as §16 does for a patched tool) |
+| Debian DEP-3, "Patch Tagging Guidelines" (dep-team.pages.debian.net/deps/dep3/, State: ACCEPTED, 2009-11-26; page last edited 2025-11-29) ✅ read 2026-12-25 | The header starts on the patch's first non-empty line and ends at the first empty line. `Description` (or `Subject`) is the only field always required; `Origin` is required unless `Author` (or `From`) is present; `Forwarded`, `Bug`, `Bug-<Vendor>`, `Last-Update`, `Applied-Upstream` are optional. `Forwarded: no` means not sent upstream yet, `not-needed` means vendor-specific and never to be sent, any other value (ideally a URL) means sent | The header of every `kind: script` patch, checked by rule 41, stricter than DEP-3: `Description`, `Author` or `Origin`, `Forwarded` required and never `not-needed` (ADR-002 rule 2 requires the offer upstream), and `Bug-Stakater`, the ticket that drops it (as §16 does for a patched tool) |
 | Fedora packaging guidelines, "Patch Upstream Status" ⚠️ (known, not re-read: the page refused an automated read on 2026-12-25, as on 2026-12-04, §16) | Each patch in a spec file carries a comment with its upstream status; upstream first | The rule that every downstream patch is offered upstream, here enforced (`offer`, `Forwarded`) rather than asked for. Verify by reading the page in a browser |
 
 **What we add:** a distribution patches whatever its maintainers decide; we allow a behaviour patch only to files that are not compiled, named one by one, by a recorded decision of the owner, and the build refuses any other file (`scripts/fetch-source.sh`). ⚠️ No reference limits downstream patches by file type this way: the denylist of compiled sources is our own, listed under Gaps.
 
 ## Gaps: decisions with no reference (flagged as risk)
-- A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§35), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
+- A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§36), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
+- Python applications built entirely from sdists on UBI, Rust extensions included, and a package taken from its release archive where its sdist cannot be used (ADR-003 decision 19, §35): Hermeto and Konflux document the mechanism, not a build of this size on UBI.
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.

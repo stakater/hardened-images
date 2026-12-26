@@ -82,7 +82,7 @@ deviations:
       - golang.org/x/term v0.47.0 -> v0.48.0
       - golang.org/x/text v0.43.0 -> v0.44.0
     upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
-  # The behaviour change (ADR-002 rev 26, story B.1, check-image rule 40).
+  # The behaviour change (ADR-002 rev 26, story B.1, check-image rule 41).
   - patch: patches/0003-upload-with-rclone.patch
     kind: script
     reason: >-
