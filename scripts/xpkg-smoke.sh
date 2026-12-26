@@ -40,6 +40,18 @@
 # XPKG_SMOKE_RENDER=1 prints the manifests it would apply and stops, without a
 # cluster, for tests/run.sh: the package.yaml is XPKG_SMOKE_PACKAGE_YAML and
 # the registry's address XPKG_SMOKE_REGISTRY_IP.
+#
+# XPKG_SMOKE_DUMP=1 prints what Crossplane knows of the package and stops:
+# scripts/smoke-test.sh's failure dump runs it for a Crossplane package
+# (SA-10769). A provider's reconcile errors reach its log only with --debug,
+# and a member that could not read its family's ProviderConfig failed with no
+# condition, event or log line (SA-10741). So it shows each package revision
+# (package, state, family, conditions), every object of the kinds the
+# packages installed (ProviderConfigs and managed resources) with its
+# conditions and its events, Crossplane's ClusterRoles for the packages, and
+# the package pod's last 80 log lines. The package runs without --debug: the
+# test runs it as a customer does, and its resources' conditions carry the
+# reconcile errors (upjet's ReconcileError).
 # Stories X.1 and X.2, docs/planning/x1-crossplane-packages.md,
 # docs/planning/x2-xpkg-dependencies.md.
 set -Eeuo pipefail
@@ -70,14 +82,63 @@ case "$TYPE" in
     ;;
 esac
 RENDER=${XPKG_SMOKE_RENDER:-}
+DUMP=${XPKG_SMOKE_DUMP:-}
 tools="helm kubectl jq"
 [ -z "$RENDER" ] || tools=jq
+[ -z "$DUMP" ] || tools="kubectl jq"
 for tool in $tools; do
   command -v "$tool" >/dev/null || {
     echo "xpkg-smoke: $tool is required" >&2
     exit 1
   }
 done
+
+# dump_json <what> <kubectl args...>: the JSON kubectl prints, or a line that
+# says it could not be read, and nothing (status 1).
+dump_json() {
+  local what=$1 out
+  shift
+  out=$(kubectl "$@" 2>&1) && jq -e . <<<"$out" >/dev/null 2>&1 && {
+    printf '%s' "$out"
+    return 0
+  }
+  echo "  could not read $what: $(head -c 300 <<<"$out")"
+  return 1
+}
+if [ -n "$DUMP" ]; then
+  echo "--- Crossplane: package revisions"
+  if revs=$(dump_json "the package revisions" get providerrevisions.pkg.crossplane.io,functionrevisions.pkg.crossplane.io -o json); then
+    jq -r '.items[] | "\(.kind) \(.metadata.name): \(.spec.package), \(.spec.desiredState // "no desired state"), family \(.metadata.labels["pkg.crossplane.io/provider-family"] // "none")",
+      (.status.conditions[]? | "  \(.type)=\(.status) \(.reason // ""): \(.message // "")")' <<<"$revs"
+  else printf '%s\n' "$revs"; fi
+  echo "--- Crossplane: resources of its kinds (ProviderConfigs, managed resources), with conditions and events"
+  crds=$(kubectl get crd -o json 2>/dev/null | jq -r '[.items[]
+    | select(any(.metadata.ownerReferences[]?; .kind | test("^(Provider|Function|Configuration)Revision$")))
+    | .metadata.name] | join(",")' 2>/dev/null || true)
+  if [ -z "$crds" ]; then
+    echo "  none: no CRD of a package revision"
+  elif objs=$(dump_json "the resources" get "$crds" -A -o json); then
+    events=$(dump_json "the events" get events -A -o json) || {
+      printf '%s\n' "$events"
+      events='{"items":[]}'
+    }
+    jq -r --argjson events "$events" '
+      if (.items | length) == 0 then "  none" else empty end,
+      (.items[] | .metadata.uid as $uid
+        | "\(.kind) \(if .metadata.namespace then .metadata.namespace + "/" else "" end)\(.metadata.name)",
+          (.status.conditions[]? | "  \(.type)=\(.status) \(.reason // ""): \(.message // "")"),
+          ([$events.items[] | select(.involvedObject.uid == $uid)] | sort_by(.lastTimestamp // .eventTime // "") | .[-10:][]
+            | "  event \(.type) \(.reason): \(.message)"))' <<<"$objs"
+  else printf '%s\n' "$objs"; fi
+  echo "--- Crossplane: ClusterRoles it made for the packages"
+  if roles=$(dump_json "the ClusterRoles" get clusterroles -o json); then
+    jq -r '[.items[] | select(.metadata.name | test("^crossplane:(provider|function):"))
+      | "  \(.metadata.name) (\(.rules // [] | length) rules)"] | if length == 0 then "  none" else .[] end' <<<"$roles"
+  else printf '%s\n' "$roles"; fi
+  echo "--- Crossplane: the package's log (last 80 lines)"
+  kubectl -n "$NS" logs -l "pkg.crossplane.io/$TYPE=$NAME" --all-containers --tail=80 2>&1 || true
+  exit 0
+fi
 
 work=$(mktemp -d)
 pf_pid=""
