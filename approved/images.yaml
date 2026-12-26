@@ -1112,6 +1112,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-ansible
     dmap:
       "sha256:8f59ec0d5c4a3cc4c0ae374058415ce81fd4a3583952ddea485af33aa496f487": ["v0.8.0-1"]
+  - name: provider-aws-s3
+    purpose: "Crossplane provider-aws-s3 rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-s3
+    dmap:
+      "sha256:70b0ea6ea8faf40e7390d61941c177d48ebeb147b05257d0bf2e13c69bb41815": ["v2.10.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
