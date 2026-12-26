@@ -824,6 +824,12 @@ expect_fail "source licence: without a declared choice, SSPL-1.0 in LICENSE.txt 
   sl "$(sl_report no-choice AGPL-3.0:LICENSE.txt SSPL-1.0:LICENSE.txt)" "$(mutate no-choice-agpl image.yaml 's/license: Apache-2.0/license: AGPL-3.0-only/')"
 expect_pass "build-image.sh checks the source's licences after the fetch, before the build" \
   bash -c "grep -n 'fetch-source.sh\|check-source-licence.sh\|prefetch.sh' scripts/build-image.sh | cut -d: -f2 | tr '\n' ' ' | grep -q 'fetch-source.sh.*check-source-licence.sh.*prefetch.sh'"
+# ADR-003 decision 20 (story L.4): a signed source archive is checked after the
+# prefetch (which fetches it) and before the sources list and the build, and the
+# licence gate scans the unpacked archive too.
+# shellcheck disable=SC2016 # fixed strings of the script, not expansions
+expect_pass "build-image.sh checks a signed source archive after the prefetch, then its licences, before the sources list and the build" \
+  in_order "$(cat scripts/build-image.sh)" 'scripts/prefetch.sh"' 'scripts/check-source-dist.sh"' 'check-source-licence.sh" "$DIR" "$ARCHIVE"' 'scripts/sources-sbom.sh"' 'build --network=none'
 
 dir=$(mutate upstream-no-image image.yaml 's/^  image: .*/  noImage: upstream publishes binaries only/')
 expect_pass "check-image: no upstream image, with the reason, passes rule 35" scripts/check-image.sh "$dir"
@@ -862,6 +868,66 @@ dir=$(mutate patch-no-fixes image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-x.patch"
 printf 'deviations:\n  - patch: patches/0001-x.patch\n    reason: because\n' >>"$dir/image.yaml"
 expect_fail "check-image: a deviation that names no vulnerability fails rule 12" "rule 12:.*fixes" scripts/check-image.sh "$dir"
+
+# rule 40 (story B.1, SA-10810, ADR-002 rev 26, ADR-003 rev 17): a kind:
+# script deviation changes the behaviour of an upstream file that is not
+# compiled. It names the owner who decided, the date, the exact files, how a
+# person offers it upstream, and its patch carries a DEP-3 header.
+script_patch() { # <file the diff touches> <header, or none>: a patch to stdout
+  [ "$2" = none ] || printf '%s\n' "$2" ''
+  printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-s3cmd put\n+rclone copyto\n' "$1" "$1" "$1" "$1"
+}
+SCRIPT_HEADER='Description: upload with rclone, not s3cmd
+Author: Example Person <person@example.com>
+Forwarded: no
+Bug-Stakater: SA-10810
+Last-Update: 2026-12-25'
+SCRIPT_DEV='deviations:
+  - patch: patches/0001-script.patch
+    kind: script
+    reason: the owner chose rclone over s3cmd, which is unmaintained
+    files: [kubernetes/run.sh]
+    owner: Example Owner
+    decided: 2026-12-25
+    offer:
+      by: a person (an agent writes nothing for this upstream)
+      where: https://github.com/example/example/issues
+      aiPolicy: forbidden'
+with_script_dev() { # <case> <deviation yaml> [file the patch touches] [header]
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/')
+  mkdir -p "$dir/patches"
+  script_patch "${3:-kubernetes/run.sh}" "${4:-$SCRIPT_HEADER}" >"$dir/patches/0001-script.patch"
+  printf '%s\n' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+expect_pass "check-image: a kind: script deviation with its owner, files, offer and DEP-3 header passes" \
+  scripts/check-image.sh "$(with_script_dev script-ok "$SCRIPT_DEV")"
+expect_fail "check-image: a script deviation without the owner fails rule 40" "rule 40:.*owner" \
+  scripts/check-image.sh "$(with_script_dev script-no-owner "$(printf '%s\n' "$SCRIPT_DEV" | grep -v '    owner:')")"
+expect_fail "check-image: a script deviation without the decision date fails rule 40" "rule 40:.*decided" \
+  scripts/check-image.sh "$(with_script_dev script-no-date "$(printf '%s\n' "$SCRIPT_DEV" | grep -v 'decided:')")"
+expect_fail "check-image: a script deviation decided in the future fails rule 40" "rule 40:.*decided" \
+  scripts/check-image.sh "$(with_script_dev script-future "$(printf '%s\n' "$SCRIPT_DEV" | sed 's/decided: .*/decided: 2999-01-01/')")"
+expect_fail "check-image: a script deviation naming a .go file fails rule 40" "rule 40:.*main.go.*compiled" \
+  scripts/check-image.sh "$(with_script_dev script-go "$(printf '%s\n' "$SCRIPT_DEV" | sed 's|kubernetes/run.sh|cmd/main.go|')" cmd/main.go)"
+expect_fail "check-image: a script deviation naming a Makefile fails rule 40" "rule 40:.*Makefile" \
+  scripts/check-image.sh "$(with_script_dev script-make "$(printf '%s\n' "$SCRIPT_DEV" | sed 's|kubernetes/run.sh|Makefile|')" Makefile)"
+expect_fail "check-image: a script deviation whose patch touches a file it does not name fails rule 40" "rule 40:.*kubernetes/other.sh" \
+  scripts/check-image.sh "$(with_script_dev script-other "$SCRIPT_DEV" kubernetes/other.sh)"
+expect_fail "check-image: a script deviation without an upstream offer fails rule 40" "rule 40:.*offer" \
+  scripts/check-image.sh "$(with_script_dev script-no-offer "$(printf '%s\n' "$SCRIPT_DEV" | sed '/offer:/,$d')")"
+expect_fail "check-image: a script deviation with an unknown aiPolicy fails rule 40" "rule 40:.*aiPolicy" \
+  scripts/check-image.sh "$(with_script_dev script-ai "$(printf '%s\n' "$SCRIPT_DEV" | sed 's/aiPolicy: forbidden/aiPolicy: maybe/')")"
+expect_fail "check-image: a script patch without a DEP-3 header fails rule 40" "rule 40:.*DEP-3" \
+  scripts/check-image.sh "$(with_script_dev script-no-header "$SCRIPT_DEV" kubernetes/run.sh none)"
+expect_fail "check-image: a script patch marked Forwarded: not-needed fails rule 40" "rule 40:.*Forwarded" \
+  scripts/check-image.sh "$(with_script_dev script-not-needed "$SCRIPT_DEV" kubernetes/run.sh 'Description: x
+Author: Example Person <person@example.com>
+Forwarded: not-needed
+Bug-Stakater: SA-10810')"
+expect_fail "check-image: a script deviation needs no CVE, but still a reason (rule 12)" "rule 12:.*reason" \
+  scripts/check-image.sh "$(with_script_dev script-no-reason "$(printf '%s\n' "$SCRIPT_DEV" | grep -v 'reason:')")"
 
 expect_fail "check-image: missing directory fails" "" scripts/check-image.sh "$TMP/does-not-exist"
 
@@ -1345,7 +1411,7 @@ expect_fail "check-image: a Rust image built without cargo-auditable fails rule 
 dir=$(mutate rust-second-source image.yaml 's#^  prefetch: .*#  prefetch: '"'"'[{"type": "gomod", "path": "."}, {"type": "cargo", "path": "_sources/engine"}]'"'"'#')
 expect_pass "check-image: Rust in a second source only (function-kcl) is not a Rust image for rule 25" scripts/check-image.sh "$dir"
 
-# ------------------------------------------ check-image.sh: rules 27 to 32
+# ------------------------------------- check-image.sh: rules 27 to 32, 42
 # rule 27 (story U.1, ADR-003 decision 15): UBI packages from a lockfile,
 # installed from the prefetched repositories only, with signature checks on.
 # The lock records the base it was resolved against; it must be this base.
@@ -1510,6 +1576,77 @@ dir=$(gen_image gen-runtime-generic) && printf 'COPY hermeto-output/deps/generic
 expect_fail "check-image: the shipped stage reading the generic artifacts fails rule 29" "rule 29:.*ship" scripts/check-image.sh "$dir"
 dir=$(gen_image gen-tools-no-lock) && rm "$dir/artifacts.lock.yaml"
 expect_fail "check-image: build.buildTools without artifacts.lock.yaml fails rule 29" "rule 29:.*artifacts.lock.yaml" scripts/check-image.sh "$dir"
+
+# rule 42 (story L.4, ADR-003 decision 20): an upstream's signed source
+# archive as the main source. upstream.sourceDist names it (the release asset
+# of upstream.version), the committed key and fingerprint, the lock inside it
+# and the paths it may add or change; artifacts.lock.yaml holds it and its
+# .asc; build.prefetch is '[]'; the build checks the signature with gpgv; and
+# rule 29 lets the shipped stage copy from the stage that unpacks it.
+sdist_image() { # <case-name>: the good fixture built from a signed source archive
+  local dir
+  # shellcheck disable=SC2016 # the Containerfile's own ${...}, not the shell's
+  dir=$(mutate "$1" Containerfile 's#^FROM docker.io/library/golang:#FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS unpack\
+COPY hermeto-output/deps/generic/demo-v1.2.3.tar.xz hermeto-output/deps/generic/demo-v1.2.3.tar.xz.asc /tmp/generic/\
+COPY keys/ /tmp/keys/\
+RUN gpg --dearmor </tmp/keys/demo.asc >/tmp/keys.gpg \&\& gpgv --keyring /tmp/keys.gpg /tmp/generic/demo-v1.2.3.tar.xz.asc /tmp/generic/demo-v1.2.3.tar.xz \&\& mkdir /opt/demo \&\& tar -xJf /tmp/generic/demo-v1.2.3.tar.xz -C /opt/demo\
+\
+FROM docker.io/library/golang:#')
+  sed -i.bak -e "s/^  prefetch: .*/  prefetch: '[]'/" -e '/^  license: /r '"$FIX/source-dist/rule42.yaml" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  printf 'COPY --from=unpack /opt/demo /opt/demo\n' >>"$dir/Containerfile"
+  mkdir -p "$dir/keys" && cp "$FIX/generic/keys/tool.asc" "$dir/keys/demo.asc"
+  printf 'metadata:\n  version: "1.0"\nartifacts:\n' >"$dir/artifacts.lock.yaml"
+  for f in demo-v1.2.3.tar.xz demo-v1.2.3.tar.xz.asc; do
+    printf '  - download_url: https://example.org/demo/releases/download/v1.2.3/%s\n    checksum: sha256:%s\n    filename: %s\n' "$f" "$(printf '0%.0s' $(seq 64))" "$f" >>"$dir/artifacts.lock.yaml"
+  done
+  echo "$dir"
+}
+dir=$(sdist_image sdist-good)
+expect_pass "check-image: a signed source archive, declared, locked and checked with gpgv, whose unpacking stage the shipped image copies from, passes rules 29 and 42" scripts/check-image.sh "$dir"
+for f in file key fingerprint lock; do
+  dir=$(sdist_image "sdist-no-$f") && gen_sed "$dir/image.yaml" "/^    $f: /d"
+  expect_fail "check-image: upstream.sourceDist without $f fails rule 42" "rule 42:.*needs $f" scripts/check-image.sh "$dir"
+done
+dir=$(sdist_image sdist-other-version) && gen_sed "$dir/image.yaml" 's/^    file: demo-v1.2.3.tar.xz/    file: demo-v1.2.2.tar.xz/'
+expect_fail "check-image: an archive that is not upstream.version's release asset fails rule 42" "rule 42:.*not the release asset of upstream.version" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-short-fpr) && gen_sed "$dir/image.yaml" 's/^    fingerprint: .*/    fingerprint: 0123ABCD/'
+expect_fail "check-image: a fingerprint that is not 40 hex digits fails rule 42" "rule 42:.*40 hex digits" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-no-key) && rm -r "$dir/keys"
+expect_fail "check-image: a source archive whose key is not committed fails rule 42" "rule 42:.*keys/demo.asc is not committed" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-no-reason) && gen_sed "$dir/image.yaml" 's/^      - {path: lock.mk, reason: .*}/      - {path: lock.mk}/'
+expect_fail "check-image: a generated path without a reason fails rule 42" "rule 42:.*generated 'lock.mk' needs a reason" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-generated-deps) && gen_sed "$dir/image.yaml" 's#^      - {path: lock.mk, reason: .*}#&\
+      - {path: deps/ranch/Makefile, reason: no}#'
+expect_fail "check-image: a generated path under deps/ fails rule 42 (the lock's directories are checked against their origin)" "rule 42:.*outside deps/" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-prefetch) && gen_sed "$dir/image.yaml" "s/^  prefetch: .*/  prefetch: '{\"type\": \"gomod\", \"path\": \".\"}'/"
+expect_fail "check-image: a source archive with a prefetch other than '[]' fails rule 42" "rule 42:.*prefetch '\[\]'" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-no-asc) && gen_sed "$dir/artifacts.lock.yaml" '/demo-v1.2.3.tar.xz.asc$/d'
+expect_fail "check-image: a source archive without its signature in the lock fails rule 42" "rule 42:.*demo-v1.2.3.tar.xz.asc once" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-no-gpgv) && gen_sed "$dir/Containerfile" 's#gpgv --keyring /tmp/keys.gpg /tmp/generic/demo-v1.2.3.tar.xz.asc /tmp/generic/demo-v1.2.3.tar.xz#true#'
+expect_fail "check-image: a source archive whose signature the build does not check fails rule 42" "rule 42:.*gpgv" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-ships-archive) && printf 'COPY hermeto-output/deps/generic/demo-v1.2.3.tar.xz /opt/\n' >>"$dir/Containerfile"
+expect_fail "check-image: the shipped stage reading the archive itself fails rule 29" "rule 29:.*ship" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-and-tool) && sed -i.bak -e '/^  prefetch: /r '"$FIX/generic/build-tools.yaml" "$dir/image.yaml" && rm -f "$dir/image.yaml.bak" &&
+  cat "$FIX/generic/artifacts.lock.yaml" | sed -n '/^  - /,$p' >>"$dir/artifacts.lock.yaml" && cp "$FIX/generic/keys/tool.asc" "$dir/keys/" &&
+  gen_sed "$dir/Containerfile" 's#^COPY keys/ /tmp/keys/#COPY hermeto-output/deps/generic/ /tmp/all/\
+RUN gpg --dearmor </tmp/keys/tool.asc >/tmp/tool.gpg \&\& gpgv --keyring /tmp/tool.gpg /tmp/all/tool-1.0.tar.gz.sig /tmp/all/tool-1.0.tar.gz\
+COPY keys/ /tmp/keys/#'
+expect_fail "check-image: the stage that unpacks the archive also reading a build tool's tarball cannot be shipped from (rule 29)" "rule 29:.*ship" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-purl) && gen_sed "$dir/image.yaml" 's#^  license: Apache-2.0#  license: Apache-2.0\
+  purl: pkg:github/example/example@v1.2.3\
+  cpe: "cpe:2.3:a:example:example:1.2.3:*:*:*:*:*:*:*"#'
+expect_pass "check-image: upstream.purl and upstream.cpe at upstream.version pass rule 42" scripts/check-image.sh "$dir"
+dir=$(sdist_image sdist-stale-cpe) && gen_sed "$dir/image.yaml" 's#^  license: Apache-2.0#  license: Apache-2.0\
+  cpe: "cpe:2.3:a:example:example:1.2.2:*:*:*:*:*:*:*"#'
+expect_fail "check-image: an upstream.cpe not at upstream.version fails rule 42" "rule 42:.*upstream.cpe .* is not at upstream.version" scripts/check-image.sh "$dir"
+dir=$(mutate sdist-vendorinfo-bad image.yaml 's#^  prefetch: \(.*\)#  prefetch: \1\
+  sourcesSbom:\
+    vendorInfo: [../etc/vendor.info]#')
+expect_fail "check-image: a build.sourcesSbom.vendorInfo path outside the source fails rule 42" "rule 42:.*vendorInfo '../etc/vendor.info'" scripts/check-image.sh "$dir"
+dir=$(mutate sdist-vendorinfo-ok image.yaml 's#^  prefetch: \(.*\)#  prefetch: \1\
+  sourcesSbom:\
+    vendorInfo: [erts/emulator/pcre/vendor.info]#')
+expect_pass "check-image: build.sourcesSbom.vendorInfo listing vendor.info files in the source passes rule 42" scripts/check-image.sh "$dir"
 
 # ------------------------------------- check-image.sh: Crossplane packages
 # check-package.sh: what Crossplane's own specification asks of package.yaml
@@ -1893,6 +2030,76 @@ d=$(fs_image patch-maven-lock v1.0.0 "$SHA1")
 mkdir -p "$d/patches" && make_patch lockfile.json '{}' >/dev/null &&
   git -C "$TMP/fs/patchwork" add -N lockfile.json && git -C "$TMP/fs/patchwork" diff >"$d/patches/0001-maven-lock.patch"
 expect_pass "fetch-source: a patch adding a Maven lockfile.json applies" scripts/fetch-source.sh "$d" "$TMP/fs/patch-maven-lock/src"
+
+# A kind: script deviation (story B.1, SA-10810, ADR-003 rev 17 §6): a patch
+# to an upstream file that is not compiled applies only when the deviation
+# names exactly the files the patch touches, each an existing script.
+UPS="$TMP/upstream-script"
+mkdir -p "$UPS"
+(
+  cd "$UPS" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  git config uploadpack.allowAnySHA1InWant true
+  mkdir -p kubernetes
+  printf "#!/bin/sh\ns3cmd put file s3://bucket/\n" >kubernetes/run.sh
+  printf '#!/bin/sh\necho other\n' >kubernetes/other.sh
+  printf 'package main\n\nfunc main() {}\n' >main.go
+  git add . && git commit -q -m one
+  git tag v1.0.0
+) >/dev/null 2>&1
+SHAS=$(git -C "$UPS" rev-parse 'v1.0.0^{commit}')
+# fs_script <case> <files named, as a YAML list> <patch: files to change, or +new>
+fs_script() {
+  local dir="$TMP/fs/$1/img" w="$TMP/fs/$1/work" f
+  mkdir -p "$dir/patches"
+  rm -rf "$w" && git clone -q "$UPS" "$w" 2>/dev/null
+  for f in $3; do
+    case "$f" in
+      +*) printf 'new\n' >"$w/${f#+}" && git -C "$w" add -N "${f#+}" ;;
+      *) printf '# patched\n' >>"$w/$f" ;;
+    esac
+  done
+  { printf '%s\n' 'Description: upload with rclone' 'Author: Example Person <person@example.com>' 'Forwarded: no' 'Bug-Stakater: SA-10810' ''
+    git -C "$w" diff; } >"$dir/patches/0001-script.patch"
+  cat >"$dir/image.yaml" <<YAML
+kind: container
+name: img
+upstream:
+  repo: file://$UPS
+  version: v1.0.0
+  commit: $SHAS
+deviations:
+  - patch: patches/0001-script.patch
+    kind: ${KIND:-script}
+    reason: test
+    files: $2
+YAML
+  echo "$dir"
+}
+d=$(KIND=lockfile fs_script script-undeclared '[kubernetes/run.sh]' kubernetes/run.sh)
+expect_fail "fetch-source: a patch to a script without a kind: script deviation fails" "kubernetes/run.sh.*ADR-003" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-undeclared/src"
+d=$(fs_script script-declared '[kubernetes/run.sh]' kubernetes/run.sh)
+expect_pass "fetch-source: a patch to the script its kind: script deviation names applies" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-declared/src"
+expect_pass "fetch-source: the script patch changed the script" src_has "$TMP/fs/script-declared/src/kubernetes/run.sh" "# patched"
+d=$(fs_script script-go '[main.go]' main.go)
+expect_fail "fetch-source: a kind: script patch touching a .go file fails" "main.go.*compiled" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-go/src"
+d=$(fs_script script-unnamed '[kubernetes/run.sh]' 'kubernetes/run.sh kubernetes/other.sh')
+expect_fail "fetch-source: a kind: script patch touching a file the deviation does not name fails" "kubernetes/other.sh" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-unnamed/src"
+d=$(fs_script script-unused '[kubernetes/run.sh, kubernetes/other.sh]' kubernetes/run.sh)
+expect_fail "fetch-source: a kind: script deviation naming a file its patch does not touch fails" "kubernetes/other.sh" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-unused/src"
+d=$(fs_script script-new '[kubernetes/new.sh]' +kubernetes/new.sh)
+expect_fail "fetch-source: a kind: script patch that adds a file fails" "new.sh.*(adds|exist)" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-new/src"
+d=$(fs_script script-dep '[go.mod]' +go.mod)
+expect_fail "fetch-source: a kind: script patch may not touch a dependency manifest" "go.mod" \
+  scripts/fetch-source.sh "$d" "$TMP/fs/script-dep/src"
 
 # pom.xml (ADR-003 decision 18, story L.3): version-only changes (SA-10100),
 # or an alignment to Red Hat's builds that scripts/maven-align.sh writes from
@@ -2472,6 +2679,57 @@ expect_pass "sources-sbom: a source without a declared purl gets its GitHub purl
 expect_pass "sources-sbom: an image with no compiled-in source writes no file" \
   bash -c "scripts/sources-sbom.sh '$SS/plain' '$SS/none.json' >/dev/null && [ ! -e '$SS/none.json' ]"
 
+# ADR-008 rev 6 (story L.4): three more inputs, read from the pinned source.
+# The main source's own purl and CPE; each vendor.info the image lists, with
+# its version and purl at that version; and each entry of a signed source
+# archive's lock, Hex as pkg:hex, git as pkg:github at its commit, hex_core
+# (erlang.mk's own Hex client, not in the archive) left out.
+mkdir -p "$SS/otp" "$SS/rmq" "$SS/rmq-archive"
+cat >"$SS/otp/image.yaml" <<'YAML'
+name: otp
+upstream:
+  repo: https://github.com/erlang/otp
+  version: 29.2.1
+  commit: 6c3c93a67d57d665c2fe204fcf587cb22eaf328f
+  license: Apache-2.0
+  purl: pkg:github/erlang/otp@OTP-29.2.1
+  cpe: "cpe:2.3:a:erlang:erlang\\/otp:29.2.1:*:*:*:*:*:*:*"
+build:
+  prefetch: '[]'
+  sourcesSbom:
+    vendorInfo: [erts/emulator/pcre/vendor.info]
+YAML
+expect_pass "sources-sbom: the main source's purl and CPE, and a listed vendor.info at its version, are entries" \
+  bash -c "scripts/sources-sbom.sh '$SS/otp' '$SS/otp.json' '$FIX/source-dist/vendor' >/dev/null &&
+    jq -e '([.packages[].name] == [\"otp\", \"pcre2\"])
+      and (.packages[0].versionInfo == \"29.2.1\") and (.packages[0].licenseDeclared == \"Apache-2.0\")
+      and (.packages[0].externalRefs[0].referenceLocator == \"pkg:github/erlang/otp@OTP-29.2.1\")
+      and (.packages[0].externalRefs[1] | .referenceType == \"cpe23Type\" and (.referenceLocator | startswith(\"cpe:2.3:a:erlang:erlang\") and endswith(\"otp:29.2.1:*:*:*:*:*:*:*\")))
+      and ([.packages[1].externalRefs[].referenceLocator] == [\"pkg:github/PCRE2Project/pcre2@10.48\"])
+      and (.packages[1].versionInfo == \"10.48\") and (.packages[1].licenseDeclared == \"BSD-3-Clause\")' '$SS/otp.json' >/dev/null"
+expect_fail "sources-sbom: a listed vendor.info the source lacks fails" "lists erts/emulator/zstd/vendor.info, which is not in the source" \
+  bash -c "sed 's#erts/emulator/pcre/vendor.info#erts/emulator/zstd/vendor.info#' '$SS/otp/image.yaml' >'$SS/otp/i2' && mkdir -p '$SS/otp2' && mv '$SS/otp/i2' '$SS/otp2/image.yaml' &&
+    scripts/sources-sbom.sh '$SS/otp2' '$SS/otp2.json' '$FIX/source-dist/vendor'"
+expect_fail "sources-sbom: vendorInfo with no source directory given fails" "needs the source directory" \
+  scripts/sources-sbom.sh "$SS/otp" "$SS/otp3.json"
+cat >"$SS/rmq/image.yaml" <<'YAML'
+name: rmq
+upstream:
+  repo: https://github.com/rabbitmq/rabbitmq-server
+  version: 4.4.2
+  commit: 9ece0b3d054e805f36f769de1b0412b94cdc7244
+  sourceDist:
+    lock: lock.mk
+build:
+  prefetch: '[]'
+YAML
+sed 's/@PKGA_SHA@/0000000000000000000000000000000000000000000000000000000000000000/' "$FIX/source-dist/archive/lock.mk" >"$SS/rmq-archive/lock.mk"
+expect_pass "sources-sbom: a source archive's lock gives one pkg:hex entry per Hex line and one pkg:github per git line, without hex_core" \
+  bash -c "scripts/sources-sbom.sh '$SS/rmq' '$SS/rmq.json' '' '$SS/rmq-archive' >/dev/null &&
+    jq -e '[.packages[].externalRefs[0].referenceLocator] == [\"pkg:hex/pkga@1.0.0\", \"pkg:github/example/gitdep@0123456789abcdef0123456789abcdef01234567\"]' '$SS/rmq.json' >/dev/null"
+expect_fail "sources-sbom: a source archive's lock with no unpacked archive given fails" "no unpacked archive" \
+  scripts/sources-sbom.sh "$SS/rmq" "$SS/rmq2.json"
+
 # rule 6 (story L.2): an image whose every input is a pinned source has
 # nothing for Hermeto to prefetch. '[]' says so, and only with extraSources.
 dir=$(extra_yaml prefetch-empty-ok 0123456789abcdef0123456789abcdef01234567 '      untagged: no tag')
@@ -2660,6 +2918,116 @@ dir=$(mutate tool-on-cve-patch image.yaml 's/^consumers: \[\]/consumers: []/')
 mkdir -p "$dir/patches" && : >"$dir/patches/0001-x.patch"
 printf 'deviations:\n  - patch: patches/0001-x.patch\n    reason: bump\n    fixes: [CVE-2026-1]\n    tool: "x@1.0.0"\n' >>"$dir/image.yaml"
 expect_fail "check-image: only a lockfile deviation may name a tool (rule 24)" "rule 24:.*lockfile" scripts/check-image.sh "$dir"
+
+# ---------------------------------------------------- check-source-dist.sh
+# ADR-003 decision 20 (story L.4): an upstream's signed source archive is
+# checked against the pinned commit and each bundled dependency against its
+# origin. The fixture (tests/fixtures/source-dist) is signed here with a
+# throwaway key made for this run; the Hex package comes from a file:// repo
+# and erlang.mk's own fetch is stood in for by the fixture's regen/
+# (SOURCE_DIST_DEPS), so every case runs offline. The real fetch runs in each
+# RabbitMQ build (CI).
+SD="$TMP/source-dist"
+SDFIX="$FIX/source-dist"
+SD_UBI=$(grep '^UBI_IMAGE=' tools.env | cut -d= -f2-)
+mkdir -p "$SD/key"
+# One key for the run (gpg in the pinned UBI image): its public half and
+# fingerprint, and its secret half for signing, both in this run's TMP only.
+# shellcheck disable=SC2016 # the container shell's own variables
+"${ENGINE:-docker}" run --rm -v "$SD/key:/out" "$SD_UBI" sh -c \
+  'export GNUPGHOME=/tmp/g && mkdir -m 700 $GNUPGHOME &&
+   gpg --batch --quiet --passphrase "" --quick-generate-key "source-dist test <test@example.org>" ed25519 sign never &&
+   gpg --batch --armor --export >/out/test.asc && gpg --batch --armor --export-secret-keys >/out/secret.asc &&
+   gpg --batch --with-colons --list-keys | awk -F: "\$1 == \"fpr\" { print \$10; exit }" >/out/fpr' >/dev/null 2>&1 ||
+  ko "check-source-dist: could make no throwaway signing key with gpg in $SD_UBI"
+SD_FPR=$(cat "$SD/key/fpr" 2>/dev/null || true)
+# sd_sign <file>: a detached armoured signature, <file>.asc, by the run's key.
+sd_sign() {
+  local d f
+  d=$(cd "$(dirname "$1")" && pwd) f=$(basename "$1")
+  rm -f "$1.asc"
+  # shellcheck disable=SC2016 # the container shell's own variables
+  "${ENGINE:-docker}" run --rm -v "$SD/key:/key:ro" -v "$d:/a" "$SD_UBI" sh -c \
+    'export GNUPGHOME=/tmp/g && mkdir -m 700 $GNUPGHOME && gpg --batch --quiet --import /key/secret.asc &&
+     gpg --batch --quiet --pinentry-mode loopback --passphrase "" --armor --detach-sign -o "/a/$1.asc" "/a/$1"' sh "$f" >/dev/null 2>&1
+}
+sd_sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+# sd_case <case> [<shell code before the archive is made> [<shell code after it is signed>]]
+# Makes $c: checkout/, tree/demo-1.0/ (the archive's content), gen/ (the
+# signed archive), hex/tarballs/, regen/ and img/ (image.yaml, its key and
+# artifacts.lock.yaml). The code runs with $c set, before and after.
+sd_case() {
+  c="$SD/$1"
+  rm -rf "$c" && mkdir -p "$c/tree" "$c/gen" "$c/hex/tarballs" "$c/img/keys"
+  cp -R "$SDFIX/checkout" "$c/checkout" && cp -R "$SDFIX/archive" "$c/tree/demo-1.0" && cp -R "$SDFIX/regen" "$c/regen"
+  (cd "$SDFIX/hex/pkga" && tar -cf "$c/hex/tarballs/pkga-1.0.0.tar" VERSION)
+  sed -i.bak "s/@PKGA_SHA@/$(sd_sha "$c/hex/tarballs/pkga-1.0.0.tar")/" "$c/tree/demo-1.0/lock.mk" && rm -f "$c/tree/demo-1.0/lock.mk.bak"
+  sed "s/@FPR@/$SD_FPR/" "$SDFIX/image.yaml" >"$c/img/image.yaml"
+  cp "$SD/key/test.asc" "$c/img/keys/test.asc"
+  eval "${2:-:}"
+  (cd "$c/tree" && tar -cJf "$c/gen/demo-1.0.tar.xz" -- *)
+  sd_sign "$c/gen/demo-1.0.tar.xz"
+  sd_relock
+  eval "${3:-:}"
+}
+sd_relock() { # artifacts.lock.yaml with the sha256 of $c/gen's archive and signature as they are
+  printf 'metadata:\n  version: "1.0"\nartifacts:\n' >"$c/img/artifacts.lock.yaml"
+  for f in demo-1.0.tar.xz demo-1.0.tar.xz.asc; do
+    printf '  - download_url: https://example.org/demo/%s\n    checksum: sha256:%s\n    filename: %s\n' "$f" "$(sd_sha "$c/gen/$f")" "$f" >>"$c/img/artifacts.lock.yaml"
+  done
+}
+sd_run() { # runs check-source-dist.sh on $c, offline
+  HEX_REPO="file://$c/hex" SOURCE_DIST_DEPS="$c/regen" scripts/check-source-dist.sh "$c/img" "$c/checkout" "$c/gen" "$c/work" "$c/evidence"
+}
+sd_case good
+expect_pass "check-source-dist: a signed archive equal to its commit outside its generated paths, with every dependency equal to its origin, passes" sd_run
+expect_pass "check-source-dist: it writes what it compared to the evidence, and leaves the archive unpacked for the licence gate" \
+  bash -c "grep -q 'deps/pkga equals' '$c/evidence/check-source-dist.txt' && [ -f '$c/work/archive/deps/pkga/src/pkga.app.src' ]"
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case bad-signature '' 'printf x >>"$c/gen/demo-1.0.tar.xz" && sd_relock'
+expect_fail "check-source-dist: an archive its signature does not match fails" "does not verify" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case other-signer '' 'sed -i.bak "s/fingerprint: .*/fingerprint: 0123456789ABCDEF0123456789ABCDEF01234567/" "$c/img/image.yaml"'
+expect_fail "check-source-dist: a good signature by a key that is not the declared fingerprint fails" "not by the declared 0123456789ABCDEF" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case lock-sha '' 'perl -0pi -e "s/sha256:[a-f0-9]{64}/sha256:$(printf "0%.0s" $(seq 64))/" "$c/img/artifacts.lock.yaml"'
+expect_fail "check-source-dist: an archive whose sha256 is not artifacts.lock.yaml's fails" "artifacts.lock.yaml pins" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case changed-file 'printf -- "-module(demo). %% changed\n" >"$c/checkout/src/demo.erl"'
+expect_fail "check-source-dist: a file that differs from the commit's tree fails" "src/demo.erl differs from the commit's tree" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case added-file 'printf x >"$c/tree/demo-1.0/src/extra.erl"'
+expect_fail "check-source-dist: a file the commit's tree does not have fails" "src/extra.erl is in the archive, not in the commit's tree" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case stale-generated 'printf "      - {path: plugins.mk, reason: not in this archive}\n" >>"$c/img/image.yaml"'
+expect_fail "check-source-dist: a declared generated path the archive lacks fails" "generated path 'plugins.mk' matches no file" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case stray-dep 'rm -r "$c/checkout/deps/own"'
+expect_fail "check-source-dist: a deps/ directory in neither the tree nor the lock fails" "deps/own is neither in the commit's tree nor in lock.mk" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case lock-no-dir 'rm -r "$c/tree/demo-1.0/deps/gitdep"'
+expect_fail "check-source-dist: a lock entry with no directory fails (hex_core aside)" "lists gitdep, but the archive has no deps/gitdep" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case hex-sha 'sed -i.bak "s/^dep_pkga_checksum := .*/dep_pkga_checksum := $(printf "a%.0s" $(seq 64))/" "$c/tree/demo-1.0/lock.mk"'
+expect_fail "check-source-dist: a Hex package whose sha256 is not the lock's fails" "pkga-1.0.0 has sha256 .* but lock.mk says" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case hex-missing '' 'rm "$c/hex/tarballs/pkga-1.0.0.tar"'
+expect_fail "check-source-dist: a Hex package it cannot download fails (a check that cannot run fails)" "could not download the Hex package pkga-1.0.0" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case hex-differs 'printf "{application,pkga,[{vsn,\"6.6.6\"}]}.\n" >"$c/tree/demo-1.0/deps/pkga/src/pkga.app.src"'
+expect_fail "check-source-dist: a Hex dependency that differs from what erlang.mk makes of its package fails" "deps/pkga/src/pkga.app.src differs from what erlang.mk makes of pkga" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case hex-extra 'printf x >"$c/tree/demo-1.0/deps/pkga/src/backdoor.erl"'
+expect_fail "check-source-dist: a file in a Hex dependency that its package does not have fails" "deps/pkga/src/backdoor.erl is in the archive, but not in what erlang.mk makes" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case hex-dropped 'printf x >"$c/regen/pkga/src/needed.erl"'
+expect_fail "check-source-dist: a file of the package the archive leaves out, other than what source-dist excludes, fails" "deps/pkga/src/needed.erl is missing from the archive" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case git-differs 'printf -- "-module(gitdep). %% patched\n" >"$c/tree/demo-1.0/deps/gitdep/src/gitdep.erl"'
+expect_fail "check-source-dist: a git dependency that differs from its commit fails" "deps/gitdep/src/gitdep.erl differs from what erlang.mk makes of gitdep" sd_run
+# shellcheck disable=SC2016 # sd_case evals this code later, with $c set
+sd_case traversal 'mkdir -p "$c/tree/x" && printf x >"$c/tree/x/y"'
+expect_fail "check-source-dist: an archive that is not one top directory fails" "exactly one top directory" sd_run
 
 # ------------------------------------------------------- check-hygiene.sh
 # Checks applied to every image (ADR-010 layer 4, story T.1 step 3), copied
@@ -6935,6 +7303,15 @@ expect_fail "scan-image: an image with compiled-in sources that does not carry t
   "does not carry" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 '$SG/src-img'"
 expect_pass "scan-image: an image with no compiled-in source makes no sources pass" \
   bash -c "$(declare -f gate); SG='$SG'; gate 0 0 >/dev/null 2>&1; ! grep -q 'sbom:' '$SG/log'"
+# ADR-008 rev 6 (story L.4): the main source's own CPE puts the image's list
+# in the gate too, so an image that declares it and does not carry the list
+# fails, as one with a compiledIn source does.
+mkdir -p "$SG/cpe-img"
+cp "$FIX/image-good/Containerfile" "$SG/cpe-img/"
+sed 's#^  license: Apache-2.0#  license: Apache-2.0\
+  cpe: "cpe:2.3:a:example:example:1.2.3:*:*:*:*:*:*:*"#' "$FIX/image-good/image.yaml" >"$SG/cpe-img/image.yaml"
+expect_fail "scan-image: an image whose main source has a CPE and that does not carry the sources list fails the gate" \
+  "does not carry" bash -c "$(declare -f gate); SG='$SG'; gate 0 0 '$SG/cpe-img'"
 gvs=$(vex_image gate-vex-src "$gv_stmt") && cp "$SG/src-img/image.yaml" "$SG/src-img/Containerfile" "$gvs/"
 expect_pass "scan-image: an image's VEX file is given to the compiled-in sources pass too" \
   bash -c "$(declare -f gate srcgate); SG='$SG'; NOW=$VEX_NOW srcgate 0 '$gvs' >/dev/null 2>&1; grep 'sbom:' '$SG/log' | grep -q -- '--vex'"
@@ -7129,7 +7506,7 @@ TG="$TMP/test-gate"
 tg_repo() { # <control's trivy report> <control's grype report>: a checkout whose scanners report these for the control
   rm -rf "$TG" && mkdir -p "$TG/scripts" "$TG/tests/fixtures" "$TG/bin"
   cp scripts/test-gate.sh scripts/lib.sh "$TG/scripts/" && cp tools.env "$TG/"
-  cp -R "$FIX/gate-zlib" "$TG/tests/fixtures/"
+  cp -R "$FIX/gate-zlib" "$FIX/gate-erlang" "$TG/tests/fixtures/"
   # shellcheck disable=SC2016 # the stub's own argument
   printf '#!/usr/bin/env bash\necho "{}" >"$2"\n' >"$TG/scripts/sources-sbom.sh"
   printf '%s\n' "$1" >"$TG/control-trivy.txt" && printf '%s\n' "$2" >"$TG/control-grype.txt"

@@ -169,6 +169,11 @@ images:
     target: openbao
     decision: use the factory's build (v2.7.3), as the one OpenBao image
     tracking: SA-9829
+  - reference: ghcr.io/openbao/openbao-snapshot-agent:0.4.5
+    usedBy: OpenBao raft snapshots to S3, run as a CronJob (in the production inventory, SA-10329; the chart-default capture above missed it)
+    group: rebuild
+    decision: "move to the factory's openbao-snapshot-agent (v0.5.0, bao and rclone built from source, upload with rclone instead of s3cmd, the same environment variables; an s3cmd option in S3CMD_EXTRA_FLAG with no rclone equivalent stops the run). Becomes group factory once it is published and on the approved list"
+    tracking: "SA-10333, SA-10811"
   - reference: docker.io/hashicorp/vault-k8s:1.7.6
     usedBy: openbao chart (agent injector, the chart's default)
     group: remove

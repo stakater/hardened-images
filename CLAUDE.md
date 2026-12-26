@@ -110,7 +110,12 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    snapshot name, `v<base>_git<UTC date>.<hash>`, instead of a tag (ADR-002 rev
    25; images not yet moved keep a Go pseudo-version, rev 16). The only allowed deviations from upstream are a
    toolchain patch bump or a dependency bump that fixes a vulnerability in the
-   patch SLA, recorded in `image.yaml` and offered upstream.
+   patch SLA, recorded in `image.yaml` and offered upstream. One narrow
+   exception (ADR-002 rev 26, story B.1): a `kind: script` deviation, a
+   behaviour change to an upstream file that is not compiled (a shell script),
+   only by the owner's recorded decision, with a DEP-3 header, offered upstream
+   by a person, and only for the files it names (check-image rule 40). An agent
+   never writes one the owner has not decided; never to compiled source.
 2. **No network inside the build.** Dependencies are prefetched with Hermeto
    using typed fetchers, then the build runs with `--network=none` (ADR-003).
 3. **Every image input is pinned by digest**: the UBI runtime base, the
@@ -267,9 +272,9 @@ Rules for working with it:
 ```
 images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, or chartsWaiver, rule 36, story T.3), Red Hat component, notes (free text: what is tested, who deploys it, a caveat; never a label, so a change to notes alone neither rebuilds nor releases the image, rule 39, SA-10730)
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
-images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations
+images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations; or a kind: script deviation's change to an upstream script, by the owner's decision (rule 40, story B.1)
 images/<name>/vex.openvex.json optional CVE exceptions
-images/<name>/artifacts.lock.yaml, keys/  optional: build tools from their signed release tarballs (Bison, Flex for PostgreSQL), declared in build.buildTools, never shipped (ADR-003 decision 16, rule 29)
+images/<name>/artifacts.lock.yaml, keys/  optional: build tools from their signed release tarballs (Bison, Flex for PostgreSQL), declared in build.buildTools, never shipped (ADR-003 decision 16, rule 29); or an upstream's signed source archive, upstream.sourceDist (RabbitMQ's, ADR-003 decision 20, rule 42)
 images/<name>/rpms.in.yaml     optional: UBI packages the image installs; rpms.lock.yaml pins each by URL, checksum and size, against the runtime base (ADR-003 decision 15)
 images/<name>/test-pins.env    optional: test-fixture pins only this image's tests use (or stacks/<name>/test-pins.env), the format of tools.env; lib.sh load_image_pins loads it, Renovate keeps it current, a name is set in one place only (story DX.6)
 images/<name>/smoke/*.yaml     optional fixtures the smoke test deploys first (RBAC, a stub dependency)
@@ -285,7 +290,7 @@ scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for e
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ (licence.yaml: a sign-off file); writes nothing outside it, so two admissions never conflict (story DX.6, tests/run.sh "admissions")
 scripts/check-image.sh         our own rules for one image directory
 scripts/check-public.sh        this public repository names no private repository (in make verify)
-scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches, drops upstream's vendor/ when image.yaml says so
+scripts/fetch-source.sh        pinned commit, moved-tag check, any extra pinned sources (a submodule checked against its parent's gitlink), dependency-only patches (and a kind: script patch to exactly the files its deviation names), drops upstream's vendor/ when image.yaml says so
 scripts/prefetch.sh            Hermeto prefetch (the only networked build step); adds the rpm fetcher when the image has rpms.lock.yaml
 scripts/rpm-lock.sh            writes rpms.lock.yaml with Konflux's rpm-lockfile-prototype against the image's base (networked, never in a build); bump-base.sh runs it, and so does the manual workflow rpm-lock.yaml, which commits the lock to a branch (story U.2); for prefetch '[]' it skips Hermeto and writes an empty dependency SBOM
 scripts/rpm-lock-guard.sh      the rpm-lock workflow's guards: inputs (run from main only; never main or auto/*; an image with rpms.in.yaml) and changes (only the lock changed, and it is not empty)
@@ -303,7 +308,8 @@ scripts/check-parity.sh        ours against upstream's published image of the sa
 scripts/check-package.sh       for a Crossplane package (kind: xpkg): /package.yaml follows Crossplane's package specification
 scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and grype; either one fails it), and grype again on the compiled-in sources list; check-vex.sh checks exceptions, and lists the temporary ones the gate sets aside itself
 scripts/scanner-db.sh          the trivy and grype databases as one snapshot (story DX.7): build (only scanner-db.yaml, on main, every 6 hours: pushed by digest to ghcr.io/stakater/tools/scanner-db, signed, then tagged with its UTC time), pull <dir> (the newest tag, its manifest and layer checked against their digests, refused past SCANNER_DB_MAX_AGE, 30 hours), check <dir>; a missing or stale snapshot fails, unless SCANNER_DB_ON_MISSING=download
-scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image with compiledIn sources carries at /usr/share/<name>/sources.spdx.json (ADR-008 rev 4); test-gate.sh proves the gate sees it (make test-gate)
+scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image carries at /usr/share/<name>/sources.spdx.json: its compiledIn sources (ADR-008 rev 4), and its main source's upstream.purl/cpe, the vendor.info files build.sourcesSbom.vendorInfo lists, and a signed source archive's lock entries (rev 6); test-gate.sh proves the gate sees it, C and Erlang (make test-gate)
+scripts/check-source-dist.sh   an upstream's signed source archive (upstream.sourceDist, ADR-003 decision 20, rule 42): signature by the declared key, every file the commit's or a declared generated path, every bundled dependency equal to what the archive's own erlang.mk fetches again from hex.pm and git (networked, compare only); build-image.sh runs it after the prefetch, then the licence gate over the unpacked archive
 scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
 scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve

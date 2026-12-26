@@ -476,7 +476,31 @@ signed OCI artifact from a single scheduled job, read by digest by every
 other job. It is trivy's "host it yourself" applied to both; listed under
 Gaps.
 
+## 35. A downstream change to an upstream script (read 2026-12-25, story B.1, ADR-002 rev 26)
+
+| Source | What it gives | What we copy |
+|---|---|---|
+| Debian DEP-3, "Patch Tagging Guidelines" (dep-team.pages.debian.net/deps/dep3/, State: ACCEPTED, 2009-11-26; page last edited 2025-11-29) ✅ read 2026-12-25 | The header starts on the patch's first non-empty line and ends at the first empty line. `Description` (or `Subject`) is the only field always required; `Origin` is required unless `Author` (or `From`) is present; `Forwarded`, `Bug`, `Bug-<Vendor>`, `Last-Update`, `Applied-Upstream` are optional. `Forwarded: no` means not sent upstream yet, `not-needed` means vendor-specific and never to be sent, any other value (ideally a URL) means sent | The header of every `kind: script` patch, checked by rule 40, stricter than DEP-3: `Description`, `Author` or `Origin`, `Forwarded` required and never `not-needed` (ADR-002 rule 2 requires the offer upstream), and `Bug-Stakater`, the ticket that drops it (as §16 does for a patched tool) |
+| Fedora packaging guidelines, "Patch Upstream Status" ⚠️ (known, not re-read: the page refused an automated read on 2026-12-25, as on 2026-12-04, §16) | Each patch in a spec file carries a comment with its upstream status; upstream first | The rule that every downstream patch is offered upstream, here enforced (`offer`, `Forwarded`) rather than asked for. Verify by reading the page in a browser |
+
+**What we add:** a distribution patches whatever its maintainers decide; we allow a behaviour patch only to files that are not compiled, named one by one, by a recorded decision of the owner, and the build refuses any other file (`scripts/fetch-source.sh`). ⚠️ No reference limits downstream patches by file type this way: the denylist of compiled sources is our own, listed under Gaps.
+
+## 37. Erlang/OTP, Elixir and RabbitMQ from source (read 2026-12-25, story L.4, ADR-003 decision 20, ADR-008 rev 6)
+
+| Source | What it gives | What we copy |
+|---|---|---|
+| RabbitMQ's own packaging at v4.4.2: `rabbitmq-server-4.4.2-1.el8.src.rpm` (`rabbitmq-server.spec`) and `rabbitmq-server_4.4.2-1.debian.tar.xz` (`debian/rules`, `debian/control`) ✅ read 2026-12-25 | Both build from the release's signed source archive with `env -u DEPS_DIR make dist`, then `make install install-bin`; `BuildRequires: erlang, elixir, zip, rsync`; Debian lists the OTP applications needed (eunit among them), OTP `>= 27`, `< 30` | The archive as the input; the commands; the install layout; OTP 27–29 |
+| RabbitMQ's `deps/rabbitmq_cli/mix.exs` at v4.4.2 ✅ 2026-12-25 | "the source archive must be self-contained and RabbitMQ must be buildable offline"; the CLI's dependencies are `path:` dependencies; `elixir: ">= 1.17.0 and < 1.21.0"` | That the archive is meant for offline builds (confirmed by step 0's offline build); Elixir 1.20.x |
+| Fedora `rpms/rabbitmq-server` and `rpms/erlang` (src.fedoraproject.org, rawhide) ✅ 2026-12-25 | RabbitMQ from the same archive, built offline in Koji; Erlang from the `OTP-<version>` tag's tree with the system zlib (`--enable-shared-zlib`) and the committed bootstrap compiler | Erlang from the tag's tree; zlib from UBI; the bootstrap compiler used, not shipped |
+| Docker's official image, `docker-library/rabbitmq` `4.4/ubuntu/Dockerfile` ✅ 2026-12-25 | OTP built from source with `--enable-jit`, `--disable-hipe` and a `--without-` list (ssh, wx, odbc, ...); `src`, `include` and `examples` removed; a `crypto:supports()` and `ssl:versions()` check | The configure set, except eunit, which RabbitMQ's build needs; the crypto check. Not its prebuilt RabbitMQ |
+| Erlang/OTP `OTP-29.2.1` tree ✅ 2026-12-25 | `vendor.info` files (SPDX fields, purl) for the code it vendors; a committed `configure`; 262 committed `bootstrap/` beams | `vendor.info` as an input of the compiled-in sources list (ADR-008 rev 6) |
+| erlang.mk (the copy in the v4.4.2 archive, `erlang.mk` and its autopatch rules) ✅ 2026-12-25 | How a bundled dependency is changed: `ebin/` removed, `.app.src` rewritten, a `Makefile` generated for a rebar package, the `include` line and a `mix.exs` line rewritten (erlang.mk:2360) | The list of differences `check-source-dist.sh` allows, each by name |
+
+**What we add:** distributions trust the archive's signature alone. We also check every file of it against the pinned commit, each bundled Hex package against repo.hex.pm at the sha256 the archive's own `lock.mk` records, and each git dependency against its commit (`scripts/check-source-dist.sh`). ⚠️ No reference does this; it is listed under Gaps.
+
 ## Gaps: decisions with no reference (flagged as risk)
+- A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
+- A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§35), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.

@@ -185,7 +185,7 @@ releases() {
 # and the shared files a build reads. Where a commit cannot be read the record
 # is "unknown" with the reason, never "no change".
 SRC=${SITE_GIT_DIR:-$ROOT}
-SHARED_INPUTS="tools.env scripts/build-image.sh scripts/fetch-source.sh scripts/prefetch.sh scripts/sources-sbom.sh scripts/lib.sh tools/hermeto"
+SHARED_INPUTS="tools.env scripts/build-image.sh scripts/fetch-source.sh scripts/prefetch.sh scripts/check-source-dist.sh scripts/sources-sbom.sh scripts/lib.sh tools/hermeto"
 
 # deviations_at <commit> <name>: {fixes, bumps} of the image's deviations at that commit
 deviations_at() {
@@ -645,7 +645,7 @@ one_image() {
   rels=$(releases "$repo")
   found=$(findings "$name")
   scan=$(details "$name" "$repo" "$(printf '%s' "$rels" | jq -r '.[0].digest // ""')" \
-    "$(printf '%s' "$json" | jq -r 'if any(.build.extraSources[]?; .compiledIn == true) then .name else "" end')")
+    "$(printf '%s' "$json" | jq -r "if $SOURCES_LISTED then .name else \"\" end")")
   container=$(jq -c '.container | if . == null then null else {architecture, size, created} end' "$OUT/details/$name.json")
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   excepted=$(exceptions "$dir" "$name")

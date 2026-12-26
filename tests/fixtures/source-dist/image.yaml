@@ -1,0 +1,14 @@
+# A fixture for scripts/check-source-dist.sh (ADR-003 decision 20): only what
+# the script reads. tests/run.sh signs the archive with a throwaway key.
+name: demo
+upstream:
+  version: 1.0
+  sourceDist:
+    file: demo-1.0.tar.xz
+    key: keys/test.asc
+    fingerprint: '@FPR@'
+    lock: lock.mk
+    generated:
+      - {path: lock.mk, reason: erlang.mk's dependency lock}
+      - {path: LICENSE, reason: regenerated with the texts of bundled code}
+      - {path: 'LICENSE-*', reason: licence texts of bundled code}

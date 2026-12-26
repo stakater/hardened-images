@@ -91,11 +91,11 @@ elif printf '%s' "$prefetch" | jq -e '[.. | objects | select(.type == "generic")
   err 6 "build.prefetch uses the 'generic' fetcher; typed fetchers only (ADR-003 §4), unless each download is a recorded exception in build.downloads (rule 33)"
 elif printf '%s' "$prefetch" | jq -e '. == []' >/dev/null &&
   ! printf '%s' "$JSON" | jq -e '(.build.extraSources // []) | length > 0' >/dev/null &&
-  [ ! -f "$DIR/rpms.lock.yaml" ]; then
+  [ ! -f "$DIR/rpms.lock.yaml" ] && [ -z "$(get .upstream.sourceDist.file)" ]; then
   # Story L.2: '[]' is for an image whose every input is a pinned source:
   # extra sources, or UBI packages from its lock, which prefetch.sh hands
   # Hermeto's rpm fetcher (ADR-003 decision 15; Redis's deps/, SA-10700).
-  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources or an rpms.lock.yaml: with neither, the build has no dependencies at all"
+  err 6 "build.prefetch '[]' (nothing to prefetch) needs build.extraSources, an rpms.lock.yaml or upstream.sourceDist: with none, the build has no dependencies at all"
 fi
 
 # rule 7 is retired: it checked the field that named per-image secrets. No
@@ -175,13 +175,14 @@ while IFS= read -r rel; do
   [ -z "$rel" ] && continue
   [ -f "$DIR/$rel" ] || err 12 "deviation lists $rel, but that file does not exist"
 done <<<"$listed"
-# Two exceptions. A deviation of kind "lockfile" adds a lockfile upstream does
+# Three exceptions. A deviation of kind "lockfile" adds a lockfile upstream does
 # not commit (ADR-003 decision 10); one of kind "alignment" aligns Maven
 # dependencies to Red Hat's builds, and names the Red Hat POM it copies,
-# alignedTo <groupId>:<artifactId>:<redhat version> (decision 18). Neither
-# fixes anything, but each needs a reason.
-bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
-[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile or kind: alignment deviation may leave fixes out)"
+# alignedTo <groupId>:<artifactId>:<redhat version> (decision 18); one of kind
+# "script" changes an upstream file that is not compiled, by the owner's
+# decision (story B.1, rule 40). None fixes anything, but each needs a reason.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(((.reason // "") == "") or ((.kind // "") != "lockfile" and (.kind // "") != "alignment" and (.kind // "") != "script" and (((.fixes // []) | length) == 0))) | .patch // "(no patch)"')
+[ -z "$bad" ] || err 12 "deviation $(echo "$bad" | tr '\n' ' ')needs a reason and a non-empty fixes list of vulnerability IDs (only a kind: lockfile, alignment or script deviation may leave fixes out)"
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "alignment" and ((.alignedTo // "") | test("^[^:]+:[^:]+:[^:]*redhat-[^:]*$") | not)) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "alignment deviation $(echo "$bad" | tr '\n' ' ')needs alignedTo: <groupId>:<artifactId>:<redhat version>, the Red Hat POM it copies (ADR-003 decision 18)"
 
@@ -671,22 +672,29 @@ done < <(printf '%s' "$JSON" | jq -r '(.build.extraSources // [])[] | select(.he
 # build checks the signature with gpgv against the committed key; and the
 # shipped (last) stage neither reads the artifacts nor copies from a stage
 # that does.
+# ADR-003 decision 20 (rule 42): the lock may also hold an upstream's signed
+# source archive (upstream.sourceDist.file) and its .asc, and the shipped
+# stage may copy from the stage that unpacks that archive, and from no other
+# that reads deps/generic.
 GLOCK="$DIR/artifacts.lock.yaml"
 tools=$(printf '%s' "$JSON" | jq -c '(.build.buildTools // [])[]')
-if [ -f "$GLOCK" ] && [ -z "$tools" ]; then
-  err 29 "artifacts.lock.yaml needs build.buildTools: the generic fetcher is only for a declared build tool (ADR-003 decision 16)"
+sdfile=$(get .upstream.sourceDist.file)
+if [ -f "$GLOCK" ] && [ -z "$tools" ] && [ -z "$sdfile" ]; then
+  err 29 "artifacts.lock.yaml needs build.buildTools or upstream.sourceDist: the generic fetcher is only for a declared build tool or a signed source archive (ADR-003 decisions 16 and 20)"
 fi
 if [ -n "$tools" ] && [ ! -f "$GLOCK" ]; then
   err 29 "build.buildTools is set, but there is no artifacts.lock.yaml to fetch the tarballs from"
 fi
-if [ -f "$GLOCK" ] && [ -n "$tools" ]; then
+if [ -f "$GLOCK" ] && { [ -n "$tools" ] || [ -n "$sdfile" ]; }; then
   if ! GJSON=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$GLOCK"); then
     err 29 "could not read $GLOCK as YAML"
   else
     gj() { printf '%s' "$GJSON" | jq -r "$1"; }
     [ "$(gj '.metadata.version // ""')" = 1.0 ] || err 29 "artifacts.lock.yaml must have metadata.version \"1.0\" (Hermeto's generic lockfile)"
     allowed=" "
+    [ -z "$sdfile" ] || allowed=" $sdfile $sdfile.asc "
     while IFS= read -r t; do
+      [ -n "$t" ] || continue
       tj() { printf '%s' "$t" | jq -r "$1 // \"\""; }
       t_name=$(tj .name) t_tarball=$(tj .tarball) t_key=$(tj .key)
       for f in name version tarball key fingerprint reason; do
@@ -709,7 +717,7 @@ if [ -f "$GLOCK" ] && [ -n "$tools" ]; then
     while IFS=$'\t' read -r url checksum filename; do
       [[ "$url" =~ ^https://[^[:space:]]+$ ]] || err 29 "$filename: download_url must be https://, got '$url'"
       [[ "$checksum" =~ ^sha256:[a-f0-9]{64}$ ]] || err 29 "$filename: checksum must be sha256:<64 hex>, got '$checksum'"
-      [[ "$allowed" == *" $filename "* ]] || err 29 "artifacts.lock.yaml lists $filename, which is not a declared build tool's tarball or signature"
+      [[ "$allowed" == *" $filename "* ]] || err 29 "artifacts.lock.yaml lists $filename, which is not a declared build tool's tarball or signature, nor upstream.sourceDist's archive or signature"
     done < <(gj '.artifacts[]? | [.download_url // "", .checksum // "", .filename // ""] | @tsv')
   fi
   # Nothing of it is shipped: the last stage neither reads deps/generic nor
@@ -727,9 +735,15 @@ if [ -f "$GLOCK" ] && [ -n "$tools" ]; then
     fi
     if [[ "$line" == *deps/generic* ]] || { [[ "$line" =~ --from=([^[:space:]]+) ]] && [[ "$tainted" == *" ${BASH_REMATCH[1]} "* ]]; }; then
       if [ "$n" -gt "$last" ]; then
-        err 29 "the shipped (last) stage must not read the build tools' tarballs or copy from a stage that does (line $n): nothing of them may ship"
+        err 29 "the shipped (last) stage must not read the generic artifacts (a build tool's tarball, or the source archive itself) or copy from a stage that reads a build tool's (line $n): nothing of them may ship"
       elif [ -n "$stage" ] && [[ "$line" == *deps/generic* ]]; then
-        tainted="$tainted$stage "
+        # The stage that unpacks the source archive reads only it, by name, or
+        # all of deps/generic when no build tool is in there (decision 20 (e)).
+        if [ -n "$sdfile" ] && { [ -z "$tools" ] || [[ "$line" == *"deps/generic/$sdfile"* ]]; }; then
+          :
+        else
+          tainted="$tainted$stage "
+        fi
       fi
     fi
   done <"$CF"
@@ -1020,6 +1034,142 @@ if [ "$(get '.upstream | has("licenseChoice")')" = "true" ]; then
     "" | /* | ../* | */../* | *..) err 38 "upstream.licenseChoice.statedIn must name the file of the source that offers the choice, relative to the source (e.g. LICENSE.txt), got '$stated'" ;;
   esac
 fi
+
+# rule 40: a kind: script deviation (story B.1, SA-10810; ADR-002 rev 26 rule
+# 2, ADR-003 rev 17 decision 6). It changes the behaviour of an upstream file
+# that is shipped and run as it is (a shell script or similar), never a
+# compiled source, a build file or a dependency manifest. It needs the owner
+# who decided it and the date (reason says why); the exact files, which the
+# patch must touch and nothing else; how a person offers it upstream, and
+# upstream's AI policy (forbidden: a person writes the offer, an agent writes
+# nothing); and a DEP-3 header in the patch (Description, Author or Origin,
+# Forwarded other than not-needed, Bug-Stakater). fetch-source.sh checks the
+# files against the source.
+today=$(date -u +%Y-%m-%d)
+while IFS= read -r dev; do
+  [ -n "$dev" ] || continue
+  sd() { jq -r "$1 // \"\"" <<<"$dev"; }
+  sp=$(sd .patch)
+  [ -n "$(sd .owner)" ] || err 40 "script deviation $sp needs owner: the person who decided it (only the owner may)"
+  decided=$(sd .decided)
+  if ! [[ "$decided" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    err 40 "script deviation $sp needs decided: the date of the owner's decision (YYYY-MM-DD), got '$decided'"
+  elif [[ "$decided" > "$today" ]]; then
+    err 40 "script deviation $sp: decided $decided is in the future"
+  fi
+  named=$(jq -r 'if (.files | type) == "array" then .files[] | select(type == "string") else empty end' <<<"$dev" | LC_ALL=C sort -u)
+  [ -n "$named" ] || err 40 "script deviation $sp needs files: the exact paths, relative to the source, its patch changes"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    why=$(script_file_problem "$f")
+    [ -z "$why" ] || err 40 "script deviation $sp names $f, $why: a script deviation may change only a file that is not compiled"
+  done <<<"$named"
+  [ -n "$(sd .offer.by)" ] && [ -n "$(sd .offer.where)" ] ||
+    err 40 "script deviation $sp needs offer.by (who offers it upstream: a person) and offer.where (the upstream project or issue tracker)"
+  case "$(sd .offer.aiPolicy)" in
+    allowed | forbidden) ;;
+    *) err 40 "script deviation $sp needs offer.aiPolicy: allowed or forbidden, as upstream's contributing policy says (forbidden: a person writes the offer)" ;;
+  esac
+  pf="$DIR/$sp"
+  [ -f "$pf" ] || continue # rule 12 reports it
+  header=$(awk '/^(diff --git |--- |Index: )/ { exit } { print }' "$pf")
+  for field in 'Description|Subject' 'Author|From|Origin' 'Bug-Stakater'; do
+    grep -Eq "^($field): [^[:space:]]" <<<"$header" ||
+      err 40 "$sp needs a DEP-3 header before the diff, with $field: Description, Author (or Origin), Forwarded and Bug-Stakater (the ticket that drops it)"
+  done
+  fwd=$(sed -n 's/^Forwarded: *//p' <<<"$header" | head -n 1)
+  case "$fwd" in
+    "") err 40 "$sp needs a DEP-3 Forwarded: field: no until a person offers it upstream, then the URL" ;;
+    not-needed) err 40 "$sp: Forwarded: not-needed, but a script deviation is always offered upstream" ;;
+  esac
+  touched=$(sed -n 's|^diff --git a/\(.*\) b/.*|\1|p' "$pf" | LC_ALL=C sort -u)
+  [ "$touched" = "$named" ] ||
+    err 40 "$sp touches [$(echo "$touched" | paste -sd, -)], but its deviation names [$(echo "$named" | paste -sd, -)]: they must be the same files"
+  ! grep -Eq '^(new file mode|deleted file mode|rename from|copy from|old mode) ' "$pf" ||
+    err 40 "$sp adds, deletes, renames or changes the mode of a file: a script deviation only changes files that exist"
+done < <(printf '%s' "$JSON" | jq -c '(.deviations // [])[] | select(.kind == "script")')
+# A file list belongs to a script deviation only: elsewhere it would look like
+# a permission it is not.
+bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind != "script" and has("files")) | .patch // "(no patch)"')
+[ -z "$bad" ] || err 40 "deviation $(echo "$bad" | tr '\n' ' ')has files, which only a kind: script deviation may have"
+
+# rule 42: an upstream's signed source archive as the main source, and the
+# main source's own purl and CPE (ADR-003 decision 20, ADR-008 rev 6; story
+# L.4). upstream.sourceDist names the archive (the release asset of
+# upstream.version), the committed key and its fingerprint, the lock inside
+# the archive, and the files the archive may add or change, each with a
+# reason. scripts/check-source-dist.sh checks the archive itself, before the
+# build; the build checks the signature again, offline, with gpgv.
+SDJ=$(printf '%s' "$JSON" | jq -c '.upstream.sourceDist // empty')
+if [ -n "$SDJ" ]; then
+  sdg() { printf '%s' "$SDJ" | jq -r "$1 // \"\""; }
+  for f in file key fingerprint lock; do
+    [ -n "$(sdg ".$f")" ] || err 42 "upstream.sourceDist needs $f"
+  done
+  [ -z "$sdfile" ] || [[ "$sdfile" == *"$version"* ]] ||
+    err 42 "upstream.sourceDist.file '$sdfile' is not the release asset of upstream.version $version (its name must carry the version)"
+  [[ "$(sdg .fingerprint)" =~ ^[0-9A-F]{40}$ ]] ||
+    err 42 "upstream.sourceDist.fingerprint must be the signing key's 40 hex digits (upper case), got '$(sdg .fingerprint)'"
+  sdkey=$(sdg .key)
+  [ -z "$sdkey" ] || [ -s "$DIR/$sdkey" ] || err 42 "upstream.sourceDist.key $sdkey is not committed in $DIR"
+  printf '%s' "$SDJ" | jq -e '(.generated | type) == "array" and (.generated | length) > 0' >/dev/null ||
+    err 42 "upstream.sourceDist.generated must list the files the archive adds or changes (at least its lock), each with path and reason"
+  while IFS=$'\t' read -r gp gr; do
+    [ -n "$gp" ] || err 42 "an upstream.sourceDist.generated entry has no path"
+    [ -n "$gr" ] || err 42 "upstream.sourceDist.generated '$gp' needs a reason: why the archive may add or change it"
+    case "/$gp/" in
+      //* | */../* | */deps/*) err 42 "upstream.sourceDist.generated '$gp' must be a path relative to the archive, outside deps/" ;;
+    esac
+  done < <(printf '%s' "$SDJ" | jq -r '(.generated // [])[] | [.path // "", .reason // ""] | @tsv')
+  printf '%s' "$prefetch" | jq -e '. == []' >/dev/null 2>&1 ||
+    err 42 "an image with upstream.sourceDist has build.prefetch '[]': its dependencies are in the archive, checked by check-source-dist.sh"
+  if [ ! -f "$GLOCK" ]; then
+    err 42 "upstream.sourceDist needs artifacts.lock.yaml with $sdfile and $sdfile.asc"
+  elif [ -n "${GJSON:-}" ] && [ -n "$sdfile" ]; then
+    for f in "$sdfile" "$sdfile.asc"; do
+      [ "$(printf '%s' "$GJSON" | jq --arg f "$f" '[.artifacts[]? | select(.filename == $f)] | length')" = 1 ] ||
+        err 42 "artifacts.lock.yaml must list $f once (upstream.sourceDist's archive and its signature)"
+    done
+  fi
+  [ -z "$sdfile" ] || awk '{ if (sub(/\\[[:space:]]*$/, "")) { buf = buf $0 " "; next } print buf $0; buf = "" }' "$CF" |
+    grep -E "(^|[[:space:]])gpgv[[:space:]]" | grep -F "$sdfile.asc" | grep -qF "$sdfile " ||
+    err 42 "the Containerfile must check $sdfile.asc with gpgv against the committed key before unpacking $sdfile"
+fi
+# build.sourcesSbom.vendorInfo: the vendor.info files (upstream's own record of
+# code it vendors) the build compiles in, each a path in the source; each is
+# an entry of the compiled-in sources list (ADR-008 rev 6 (b)).
+if [ "$(get '.build.sourcesSbom.vendorInfo | type')" != null ]; then
+  if ! printf '%s' "$JSON" | jq -e '.build.sourcesSbom.vendorInfo | type == "array" and length > 0 and all(type == "string")' >/dev/null; then
+    err 42 "build.sourcesSbom.vendorInfo must list the vendor.info files the build compiles in, as paths in the source"
+  else
+    while IFS= read -r vi; do
+      [[ "$vi" =~ ^([^/.][^/]*/)*vendor\.info$ ]] && [[ "/$vi/" != */../* ]] ||
+        err 42 "build.sourcesSbom.vendorInfo '$vi' must be a relative path in the source ending in vendor.info"
+    done < <(get '.build.sourcesSbom.vendorInfo[]')
+  fi
+fi
+# upstream.purl and upstream.cpe: the main source as an entry of the
+# compiled-in sources list, at the pinned version (scripts/sources-sbom.sh).
+while read -r ref ref_v; do
+  [ -n "$ref_v" ] || continue
+  if [ "$ref" = purl ]; then
+    [[ "$ref_v" =~ ^pkg:[a-z]+/[^@[:space:]]+@[^@[:space:]]+$ ]] || {
+      err 42 "upstream.purl must be pkg:<type>/<name>@<version>, got '$ref_v'"
+      continue
+    }
+    ref_at=${ref_v##*@}
+    ref_at=${ref_at%%[?#]*}
+  else
+    [[ "$ref_v" =~ ^cpe:2\.3:a:[^:]+:[^:]+:[^:]+(:[^:]+){7}$ ]] || {
+      err 42 "upstream.cpe must be cpe:2.3:a:<vendor>:<product>:<version>:..., got '$ref_v'"
+      continue
+    }
+    ref_at=$(printf '%s' "$ref_v" | sed 's/\\:/_/g' | cut -d: -f6)
+  fi
+  want=$(printf '%s' "$version" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+  got=$(printf '%s' "$ref_at" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
+  [ -n "$want" ] && [ "$got" = "$want" ] || err 42 "upstream.$ref '$ref_v' is not at upstream.version $version"
+done < <(printf '%s' "$JSON" | jq -r '(.upstream.purl // empty | "purl \(.)"), ([.upstream.cpe // empty] | flatten[] | "cpe \(.)")')
 
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"
