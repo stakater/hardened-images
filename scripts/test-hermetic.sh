@@ -91,7 +91,7 @@ echo "test-hermetic: UBI packages install from the lock, offline"
 #      the prefetch is what makes it work
 PIP_FIXTURE="$ROOT/tests/fixtures/pip"
 PIP_CTX="$ROOT/.ctx/hermetic-pip"
-PIP_TAG=localhost/stakater/hermetic-test:pip
+PIP_TAG=localhost/stakater/hermetic-test:$(run_name pip)
 trap 'cleanup; "$ENGINE" rmi -f "$RPM_TAG" "$PIP_TAG" >/dev/null 2>&1 || true' EXIT
 pip_ctx() { # <context dir>: an empty checkout for Hermeto, as part 2's
   rm -rf "$1" && mkdir -p "$1/src"

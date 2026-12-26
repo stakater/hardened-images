@@ -9334,10 +9334,12 @@ no_fixed_clusters() { # the scripts that run a smoke test do not pass a fixed cl
   ! grep -nE 'SMOKE_CLUSTER="?[a-z]' scripts/*.sh
 }
 expect_pass "one job per engine: no script hands the smoke test a fixed cluster name" no_fixed_clusters
-no_fixed_tags() { # a test's own image tags come from the run
+no_fixed_tags() { # a test's own image tags come from the run: every local image name in them has a part the run sets
+  local fixed
+  fixed=$(grep -noE 'localhost/stakater/[^ "]*' scripts/test-smoke.sh scripts/test-hermetic.sh scripts/test-gate.sh | grep -vF '$') || true
+  [ -z "$fixed" ] || { echo "fixed image names: $fixed"; return 1; }
   # shellcheck disable=SC2016 # the scripts' own text, not expanded
-  ! grep -nE 'localhost/stakater/[^ "]*:(fixture|rpm|\$1)"?$|gate-zlib:\$1"' scripts/test-smoke.sh scripts/test-hermetic.sh scripts/test-gate.sh &&
-    grep -q 'GATE_REPO=localhost/stakater/\$(run_name gate-zlib)' scripts/test-gate.sh
+  ! grep -nE 'gate-zlib:\$1"' scripts/test-gate.sh && grep -q 'GATE_REPO=localhost/stakater/\$(run_name gate-zlib)' scripts/test-gate.sh
 }
 expect_pass "one job per engine: the self-tests' image tags are the run's, not fixed" no_fixed_tags
 
