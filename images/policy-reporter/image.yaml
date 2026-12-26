@@ -1,0 +1,107 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10921):
+#   (a) Red Hat ships no build: registry.access.redhat.com/hi/policy-reporter,
+#       hi/kyverno-policy-reporter and hi/policy-reporter-ui answer 404, and
+#       the Ecosystem Catalog API lists no repository matching
+#       "policy-reporter" (2026-12-26);
+#   (b) MIT (LICENSE.md at v3.11.2, read 2026-12-26);
+#   (c) maintained: v3.11.2 released 2026-10-23, upstream's latest;
+#   (d) by the owner's decision, below: no Stakater product deploys it
+#       (approved/in-use/ names neither Policy Reporter nor Kyverno).
+# Upstream commits go.sum (ADR-003).
+#
+# Policy Reporter's web UI is a separate project and image
+# (kyverno/policy-reporter-ui): not built here. Its frontend is built with
+# Bun (bun.lock), which Hermeto cannot prefetch (SA-10944).
+kind: container
+name: policy-reporter
+displayName: Stakater build of Kyverno Policy Reporter
+summary: "Kyverno Policy Reporter rebuilt from source on Red Hat UBI"
+description: >-
+  Kyverno Policy Reporter reads the PolicyReport and ClusterPolicyReport resources that Kyverno and other policy engines write, exposes their results as Prometheus metrics and through a REST API, and sends new violations to targets such as Loki, Slack or Elasticsearch. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kyverno, policy-reporter, policyreport, policy, compliance, security, monitoring, metrics]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's decision of 2026-12-26
+  # for this batch (Jira SA-10921): admit it to the catalogue as a product of
+  # its own.
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26); no Stakater product deploys it yet"
+    owner: rasheedamir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/kyverno/policy-reporter
+  # renovate: datasource=github-tags depName=kyverno/policy-reporter
+  version: v3.11.2
+  commit: 8bb91357fd7326a21e3370c2edf839a15d0a6774   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh); its
+  # chart (charts/policy-reporter) deploys it by default.
+  image: ghcr.io/kyverno/policy-reporter:{version}
+  license: MIT
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image (ghcr.io/kyverno/policy-reporter), on
+# purpose:
+#   - UBI minimal in place of scratch, and USER 1001 in place of 1234; the CA
+#     bundle is UBI's in place of the Debian one upstream copies in.
+#   - Linked against UBI's C library in place of upstream's static link (it
+#     is built with cgo for SQLite); the build checks it needs nothing newer
+#     than glibc 2.34 (Containerfile).
+#   - The version is compiled in (main.Version=v3.11.2), as upstream's
+#     .goreleaser.yaml means to; upstream's image reports "development"
+#     (to report upstream: SA-10946).
+#   - Go 1.27.5 in place of upstream's 1.27.3: a patch bump of the toolchain.
+#   - The same layout, entrypoint and port: /app/policyreporter run, the
+#     templates at /app/templates, /app the working directory, 8080.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments
+  # ("run --help").
+  command: ["--help"]
+  # "AppVersion: v3.11.2" (ADR-010, rule 22). The image's entrypoint carries
+  # "run", so the version subcommand needs the binary alone.
+  version:
+    entrypoint: /app/policyreporter
+    command: ["version"]
+  # A kubeconfig that does not exist: it exits 1 and says so. A missing
+  # --config file is only logged ("No configuration file found"), so that is
+  # not the case tested. Seen on upstream's image of v3.11.2, 2026-12-26.
+  badConfig:
+    command: ["--kubeconfig", "/no/such/kubeconfig"]
+    message: "stat /no/such/kubeconfig: no such file or directory"
+
+# Smoke test: it reads PolicyReports from the Kubernetes API, so it needs the
+# wgpolicyk8s.io CRDs and read access to them, which a bare pod does not have.
+# smoke/deploy.sh installs the two CRDs (from the Kubernetes policy working
+# group's repository, pinned by commit and checksum), a ClusterRole of this
+# run's own, and Policy Reporter as one Deployment under restricted pod
+# security with the REST API and metrics on, SQLite on an emptyDir, and
+# waits for /ready. smoke/cleanup.sh removes the CRDs and the RBAC.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream's chart (charts/policy-reporter in the pinned
+# source) needs the wgpolicyk8s.io CRDs, which it does not install, before
+# the chart test can run it.
+chartsWaiver:
+  reason: "Upstream's chart (charts/policy-reporter) expects the wgpolicyk8s.io CRDs a policy engine installs; declaring it, with the chart test installing those CRDs first, is its own pull request (SA-10945)."
+  until: 2027-01-25
+
+# Staged to ghcr.io/stakater/ubi/policy-reporter, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  Tested without Kyverno: the test installs only the wgpolicyk8s.io CRDs and
+  writes PolicyReports itself. A report with a failing result shows in the
+  REST API and in the policy_report_result metric; (control) a report with
+  only passing results shows no failure, and a deleted report's results go
+  away. The web UI (policy-reporter-ui) is a separate image, not built here
+  (SA-10944). SA-10921.
