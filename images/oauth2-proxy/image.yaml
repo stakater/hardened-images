@@ -1,0 +1,99 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10924):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/oauth2-proxy (its tags/list answered
+#       200 on 2026-12-26 and holds 7.15.6), and the owner builds ours all the
+#       same;
+#   (b) MIT (LICENSE at v7.15.6, read 2026-12-26), with the ISC licence of
+#       pkg/authentication/hmacauth;
+#   (c) maintained: v7.15.6 released 2026-11-05, upstream's latest;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own. SCO deploys oauth2-proxy, but Red
+#       Hat's build (approved/in-use/sco.yaml), not this one.
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: oauth2-proxy
+displayName: Stakater build of oauth2-proxy
+summary: "oauth2-proxy authenticating reverse proxy rebuilt from source on Red Hat UBI"
+description: >-
+  oauth2-proxy is a reverse proxy that authenticates users with an OpenID Connect or OAuth 2.0 identity provider, such as Keycloak, before passing their requests to the application behind it. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [oauth2-proxy, oauth2, oidc, authentication, reverse-proxy, sso]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's decision of 2026-12-26
+  # (Jira SA-10924).
+  redHat:
+    image: registry.access.redhat.com/hi/oauth2-proxy
+    reason: "The owner builds our own although Red Hat ships one (2026-12-26): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+  # ADR-002 revision 22, (d) by decision. The owner's decision of 2026-12-26
+  # (Jira SA-10924).
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26); SCO deploys Red Hat's build of oauth2-proxy, not this one"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/oauth2-proxy/oauth2-proxy
+  # renovate: datasource=github-tags depName=oauth2-proxy/oauth2-proxy
+  version: v7.15.6
+  commit: ea755ac07aa200acc22e02f95d25b91de6c9fe20   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one upstream's Helm chart deploys by default.
+  image: quay.io/oauth2-proxy/oauth2-proxy:v{version}
+  license: MIT
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose: UBI minimal in place of
+# distroless static, and USER 1001 in place of 65532 (the factory's rule).
+# The binary's path, /bin/oauth2-proxy, the entrypoint, the (empty) command
+# and the port are upstream's. Upstream's image also holds an empty
+# /etc/ssl/private/jwt_signing_key.pem, a placeholder for Google App Engine
+# builds; it is not shipped here: a key is given by its own path.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # "oauth2-proxy v7.15.6 (built with go1.26.12)" (ADR-010, rule 22).
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23). Seen on upstream's image of v7.15.6, 2026-12-26.
+  badConfig:
+    command: ["--config=/no/such/oauth2-proxy.cfg"]
+    message: "unable to load config file"
+
+# Smoke test: smoke/deploy.sh. oauth2-proxy needs an OpenID Connect provider
+# to start (it reads the provider's discovery document at start-up) and an
+# upstream to guard, so the deploy script runs our Keycloak as the provider
+# and oauth2-proxy in front of our Prometheus, in the same pod.
+# functional/test.sh then logs a user in, and sends requests with no
+# credentials, a valid token, forged tokens and a forged cookie.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream's Helm chart (oauth2-proxy/manifests) is
+# declared in its own pull request, in the rollout order of
+# docs/planning/t3-images-in-their-charts.md.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
+
+# Staged to ghcr.io/stakater/ubi/oauth2-proxy, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+notes: >-
+  In the catalogue as a product of its own (SA-10924); SCO runs Red Hat's
+  build. Tested in front of an upstream, with our Keycloak as the OpenID
+  Connect provider: no credentials are redirected to the provider's login,
+  a user who logs in through the provider reaches the upstream with the
+  session cookie it sets, and so does a valid ID token as a bearer token;
+  (control) a token with a forged signature, a token from another realm and
+  a forged cookie are refused.
