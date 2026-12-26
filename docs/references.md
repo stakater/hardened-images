@@ -475,6 +475,18 @@ Both hold as the DX.6 plan described them, except that how Chainguard's catalogu
 signed OCI artifact from a single scheduled job, read by digest by every
 other job. It is trivy's "host it yourself" applied to both; listed under
 Gaps.
+## 35. Ephemeral build runners on Kubernetes, for a public repository (read 2026-12-24, story DX.5 step 3, ADR-007 rev 7)
+
+Read on 2026-12-24. ✅ read; ⚠️ not checked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub, Actions Runner Controller: `gha-runner-scale-set` chart 0.15.1, its `values.yaml` ✅ | A runner scale set: `githubConfigUrl` (a repository, an organisation or an enterprise), `minRunners`, `maxRunners`, and a pod `template`. Its documented Docker-in-Docker template: an init container copying the runner's externals, a privileged `dind` sidecar (`restartPolicy: Always`) serving `/var/run/docker.sock`, the runner with `DOCKER_HOST` and `RUNNER_WAIT_FOR_DOCKER_IN_SECONDS`, `emptyDir` volumes | The pod shape the planning doc asks of the organisation's runner configuration: a privileged Docker sidecar, the runner unprivileged, Docker's storage on `emptyDir` |
+| GitHub Docs, "Authenticating ARC to the GitHub API" ✅ | A GitHub App for repository-level runners needs Administration read and write and Metadata read on the repository, and Self-hosted runners read and write on the organisation | Prefer a runner group at the organisation limited to this repository, so the App holds no Administration right on the repository (ADR-007 rev 7) |
+| GitHub Docs, "Secure use reference", self-hosted runners ✅ | "Self-hosted runners should almost never be used for public repositories"; just-in-time runners "perform at most one job before being automatically removed"; re-used hardware "can risk exposing information from the environment"; runner groups as boundaries | ADR-007 rev 7 assumes hostile code: one pod per job (ARC's runners are just-in-time), nodes of their own, no RBAC, no secret, publishing elsewhere |
+| GitHub, `actions/runner` `images/Dockerfile` ✅ | The runner image ARC uses: .NET runtime-deps on Ubuntu 24.04, sudo, curl, jq, unzip, git, the Docker CLI and buildx, user `runner` (1001) in group `docker` (123) | `tools/build-runner/`: that image by digest, plus what the factory's scripts call on the host (make, gawk, kind, kubectl) |
+
+⚠️ Not checked: Docker-in-Docker and kind inside a pod on OpenShift (CRI-O, cgroup v2, SELinux). The pilot checks it (`docs/planning/dx5-runners-openshift.md`, step 2).
 
 ## 35. Python applications built from sdists (read 2026-12-25, story Y.1, SA-10623, ADR-003 decision 19)
 
