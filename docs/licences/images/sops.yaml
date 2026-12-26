@@ -23,9 +23,10 @@ notes: |-
   (SA-10918), MPL-2.0 for sops among them.
 
   What MPL-2.0 asks of us: it is file-level copyleft. We ship the binary
-  built from upstream's files unchanged (no deviations), with the licence
-  in /licenses/LICENSE, and the source of every MPL-covered file is
-  available at the pinned commit. If we ever change an MPL-covered file
-  (a deviation), that file's changed source must be made available under
-  MPL-2.0 to whoever receives the image; our own files beside it are not
-  affected.
+  built from upstream's source files unchanged, with the licence in
+  /licenses/LICENSE, and the source of every MPL-covered file is available
+  at the pinned commit. The one deviation changes go.mod and go.sum only
+  (images/sops/patches/, published in this public repository, so the
+  changed files are available under MPL-2.0). If we ever change another
+  MPL-covered file, its changed source must be made available the same
+  way; our own files beside it are not affected.

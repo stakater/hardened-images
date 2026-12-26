@@ -45,6 +45,34 @@ build:
   # vendor/ directory.
   prefetch: '{"type": "gomod", "path": "."}'
 
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      The CVE gate of the first build (PR #906, 2026-12-26) found fixable
+      CRITICAL and HIGH vulnerabilities in Go modules compiled into the
+      binary: golang.org/x/net v0.57.0, google.golang.org/grpc v1.82.1,
+      github.com/go-jose/go-jose/v4 v4.1.4 (trivy and grype), and
+      golang.org/x/crypto v0.54.0 and golang.org/x/text v0.40.0 (trivy).
+      Not fixed in v3.13.3, upstream's latest release; upstream's default
+      branch already has newer versions (x/net v0.65.0, grpc v1.86.0,
+      go-jose v4.1.9; go.mod read 2026-12-26), so the deviation ends with
+      upstream's next release. go get (Go 1.27.5) also raised x/sync,
+      x/sys and x/term, which x/net v0.64.0 and x/crypto v0.60.0 require,
+      and go.mod's go line to 1.26.0.
+    fixes: [GO-2026-6612, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6617, GO-2026-7051, CVE-2026-78661, CVE-2026-78669, CVE-2026-97044, CVE-2026-56854, CVE-2026-56851, CVE-2026-84304, CVE-2026-84445, GHSA-2v4p-qf9q-27wj, GHSA-vp52-pcj8-j9qc, CVE-2026-116587, GHSA-mgcc-cww5-fp2q]
+    bumps:
+      - golang.org/x/net v0.57.0 -> v0.64.0
+      - golang.org/x/crypto v0.54.0 -> v0.60.0
+      - golang.org/x/text v0.40.0 -> v0.44.0
+      - google.golang.org/grpc v1.82.1 -> v1.83.2
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - golang.org/x/sync v0.22.0 -> v0.25.0
+      - golang.org/x/sys v0.47.0 -> v0.50.0
+      - golang.org/x/term v0.45.0 -> v0.48.0
+    upstreamPR: none yet   # upstream's default branch already has the fix
+
 # Differences from upstream's image (ghcr.io/getsops/sops), on purpose:
 #   - UBI minimal in place of Debian bookworm-slim, and USER 1001 in place of
 #     root.
