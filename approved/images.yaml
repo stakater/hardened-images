@@ -1106,6 +1106,12 @@ images:
     repository: ghcr.io/stakater/ubi/plugin-barman-cloud-sidecar
     dmap:
       "sha256:2ce96f0751598f624e35525b2341a9498042d7bca82da582ced248ecba960b68": ["v0.16.0-1"]
+  - name: provider-ansible
+    purpose: "Crossplane provider-ansible rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-ansible
+    dmap:
+      "sha256:8f59ec0d5c4a3cc4c0ae374058415ce81fd4a3583952ddea485af33aa496f487": ["v0.8.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
