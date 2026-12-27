@@ -48,6 +48,17 @@ crane() {
     "$CRANE_IMAGE" ${REGISTRY_INSECURE:+--insecure} "$@"
 }
 
+# mirror_of <registry/repository@sha256:...>: the same digest in our mirror of
+# upstream reference images (story T.4, SA-10785), the upstream repository's
+# full name under UPSTREAM_MIRROR: public.ecr.aws/eks/x@sha256:d becomes
+# ghcr.io/stakater/mirror/public.ecr.aws/eks/x@sha256:d. Private, like every
+# package (ADR-002 rev 23). scripts/mirror-upstream.sh fills it;
+# scripts/check-parity.sh reads it.
+UPSTREAM_MIRROR=${UPSTREAM_MIRROR:-ghcr.io/stakater/mirror}
+mirror_of() {
+  printf '%s/%s\n' "$UPSTREAM_MIRROR" "$1"
+}
+
 # run_with_limit <seconds> <cmd...>: run <cmd> and return its exit status; if
 # it has not finished after <seconds>, say so on stderr, send TERM to its whole
 # process group (so its own traps print what they know and clean up), KILL
