@@ -107,3 +107,13 @@ chartsWaiver:
   until: 2027-01-25
 notes: >-
   Stores the images. Tested in upstream's chart with our PostgreSQL 17 and Valkey (functional test of harbor-core, shared by the five images). Its part: an image pushed through the core is stored and pulled back with the same digest.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable HIGH vulnerabilities in golang.org/x/net in the Go module of Harbor's distribution fork (_sources/distribution), not yet fixed at its pinned release (found by grype on the pinned source, 2026-12-27; the same as in Harbor's src/ module). Made with go get in the image's Go toolchain, go.mod and go.sum only; the same patch in harbor-registry and harbor-registryctl. Drop when upstream's distribution carries the fix.
+    fixes:
+      - GO-2026-7051
+      - GO-2026-7052
+      - GO-2026-6860
+    bumps:
+      - golang.org/x/net v0.60.0 -> v0.64.0
+    upstreamPR: none yet
