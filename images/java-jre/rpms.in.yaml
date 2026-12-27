@@ -1,0 +1,57 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build (the build stage, nothing shipped from it):
+#   - the boot JDK OpenJDK's build needs: UBI's own java-25-openjdk-devel,
+#     Red Hat's build of the same release (ADR-003 decisions 15 and 16 (e));
+#   - the C and C++ toolchain, autoconf (OpenJDK's configure is generated
+#     at build time), zip, unzip and file (OpenJDK's build runs them);
+#   - the -devel packages of the libraries OpenJDK is configured with
+#     (system zlib, libjpeg, libpng, lcms2, FreeType, HarfBuzz, and
+#     fontconfig's headers);
+#   - alsa-lib and cups-libs: UBI carries the libraries but not their -devel
+#     packages, so the headers come from their sources at these versions
+#     (build.extraSources headersFor, ADR-003 decision 17).
+# Runtime (installed in the shipped image): the libraries OpenJDK links or
+# loads (FreeType, HarfBuzz, libpng, libjpeg, lcms2, alsa-lib, fontconfig,
+# libstdc++, zlib).
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - java-25-openjdk-devel
+  - gcc
+  - gcc-c++
+  - make
+  - autoconf
+  - m4
+  - zip
+  - unzip
+  - file
+  - tar
+  - gzip
+  - diffutils
+  - findutils
+  - gawk
+  - binutils
+  - pkgconf-pkg-config
+  - zlib-devel
+  - libjpeg-turbo-devel
+  - libpng-devel
+  - lcms2-devel
+  - freetype-devel
+  - harfbuzz-devel
+  - fontconfig-devel
+  - alsa-lib
+  - cups-libs
+  - freetype
+  - harfbuzz
+  - libpng
+  - libjpeg-turbo
+  - lcms2
+  - fontconfig
+  - libstdc++
+  - zlib
+arches: [x86_64]

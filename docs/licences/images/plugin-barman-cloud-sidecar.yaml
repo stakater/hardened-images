@@ -1,0 +1,49 @@
+# plugin-barman-cloud-sidecar: its licence facts and the owner's sign-offs.
+# upstream.license is Apache-2.0 (allowed, so no signoff). The image ships
+# Python packages under their own licences, each read from its own sdist by
+# scripts/check-pip-licence.sh in every build (story Y.1). packages: the
+# owner's sign-offs for the ask-first ones (owner, 2026-12-25, SA-10332:
+# "sign off barman and ansible-core licences": barman GPL-3.0-only, psycopg2
+# LGPL as upstream states it, certifi MPL-2.0), and the licences whose
+# package metadata names none precisely ("BSD"), read by hand from the
+# package's LICENSE at its locked version.
+packages:
+  - name: barman
+    version: 3.20.1
+    license: GPL-3.0-only
+    by: Rasheed Amir (owner)
+    date: 2026-12-25
+    ticket: SA-10332
+  - name: psycopg2
+    version: 2.9.13
+    license: LGPL-3.0-or-later
+    read: "LICENSE at 2.9.13 (sdist, read 2026-12-25): GNU LGPL version 3 or later, with an exception to link OpenSSL; PKG-INFO says only 'LGPL with exceptions'"
+    by: Rasheed Amir (owner)
+    date: 2026-12-25
+    ticket: SA-10332
+  - name: certifi
+    version: 2026.10.23
+    license: MPL-2.0
+    by: Rasheed Amir (owner)
+    date: 2026-12-25
+    ticket: SA-10332
+  - name: isodate
+    version: 0.7.2
+    license: BSD-3-Clause
+    read: "LICENSE at 0.7.2 (sdist, read 2026-12-25): three clauses (source, binary, no endorsement); PKG-INFO's classifier says only BSD"
+  - name: lz4
+    version: 4.4.5
+    license: BSD-3-Clause
+    read: "LICENSE at 4.4.5 (sdist, read 2026-12-25): three clauses; PKG-INFO's classifier says only BSD"
+  - name: pyasn1-modules
+    version: 0.4.2
+    license: BSD-2-Clause
+    read: "LICENSE.txt at 0.4.2 (sdist, read 2026-12-25): two clauses (source, binary), no endorsement clause; PKG-INFO says only BSD"
+  - name: python-snappy
+    version: 0.7.3
+    license: BSD-3-Clause
+    read: "LICENSE at 0.7.3 (sdist, read 2026-12-25): three clauses; PKG-INFO says only BSD"
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (the repository, LICENSE at v0.16.0). Ships, in its venv, Barman 3.20.1 (GPL-3.0-only), psycopg2 2.9.13 (LGPL-3.0-or-later with an OpenSSL exception) and certifi 2026.10.23 (MPL-2.0), signed off by the owner on 2026-12-25 (SA-10332); every other shipped package is MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, Apache-2.0, "Apache-2.0 OR BSD-3-Clause" (cryptography) or PSF-2.0 (typing_extensions), read 2026-12-25 from each sdist (scripts/check-pip-licence.sh's report, pip-licences.txt, in each build's evidence). zstandard compiles in zstd 1.5.7 (BSD-3-Clause OR GPL-2.0-only, taken as BSD-3-Clause). /licenses has the repository's licence and each package's licence files.
+notes: |-
+  Story Y.1, step 6. Build-only Python packages (setuptools, maturin, ...) are listed in pip-licences.txt and not checked (owner, 2026-12-25).

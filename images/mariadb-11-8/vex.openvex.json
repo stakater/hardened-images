@@ -1,0 +1,653 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/mariadb-11-8/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-25T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101607"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101608"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101609"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101610"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101611"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101612"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101613"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101614"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101615"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101616"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101617"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101618"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101619"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101621"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101622"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101623"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101624"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101627"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101629"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101637"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101679"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101721"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101722"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101724"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101725"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101726"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101727"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101728"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101729"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101730"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101766"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101784"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101785"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101787"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101788"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101789"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101794"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101795"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101796"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101797"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101798"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101799"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101800"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101801"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101802"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-101803"
+      },
+      "products": [
+        {
+          "@id": "pkg:generic/mysql@11.8.10"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "grype reports these against a package named mysql 11.8.10 (cpe:2.3:a:oracle:mysql:11.8.10, pkg:generic/mysql@11.8.10), which syft v1.57.2's binary classifier derives from the MariaDB client binary, as it does for mariadb-13-1 (SA-10768): the CVE gate of CI run 51774213185 (job 160069618814, 2026-12-25) lists these 46, all against mysql 11.8.10 with fixed versions 8.4.13, 9.7.4 and 26.10.0, the same 46 as mariadb-13-1's; trivy found nothing. Oracle MySQL Server is not in this image: it is MariaDB server 11.8.10 built from MariaDB/server at the tag mariadb-11.8.10, and Oracle MySQL never shipped an 11.8.10 release. An Oracle MySQL advisory that also applies to MariaDB is recorded against MariaDB's own CPE, and grype listed no fixable finding against MariaDB in that run. Re-validate on every MariaDB bump: if a CVE here is ever listed against MariaDB, it is a real finding for this image.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}

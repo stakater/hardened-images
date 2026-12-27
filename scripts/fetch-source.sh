@@ -404,4 +404,26 @@ if [ "$drop_vendor" = "true" ]; then
   echo "fetch-source: dropped upstream's vendor/ (build.dropVendor)" >&2
 fi
 
+# A Python image that installs upstream's own hashed lock (ADR-003 decision
+# 19, story Y.1): the copy in images/<name>/pip/requirements.txt, after its
+# header (everything up to its --require-hashes line), must be upstream's
+# file at this commit, with only the replacements build.python.replace
+# records (scripts/pip-upstream-lock.sh). scripts/pip-lock.sh writes the copy;
+# before it has, there is nothing to compare (check-image rule 40 fails then).
+UPSTREAM_LOCK=$(get .build.python.upstreamLock)
+if [ -n "$UPSTREAM_LOCK" ] && [ -f "$DIR/pip/requirements.txt" ]; then
+  case "$UPSTREAM_LOCK" in /* | ../* | */../* | *..) die "build.python.upstreamLock must be a path inside the source, got '$UPSTREAM_LOCK'" ;; esac
+  [ -f "$OUT/$UPSTREAM_LOCK" ] || die "build.python.upstreamLock names $UPSTREAM_LOCK, which $VERSION does not have"
+  repl=()
+  while IFS=$'\t' read -r p r; do
+    [ -n "$p" ] && repl+=("$p" "$r")
+  done < <(printf '%s' "$JSON" | jq -r '(.build.python.replace // [])[] | [.package // "", .requirement // ""] | @tsv')
+  want=$("$(dirname "$0")/pip-upstream-lock.sh" "$OUT/$UPSTREAM_LOCK" ${repl[@]+"${repl[@]}"}) ||
+    die "could not apply build.python.replace to upstream's $UPSTREAM_LOCK"
+  have=$(awk 'found { print; next } /^[[:space:]]*--require-hashes[[:space:]]*$/ { found = 1 }' "$DIR/pip/requirements.txt")
+  [ "$have" = "$want" ] ||
+    die "$DIR/pip/requirements.txt is not upstream's $UPSTREAM_LOCK at $VERSION (with build.python.replace): run scripts/pip-lock.sh $DIR"
+  echo "fetch-source: $DIR/pip/requirements.txt is upstream's $UPSTREAM_LOCK$([ "${#repl[@]}" -eq 0 ] || echo ", with $((${#repl[@]} / 2)) recorded replacement(s)")" >&2
+fi
+
 echo "fetch-source: $REPO $VERSION @ $COMMIT -> $OUT" >&2

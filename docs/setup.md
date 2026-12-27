@@ -22,6 +22,7 @@ an issue or a chat.
 | 1 | Merge the open pipeline PRs | Factory owner | GitHub | repo |
 | 1a | Run the first staging publish, check the GHCR package | Factory owner, org admin | GitHub | repo, then each new image |
 | 1b | After the first `tools` run: make sure `tools/hermeto` is public (owner's decision, 2026-12-04), then switch `tools.env` | Factory owner, org admin | GitHub | once |
+| 1c | Start `scanner-db` once on `main`, make sure `tools/scanner-db` is private, before the scans read it (story DX.7) | Factory owner, org admin | GitHub | once |
 | 2 | Enable Renovate | Repo admin | GitHub | repo |
 | 3 | Protect `main`, add `CODEOWNERS` | Repo admin | GitHub | repo |
 | 4 | Create the component, get its ID | Partner Connect user | Red Hat Partner Connect | image |
@@ -106,6 +107,42 @@ login.
 2. **Switch the pin** in a pull request: `HERMETO_IMAGE=` the printed line,
    with `# renovate: datasource=docker depName=ghcr.io/stakater/tools/hermeto`
    above it.
+
+## 1c. The scanner database snapshot (story DX.7)
+
+`.github/workflows/scanner-db.yaml` runs every 6 hours, and when started by
+hand, on `main` only. It downloads the trivy and grype vulnerability
+databases with the scanners pinned in `tools.env`, pushes them as one OCI
+image to `ghcr.io/stakater/tools/scanner-db` by digest, signs that digest,
+and only then tags it with its UTC time (`20261225T062300Z`). Every scan
+reads the newest tag, fetches it by digest, checks each piece against its
+digest, and refuses a snapshot older than 30 hours (`scripts/scanner-db.sh
+pull`; `docs/planning/dx7-build-caching.md`, step 1).
+
+1. **Start it once, before the scans read it.** Actions → `scanner-db` →
+   Run workflow, on `main`. It takes about 10 minutes (two downloads, about
+   6 GB unpacked, packed into one layer). Until a snapshot exists, a scan
+   that reads it fails, and says to start this workflow.
+2. **Visibility: private** (ADR-002 rev 23); `scanner-db.yaml` declares
+   `VISIBILITY: private`. A workflow cannot set a package's visibility. If
+   the first push creates the package public, the step "Package is not more
+   open than declared" fails before the signature and the tag, so no scan
+   reads it. An org admin then makes it private (Packages →
+   `tools/scanner-db` → Package settings → Change visibility → **Private**)
+   and re-runs the workflow. The jobs read it with their own token and
+   `packages: read`, as they read the private image packages: a package a
+   workflow pushes is linked to its repository ⚠️ (not yet seen for this
+   package: check that Package settings → Manage Actions access lists
+   `hardened-images`).
+3. **Check:** with a GHCR login, `scripts/scanner-db.sh pull /tmp/scanner-db`
+   prints `ghcr.io/stakater/tools/scanner-db@sha256:…` and writes
+   `/tmp/scanner-db/scanner-db.txt` (the digest, the tag, both databases'
+   build times).
+4. **A missing or stale snapshot fails the scan** (`SCANNER_DB_ON_MISSING=fail`,
+   the default in `scripts/scanner-db.sh`). The owner may change that default
+   to `download`: the scanners then download their own databases, as before,
+   and the evidence says the snapshot was not used, and why. Open question 1
+   of the plan.
 
 ## 2. Enable Renovate
 

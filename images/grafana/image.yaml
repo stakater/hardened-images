@@ -1,0 +1,204 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Grafana 13.1.x (owner, 2026-12-25, Jira SA-10334: "admit grafana 13.1.x"):
+# the newest line whose core data sources are all in Grafana's own source.
+# From 13.2 on, Prometheus, Loki, Tempo, PostgreSQL, MySQL and the others are
+# catalogue plugins that upstream's image downloads prebuilt into
+# data/plugins-bundled, which we may not re-layer (ADR-002 rule 2); 13.4's web
+# UI is built with pnpm 12. Move to a newer line when SA-10772 (catalogue
+# plugins built from source) and, for 13.4, story H.2 (pnpm) are done.
+# renovate.json holds this image to 13.1.x.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-25 (Jira SA-10334):
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/grafana (its tags/list answered 200 on
+#       2026-12-25), and the owner builds ours all the same;
+#   (b) AGPL-3.0-only (LICENSE, and LICENSING.md at v13.1.13, read
+#       2026-12-25: the default licence, with some directories Apache-2.0),
+#       ask-first, signed off by the owner on 2026-12-21
+#       (docs/licences/images/grafana.yaml);
+#   (c) maintained: v13.1.13 released 2026-12-22 (GitHub release), the same
+#       day as v13.4.1, v13.3.4 and v13.2.9;
+#   (d) SCO deploys it (owner, 2026-12-21), the Grafana its grafana-operator
+#       (images/grafana-operator) runs.
+# Upstream commits go.sum for each module of its go.work, and yarn.lock
+# (ADR-003).
+kind: container
+name: grafana
+displayName: Stakater build of Grafana
+summary: "Grafana, the dashboards and visualisation server for metrics, logs and traces, rebuilt from source on Red Hat UBI"
+description: >-
+  Grafana queries data sources such as Prometheus, Loki, Tempo, PostgreSQL and MySQL, and shows what they return in dashboards, with alerting on top. This image holds the Grafana server with its web UI built in, and the data sources Grafana keeps in its own source. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [grafana, dashboards, visualization, observability, monitoring]
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10334 (comment of 2026-12-21): Red Hat's hi/grafana failed our
+  # CVE gate on 2026-12-18 (13 fixable HIGH in golang.org/x/net).
+  redHat:
+    image: registry.access.redhat.com/hi/grafana
+    reason: "hi/grafana failed our CVE gate (2026-12-18); the owner builds ours (2026-12-21)"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+upstream:
+  repo: https://github.com/grafana/grafana
+  # renovate: datasource=github-tags depName=grafana/grafana
+  version: v13.1.13
+  commit: 010505766bf14d22c5297fec5eb90e74ebc62398   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). Its
+  # tags have no "v" (13.1.13, seen on Docker Hub 2026-12-25).
+  image: docker.io/grafana/grafana:{version}
+  # AGPL-3.0-only by default; packages/grafana-data, -e2e-selectors,
+  # -runtime and -ui, packaging/, kinds/, pkg/kinds, pkg/kindsys,
+  # pkg/registry/schemas, grafana-mixin/, the Tempo data source's front end
+  # and some icons are Apache-2.0, and public/vendor/ keeps its upstream
+  # licences (LICENSING.md at v13.1.13, read 2026-12-25). The image is built
+  # from pkg/cmd/grafana and the web UI, which are AGPL-3.0-only and take the
+  # Apache-2.0 parts in. AGPL-3.0 needs the owner's sign-off (ADR-002 rule
+  # 1(b)): given on 2026-12-21 (Jira SA-10334), recorded in
+  # docs/licences/images/grafana.yaml. The source of this exact build is
+  # upstream at the pinned commit, unchanged; /licenses/SOURCE in the image
+  # says so.
+  license: AGPL-3.0-only
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the Go modules of
+  # the go.work workspace at the root, and the web UI's Yarn packages
+  # (yarn.lock at the root: only npm:, patch:, workspace: and link: entries,
+  # read 2026-12-25). Yarn itself is committed by upstream
+  # (.yarn/releases/yarn-4.15.0.cjs, yarnPath in .yarnrc.yml).
+  prefetch: '[{"type": "gomod", "path": "."}, {"type": "yarn", "path": "."}]'
+
+# Differences from upstream's image, on purpose:
+#   - The web UI is built here from source, with the network off, by
+#     upstream's own "yarn build" (both its React 18 and React 19 bundles),
+#     and shipped at /usr/share/grafana/public as upstream ships it.
+#   - No catalogue plugins: upstream's image carries the Elasticsearch and
+#     Zipkin data sources in /usr/share/grafana/data/plugins-bundled,
+#     downloaded prebuilt from grafana.com at its build (scripts/
+#     catalog-plugins-defaults at v13.1.13). We may not re-layer prebuilt
+#     binaries (ADR-002 rule 2), so the directory is there and empty. Every
+#     other core data source (Prometheus, Loki, Tempo, PostgreSQL, MySQL,
+#     MSSQL, InfluxDB, Graphite, Jaeger, CloudWatch, Azure Monitor, Google
+#     Cloud Monitoring, OpenTSDB, Parca, Pyroscope, TestData) is in Grafana's
+#     own source and built in. check-parity.sh compares programs and scripts,
+#     not plugin directories, so this is not a parity record (a record of a
+#     path it does not compare fails as stale); it is in notes.
+#   - The binary is stripped (-s -w) and has no build stamp, so the same
+#     source gives the same binary; it reports commit 0105057 (the tag's),
+#     where upstream's reports the commit of its own release branch.
+#   - UBI minimal in place of Alpine: no bubblewrap, no glibc compatibility
+#     layer (the binary is static, CGO off as in upstream's distroless
+#     build). Same user (472, group 0), entrypoint (/run.sh, upstream's,
+#     unchanged), paths (GF_PATHS_*), configuration (/etc/grafana/grafana.ini
+#     from conf/sample.ini, ldap.toml), provisioning directories and port
+#     3000. Upstream makes its writable directories 0777; ours are 0775,
+#     owned by 472 in group 0, so any UID in group 0 can write.
+test:
+  # Start-up test: run.sh hands -v to grafana server, which prints its
+  # version and exits 0.
+  command: ["-v"]
+  # How the binary reports its version; the build fails unless it names the
+  # pinned upstream version (ADR-010, rule 22).
+  version:
+    command: ["-v"]
+  # A configuration file that does not exist must be refused, with a message
+  # (ADR-010, rule 23): grafana server fails to load the file it was given.
+  badConfig:
+    entrypoint: /usr/share/grafana/bin/grafana
+    command: ["server", "--homepath=/usr/share/grafana", "--config=/no/such/grafana.ini"]
+    message: "/no/such/grafana.ini"
+
+# Smoke test: Grafana as one pod under restricted pod security, with no route
+# to the internet, its admin password set for this throwaway pod, a writable
+# volume for its database (/var/lib/grafana) and logs, and two data sources
+# and a dashboard provisioned from files, as a product's chart provisions
+# them. functional/test.bats then proves what it does (see notes).
+smoke:
+  port: 3000
+  path: /api/health
+  env:
+    GF_SECURITY_ADMIN_PASSWORD: smoke-admin
+    # Nothing to reach on the internet: no update checks, no usage reports.
+    GF_ANALYTICS_REPORTING_ENABLED: "false"
+    GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    GF_NEWS_NEWS_FEED_ENABLED: "false"
+    GF_PLUGINS_PREINSTALL_DISABLED: "true"
+  # ⚠️ Grafana writes its database and plugins under /var/lib/grafana: a
+  # deployment with a read-only root filesystem mounts a volume there, as
+  # upstream's chart does.
+  writable: ["/var/lib/grafana", "/var/log/grafana", "/tmp"]
+  files:
+    # prometheus: the Prometheus the functional test starts in the test
+    # namespace (PROMETHEUS_IMAGE, tools.env). nowhere: a Service that does
+    # not exist, the control.
+    /etc/grafana/provisioning/datasources/smoke.yaml: |
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          uid: smoke-prometheus
+          type: prometheus
+          access: proxy
+          url: http://prometheus:9090
+          isDefault: true
+        - name: Nowhere
+          uid: smoke-nowhere
+          type: prometheus
+          access: proxy
+          url: http://nowhere:9090
+    /etc/grafana/provisioning/dashboards/smoke.yaml: |
+      apiVersion: 1
+      providers:
+        - name: smoke
+          folder: Smoke
+          type: file
+          allowUiUpdates: false
+          options:
+            path: /etc/grafana/provisioning/dashboards
+    /etc/grafana/provisioning/dashboards/smoke.json: |
+      {
+        "uid": "smoke-provisioned",
+        "title": "Smoke provisioned",
+        "schemaVersion": 41,
+        "panels": [
+          {
+            "id": 1,
+            "type": "timeseries",
+            "title": "Prometheus up",
+            "datasource": { "type": "prometheus", "uid": "smoke-prometheus" },
+            "targets": [ { "refId": "A", "expr": "up" } ]
+          }
+        ]
+      }
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Staged to ghcr.io/stakater/ubi/grafana, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # SCO: the Grafana its grafana-operator runs (owner, 2026-12-21; production inventory, SA-10329)
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
+
+notes: >-
+  Grafana 13.1.x (owner, 2026-12-25), the newest line whose core data sources
+  are in Grafana's own source; held to 13.1.x by renovate.json until SA-10772
+  (catalogue plugins built from source) and, for 13.4, story H.2 (pnpm).
+  Left out: the Elasticsearch and Zipkin data sources, which upstream's image
+  downloads prebuilt from grafana.com (catalogue plugins); a product that
+  needs them waits for SA-10772. The functional test proves Grafana serves
+  its web UI built here; its HTTP API answers the admin and refuses a wrong
+  password; a provisioned dashboard is served; a provisioned Prometheus data
+  source passes its health check and answers a PromQL query against our own
+  Prometheus in the namespace; and, the controls, a data source pointing at
+  nothing fails its health check. Older than the 13.2 that grafana-operator
+  v5.26.0 deploys by default: SCO sets this image on its Grafana resources.

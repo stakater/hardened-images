@@ -475,8 +475,37 @@ Both hold as the DX.6 plan described them, except that how Chainguard's catalogu
 signed OCI artifact from a single scheduled job, read by digest by every
 other job. It is trivy's "host it yourself" applied to both; listed under
 Gaps.
+## 35. Ephemeral build runners on Kubernetes, for a public repository (read 2026-12-24, story DX.5 step 3, ADR-007 rev 7)
+
+Read on 2026-12-24. ✅ read; ⚠️ not checked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub, Actions Runner Controller: `gha-runner-scale-set` chart 0.15.1, its `values.yaml` ✅ | A runner scale set: `githubConfigUrl` (a repository, an organisation or an enterprise), `minRunners`, `maxRunners`, and a pod `template`. Its documented Docker-in-Docker template: an init container copying the runner's externals, a privileged `dind` sidecar (`restartPolicy: Always`) serving `/var/run/docker.sock`, the runner with `DOCKER_HOST` and `RUNNER_WAIT_FOR_DOCKER_IN_SECONDS`, `emptyDir` volumes | The pod shape the planning doc asks of the organisation's runner configuration: a privileged Docker sidecar, the runner unprivileged, Docker's storage on `emptyDir` |
+| GitHub Docs, "Authenticating ARC to the GitHub API" ✅ | A GitHub App for repository-level runners needs Administration read and write and Metadata read on the repository, and Self-hosted runners read and write on the organisation | Prefer a runner group at the organisation limited to this repository, so the App holds no Administration right on the repository (ADR-007 rev 7) |
+| GitHub Docs, "Secure use reference", self-hosted runners ✅ | "Self-hosted runners should almost never be used for public repositories"; just-in-time runners "perform at most one job before being automatically removed"; re-used hardware "can risk exposing information from the environment"; runner groups as boundaries | ADR-007 rev 7 assumes hostile code: one pod per job (ARC's runners are just-in-time), nodes of their own, no RBAC, no secret, publishing elsewhere |
+| GitHub, `actions/runner` `images/Dockerfile` ✅ | The runner image ARC uses: .NET runtime-deps on Ubuntu 24.04, sudo, curl, jq, unzip, git, the Docker CLI and buildx, user `runner` (1001) in group `docker` (123) | `tools/build-runner/`: that image by digest, plus what the factory's scripts call on the host (make, gawk, kind, kubectl) |
+
+⚠️ Not checked: Docker-in-Docker and kind inside a pod on OpenShift (CRI-O, cgroup v2, SELinux). The pilot checks it (`docs/planning/dx5-runners-openshift.md`, step 2).
+
+## 35. Python applications built from sdists (read 2026-12-25, story Y.1, SA-10623, ADR-003 decision 19)
+
+✅ read on 2026-12-25; ⚠️ not re-read.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Hermeto 0.64.0, `docs/pip.md` and `hermeto/core/package_managers/python/pip/` (the version `tools.env` `HERMETO_IMAGE` is built from) ✅ | Only sdists by default ("No Binaries (default) ... source-only mode"); a fully resolved `requirements-build.txt` for offline builds; Rust sdists' crates through its cargo backend; a stale `Cargo.lock` refused unless `--mode permissive`; hashes required only with `--require-hashes` or a `--hash`; an https URL with one hash for a package with no sdist; `generate-env` sets `PIP_FIND_LINKS` and `PIP_NO_INDEX` | One `pip` entry with both files, no `binary` filter; the https archive for an unusable sdist; hashes made our own rule (`pip-req-check.sh`), since Hermeto alone would accept a file without them |
+| Konflux, [prefetching pip dependencies](https://konflux-ci.dev/docs/building/prefetching-dependencies/) ✅ | Requirements files are the lockfiles, every transitive dependency pinned; only sdists by default, "pip builds every dependency from source"; `pybuild-deps` for `requirements-build.txt` | The same files and the same generator |
+| pip-tools, `pip-compile --generate-hashes` ✅ | Resolves and hashes a requirements file; upstream's barman-cloud sidecar lock was written with it (its header, plugin-barman-cloud v0.16.0) | `pip-lock.sh` runs it for a lock of our own |
+| This repository, `scripts/rpm-lock.sh` and `rpm-lock.yaml` (ADR-003 decision 15, story U.2) ✅ | A pinned generator, networked, never in a build; a header naming what it resolved against; a manual workflow with guards | `pip-lock.sh` and `pip-lock.yaml` copy their shape; the guard is shared (`lock-guard.sh`) |
+
+**Not found:** a public reference that builds a Python application
+hermetically on UBI with every package from sdist, Rust extensions
+included (Red Hat builds `python3-cryptography` from source as an RPM, the
+nearest). The plan's step 0 is the evidence so far; listed under Gaps.
 
 ## Gaps: decisions with no reference (flagged as risk)
+- Python applications built entirely from sdists on UBI, Rust extensions included, and a package taken from its release archive where its sdist cannot be used (ADR-003 decision 19, §35): Hermeto and Konflux document the mechanism, not a build of this size on UBI.
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.

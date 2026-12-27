@@ -1,0 +1,92 @@
+# The trivy and grype vulnerability databases as one snapshot of our own
+# (story DX.7 step 1, SA-10753; docs/planning/dx7-build-caching.md).
+#
+# Every 6 hours, and when started by hand, on main only: download both
+# databases with the pinned scanners (tools.env), pack them as one OCI image,
+# push it to ghcr.io/stakater/tools/scanner-db by digest (no tag), sign that
+# digest, and only then tag it with its UTC time (ADR-002 rule 3, rev 17,
+# applied to a tool, as tools.yaml does). A new tag each time; none is moved.
+# Every scan reads the newest tag's digest, checks it and its age, and runs
+# with downloads off (scripts/scanner-db.sh pull).
+#
+# OUTWARD-FACING: it writes a package every job reads, so it is the one job
+# that may (CVE gate, ADR-008): no pull_request trigger, and the job refuses
+# any ref but main (tests/run.sh "a pull request cannot write a shared cache").
+name: scanner-db
+
+on:
+  schedule:
+    - cron: "23 */6 * * *" # 00:23, 06:23, 12:23, 18:23 UTC; the re-scan at 05:17 reads the 00:23 one
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# bash, named explicitly, runs with pipefail. The default shell does not, and
+# then a failure on the left of a pipe is silently ignored.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  snapshot:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # One snapshot at a time; a refresh waits for the one before it.
+    concurrency:
+      group: scanner-db
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write # push ghcr.io/stakater/tools/scanner-db, the only package this job writes
+      id-token: write # keyless signing
+    env:
+      REPO: ghcr.io/stakater/tools/scanner-db
+      # Private, as every factory package is (ADR-002 rev 23).
+      VISIBILITY: private
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # By digest, with no tag: the tag comes after the signature.
+      - name: Download both databases and push the snapshot by digest (no tag)
+        id: build
+        run: scripts/scanner-db.sh build "$RUNNER_TEMP/scanner-db" "$REPO" | tee -a "$GITHUB_OUTPUT"
+      # A new package gets the organisation's default visibility, which a
+      # workflow cannot set: fail, and do not sign or tag, if it is more open.
+      - name: Package is not more open than declared
+        run: scripts/assert-visibility.sh "$REPO" "$VISIBILITY"
+      - name: Install cosign
+        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+      - name: Sign
+        env:
+          REF: ${{ steps.build.outputs.ref }}
+        run: scripts/cosign-retry.sh sign --yes "$REF"
+      # Last: the tag. A tag that already holds this digest (a re-run) carries
+      # on; one holding anything else is refused.
+      - name: Tag
+        env:
+          REF: ${{ steps.build.outputs.ref }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: scripts/promote-image.sh "$REF" "$REPO" "$TAG"
+      - name: Summary
+        env:
+          REF: ${{ steps.build.outputs.ref }}
+          TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          {
+            echo "### Scanner database snapshot $TAG"
+            echo '```'
+            echo "$REF"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

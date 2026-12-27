@@ -189,6 +189,16 @@ The candidates, ranked by measured saving:
   snapshot like every other job.
 - What this adds besides time: every job of a run scans against the same
   databases, and the evidence says which.
+- **Lands in two pull requests** (2026-12-25): a scan that reads the
+  snapshot fails until one exists, and only a run of `scanner-db.yaml` on
+  `main` can make one. So the first adds `scripts/scanner-db.sh` and
+  `scanner-db.yaml` (no scan reads it yet; `scanner-db.sh` is listed in
+  `pr-images.sh`'s `STATIC_SCRIPTS`, used by that workflow only), the owner
+  merges it and starts the workflow once (`docs/setup.md` §1c), and the
+  second makes `scan-image.sh`, `rescan-image.sh` and their workflows read
+  it, and measures the "after" from its own CI run. trivy's Java database
+  is not in the snapshot: trivy downloads it, only for an image with Java
+  archives, as before (SA-10841).
 
 ### Step 2: pull-through caches on the test cluster (after DX.5 step 3's pilot)
 

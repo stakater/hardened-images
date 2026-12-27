@@ -46,6 +46,25 @@ if [ -f "$DIR/rpms.lock.yaml" ]; then
     die "build.prefetch is not JSON: '$PREFETCH'"
 fi
 
+# A Python application's hashed lock (ADR-003 decision 19, story Y.1): the
+# two requirements files in images/<name>/pip/, copied into the source for
+# one pip entry of this same fetch. Sdists only: no binary filter, so Hermeto
+# fetches no wheel. Hermeto would accept an unhashed file (it requires hashes
+# only when a file asks for them), so each file is checked first.
+PIP_PATH=.hermeto-pip
+if [ -e "$DIR/pip" ]; then
+  for f in requirements.txt requirements-build.txt; do
+    [ -f "$DIR/pip/$f" ] || die "$DIR/pip has no $f: a Python image needs both files (check-image rule 40)"
+    "$(dirname "$0")/pip-req-check.sh" "$DIR/pip/$f" || die "$DIR/pip/$f is not a hashed lock (check-image rule 40)"
+  done
+  [ ! -e "$CTX/src/$PIP_PATH" ] || die "the upstream source already has $PIP_PATH; cannot place the pip lock there"
+  mkdir "$CTX/src/$PIP_PATH"
+  cp "$DIR/pip/requirements.txt" "$DIR/pip/requirements-build.txt" "$CTX/src/$PIP_PATH/"
+  PREFETCH=$(printf '%s' "$PREFETCH" | jq -c --arg p "$PIP_PATH" '(if type == "array" then . else [.] end) +
+    [{type: "pip", path: $p, requirements_files: ["requirements.txt"], requirements_build_files: ["requirements-build.txt"]}]') ||
+    die "build.prefetch is not JSON: '$PREFETCH'"
+fi
+
 # A Maven image's lockfile (ADR-003 decision 18 c): one OCI image, pinned by
 # digest in build.maven.lockfiles and fetched by that digest (crane checks
 # what it reads against it). scripts/maven-lockfile.sh unpack checks it and

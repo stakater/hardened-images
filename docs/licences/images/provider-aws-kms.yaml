@@ -1,0 +1,10 @@
+# provider-aws-kms: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). Moved unchanged on 2026-12-25 from the row this pull request
+# had added to docs/licences.md ("Where we stand").
+compiledIn: |-  # docs/licences.md, "Where we stand", the licence column
+  Apache-2.0 (LICENSE at v2.10.0, read 2026-12-21 for provider-aws-s3, the same tag; `cmd/provider/kms` carries SPDX Apache-2.0 headers, read 2026-12-24), with MPL-2.0 Terraform components compiled in, unchanged, as its NOTICE says: terraform-provider-aws, which go.mod replaces with Upbound's fork, and HashiCorp's plugin libraries. `/licenses` has LICENSE and NOTICE.
+notes: |-
+  docs/licences.md, "Where we stand": provider-aws-kms (Crossplane, provider-upjet-aws family).
+
+  Status: Admitted on its own licence, like provider-keycloak (SA-10344).

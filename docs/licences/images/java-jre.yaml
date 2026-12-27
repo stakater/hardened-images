@@ -1,0 +1,21 @@
+# java-jre: its licence facts and, for an ask-first licence, the owner's
+# sign-off, which check-image rule 37 reads (story DX.6, SA-10697: one file
+# per image). The sign-off is the owner's decision, given on 2026-12-25 in
+# a comment on Jira SA-10605 (the same words on SA-10604 and SA-10605): "sign
+# off JDK and JRE". Licence sign-off: OpenJDK 25 (openjdk/jdk25u),
+# GPL-2.0-only WITH Classpath-exception-2.0, approved, Rasheed Amir (owner),
+# 2026-12-25, for both images/java-jdk and images/java-jre. (The ticket's
+# description of 2026-12-21 had already recorded the same sign-off.) The
+# licence was read at jdk-25.0.5.1-ga on 2026-12-25.
+signoff:
+  license: GPL-2.0-only WITH Classpath-exception-2.0
+  by: Rasheed Amir (owner)
+  date: 2026-12-25
+  version: jdk-25.0.5.1-ga
+  ticket: SA-10605
+compiledIn: |-
+  GPL-2.0-only WITH Classpath-exception-2.0 (`LICENSE` at jdk-25.0.5.1-ga, read 2026-12-25: GPL version 2, June 1991, with the "CLASSPATH" EXCEPTION TO THE GPL; `ADDITIONAL_LICENSE_INFO` and `ASSEMBLY_EXCEPTION` beside it). OpenJDK bundles third-party code under its own licences, each listed in the JDK's `legal/` directory (the JRE image's, shipped as /opt/java/openjdk/legal and /licenses/openjdk/legal): among them giflib (MIT), which this build uses from OpenJDK's tree. zlib, libjpeg, libpng, lcms2, FreeType and HarfBuzz are UBI's packages, not compiled in. Compiled against, not shipped: the headers of alsa-lib (LGPL-2.1, its `COPYING`) and CUPS (Apache-2.0 with the CUPS exceptions, its `LICENSE` and `NOTICE`) at UBI's versions. None is in docs/licences.yaml's never group.
+notes: |-
+  docs/licences-tldr.md, "Who said yes to what": OpenJDK 25 (the JRE, built here); GPL-2.0 with the Classpath Exception: ⚠️ Approved by the owner, 2026-12-25 ("sign off JDK and JRE", SA-10605). Programs run on it are not under the GPL (the Classpath Exception); the runtime itself is.
+
+  Admitted to the catalogue; no Stakater product deploys it yet.

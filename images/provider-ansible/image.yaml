@@ -1,0 +1,180 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# A Crossplane provider that runs Ansible (ansible-runner) for its AnsibleRun
+# resources. The image is also the Crossplane package (kind: xpkg, ADR-005).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-23 (SA-10337) and 2026-12-25:
+#   (a) no Red Hat image of it: Red Hat ships Ansible (AAP execution
+#       environments), not this Crossplane provider;
+#   (b) the repository is Apache-2.0 (LICENSE at v0.8.0). It also ships
+#       ansible-core (GPL-3.0-or-later), the collection kubernetes.core 6.3.0
+#       (GPL-3.0-or-later) and certifi (MPL-2.0), signed off by the owner on
+#       2026-12-25 (SA-10337, docs/licences/images/provider-ansible.yaml);
+#       every other shipped Python package is checked from its own sdist in
+#       each build (scripts/check-pip-licence.sh);
+#   (c) maintained: v0.8.0 released 2026-02-26, last commit 2026-05-16;
+#   (d) SCO deploys it in production (owner, 2026-12-21, SA-10329).
+#   Lockfiles: go.sum is committed. Upstream pins no Python package at all
+#   (its Dockerfile runs pip wheel ansible ansible-runner distlib, with no
+#   versions), so the Python lock is ours (ADR-003 decision 19 c).
+kind: xpkg
+name: provider-ansible
+displayName: Stakater build of Crossplane provider-ansible
+summary: "Crossplane provider-ansible rebuilt from source on Red Hat UBI"
+description: >-
+  provider-ansible is a Crossplane provider that runs Ansible playbooks and roles for its AnsibleRun resources, with ansible-runner. This build ships ansible-core with the kubernetes.core collection and the Python libraries it needs. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, every Python package compiled from its source distribution.
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [crossplane, provider, ansible, provider-ansible]
+upstream:
+  repo: https://github.com/crossplane-contrib/provider-ansible
+  # renovate: datasource=github-tags depName=crossplane-contrib/provider-ansible
+  version: v0.8.0
+  commit: 656474ad7b2e916883f7f90e40be47faee4cf043 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: xpkg.crossplane.io/crossplane-contrib/provider-ansible:v{version}
+  license: Apache-2.0
+# What kind of Crossplane package this is (scripts/check-package.sh).
+package:
+  type: provider
+build:
+  # Hermeto prefetch input (ADR-003): the Go modules of the provider. The
+  # Python packages come from pip/ (ADR-003 decision 19), the build stage's
+  # Rust from rpms.lock.yaml; prefetch.sh adds both.
+  prefetch: '{"type": "gomod", "path": "."}'
+  python:
+    venv: /opt/provider-ansible/venv
+    # The owner's scope, 2026-12-25 (SA-10337): ansible-core and a pinned
+    # list of collections, not the community "ansible" package. Each version
+    # is the one upstream's v0.8.0 image ships (its site-packages, read
+    # 2026-12-25), except the three libraries kubernetes.core needs, which
+    # upstream's image lacks: the newest release of each on 2026-12-25.
+    requires:
+      # 2.20.12, not upstream's 2.20.3: CVE-2026-11332 (GHSA-w8p5-mx5w-cpqj,
+      # HIGH, ansible-galaxy argument injection), fixed in 2.20.7; the newest
+      # 2.20 release on 2026-12-26, the same minor line upstream ships.
+      - ansible-core==2.20.12
+      - ansible-runner==2.4.2
+      - distlib==0.4.0
+      - kubernetes==37.0.3
+      - requests-oauthlib==2.0.0
+      - jsonpatch==1.49
+  extraSources:
+    # The one collection SCO's playbooks use besides ansible.builtin (part of
+    # ansible-core): kubernetes.core (k8s, k8s_info; read 2026-12-25), at the
+    # version upstream's v0.8.0 image ships (in ansible 13.4.0). Built into a
+    # collection here (ansible-galaxy collection build) and installed offline.
+    - path: _sources/kubernetes.core
+      repo: https://github.com/ansible-collections/kubernetes.core
+      # renovate: datasource=github-tags depName=ansible-collections/kubernetes.core
+      version: 6.3.0
+      commit: 80c33c5573aa63c7fdb315c72d4d7bfac725c337
+      compiledIn: true
+      purl: pkg:github/ansible-collections/kubernetes.core@6.3.0
+    # dumb-init, upstream's PID 1 (it reaps the processes ansible-runner
+    # leaves): not in UBI 9 (checked 2026-12-25), so built here from its
+    # source (one C file), as upstream's Alpine package is.
+    - path: _sources/dumb-init
+      repo: https://github.com/Yelp/dumb-init
+      # renovate: datasource=github-tags depName=Yelp/dumb-init
+      version: v1.2.5
+      commit: 89c1502b9d40b5cb4a844498b14d74ba1dd559bf
+      compiledIn: true
+      purl: pkg:github/yelp/dumb-init@v1.2.5
+      cpe: cpe:2.3:a:yelp:dumb-init:1.2.5:*:*:*:*:*:*:*
+# Differences from upstream's image, on purpose (parity below):
+#   - ansible-core with kubernetes.core, not the community ansible package
+#     (about 90 collections), and no sshpass (owner, 2026-12-25, SA-10337).
+#   - kubernetes, requests-oauthlib and jsonpatch, which kubernetes.core needs
+#     and upstream's image lacks: there, a playbook that calls
+#     kubernetes.core.k8s fails (the functional test calls it).
+#   - UBI's Python 3.12 in a venv, in place of Alpine's 3.13, the Ansible
+#     commands linked at upstream's paths; USER 1001 in place of 2000 (the
+#     factory's rule; Crossplane sets the pod's UID itself). No sshpass.
+#   - The git credential helper in /etc/gitconfig, not ~/.gitconfig: HOME is
+#     a writable volume under a read-only root filesystem.
+deviations:
+  - kind: lockfile
+    files: [pip/requirements.txt, pip/requirements-build.txt]
+    reason: >-
+      Upstream pins no Python package: its Dockerfile runs pip wheel ansible ansible-runner distlib with no version and no hash. The lock is ours, written by scripts/pip-lock.sh from build.python.requires (pip-compile, pybuild-deps), every package from its sdist.
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules, not yet fixed in the pinned upstream release. Generated by scripts/auto-fix.sh on 2026-12-26; drop when an upstream release carries the fixes.
+    fixes:
+      - CVE-2026-25681
+      - CVE-2026-56851
+      - CVE-2026-33186
+      - CVE-2026-84304
+      - GO-2026-4918
+      - GO-2026-5026
+      - GO-2026-6603
+      - GO-2026-6610
+      - GO-2026-6611
+      - GO-2026-6612
+      - GO-2026-6617
+      - GO-2026-7051
+      - GO-2026-5970
+      - GHSA-p77j-4mvh-x3m3
+      - GHSA-hrxh-6v49-42gf
+      - GHSA-2v4p-qf9q-27wj
+      - GHSA-vp52-pcj8-j9qc
+      - CVE-2026-84445
+    bumps:
+      - golang.org/x/net v0.42.0 -> v0.64.0
+      - golang.org/x/text v0.28.0 -> v0.44.0
+      - google.golang.org/grpc v1.65.0 -> v1.83.2
+    upstreamPR: none yet
+parity:
+  - difference: /usr/local/bin/ansible-community
+    reason: "The community ansible package (about 90 collections) is not shipped, ansible-core with kubernetes.core instead (owner, 2026-12-25, SA-10337)."
+  - difference: /usr/local/bin/pip
+    reason: "No pip in the image: the venv is built without it (its vendored libraries would ship), and nothing is installed at run time; the provider installs collections with ansible-galaxy."
+  - difference: /usr/local/bin/pip3
+    reason: "No pip in the image: the venv is built without it (its vendored libraries would ship), and nothing is installed at run time; the provider installs collections with ansible-galaxy."
+  - difference: /usr/local/bin/pip3.13
+    reason: "No pip in the image: the venv is built without it (its vendored libraries would ship), and nothing is installed at run time; the provider installs collections with ansible-galaxy."
+  - difference: /usr/local/bin/idle
+    reason: "Not in UBI's Python 3.12 that the image ships; a Python IDE and documentation browser no provider run uses."
+  - difference: /usr/local/bin/idle3
+    reason: "Not in UBI's Python 3.12 that the image ships; a Python IDE and documentation browser no provider run uses."
+  - difference: /usr/local/bin/idle3.13
+    reason: "Not in UBI's Python 3.12 that the image ships; a Python IDE and documentation browser no provider run uses."
+  - difference: /usr/local/bin/pydoc
+    reason: "Not in UBI's Python 3.12 that the image ships; a Python IDE and documentation browser no provider run uses."
+  - difference: /usr/local/bin/pydoc3
+    reason: "Not in UBI's Python 3.12 that the image ships; a Python IDE and documentation browser no provider run uses."
+  - difference: /usr/local/bin/pydoc3.13
+    reason: "Not in UBI's Python 3.12 that the image ships; a Python IDE and documentation browser no provider run uses."
+  - difference: /usr/local/bin/python3.13
+    reason: "UBI's Python 3.12 in a venv, in place of Alpine's 3.13 (python and python3 are at upstream's paths, linked into the venv); no headers or config tool at run time."
+  - difference: /usr/local/bin/python3.13-config
+    reason: "UBI's Python 3.12 in a venv, in place of Alpine's 3.13 (python and python3 are at upstream's paths, linked into the venv); no headers or config tool at run time."
+  - difference: /usr/local/bin/python-config
+    reason: "UBI's Python 3.12 in a venv, in place of Alpine's 3.13 (python and python3 are at upstream's paths, linked into the venv); no headers or config tool at run time."
+  - difference: /usr/local/bin/python3-config
+    reason: "UBI's Python 3.12 in a venv, in place of Alpine's 3.13 (python and python3 are at upstream's paths, linked into the venv); no headers or config tool at run time."
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The provider's version is compiled in (internal/version) and reported to Crossplane; no flag prints it (as provider-kubernetes).
+# Smoke test: scripts/xpkg-smoke.sh installs it into a real Crossplane (our
+# published image) under restricted pod security, with a read-only root
+# filesystem: Ansible writes its runs under /ansibleDir, its own files under
+# HOME (/home/ansible) and its temporary files under /tmp. functional/test.sh
+# then has the provider run a playbook that uses kubernetes.core.
+smoke:
+  writable: ["/ansibleDir", "/home/ansible", "/tmp"]
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+consumers:
+  - stakater-cloud-orchestrator # SCO runs Ansible through it (owner, 2026-12-21, SA-10329)
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-18
+notes: >-
+  Second image of story Y.1. ansible-core with the kubernetes.core collection; tested running a playbook that creates and reads a ConfigMap with kubernetes.core, with no route to the internet.

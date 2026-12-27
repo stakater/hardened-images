@@ -1,0 +1,250 @@
+# Stakater build of MariaDB server 11.4 (Jira SA-10538): one image per
+# MariaDB line, as postgresql-16/17/18. MariaDB from its pinned commit, with
+# its git submodules Connector/C (libmariadb) and wsrep-lib (with wsrep-API),
+# {fmt} and pwgen from theirs (build.extraSources), and upstream's container
+# scripts from MariaDB/mariadb-docker, on UBI 9 minimal, with the network off:
+# scripts/build-image.sh fetches the sources, Hermeto prefetches the UBI
+# packages of rpms.lock.yaml and Bison's tarball of artifacts.lock.yaml.
+#
+# Everything that names the line is in the ARGs at the top of each stage
+# (UPSTREAM_VERSION, MARIADB_LINE, FMT_VERSION) and in image.yaml. Copied from
+# images/mariadb-13-1 (SA-10534), as mariadb-11-8 (SA-10537) is. What differs
+# at 11.4.14, read in the source on 2026-12-25:
+#   - no VIDEX storage engine (13.1.2 has storage/videx, 11.4.14 does not),
+#     so there is no PLUGIN_VIDEX to turn off;
+#   - no SBOM generator (cmake/generate_sbom.cmake is in 11.8 and later), so
+#     there is no WITH_SBOM option to turn off;
+#   - no PARSEC authentication plugin (plugin/auth_parsec is in 11.8 and
+#     later); the server's other plugins are the same;
+#   - TLS on by default with an auto-generated certificate, and the client's
+#     check of it by the password's fingerprint, are already in 11.4, so the
+#     functional test's --ssl-verify-server-cert holds as in 13.1.
+# The rest is the same: the same submodule commits (Connector/C, wsrep-lib),
+# the same {fmt} (12.2.0 in cmake/libfmt.cmake), the same PCRE2 download
+# turned off, the same DuckDB, ColumnStore, RocksDB and S3 submodules left
+# out, and the same mariadb-docker commit. Its 11.4-ubi directory differs
+# from 13.1-ubi's in the version the entrypoint reports and in docker.cnf,
+# which for 11.4 sets character-set-server=utf8mb4 with the uca1400_ai_ci
+# collation (11.4.14's compiled-in default, cmake/character_sets.cmake, is
+# latin1; 13.1.2's is utf8mb4), and its
+# Dockerfile is UBI 9 minimal, as this image is (13.1-ubi's is UBI 10).
+#
+# MariaDB's CMake downloads three things when it does not find them, and
+# fetches its git submodules itself; all of that is turned off here, and the
+# build has no network to do it with anyway:
+#   - PCRE2 (cmake/pcre.cmake): WITH_PCRE=system, UBI's pcre2;
+#   - {fmt} (cmake/libfmt.cmake): WITH_LIBFMT=system with LIBFMT_INCLUDE_DIR
+#     at the pinned source (UBI has no fmt-devel); header-only, compiled in;
+#   - the AWS SDK (extra/aws_sdk) and DuckDB (storage/duckdb):
+#     PLUGIN_AWS_KEY_MANAGEMENT=NO, PLUGIN_DUCKDB=NO;
+#   - git submodules (cmake/submodules.cmake): UPDATE_SUBMODULES=OFF; the
+#     ones built are pinned sources, and the plugins of the others (ColumnStore,
+#     RocksDB, S3's libmarias3, DuckDB) are off.
+# The build checks that neither download directory exists afterwards.
+
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## tools stage (not shipped): Bison ##########
+# MariaDB's SQL grammar (sql/sql_yacc.yy) needs GNU Bison: the git source
+# carries no generated parser, and UBI has no bison. It comes from its
+# release tarball (ADR-003 decision 16), its signature checked here against
+# the committed key, whose fingerprint image.yaml names.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS tools
+ARG BISON_VERSION=3.8.2
+ARG BISON_KEY=7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Versions are pinned by rpms.lock.yaml (ADR-003 decision 15).
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d gcc make m4 tar xz diffutils && \
+    microdnf clean all
+COPY keys/ /tools-keys/
+# hadolint ignore=DL3003
+RUN --mount=type=bind,source=hermeto-output/deps/generic,target=/tmp/generic \
+    export GNUPGHOME=/tmp/gnupg && mkdir -m 0700 "${GNUPGHOME}" && \
+    gpg --dearmor </tools-keys/bison.asc >/tmp/bison.gpg && \
+    gpgv --status-fd 1 --keyring /tmp/bison.gpg /tmp/generic/bison-3.8.2.tar.xz.sig /tmp/generic/bison-3.8.2.tar.xz | grep -qE "VALIDSIG .* ${BISON_KEY}$" && \
+    mkdir /tmp/bison && \
+    tar -xJf "/tmp/generic/bison-${BISON_VERSION}.tar.xz" -C /tmp/bison --strip-components=1 && \
+    cd /tmp/bison && ./configure --prefix=/opt/tools --disable-nls >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null && \
+    /opt/tools/bin/bison --version | grep -q "^bison (GNU Bison) ${BISON_VERSION}$" && \
+    rm -rf /tmp/bison /tmp/gnupg /tmp/*.gpg
+
+########## build stage (not shipped): MariaDB, pwgen ##########
+# On the runtime base itself, so the programs link against the very
+# libraries they run with.
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG} AS build
+ARG UPSTREAM_VERSION=11.4.14
+ARG MARIADB_LINE=11.4
+ARG FMT_VERSION=12.2.0
+ARG PWGEN_VERSION=2.08
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      gcc gcc-c++ make cmake m4 diffutils findutils binutils pkgconf-pkg-config autoconf \
+      openssl-devel zlib-devel pcre2-devel ncurses-devel libxcrypt-devel && \
+    microdnf clean all
+COPY --from=tools /opt/tools/ /opt/tools/
+COPY src/ /src/
+WORKDIR /src
+ENV PATH=/opt/tools/bin:${PATH}
+# The sources are the versions image.yaml pins: MariaDB's VERSION file and
+# {fmt}'s version macro.
+RUN v="${UPSTREAM_VERSION}" && \
+    grep -qx "MYSQL_VERSION_MAJOR=${v%%.*}" VERSION && \
+    grep -qx "MYSQL_VERSION_MINOR=$(echo "${v}" | cut -d. -f2)" VERSION && \
+    grep -qx "MYSQL_VERSION_PATCH=${v##*.}" VERSION && \
+    [ "${MARIADB_LINE}" = "${v%.*}" ] && \
+    f="${FMT_VERSION}" && \
+    grep -qx "#define FMT_VERSION $((${f%%.*} * 10000 + $(echo "${f}" | cut -d. -f2) * 100 + ${f##*.}))" _sources/fmt/include/fmt/base.h && \
+    grep -q "^AC_INIT(pwgen.c)" _sources/pwgen/configure.ac && \
+    grep -q "^pwgen (${PWGEN_VERSION}" _sources/pwgen/debian/changelog
+# As MariaDB's own RPMs lay it out (INSTALL_LAYOUT=RPM, upstream's UBI image):
+# mariadbd in /usr/sbin, the clients in /usr/bin, plugins in
+# /usr/lib64/mysql/plugin, /etc/my.cnf reading /etc/my.cnf.d. Plugins that
+# need a library UBI does not carry, a download or a submodule not pinned
+# here are off; upstream's image does not install most of them either
+# (image.yaml, parity notes).
+RUN cmake -S /src -B /build \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr -DINSTALL_LAYOUT=RPM \
+      -DSECURITY_HARDENED=ON -DUPDATE_SUBMODULES=OFF \
+      -DWITH_SSL=system -DWITH_ZLIB=system -DWITH_PCRE=system \
+      -DWITH_LIBFMT=system -DLIBFMT_INCLUDE_DIR=/src/_sources/fmt/include \
+      -DWITH_READLINE=ON -DWITH_WSREP=ON \
+      -DWITH_UNIT_TESTS=OFF -DWITH_EMBEDDED_SERVER=OFF -DWITH_SYSTEMD=no -DWITH_NUMA=OFF \
+      -DINSTALL_MYSQLTESTDIR= -DINSTALL_SQLBENCHDIR= \
+      -DPLUGIN_COLUMNSTORE=NO -DPLUGIN_ROCKSDB=NO -DPLUGIN_DUCKDB=NO -DPLUGIN_S3=NO \
+      -DPLUGIN_AWS_KEY_MANAGEMENT=NO -DPLUGIN_HASHICORP_KEY_MANAGEMENT=NO \
+      -DPLUGIN_MROONGA=NO -DPLUGIN_CONNECT=NO -DPLUGIN_OQGRAPH=NO \
+      -DPLUGIN_AUTH_PAM=NO -DPLUGIN_AUTH_PAM_V1=NO -DPLUGIN_AUTH_GSSAPI=NO -DPLUGIN_AUTH_GSSAPI_CLIENT=NO \
+      -DPLUGIN_CRACKLIB_PASSWORD_CHECK=NO \
+      -DPLUGIN_PROVIDER_BZIP2=NO -DPLUGIN_PROVIDER_LZ4=NO -DPLUGIN_PROVIDER_LZMA=NO \
+      -DPLUGIN_PROVIDER_LZO=NO -DPLUGIN_PROVIDER_SNAPPY=NO >/dev/null && \
+    [ ! -e /build/extra/pcre2 ] && [ ! -e /build/extra/libfmt ] && \
+    cmake --build /build -j"$(nproc)" >/dev/null && \
+    DESTDIR=/install cmake --install /build >/dev/null && \
+    rm -rf /install/usr/include /install/usr/share/man /install/usr/share/doc /install/usr/lib64/pkgconfig \
+      /install/usr/share/aclocal /install/usr/lib64/mysql/plugin/*.a /install/etc/init.d /install/etc/logrotate.d && \
+    find /install -name '*.a' -delete && \
+    find /install -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file="$1"; head -c4 "$file" | grep -q ELF && strip --strip-debug "$file" || true' _ {} \; && \
+    /install/usr/sbin/mariadbd --no-defaults --version | grep -q "Ver ${UPSTREAM_VERSION}-MariaDB"
+# pwgen: upstream's docker-entrypoint.sh runs it on first start, to make the
+# healthcheck user's password (and a random root password when asked). UBI
+# has none, so it is built here from its pinned source, with its own build.
+# hadolint ignore=DL3003
+RUN cd /src/_sources/pwgen && autoconf && ./configure --prefix=/usr >/dev/null && make >/dev/null && \
+    install -D -m 0755 pwgen /install/usr/bin/pwgen && strip --strip-debug /install/usr/bin/pwgen && \
+    /install/usr/bin/pwgen --numerals --capitalize --symbols -1 32 | grep -qE '^.{32}$'
+# Upstream's container scripts and configuration, unchanged, from the
+# directory of upstream's UBI image of this line.
+RUN d="/src/_sources/mariadb-docker/${MARIADB_LINE}-ubi" && \
+    grep -qF "echo -n \"${UPSTREAM_VERSION}-MariaDB\"" "${d}/docker-entrypoint.sh" && \
+    install -D -m 0755 "${d}/docker-entrypoint.sh" /install/usr/local/bin/docker-entrypoint.sh && \
+    install -D -m 0755 "${d}/healthcheck.sh" /install/usr/local/bin/healthcheck.sh && \
+    install -D -m 0644 "${d}/docker.cnf" /install/etc/my.cnf.d/docker.cnf && \
+    mkdir -p /licenses/mariadb /licenses/mariadb-connector-c /licenses/wsrep-lib /licenses/wsrep-api /licenses/fmt /licenses/pwgen /licenses/mariadb-docker && \
+    cp COPYING THIRDPARTY /licenses/mariadb/ && \
+    cp libmariadb/COPYING.LIB /licenses/mariadb-connector-c/ && \
+    cp wsrep-lib/COPYING /licenses/wsrep-lib/ && \
+    cp wsrep-lib/wsrep-API/v26/COPYING /licenses/wsrep-api/ && \
+    cp _sources/fmt/LICENSE /licenses/fmt/ && \
+    cp _sources/pwgen/debian/copyright /licenses/pwgen/ && \
+    cp _sources/mariadb-docker/LICENSE /licenses/mariadb-docker/
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=MariaDB/server
+ARG UPSTREAM_VERSION=11.4.14
+ARG UPSTREAM_COMMIT=e6b2d842af869e102809e31cf3d00ee897e60a86
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build.
+LABEL name="stakater/mariadb-11-4" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="MariaDB server 11.4, the relational database, built from source on UBI" \
+      description="MariaDB server 11.4, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with the client programs, mariadb-backup and upstream's container entrypoint: it initialises the data directory in /var/lib/mysql on first start from the MARIADB_* environment variables, as upstream's image does, and runs as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it writable volumes at /var/lib/mysql, /run/mariadb and /tmp." \
+      io.k8s.display-name="Stakater build of MariaDB server 11.4" \
+      io.k8s.description="MariaDB server 11.4, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with the client programs, mariadb-backup and upstream's container entrypoint: it initialises the data directory in /var/lib/mysql on first start from the MARIADB_* environment variables, as upstream's image does, and runs as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it writable volumes at /var/lib/mysql, /run/mariadb and /tmp." \
+      io.openshift.tags="mariadb,mysql,database,sql,relational" \
+      org.opencontainers.image.title="Stakater build of MariaDB server 11.4" \
+      org.opencontainers.image.description="MariaDB server 11.4, rebuilt by Stakater from the upstream source on Red Hat UBI 9 minimal, with the client programs, mariadb-backup and upstream's container entrypoint: it initialises the data directory in /var/lib/mysql on first start from the MARIADB_* environment variables, as upstream's image does, and runs as a non-root user that OpenShift's arbitrary UID can replace. On a read-only root filesystem, give it writable volumes at /var/lib/mysql, /run/mariadb and /tmp." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="GPL-2.0-only" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/mariadb-11-4" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/mariadb-11-4" \
+      com.stakater.upstream.repo="https://github.com/MariaDB/server" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# The shared libraries MariaDB was built with (most are in the base
+# already), and what upstream's entrypoint and healthcheck run. Versions are
+# pinned by rpms.lock.yaml (ADR-003 decision 15). tzdata is reinstalled:
+# the base carries its package without /usr/share/zoneinfo, which the
+# entrypoint's first start loads (rpms.in.yaml); the build checks the files.
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d \
+      openssl-libs zlib pcre2 ncurses-libs libstdc++ libxcrypt findutils gawk tar xz gzip zstd hostname && \
+    microdnf reinstall -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d tzdata && \
+    microdnf clean all && \
+    [ -f /usr/share/zoneinfo/Europe/Stockholm ]
+
+COPY --from=build /install/ /
+COPY --from=build /licenses/ /licenses/
+COPY sources.spdx.json /usr/share/mariadb-11-4/sources.spdx.json
+
+# The user of upstream's UBI image: mysql, UID 999, here in group 0, so
+# OpenShift's arbitrary UID (always in group 0) may write where it may. The
+# directories upstream's image makes: the data directory, the socket's
+# directory (world-writable and sticky, as upstream's), the configuration
+# directories docker.cnf includes, and the init scripts' directory. Every
+# program and plugin resolves its libraries in this image (the loader lists
+# none "not found").
+RUN echo "mysql:x:999:0:MariaDB Server:/var/lib/mysql:/sbin/nologin" >>/etc/passwd && \
+    mkdir -p /var/lib/mysql /run/mariadb /etc/mysql/conf.d /etc/mysql/mariadb.conf.d /docker-entrypoint-initdb.d && \
+    chown 999:0 /var/lib/mysql && chmod 0775 /var/lib/mysql && chmod 1777 /run/mariadb && \
+    missing="" && \
+    for f in /usr/sbin/mariadbd /usr/bin/* /usr/lib64/mysql/plugin/*.so /usr/lib64/libmariadb.so*; do \
+      [ -L "${f}" ] && continue; \
+      head -c4 "${f}" 2>/dev/null | grep -q ELF || continue; \
+      if out=$(/lib64/ld-linux-x86-64.so.2 --list "${f}" 2>&1 | grep "not found"); then missing="${missing}${f}: ${out} "; fi; \
+    done && \
+    { [ -z "${missing}" ] || { echo "not found in this image: ${missing}" >&2; exit 1; }; }
+
+# Upstream's image sets it; its entrypoint prints it when it starts.
+ENV MARIADB_VERSION=${UPSTREAM_VERSION}
+USER 999
+EXPOSE 3306
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["mariadbd"]

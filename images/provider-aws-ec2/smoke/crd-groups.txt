@@ -1,0 +1,13 @@
+# The API groups of the CRDs this test installs (ADR-007 rev 6, rule 2):
+# a CRD of one of them, or of a subgroup, that the cluster already has and no
+# earlier run of ours made fails the run before anything is deployed; a CRD
+# the run installs of a group not listed here fails it too.
+crossplane.io         # Crossplane (scripts/xpkg-smoke.sh)
+ec2.aws.upbound.io    # the provider's own, cluster-scoped kinds
+ec2.aws.m.upbound.io  # the provider's own, namespaced kinds
+# The ProviderConfig kinds of its dependency provider-family-aws, which the
+# smoke test installs first (story X.2). As subgroups, these also cover the
+# two above, and every other family member's groups: a cluster that has any
+# member installed is refused, as for provider-family-aws itself.
+aws.upbound.io
+aws.m.upbound.io

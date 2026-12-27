@@ -117,6 +117,9 @@ build:
     # Upstream's container image: docker-entrypoint.sh, healthcheck.sh and
     # docker.cnf from its 13.1-ubi directory, shipped unchanged so a chart or
     # operator written for upstream's image works on ours. Text only.
+    # Its default branch is master: "its main branch" in untagged below means
+    # master (GitHub's commits/main answers 422, checked 2026-12-25; SA-10780).
+    # The value is left as it is so this note selects no build.
     - path: _sources/mariadb-docker
       repo: https://github.com/MariaDB/mariadb-docker
       untagged: >-

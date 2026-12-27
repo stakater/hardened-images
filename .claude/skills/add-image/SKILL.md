@@ -25,7 +25,7 @@ report; do not scaffold.
 Also confirm upstream commits a lockfile (`go.sum` for Go). Without one the
 image is not admitted (ADR-003).
 
-Go and Rust upstreams have a template (`scripts/templates/go/`, `rust/`). For
+Go, Rust and Python upstreams have a template (`scripts/templates/go/`, `rust/`, `python/`). For
 a Rust upstream pass `rust` as a fourth argument to `new-image.sh`, and read
 ADR-003 decision 13 and `images/vector`: the image builds with cargo-auditable
 and ships upstream's `Cargo.lock` (check-image rule 25), and a build tool the
@@ -43,9 +43,27 @@ sources, headers), `images/valkey` (C/C++ modules on Red Hat's Valkey).
 **Java with Maven** is covered by decision 18: see `images/keycloak` and
 `scripts/maven-lockfile.sh` (story L.3).
 
-For any other language or build system (Erlang/Elixir, Python, Ruby, .NET,
-...), stop and say that a template and a Hermeto fetcher check are needed
-first; that is a story.
+**Python applications** are covered by decision 19 (story Y.1): pass
+`python` to `new-image.sh` (`scripts/templates/python/`). Every package is
+built here from its sdist, offline, from a hashed lock in `images/<name>/pip/`
+(`requirements.txt` and `requirements-build.txt`), which only
+`scripts/pip-lock.sh` writes (or the manual workflow `pip-lock.yaml`):
+`build.python.upstreamLock` when upstream commits a hashed lock (its file is
+copied, and `fetch-source.sh` checks the copy), otherwise
+`build.python.requires`, each `==` the version upstream's published image of
+the same tag ships. What is ours is a `kind: lockfile` deviation with
+`files:`. Never a wheel: a package whose sdist cannot be used comes from
+upstream's release source archive, one sha256, recorded in
+`build.python.replace` with the reason (cramjam, SA-10825); with neither,
+stop. C compilers, `-devel` headers and Rust for sdists come from the image's
+`rpms.lock.yaml` in the build stage. Each shipped package's licence is read
+from its own sdist by `scripts/check-pip-licence.sh`; an ask-first one needs
+the owner's sign-off under `packages` in `docs/licences/images/<name>.yaml`.
+Check rule 40 with `scripts/check-image.sh images/<name>`.
+
+For any other language or build system (Erlang/Elixir, Ruby, .NET, ...),
+stop and say that a template and a Hermeto fetcher check are needed first;
+that is a story.
 A Go program with a web UI built with pnpm is covered (ADR-003 §8): see
 `images/prometheus` for the extra build stage and the `pnpm` prefetch entries.
 A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
@@ -55,11 +73,11 @@ for the lockfile of our own that brings Yarn, and the checksum check.
 ## 2. Scaffold
 
 ```
-scripts/new-image.sh <name> <owner/repo> <tag> [go|rust]
+scripts/new-image.sh <name> <owner/repo> <tag> [go|rust|python]
 ```
 
 It resolves the tag to its commit and writes `images/<name>/image.yaml` and
-`images/<name>/Containerfile` from `scripts/templates/go/`.
+`images/<name>/Containerfile` from `scripts/templates/<language>/` (go by default).
 
 An upstream with no release (ADR-002 rev 16), or none recent enough to build
 from (rev 19, with the reason in `admission.exception`): pin a commit of the
@@ -67,7 +85,7 @@ default branch and give `new-image.sh` the full commit instead of a tag:
 
 ```
 c=$(git ls-remote https://github.com/<owner/repo> HEAD | cut -f1)
-scripts/new-image.sh <name> <owner/repo> "$c" [go|rust]
+scripts/new-image.sh <name> <owner/repo> "$c" [go|rust|python]
 ```
 
 It names the commit by its **snapshot name** (rev 25),

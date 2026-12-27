@@ -1,0 +1,43 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/grafana/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-25T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-21728"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/grafana?tag=v13.1.13"
+        },
+        {
+          "@id": "pkg:golang/github.com/grafana/tempo@v1.5.1-0.20260427112133-525d1bab07e0"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "GHSA-p4r4-xvrq-gvmc: Tempo's query frontend has no default max_result_limit for search, fixed by grafana/tempo commit 650eb1985a0776789c8564122990f588a742356f (#6525, modules/frontend/config.go). Two reasons it does not apply to Grafana v13.1.13. (1) The fix is in the Tempo commit Grafana pins: GitHub's compare of 650eb198 with 525d1bab07e0 says 525d1bab07e0 is 337 commits ahead and 0 behind (checked 2026-12-25). Trivy reports it only because the pin is a Go pseudo-version, v1.5.1-0.20260427112133-525d1bab07e0, which sorts below the fixed 2.x tags (Tempo's go.mod has no /v2 path, so its 2.x tags cannot be required). (2) Grafana does not compile Tempo's query frontend in: its Go source at v13.1.13 imports only github.com/grafana/tempo/pkg/tempopb (and its common, resource and trace subpackages) and pkg/traceql, in pkg/tsdb/tempo, the client side of the Tempo data source. grype reports nothing for this module. Re-validate on every upstream bump (ADR-008 \u00a76).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-28377"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/grafana?tag=v13.1.13"
+        },
+        {
+          "@id": "pkg:golang/github.com/grafana/tempo@v1.5.1-0.20260427112133-525d1bab07e0"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "GHSA-ffqx-q65f-36jf: Tempo's /status/config endpoint shows the S3 SSE-C encryption key in plain text, fixed by grafana/tempo commit bb8ca663db34a0980c9758b40d918fda3b4dbec3 (#6711, tempodb/backend/s3). Two reasons it does not apply to Grafana v13.1.13. (1) The fix is in the Tempo commit Grafana pins: GitHub's compare of bb8ca663 with 525d1bab07e0 says 525d1bab07e0 is 218 commits ahead and 0 behind (checked 2026-12-25). Trivy reports it only because the pin is a Go pseudo-version, v1.5.1-0.20260427112133-525d1bab07e0, which sorts below the fixed 2.10.3 tag. (2) Grafana does not compile Tempo's S3 backend or its status endpoint in: its Go source at v13.1.13 imports only github.com/grafana/tempo/pkg/tempopb (and its common, resource and trace subpackages) and pkg/traceql, in pkg/tsdb/tempo, the client side of the Tempo data source. grype reports nothing for this module. Re-validate on every upstream bump (ADR-008 \u00a76).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}

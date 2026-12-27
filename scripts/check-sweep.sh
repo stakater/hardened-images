@@ -13,8 +13,13 @@
 #     "intended: <text>" in INTENDED (the pull request's body) whose text the
 #     lost line contains;
 #   - a line only this version prints is NEW: listed for the reviewer.
-#   - an image either version could not read or run, twice, fails the sweep:
-#     never a pass by default.
+#   - an image either version could not read or run fails the sweep, never a
+#     pass by default; but only after SWEEP_ATTEMPTS tries (default 4), with a
+#     growing pause (SWEEP_BACKOFF seconds, default 15, then twice that, ...),
+#     because a registry that is busy for a moment (TOOMANYREQUESTS from
+#     public.ecr.aws, a timeout) answers a little later (SA-10622). An image
+#     that could not run is said to be changed by this pull request or not,
+#     so the reader knows whether to fix something or re-run the job.
 #
 # The checks and their input:
 #   check-image.sh   the image's directory (no network);
@@ -37,6 +42,8 @@ shift
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 JOBS=${SWEEP_JOBS:-3}
+ATTEMPTS=${SWEEP_ATTEMPTS:-4}
+BACKOFF=${SWEEP_BACKOFF:-15}
 
 mb=$(git merge-base "$BASE" HEAD 2>/dev/null) || {
   echo "check-sweep: cannot read the commits $BASE..HEAD (a shallow checkout? fetch-depth 0)" >&2
@@ -81,12 +88,17 @@ could_not_run() {
   grep -qiE 'could not (read|run)|cannot read' "$2"
 }
 
-# run_side <out prefix> <cmd...>: runs it, twice if it could not run the first
-# time; leaves <prefix>.out and <prefix>.rc.
+# pause <attempt>: waits before attempt <attempt>+1: BACKOFF seconds after the
+# first, twice that after the second, and so on.
+pause() { sleep $((BACKOFF * (1 << ($1 - 1)))); }
+
+# run_side <out prefix> <cmd...>: runs it, up to ATTEMPTS times while it could
+# not run, pausing between; leaves <prefix>.out and <prefix>.rc.
 run_side() {
-  local p=$1 rc _
+  local p=$1 rc n
   shift
-  for _ in 1 2; do
+  for ((n = 1; n <= ATTEMPTS; n++)); do
+    [ "$n" -eq 1 ] || pause $((n - 1))
     rc=0
     "$@" >"$p.out" 2>&1 || rc=$?
     echo "$rc" >"$p.rc"
@@ -94,13 +106,27 @@ run_side() {
   done
 }
 
+# attempts <cmd...>: runs it up to ATTEMPTS times until it succeeds, pausing
+# between; its output is that of the last attempt.
+attempts() {
+  local n
+  for ((n = 1; n <= ATTEMPTS; n++)); do
+    [ "$n" -eq 1 ] || pause $((n - 1))
+    "$@" && return 0
+  done
+  return 1
+}
+
+# read_labels <ref> <out file>: the labels of a published image.
+read_labels() { crane config --platform linux/amd64 "$1" 2>/dev/null | jq '.config.Labels // {}' >"$2"; }
+
 # published_ref <image dir>: its newest published release, or nothing.
 published_ref() {
   local plan repo version tags tag
   plan=$(ALLOW_STALE=1 "$ROOT/scripts/publish-plan.sh" "$ROOT/$1" 2>/dev/null) || return 1
   repo=$(sed -n 's/^staging_repository=//p' <<<"$plan")
   version=$(sed -n 's/^version=//p' <<<"$plan")
-  tags=$("$ROOT/scripts/list-tags.sh" "$repo") || return 1
+  tags=$(attempts "$ROOT/scripts/list-tags.sh" "$repo") || return 1
   tag=$(printf '%s\n' "$tags" | "$ROOT/scripts/latest-release.sh" "$version")
   [ -z "$tag" ] || echo "$repo:$tag"
 }
@@ -121,12 +147,12 @@ job() {
       # exist as for one it may not read, so "new" is read from the merge
       # base, not from the registry.
       [ -d "$W/base/$img" ] || { echo "new in this pull request, nothing published yet" >"$d/skipped"; return 0; }
-      ref=$(published_ref "$img") || { echo "could not read the published releases of $img" >"$d/error"; return 0; }
+      ref=$(published_ref "$img") || { echo "could not read the published releases of $img, after $ATTEMPTS attempts" >"$d/error"; return 0; }
       [ -n "$ref" ] || { echo "no published release" >"$d/skipped"; return 0; }
       if [ "$check" = check-labels.sh ]; then
-        if ! { crane config --platform linux/amd64 "$ref" 2>/dev/null | jq '.config.Labels // {}' >"$d/labels.json" &&
+        if ! { attempts read_labels "$ref" "$d/labels.json" &&
           "$ROOT/scripts/yaml-to-json.sh" "$ROOT/$img/image.yaml" >"$d/image.json"; }; then
-          echo "could not read the labels of $ref" >"$d/error"
+          echo "could not read the labels of $ref, after $ATTEMPTS attempts" >"$d/error"
           return 0
         fi
         run_side "$d/base" "$W/base/scripts/check-labels.sh" "$d/labels.json" "$d/image.json"
@@ -149,8 +175,8 @@ job() {
     *) echo "unknown check $check" >"$d/error" ;;
   esac
 }
-export -f job run_side could_not_run published_ref
-export W ROOT
+export -f job run_side could_not_run published_ref pause attempts read_labels
+export W ROOT ATTEMPTS BACKOFF
 
 . "$ROOT/scripts/lib.sh"
 export -f crane 2>/dev/null || true
@@ -182,7 +208,10 @@ findings() { sed 's/[[:space:]]*$//' "$1" | grep -vE "$PULL_NOISE" | sort -u || 
 
 # Compare, and report.
 intended=$(sed -n 's/^[[:space:]]*intended:[[:space:]]*//p' <<<"${INTENDED:-}" | sed 's/[[:space:]]*$//')
-lost=0 cnr=0 report=""
+# the images this pull request changes, to say whether one that could not run
+# is one of them
+touched=$(git diff --name-only "$mb" HEAD -- images/ | cut -d/ -f1-2 | sort -u)
+lost=0 cnr=0 report="" cnr_changed="" cnr_unchanged=""
 for c in $checks; do
   for img in "${images[@]}"; do
     d="$W/runs/$c/${img//\//_}"
@@ -194,7 +223,14 @@ for c in $checks; do
       could_not_run "$(cat "$d/head.rc" 2>/dev/null || echo 9)" "$d/head.out"; then
       cnr=$((cnr + 1))
       why=$(cat "$d/error" "$d/head.out" "$d/base.out" 2>/dev/null | grep -iE 'could not|cannot|exit' | head -2 | tr '\n' ' ' || true)
-      report="$report"$'\n'"- **could not run** $c on $img, twice: $why"
+      if grep -qxF "$img" <<<"$touched"; then
+        whose="changed by this pull request"
+        cnr_changed="$cnr_changed $img"
+      else
+        whose="not changed by this pull request"
+        cnr_unchanged="$cnr_unchanged $img"
+      fi
+      report="$report"$'\n'"- **could not run** $c on $img, after $ATTEMPTS attempts ($whose): $why"
       continue
     fi
     while IFS= read -r l; do
@@ -221,6 +257,10 @@ $lost lost finding(s) not listed as intended, $cnr image(s) that could not be ch
 No difference: every image gives the same findings, old and new.}"
 echo "$summary"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$summary" >>"$GITHUB_STEP_SUMMARY"
-[ "$cnr" -eq 0 ] || echo "check-sweep: $cnr image(s) could not run; a sweep that cannot run fails" >&2
+if [ "$cnr" -gt 0 ]; then
+  echo "check-sweep: $cnr image(s) could not run, after $ATTEMPTS attempts each; a sweep that cannot run fails" >&2
+  [ -z "$cnr_unchanged" ] || echo "check-sweep: not changed by this pull request:$cnr_unchanged. Most often their registry was busy (a rate limit or a timeout): re-run the job; if it fails again, the registry or the image's published release is the problem, not this pull request" >&2
+  [ -z "$cnr_changed" ] || echo "check-sweep: changed by this pull request:$cnr_changed. Look at the output above for why the check could not read or run it" >&2
+fi
 [ "$lost" -eq 0 ] || echo "check-sweep: $lost finding(s) lost: if intended, list each in the pull request as 'intended: <text>'" >&2
 [ "$lost" -eq 0 ] && [ "$cnr" -eq 0 ]

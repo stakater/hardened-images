@@ -1,0 +1,21 @@
+# The offline-build fixture for Python (scripts/test-hermetic.sh part 3,
+# story Y.1): MarkupSafe from its sdist, with the network off, from what
+# scripts/prefetch.sh fetched for pip/. Built with --network=none.
+ARG PYTHON_REGISTRY=registry.access.redhat.com
+ARG PYTHON_IMAGE=ubi9/python-312
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
+ARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+
+FROM ${PYTHON_REGISTRY}/${PYTHON_IMAGE}:${PYTHON_TAG}
+USER 0
+COPY hermeto-output /tmp/hermeto-output
+COPY hermeto.env /tmp/hermeto.env
+COPY src/.hermeto-pip/requirements.txt /tmp/requirements.txt
+# hermeto.env points pip at the prefetched sdists (PIP_FIND_LINKS) and off
+# the index (PIP_NO_INDEX); --no-binary :all: builds everything from source,
+# its build dependencies (setuptools) too.
+RUN . /tmp/hermeto.env && python3.12 -m venv --without-pip /opt/pip-fixture/venv && \
+    python3.12 -m pip --python /opt/pip-fixture/venv/bin/python install --no-cache-dir --no-index \
+      --require-hashes --no-binary :all: -r /tmp/requirements.txt && \
+    /opt/pip-fixture/venv/bin/python -c 'import markupsafe._speedups; print("markupsafe._speedups:", markupsafe._speedups.__file__)'
+USER 1001

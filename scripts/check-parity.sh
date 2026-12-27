@@ -32,7 +32,12 @@
 # image.yaml's upstream.image names upstream's image, with {version} for the
 # number in upstream.version, so a version bump moves both; upstream.noImage
 # says why there is none. It is read by tag, and the digest compared with is
-# printed: nothing of it is built in or shipped.
+# printed: nothing of it is built in or shipped. If the registry does not know
+# the tag yet (upstream released the version, its image is not out: SA-10738),
+# it is compared with upstream's newest earlier patch of the same major.minor
+# line, on a WARN line that names both versions; test-result.sh then records
+# the result as WARNED. Never another minor line, and never when the registry
+# cannot be read for any other reason.
 #
 # Both images are read without running them: ours from the container engine
 # (or the registry, if the engine does not have it), upstream's with crane
@@ -261,11 +266,68 @@ if [ -z "$UP" ]; then
   echo "FAIL - parity: image.yaml names no upstream image (upstream.image) and does not say why there is none (upstream.noImage)"
   exit 1
 fi
-UP=${UP//'{version}'/$(jq -r '.upstream.version | sub("^[^0-9]*"; "")' "$work/image.json")}
-digest=$(crane digest "$UP") || {
-  echo "FAIL - parity: could not read upstream's image $UP"
-  exit 1
+TEMPLATE=$UP
+VERSION=$(jq -r '.upstream.version | sub("^[^0-9]*"; "")' "$work/image.json")
+UP=${TEMPLATE//'{version}'/$VERSION}
+
+# earlier_patch: upstream's newest image of our major.minor line older than
+# our patch, as a reference by tag, or nothing. Only for a version that is
+# major.minor.patch and a template with {version} in its tag; the rest of the
+# tag must match as it is (haproxy:{version}-alpine never compares with a
+# plain tag). Fails if the tags cannot be listed.
+earlier_patch() {
+  local repo=${TEMPLATE%:*} tagt=${TEMPLATE##*:} prefix suffix tags tag mid best=-1
+  [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 0
+  local major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+  case "$tagt" in *'{version}'*) ;; *) return 0 ;; esac
+  prefix=${tagt%%'{version}'*}
+  suffix=${tagt#*'{version}'}
+  tags=$("$ROOT/scripts/list-tags.sh" "$repo") || return 1
+  while IFS= read -r tag; do
+    [[ "$tag" == "$prefix"* && "$tag" == *"$suffix" ]] || continue
+    mid=${tag#"$prefix"}
+    mid=${mid%"$suffix"}
+    [[ "$mid" =~ ^$major\.$minor\.([0-9]+)$ ]] || continue
+    if [ $((10#${BASH_REMATCH[1]})) -lt $((10#$patch)) ] && [ $((10#${BASH_REMATCH[1]})) -gt "$best" ]; then
+      best=$((10#${BASH_REMATCH[1]}))
+    fi
+  done <<<"$tags"
+  [ "$best" -lt 0 ] || echo "$repo:$prefix$major.$minor.$best$suffix"
 }
+
+# Upstream's image of our exact version. When the registry answers that the
+# tag is unknown (upstream has released the version, its image is not out yet:
+# SA-10738, haproxy 3.4.11 a day before Docker Hub had it), compare with
+# upstream's newest earlier patch of the same major.minor line, and say so:
+# a WARN line, which test-result.sh records under warnedTests. Never another
+# minor line; any other failure to read (network, login, a missing
+# repository) fails, as before.
+if ! digest=$(crane digest "$UP" 2>"$work/crane.err"); then
+  err=$(cat "$work/crane.err")
+  case "$err" in
+    *MANIFEST_UNKNOWN*) ;;
+    *)
+      printf '%s\n' "$err" >&2
+      echo "FAIL - parity: could not read upstream's image $UP"
+      exit 1
+      ;;
+  esac
+  earlier=$(earlier_patch) || {
+    echo "FAIL - parity: could not read upstream's image $UP (the registry does not know the tag), and could not list upstream's tags of ${TEMPLATE%:*}"
+    exit 1
+  }
+  [ -n "$earlier" ] || {
+    echo "FAIL - parity: could not read upstream's image $UP (the registry does not know the tag), and upstream has no earlier image of the ${VERSION%.*} line to compare with"
+    exit 1
+  }
+  digest=$(crane digest "$earlier") || {
+    echo "FAIL - parity: could not read upstream's image $earlier"
+    exit 1
+  }
+  echo "WARN - parity: compared with upstream's $earlier, not $VERSION: upstream has not published $VERSION yet ($UP: the registry does not know the tag); compare again once it has"
+  UP=$earlier
+fi
+UP_TAG=$UP
 UP=${UP%:*}@$digest
 
 # read_image <side> <ref>: its config, the listing of its files and its
@@ -294,7 +356,7 @@ read_image() {
 }
 read_image ours "$REF"
 read_image upstream "$UP"
-echo "--- parity with upstream's image $(jq -r '.upstream.image' "$work/image.json"), $digest"
+echo "--- parity with upstream's image $UP_TAG, $digest"
 # PARITY_KEEP=<dir>: keep what was read, for --compare (scripts/check-sweep.sh
 # compares an old and a new version of this check on the same read).
 [ -z "${PARITY_KEEP:-}" ] || { mkdir -p "$PARITY_KEEP" && cp -R "$work/." "$PARITY_KEEP/"; }

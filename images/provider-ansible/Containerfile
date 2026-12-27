@@ -1,0 +1,215 @@
+# Stakater build of provider-ansible, a Crossplane provider that runs Ansible:
+# rebuilt from upstream source on Red Hat UBI. The image is also the Crossplane
+# package (kind: xpkg, ADR-005).
+# Hermetic (ADR-003, decision 19): scripts/build-image.sh fetches the pinned
+# commit (and kubernetes.core and dumb-init, build.extraSources) into ./src;
+# scripts/prefetch.sh has Hermeto fetch the Go modules, every Python sdist of
+# pip/ (never a wheel) and the crates of the Rust ones, and the UBI packages of
+# rpms.lock.yaml, into ./hermeto-output; everything is built here with the
+# network off. Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# Upstream's go.mod says go 1.24.13; the Go of images/provider-kubernetes.
+# renovate: datasource=docker depName=docker.io/library/golang
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+# The Python the lock was resolved in and the venv is built with (check-image
+# rule 40), until the factory's own Python is published (SA-10852).
+ARG PYTHON_REGISTRY=registry.access.redhat.com
+ARG PYTHON_IMAGE=ubi9/python-312
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/python-312
+ARG PYTHON_TAG=latest@sha256:9c7e6a5e42dd72a44fd29b143323507c53384488ec320d6414fefef4deb01b9c
+# The runtime base: UBI minimal, with UBI's python3.12 (the interpreter the
+# venv was built with, its RPM), git-core and openssh-clients (Ansible uses
+# both) from the lock. Not ubi9/python-312, a builder image whose httpd, emacs
+# and the rest would ship (70 fixable findings in the sidecar on 2026-12-26,
+# none of them the application's).
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## Go build stage (not shipped) ##########
+FROM docker.io/library/golang:${GO_TAG} AS build
+# renovate: datasource=github-tags depName=crossplane-contrib/provider-ansible
+ARG UPSTREAM_VERSION=v0.8.0
+ARG UPSTREAM_COMMIT=656474ad7b2e916883f7f90e40be47faee4cf043
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+WORKDIR /src
+# No network here: modules come from the Hermeto cache (GOPROXY/GOMODCACHE set by hermeto.env).
+# The version flag is the one upstream's Makefile sets. package.yaml is
+# upstream's package/crossplane.yaml and every CRD, as provider-kubernetes.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN . /tmp/hermeto.env && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+      -ldflags "-s -w -X github.com/crossplane-contrib/provider-ansible/internal/version.Version=${UPSTREAM_VERSION}" \
+      -o /out/provider ./cmd/provider && \
+    cat package/crossplane.yaml >/out/package.yaml && \
+    for crd in $(find package/crds -name '*.yaml' | LC_ALL=C sort); do \
+      printf '%s\n' '---' >>/out/package.yaml && cat "${crd}" >>/out/package.yaml; \
+    done
+
+########## Python, collection and dumb-init stage (not shipped) ##########
+FROM ${PYTHON_REGISTRY}/${PYTHON_IMAGE}:${PYTHON_TAG} AS deps
+USER 0
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+# Rust and cargo (cryptography), from rpms.lock.yaml, from the prefetched
+# repositories only, signatures checked (ADR-003 decision 15, 16 e). The
+# versions are the lock's.
+# hadolint ignore=DL3041
+RUN dnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d rust cargo && \
+    dnf clean all
+# Every package from its sdist (--no-binary :all:), checked against the lock's
+# hashes, from the prefetched files only (hermeto.env sets PIP_FIND_LINKS and
+# PIP_NO_INDEX). No pip in the venv: its vendored libraries would ship.
+RUN . /tmp/hermeto.env && /usr/bin/python3.12 -m venv --without-pip /opt/provider-ansible/venv && \
+    /usr/bin/python3.12 -m pip --python /opt/provider-ansible/venv/bin/python install --no-cache-dir \
+      --no-index --require-hashes --no-binary :all: -r /src/.hermeto-pip/requirements.txt && \
+    /opt/provider-ansible/venv/bin/ansible --version && /opt/provider-ansible/venv/bin/ansible-runner --version && \
+    /opt/provider-ansible/venv/bin/python -c 'import kubernetes, requests_oauthlib, jsonpatch; print("kubernetes.core needs: present")'
+# kubernetes.core from its pinned source: built into a collection and
+# installed offline, where Ansible looks by default (/usr/share/ansible/collections).
+WORKDIR /src/_sources/kubernetes.core
+RUN /opt/provider-ansible/venv/bin/ansible-galaxy collection build --output-path /tmp/collections . && \
+    /opt/provider-ansible/venv/bin/ansible-galaxy collection install --offline --no-deps \
+      -p /out/collections /tmp/collections/kubernetes-core-6.3.0.tar.gz && \
+    ANSIBLE_COLLECTIONS_PATH=/out/collections /opt/provider-ansible/venv/bin/ansible-galaxy collection list kubernetes.core
+# dumb-init from its pinned source, with upstream's Makefile flags except
+# -static (UBI has no glibc-static): it links the base's glibc, the runtime's.
+RUN gcc -std=gnu99 -s -Wall -Werror -O3 -o /out/dumb-init /src/_sources/dumb-init/dumb-init.c && \
+    /out/dumb-init --version
+# The Rust crates compiled into cryptography's extension are in no Python
+# metadata: ship its Cargo.lock, which trivy reads in the image (as a Rust
+# image ships its own, ADR-003 decision 13 a). The build fails without it.
+RUN mkdir -p /out/cargo && \
+    for f in /tmp/hermeto-output/deps/pip/cryptography-*.tar.gz; do \
+      top=$(tar -tzf "$f" | awk -F/ 'NR == 1 { print $1 }'); \
+      mkdir -p "/out/cargo/$top" && tar -xzOf "$f" "$top/Cargo.lock" >"/out/cargo/$top/Cargo.lock"; \
+    done && \
+    test "$(find /out/cargo -name Cargo.lock | wc -l)" -eq 1
+# Every shipped package's licence files, from its dist-info, for /licenses.
+RUN mkdir -p /out/licenses && \
+    for d in /opt/provider-ansible/venv/lib/python3.12/site-packages/*.dist-info; do \
+      n=$(basename "$d" .dist-info); \
+      find "$d" -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'AUTHORS*' \) | \
+        while IFS= read -r f; do mkdir -p "/out/licenses/$n" && cp "$f" "/out/licenses/$n/"; done; \
+    done && \
+    find /out/licenses -mindepth 1 -maxdepth 1 | wc -l
+USER 1001
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=crossplane-contrib/provider-ansible
+ARG UPSTREAM_VERSION=v0.8.0
+ARG UPSTREAM_COMMIT=656474ad7b2e916883f7f90e40be47faee4cf043
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. Without them the image would inherit the base's.
+LABEL name="stakater/provider-ansible" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Crossplane provider-ansible rebuilt from source on Red Hat UBI" \
+      description="provider-ansible is a Crossplane provider that runs Ansible playbooks and roles for its AnsibleRun resources, with ansible-runner. This build ships ansible-core with the kubernetes.core collection and the Python libraries it needs. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, every Python package compiled from its source distribution." \
+      io.k8s.display-name="Stakater build of Crossplane provider-ansible" \
+      io.k8s.description="provider-ansible is a Crossplane provider that runs Ansible playbooks and roles for its AnsibleRun resources, with ansible-runner. This build ships ansible-core with the kubernetes.core collection and the Python libraries it needs. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, every Python package compiled from its source distribution." \
+      io.openshift.tags="crossplane,provider,ansible,provider-ansible" \
+      org.opencontainers.image.title="Stakater build of Crossplane provider-ansible" \
+      org.opencontainers.image.description="provider-ansible is a Crossplane provider that runs Ansible playbooks and roles for its AnsibleRun resources, with ansible-runner. This build ships ansible-core with the kubernetes.core collection and the Python libraries it needs. This image is also the Crossplane package: Crossplane reads /package.yaml from it and runs it as the provider's pod. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image, every Python package compiled from its source distribution." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/provider-ansible" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/provider-ansible" \
+      com.stakater.upstream.repo="https://github.com/crossplane-contrib/provider-ansible" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# UBI's Python, git and ssh, from rpms.lock.yaml, from the prefetched
+# repositories only, signatures checked (ADR-003 decision 15). The versions
+# are the lock's. openssh needs util-linux, which brings setuid programs
+# (su, mount, ...) that Ansible never runs: their setuid and setgid bits are
+# removed, only on the files this install added (as images/argocd does, and
+# Iron Bank's hardened images).
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    special() { find / -xdev \( -perm -4000 -o -perm -2000 \) -type f -print | sort; } && \
+    before=$(special) && \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d python3.12 git-core openssh-clients && \
+    microdnf clean all && \
+    added=$(comm -13 <(printf '%s\n' "${before}") <(special)) && \
+    for f in ${added}; do chmod ug-s "${f}"; done && \
+    echo "setuid and setgid bits removed from: ${added:-nothing}"
+
+# Red Hat certification: /licenses (HasLicense). The repository's licence,
+# each shipped Python package's licence files (ansible-core's GPL-3.0-or-later
+# among them), kubernetes.core's and dumb-init's.
+COPY --from=deps /src/LICENSE /licenses/LICENSE
+COPY --from=deps /out/licenses/ /licenses/python/
+COPY --from=deps /src/_sources/kubernetes.core/LICENSE /licenses/kubernetes.core/LICENSE
+COPY --from=deps /src/_sources/dumb-init/LICENSE /licenses/dumb-init/LICENSE
+# The compiled-in sources list the CVE gate scans (dumb-init, kubernetes.core).
+COPY sources.spdx.json /usr/share/provider-ansible/sources.spdx.json
+
+COPY --from=deps /opt/provider-ansible/venv /opt/provider-ansible/venv
+COPY --from=deps /out/cargo/ /usr/share/provider-ansible/cargo/
+COPY --from=deps /out/collections/ /usr/share/ansible/collections/
+COPY --from=deps --chmod=0555 /out/dumb-init /usr/bin/dumb-init
+# Same path and name as upstream's image.
+COPY --from=build --chmod=0555 /out/provider /usr/local/bin/crossplane-ansible-provider
+# The package metadata, at the image root, where Crossplane looks for it.
+COPY --from=build --chmod=0444 /out/package.yaml /package.yaml
+# Upstream's git credential helper (for ansible-galaxy fetching roles with
+# the credentials the provider writes to GIT_CRED_DIR), system-wide: HOME is a
+# writable volume under a read-only root filesystem.
+COPY --from=deps --chmod=0444 /src/cluster/images/provider-ansible/.gitconfig /etc/gitconfig
+
+# The provider's working directory and HOME, writable by group 0 for an
+# arbitrary UID (OpenShift); volumes there under a read-only root.
+USER 0
+RUN mkdir -p /ansibleDir /home/ansible && chgrp 0 /ansibleDir /home/ansible && chmod 0775 /ansibleDir /home/ansible && \
+    for c in ansible ansible-config ansible-console ansible-doc ansible-galaxy ansible-inventory ansible-playbook \
+      ansible-pull ansible-runner ansible-test ansible-vault python python3; do \
+      test -x "/opt/provider-ansible/venv/bin/$c" || { echo "no $c in the venv" >&2; exit 1; }; \
+      ln -s "/opt/provider-ansible/venv/bin/$c" "/usr/local/bin/$c"; \
+    done
+# Upstream's commands at upstream's paths (/usr/local/bin), as links into the
+# venv: a playbook or a script that names them finds them (check-parity.sh).
+ENV HOME=/home/ansible \
+    PATH=/opt/provider-ansible/venv/bin:/usr/local/bin:/usr/bin:/bin \
+    ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections
+
+# Metrics on 8080.
+EXPOSE 8080
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+# Crossplane sets the pod's UID itself (2000 by default).
+USER 1001
+
+ENTRYPOINT ["/usr/bin/dumb-init", "crossplane-ansible-provider"]

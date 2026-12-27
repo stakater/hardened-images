@@ -1,0 +1,112 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10790: replaces volume-expander-operator (SA-10352), unmaintained
+# since 2022-05; the owner decided on 2026-12-25 not to admit that and to
+# admit a maintained PVC autoresizer instead. The comparison of the
+# candidates is on SA-10790.
+# Admission (ADR-002 rule 1), checked 2026-12-25:
+#   (a) no Red Hat image: the Red Hat Ecosystem Catalog (API, repository ~
+#       autoresizer) lists none, and registry.access.redhat.com/hi/pvc-autoresizer
+#       answers 404;
+#   (b) Apache-2.0: LICENSE at v0.23.0, and GitHub's licence for the
+#       repository; one Go module, go.sum committed;
+#   (c) maintained: v0.23.0 released 2026-12-02 (v0.22.0 2026-11-05), not
+#       archived;
+#   (d) SCO, once it switches from volume-expander-operator: the owner's
+#       decision on SA-10352, 2026-12-25 ("approve all four").
+kind: container
+name: pvc-autoresizer
+displayName: Stakater build of pvc-autoresizer
+summary: "pvc-autoresizer, which raises a PersistentVolumeClaim's storage request when its volume fills, rebuilt from source on Red Hat UBI"
+description: >-
+  pvc-autoresizer watches the free space of PersistentVolumeClaims, from kubelet volume statistics read through Prometheus or the Kubernetes API, and raises the storage request of a claim that falls below its threshold, up to the limit the claim sets, on storage classes that allow expansion. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [pvc-autoresizer, storage, persistentvolumeclaim, volume-expansion, autoscaling, kubernetes, openshift]
+upstream:
+  repo: https://github.com/topolvm/pvc-autoresizer
+  # The same repository tags its chart (pvc-autoresizer-chart-v0.22.0);
+  # Renovate reads the app's v-tags.
+  # renovate: datasource=github-tags depName=topolvm/pvc-autoresizer
+  version: v0.23.0
+  commit: 99bb08ec22ddf7b1b89145b0baa3210307ce7aa2 # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one its chart deploys by default. Its tags are the bare version.
+  image: ghcr.io/topolvm/pvc-autoresizer:{version}
+  license: Apache-2.0
+build:
+  prefetch: '{"type": "gomod", "path": "."}' # typed fetchers only (ADR-003)
+# Differences from upstream's image (built FROM scratch), on purpose: UBI
+# minimal, USER 1001 in place of 10000:10000. The binary is at upstream's
+# path, /pvc-autoresizer, and is the entrypoint as upstream's.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  version:
+    none: >-
+      The binary has no version flag or command (its cobra root command sets no Version; cmd/main.go at v0.23.0), and upstream's Dockerfile and Makefile compile no version in.
+# Smoke test: the generic pod, as the default ServiceAccount of the test
+# namespace, which smoke/rbac.yaml gives the access upstream's chart gives
+# (claims, storage classes, events, and a lease for leader election). It reads
+# volume statistics from a Prometheus in the namespace (the functional test
+# starts it; until then the autoresizer logs that it cannot reach it, and
+# serves), every 5 seconds, only in its own namespace, with the mutating
+# webhook off (it needs a certificate from cert-manager; the chart's
+# default). functional/test.bats then has it raise a full claim's request.
+smoke:
+  port: 8081
+  path: /readyz
+  args:
+    - --prometheus-url=http://prometheus:9090
+    - --interval=5s
+    - --namespaces=$(POD_NAMESPACE)
+    - --pvc-mutating-webhook-enabled=false
+redhat:
+  # Partner Connect container component: a person creates it and fills this in.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+# Story T.3, rule 36: upstream's chart (charts/pvc-autoresizer in the pinned
+# source, released as pvc-autoresizer-chart-v0.22.0) is declared in a pull
+# request of its own: by default it turns on the mutating webhook, which needs
+# cert-manager, a dependency chart the chart test does not install.
+chartsWaiver:
+  reason: "Upstream's chart turns on its mutating webhook by default, which needs cert-manager (a dependency chart); declaring it with the webhook off, and the kubelet-metrics mode, is its own pull request."
+  until: 2027-01-24
+# Staged to ghcr.io/stakater/ubi/pvc-autoresizer, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator # SCO, once it switches from volume-expander-operator (owner, 2026-12-25, SA-10352)
+notes: >-
+  Replaces volume-expander-operator for SCO (SA-10352, SA-10790). Opt-in differs: a StorageClass annotated resize.topolvm.io/enabled=true, and on each claim a limit (resize.topolvm.io/storage_limit or spec.resources.limits.storage); defaults are 10% free and +10%, where volume-expander-operator expanded at 80% used by 25%. The functional test runs a Prometheus (ours) whose recording rules report a full claim, a roomy one, one without a limit and one on a class that does not allow expansion: only the full one is raised (1Gi to 2Gi), with a Resized event. ⚠️ Not tested: reading statistics from the kubelets (--use-k8s-metrics-api, the mode that needs no Prometheus), the initial-size webhook, inode thresholds, and OpenShift's monitoring Prometheus, which needs a bearer token the Prometheus client does not send.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules, not yet fixed in the pinned upstream release. Generated by scripts/auto-fix.sh on 2026-12-25; drop when an upstream release carries the fixes.
+    fixes:
+      - CVE-2026-39821
+      - CVE-2026-56851
+      - CVE-2026-56852
+      - CVE-2026-78661
+      - CVE-2026-78669
+      - CVE-2026-85280
+      - CVE-2026-97044
+      - GHSA-hwp8-w8pv-xq8f
+      - GO-2026-5026
+      - GO-2026-5970
+      - GO-2026-6603
+      - GO-2026-6610
+      - GO-2026-6611
+      - GO-2026-6612
+      - GO-2026-6617
+      - GO-2026-7051
+    bumps:
+      - github.com/go-openapi/swag/yamlutils v0.25.5 -> v0.27.1
+      - github.com/go-openapi/swag/conv v0.25.5 -> v0.27.1
+      - github.com/go-openapi/swag/jsonutils v0.25.5 -> v0.27.1
+      - github.com/go-openapi/swag/typeutils v0.25.5 -> v0.27.1
+      - github.com/go-openapi/swag/pools (new) v0.27.1
+      - golang.org/x/net v0.56.0 -> v0.64.0
+      - golang.org/x/text v0.38.0 -> v0.44.0
+      - golang.org/x/mod v0.36.0 -> v0.42.0
+      - golang.org/x/sync v0.21.0 -> v0.25.0
+      - golang.org/x/sys v0.46.0 -> v0.50.0
+      - golang.org/x/term v0.44.0 -> v0.48.0
+      - golang.org/x/tools v0.45.0 -> v0.52.0
+    upstreamPR: none yet

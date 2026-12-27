@@ -29,6 +29,9 @@ mkdir -p "$CTX"
 # gate 6); its report goes with the evidence.
 "$ROOT/scripts/check-source-licence.sh" "$DIR" "$CTX/src" "$CTX/evidence" >&2
 "$ROOT/scripts/prefetch.sh" "$DIR" "$CTX"
+# A Python image (ADR-003 decision 19): each shipped package's licence, from
+# its own prefetched sdist; the report goes with the evidence.
+[ ! -e "$DIR/pip" ] || "$ROOT/scripts/check-pip-licence.sh" "$DIR" "$CTX/hermeto-output/deps/pip" "$CTX/evidence" >&2
 # The compiled-in sources list (ADR-008 rev 4), when there are any: the
 # Containerfile copies sources.spdx.json to /usr/share/<name>/.
 "$ROOT/scripts/sources-sbom.sh" "$DIR" "$CTX/sources.spdx.json" >&2
