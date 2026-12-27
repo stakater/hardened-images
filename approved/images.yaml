@@ -1118,6 +1118,12 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-s3
     dmap:
       "sha256:70b0ea6ea8faf40e7390d61941c177d48ebeb147b05257d0bf2e13c69bb41815": ["v2.10.0-1"]
+  - name: sealed-secrets
+    purpose: "Sealed Secrets controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/sealed-secrets
+    dmap:
+      "sha256:da8a2533a8224ed71f68321b9b92dd98c060bfcdaf943b0f9188f53666218ef3": ["v0.41.2-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
