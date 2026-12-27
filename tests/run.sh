@@ -3438,9 +3438,9 @@ parity_mirror() { # <STUB_MIRROR> <pattern the output must match> <pattern the l
   grep -q . "$log" || { echo "nothing was read"; return 1; }
 }
 expect_pass "check-parity: a mirror copy of upstream's exact digest is read, upstream's image is not, and it says so" \
-  parity_mirror same "^--- parity: upstream's image read from our mirror mirror\.example/m/example\.com/example@$D1, the same digest as upstream's example\.com/example:1\.2\.3" ' example\.com/example'
+  parity_mirror same "^--- parity: upstream's image read from our mirror mirror\.example/m/example@$D1, the same digest as upstream's example\.com/example:1\.2\.3" ' example\.com/example'
 expect_fail "check-parity: a mirror copy whose digest differs from upstream's is refused, and the check fails" \
-  "FAIL - parity: our mirror's copy mirror\.example/m/example\.com/example@$D1 has digest sha256:2+, not upstream's" parity_mirror other '' ''
+  "FAIL - parity: our mirror's copy mirror\.example/m/example@$D1 has digest sha256:2+, not upstream's" parity_mirror other '' ''
 expect_pass "check-parity: with no mirror copy, upstream's image is read, and it says so" \
   parity_mirror none "^--- parity: upstream's image read from upstream, example\.com/example@$D1: no copy in our mirror" ''
 # mirror-upstream.sh fills the mirror: by digest only, never by a tag alone.
@@ -3449,7 +3449,7 @@ mirror_copy() { # <argument>: mirror-upstream.sh on it, with the stand-in crane
   : >"$log"
   env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PA/engine-mirror" STUB_MIRROR=same STUB_LOG="$log" \
     UPSTREAM_MIRROR=mirror.example/m scripts/mirror-upstream.sh "$1" || return 1
-  grep -qxF -- "copy example.com/example@$D1 mirror.example/m/example.com/example@$D1 " "$log" || {
+  grep -qxF -- "copy example.com/example@$D1 mirror.example/m/example@$D1 " "$log" || {
     echo "not copied by digest:"
     cat "$log"
     return 1

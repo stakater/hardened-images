@@ -147,7 +147,7 @@ pull`; `docs/planning/dx7-build-caching.md`, step 1).
 ## 1d. The mirror of upstream reference images (story T.4, SA-10785)
 
 `scripts/check-parity.sh` reads upstream's image from
-`ghcr.io/stakater/mirror/<registry>/<repository>` when that holds the exact
+`ghcr.io/stakater/mirror/<repository's last path element>` when that holds the exact
 digest of upstream's tag, so public.ecr.aws's download limit cannot fail a
 pull request. Today: amazon-eks-pod-identity-webhook only.
 

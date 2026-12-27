@@ -137,13 +137,16 @@ crane() {
 
 # mirror_of <registry/repository@sha256:...>: the same digest in our mirror of
 # upstream reference images (story T.4, SA-10785), the upstream repository's
-# full name under UPSTREAM_MIRROR: public.ecr.aws/eks/x@sha256:d becomes
-# ghcr.io/stakater/mirror/public.ecr.aws/eks/x@sha256:d. Private, like every
+# last path element under UPSTREAM_MIRROR: public.ecr.aws/eks/x@sha256:d becomes
+# ghcr.io/stakater/mirror/x@sha256:d. Flat, because GHCR refused to create the
+# nested public.ecr.aws/eks/... package from Actions (DENIED, 2026-12-27); two
+# upstream repositories with the same last element would share one package,
+# which digests keep apart. Private, like every
 # package (ADR-002 rev 23). scripts/mirror-upstream.sh fills it;
 # scripts/check-parity.sh reads it.
 UPSTREAM_MIRROR=${UPSTREAM_MIRROR:-ghcr.io/stakater/mirror}
 mirror_of() {
-  printf '%s/%s\n' "$UPSTREAM_MIRROR" "$1"
+  printf '%s/%s\n' "$UPSTREAM_MIRROR" "${1##*/}"
 }
 
 # run_with_limit <seconds> <cmd...>: run <cmd> and return its exit status; if
