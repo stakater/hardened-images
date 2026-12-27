@@ -1136,6 +1136,12 @@ images:
     repository: ghcr.io/stakater/ubi/trivy-operator
     dmap:
       "sha256:5d8b048d083d7046e3b272759bbc84fcea0845bbc6d29f30fe0cbb0aa828ed5a": ["v0.37.0-1"]
+  - name: sops
+    purpose: "SOPS, the editor of encrypted files, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/sops
+    dmap:
+      "sha256:ca6bfed15a9fecc7c99f1c047c25f14a37abe9b8133f552a7e10636dacf5f83b": ["v3.13.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
