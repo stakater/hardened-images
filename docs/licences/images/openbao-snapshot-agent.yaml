@@ -1,0 +1,18 @@
+# openbao-snapshot-agent: its licence facts and the owner's sign-off for an
+# ask-first licence, which check-image rule 37 reads (story DX.6, SA-10697).
+signoff:
+  license: MPL-2.0
+  by: Rasheed Amir (owner)
+  date: 2026-12-25
+  version: v0.5.0
+  ticket: SA-10333 # "sign off openbao-snapshot-agent MPL-2.0, build from source"
+compiledIn: |-
+  bao, OpenBao v2.7.3: MPL-2.0 (its LICENSE; the same pin and sign-off as images/openbao, 2026-11-28).
+  rclone v1.76.1: MIT (COPYING), and rclone-web 1.2.3: MIT (LICENSE), the same pins as images/rclone, read 2026-12-23.
+  s3cmd (GPL-2.0-or-later), which upstream's image installs, is not shipped.
+notes: |-
+  Licence: MPL-2.0, LICENSE at v0.5.0 (commit b08b066a46bceda42dc3e7760237939ff747a674), read 2026-12-25.
+
+  Status: Approved by the owner on 2026-12-25 (Jira SA-10333).
+
+  We change one upstream file, kubernetes/bao-snapshot.sh (patch 0003, a kind: script deviation). MPL-2.0 keeps a changed file under MPL-2.0 and asks that its source be available: the patch is public in this repository, and the image's labels say where the source is.

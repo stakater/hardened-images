@@ -9,7 +9,7 @@ Jira SA-10785; the image job of amazon-eks-pod-identity-webhook failing with
 `scripts/check-parity.sh` compares our image with upstream's published one
 (`image.yaml` `upstream.image`) and downloads it with crane. Anonymous
 downloads from public.ecr.aws are limited per source IP (500 GB a month,
-`docs/references.md` §36), and GitHub's shared runners share IPs, so the
+`docs/references.md` §40), and GitHub's shared runners share IPs, so the
 allowance is often used up by others. #899 waited 450 s with backoff and still
 failed. In those runs asking the tag's digest (a HEAD request) answered; every
 download was refused. So the check reads a copy of the same digest from our
@@ -21,7 +21,7 @@ own registry.
   (`scripts/assert-visibility.sh`).
 - Invariant 3 and 4: pinned by digest. The copy is made and read by digest
   only; crane is `CRANE_IMAGE` from `tools.env`.
-- ADR-002 rule 7: the reference is `docs/references.md` §36.
+- ADR-002 rule 7: the reference is `docs/references.md` §40.
 - `docs/hardened-actions.md`: the new workflow uses only `stakater/actions` by
   SHA, `permissions: contents: read` at the top, `packages: write` on its one
   job, harden-runner first, `persist-credentials: false`.
@@ -32,7 +32,7 @@ own registry.
 
 Kubernetes' image promoter (registry.k8s.io) copies by digest with
 `crane.Copy`, which keeps the digest; `crane copy`; ECR Public's quotas.
-`docs/references.md` §36. Nobody we read reads a comparison image from a
+`docs/references.md` §40. Nobody we read reads a comparison image from a
 mirror; listed under Gaps.
 
 ## Design
