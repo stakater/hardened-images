@@ -64,12 +64,14 @@ results() {
   out=$(kubectl get --raw "$PROXY/v1/$scope/results?policies=$2&status=$3&sources=$SOURCE") || return 1
   jq -er '.count' <<<"$out"
 }
-# metric <name> <policy> <status>: the value of the gauge for the policy's
-# results with that status, or nothing if it has none.
+# metric <name> <policy> <status>: the gauge's value summed over the policy's
+# results with that status, or nothing if it has none. The gauge has one
+# series per result (its labels include the rule and the resource), so a
+# report with two passing results is two series of 1.
 metric() {
   local out
   out=$(kubectl get --raw "$PROXY/metrics") || return 1
-  awk -v m="$1" -v p="policy=\"$2\"" -v s="status=\"$3\"" 'index($0, m "{") == 1 && index($0, p) && index($0, s) { print $NF }' <<<"$out"
+  awk -v m="$1" -v p="policy=\"$2\"" -v s="status=\"$3\"" 'index($0, m "{") == 1 && index($0, p) && index($0, s) { n++; sum += $NF } END { if (n) print sum }' <<<"$out"
 }
 is() { [ "$("${@:2}")" = "$1" ]; } # is <want> <command...>
 
@@ -109,7 +111,7 @@ is() { [ "$("${@:2}")" = "$1" ]; } # is <want> <command...>
   run results namespaced "pass-$RUN" fail
   assert_success
   assert_output 0
-  eventually 30 is 1 metric policy_report_result "pass-$RUN" pass || fail "the passing results are not in the metrics"
+  eventually 30 is 2 metric policy_report_result "pass-$RUN" pass || fail "policy_report_result{policy=\"pass-$RUN\",status=\"pass\"} is '$(metric policy_report_result "pass-$RUN" pass)', expected 2"
   run metric policy_report_result "pass-$RUN" fail
   assert_success
   assert_output ""
