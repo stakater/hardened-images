@@ -3216,6 +3216,73 @@ mirror_copy() { # <argument>: mirror-upstream.sh on it, with the stand-in crane
 expect_pass "mirror-upstream: an image directory's upstream image is copied by its digest, to the same digest" mirror_copy "$dir"
 expect_pass "mirror-upstream: a reference by digest is copied to the same digest" mirror_copy "example.com/example@$D1"
 expect_fail "mirror-upstream: a reference without a digest is refused" "by digest" mirror_copy "example.com/example:1.2.3"
+# A registry that rate-limits anonymous reads (SA-10785: public.ecr.aws
+# answered "TOOMANYREQUESTS: Data limit exceeded" to every image job of the
+# PRs that rebuilt all images). Only a rate-limit answer is waited out, with
+# a growing pause (PARITY_BACKOFF, seconds; zeros here so the tests are fast);
+# after the last wait it fails and says so. Any other error is not waited on.
+cat >"$PA/engine-busy" <<'ENGINE'
+#!/usr/bin/env bash
+# A stand-in engine: no local images; crane's STUB_ON subcommand (config or
+# digest) on upstream's image (example.com/...) answers STUB_ERR for its first
+# STUB_FAILS calls (all, with STUB_FAILS=always), then as the registry would;
+# ours (example/ref:1) always reads. Each failing-side call is counted,
+# a line in STUB_COUNT. Our mirror (mirror.example/m, story T.4) has no copy,
+# so upstream's registry is read. Anything else (yq) goes to the real engine.
+args=" $* "
+case "$args" in
+  *" image inspect "*) exit 1 ;;
+  *" digest mirror.example/"*) echo "MANIFEST_UNKNOWN: manifest unknown" >&2; exit 1 ;;
+  *" $STUB_ON "*"example.com/"*)
+    echo x >>"$STUB_COUNT"
+    n=$(wc -l <"$STUB_COUNT")
+    if [ "$STUB_FAILS" = always ] || [ "$n" -le "$STUB_FAILS" ]; then echo "$STUB_ERR" >&2; exit 1; fi ;;
+esac
+case "$args" in
+  *" digest "*) echo "sha256:$(printf '1%.0s' $(seq 64))" ;;
+  *" config "*) echo '{"config": {"User": "1001", "Entrypoint": ["/app"]}}' ;;
+  *" export "*) tar -cf - -C "$STUB_ROOT" . ;;
+  *) exec "${REAL_ENGINE:-docker}" "$@" ;;
+esac
+ENGINE
+chmod +x "$PA/engine-busy"
+TOOMANY='GET https://example.com/v2/example/manifests/sha256:1111: TOOMANYREQUESTS: Data limit exceeded'
+HTTP429='GET https://example.com/v2/example/manifests/sha256:1111: unexpected status code 429 Too Many Requests: Too Many Requests'
+parity_busy() { # <on> <fails> <error> <backoff> <attempts>: check-parity against engine-busy; then exactly <attempts> calls of <on>
+  local count="$PA/busy.count" rc=0 n
+  rm -f "$count"
+  env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PA/engine-busy" STUB_ROOT="$PA/root" STUB_ON="$1" STUB_FAILS="$2" \
+    UPSTREAM_MIRROR=mirror.example/m STUB_ERR="$3" STUB_COUNT="$count" PARITY_BACKOFF="$4" scripts/check-parity.sh example/ref:1 "$dir" || rc=$?
+  n=$(wc -l <"$count" | tr -d ' ')
+  [ "$n" = "$5" ] || { echo "parity_busy: $n calls of $1, not $5"; return 1; }
+  return "$rc"
+}
+parity_busy_says() { # <pattern> <args of parity_busy...>: passes, and says <pattern>
+  local pattern=$1 out
+  shift
+  out=$(parity_busy "$@" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  grep -Eq -- "$pattern" <<<"$out" || { printf 'no /%s/ in:\n%s\n' "$pattern" "$out"; return 1; }
+}
+expect_pass "check-parity: a registry that answers TOOMANYREQUESTS three times is waited out, and each wait is said" \
+  parity_busy_says 'parity: .*rate-limited.*waiting 0s' config 3 "$TOOMANY" "0 0 0 0" 4
+expect_pass "check-parity: a registry that answers HTTP 429 is waited out" \
+  parity_busy config 2 "$HTTP429" "0 0 0 0" 3
+expect_pass "check-parity: Docker Hub's pull rate limit (lower case) is waited out" \
+  parity_busy config 2 'toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading' "0 0" 3
+expect_pass "check-parity: a rate-limited digest is waited out" \
+  parity_busy digest 2 "$TOOMANY" "0 0 0 0" 3
+expect_fail "check-parity: a registry that rate-limits every try fails, says so and how long it waited" \
+  "FAIL - parity: could not read the image .*\(upstream\): the registry rate-limited every try, after waiting 1s in all" \
+  parity_busy config always "$TOOMANY" "0 1" 3
+expect_fail "check-parity: a rate-limited digest on every try fails, and says so" \
+  "FAIL - parity: could not read upstream's image .*: the registry rate-limited every try, after waiting 0s in all" \
+  parity_busy digest always "$TOOMANY" "0 0" 3
+# Any other error is no rate limit: no wait, however long PARITY_BACKOFF is
+# (one call more would mean a wait); a read keeps its one quick try more.
+expect_fail "check-parity: MANIFEST_UNKNOWN reading the image is not waited on" "could not read the image .*\(upstream\), twice" \
+  parity_busy config always 'MANIFEST_UNKNOWN: manifest unknown' "600 600" 2
+expect_fail "check-parity: a 404 for the digest is not waited on" "could not read upstream's image example.com/example:1\.2\.3$" \
+  parity_busy digest always 'GET https://example.com/v2/example/manifests/1.2.3: unexpected status code 404 Not Found' "600 600" 1
 
 # ------------------------------------------------------- chart-test.sh
 # Story T.3: the image in each Helm chart it declares, through smoke-test.sh.
