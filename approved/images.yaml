@@ -1196,6 +1196,36 @@ images:
     repository: ghcr.io/stakater/ubi/thanos
     dmap:
       "sha256:325f7231d5219fbc9c7d81ee0636c2a38ff44719013b05dd1b073dcfdf62f17a": ["v0.42.5-1"]
+  - name: harbor-core
+    purpose: "Harbor core, the API server and token service of the Harbor registry, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/harbor-core
+    dmap:
+      "sha256:b9fa87f2014fd0acbc47df21cb06618c97c140e1ef1740379bd8aa9865220082": ["v2.16.0-1"]
+  - name: harbor-jobservice
+    purpose: "Harbor job service, which runs the background jobs of the Harbor registry, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/harbor-jobservice
+    dmap:
+      "sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4": ["v2.16.0-1"]
+  - name: harbor-portal
+    purpose: "Harbor portal, the web interface of the Harbor registry, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/harbor-portal
+    dmap:
+      "sha256:f8f76b82ef3f4b7c2b764fa95106b8d08ea2a45b4f75fcacc16669367e39e146": ["v2.16.0-1"]
+  - name: harbor-registry
+    purpose: "Harbor registry, the distribution registry that stores the images of the Harbor registry, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/harbor-registry
+    dmap:
+      "sha256:b5a6215e735034f93d58ebc8843f656ba9e176652fae75e4035ed8084cd2b1cf": ["v2.16.0-1"]
+  - name: harbor-registryctl
+    purpose: "Harbor registry controller, which deletes from the Harbor registry storage for garbage collection, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/harbor-registryctl
+    dmap:
+      "sha256:ae79c5038ab068a48a3b796f8c542adaec516a3fc639edb1f8ab61ea14c922f6": ["v2.16.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
