@@ -125,7 +125,9 @@ elif ! helm_ package chart --destination /out >"$work/package.log" 2>&1; then
   err "helm package failed: $(tail -n 3 "$work/package.log")"
 else
   tgz=$(find "$work/out" -name '*.tgz' | head -n1)
-  tar -tzf "$tgz" | grep -qE '^[^/]+/LICENSE$' || err "the package leaves out LICENSE (.helmignore?): the packaged chart must carry it (rule 41)"
+  # grep reads to the end (no -q): with pipefail, grep -q closing the pipe
+  # early made tar's next write fail, and the check with it (SA-10862's kind).
+  tar -tzf "$tgz" | grep -E '^[^/]+/LICENSE$' >/dev/null || err "the package leaves out LICENSE (.helmignore?): the packaged chart must carry it (rule 41)"
 fi
 
 # --- scenarios: lint and render

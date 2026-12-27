@@ -10,7 +10,7 @@ name: gate-erlang
 upstream:
   repo: https://github.com/erlang/otp
   version: 27.3.2
-  commit: 0000000000000000000000000000000000000000
+  commit: '0000000000000000000000000000000000000000'
   purl: pkg:github/erlang/otp@OTP-27.3.2
   cpe: 'cpe:2.3:a:erlang:erlang\/otp:27.3.2:*:*:*:*:*:*:*'
   sourceDist:
