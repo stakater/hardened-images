@@ -151,7 +151,7 @@ b64url() { base64 | tr -d '=\n' | tr '/+' '_-'; }
 @test "an ID token from the provider, as a bearer token, reaches the upstream" {
   id_token=$(token "$ISSUER")
   [[ "$id_token" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || fail "the provider issued no ID token for alice"
-  printf '%s' "$id_token" >"$BATS_FILE_TMPDIR/id_token"
+  printf '%s\n' "$id_token" >"$BATS_FILE_TMPDIR/id_token" # read needs the newline
   out=$(req "$PROXY/metrics" "Authorization: Bearer $id_token")
   served "$out" || fail "with a valid bearer token: HTTP $(status "$out"), not the upstream's metrics"
 }
