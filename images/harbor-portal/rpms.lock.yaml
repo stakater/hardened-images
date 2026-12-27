@@ -1,0 +1,25 @@
+# Written by scripts/rpm-lock.sh from rpms.in.yaml; do not edit (ADR-003 decision 15).
+# base: registry.access.redhat.com/ubi9/ubi-minimal:latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+# generator: rpm-lockfile-prototype v0.31.0
+---
+lockfileVersion: 1
+lockfileVendor: redhat
+arches:
+- arch: x86_64
+  packages:
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nginx-core-1.20.1-32.el9_9.2.x86_64.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 596535
+    checksum: sha256:314cb4ac95b255c13b77563fe0b60bfbeb70844bb3cc83e3ce7aa32514a9a341
+    name: nginx-core
+    evr: 2:1.20.1-32.el9_9.2
+    sourcerpm: nginx-1.20.1-32.el9_9.2.src.rpm
+  - url: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/os/Packages/n/nginx-filesystem-1.20.1-32.el9_9.2.noarch.rpm
+    repoid: ubi-9-appstream-rpms
+    size: 18424
+    checksum: sha256:e3e07cf252a329cab1be32573840a7c2507b9e81e1a55b1b614a39cd2314ca58
+    name: nginx-filesystem
+    evr: 2:1.20.1-32.el9_9.2
+    sourcerpm: nginx-1.20.1-32.el9_9.2.src.rpm
+  source: []
+  module_metadata: []
