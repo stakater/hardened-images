@@ -22,9 +22,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 REF=${1:?usage: publish-rehearsal.sh <local-ref> images/<name>}
 DIR=${2:?usage: publish-rehearsal.sh <local-ref> images/<name>}
-PORT=${REHEARSAL_REGISTRY_PORT:-5056}
-REG=publish-rehearsal-registry
-NET=publish-rehearsal
+# The registry and its network are this run's own (SA-10722: several jobs may
+# share one engine): a name no other run uses, and a host port the engine
+# chooses, unless REHEARSAL_REGISTRY_PORT asks for one.
+REG=$(run_name rehearsal)
+NET=$REG
 NAME=$(basename "${DIR%/}")
 
 VERSION=$("$ROOT/scripts/publish-plan.sh" "$DIR" | sed -n 's/^version=//p')
@@ -34,15 +36,14 @@ VERSION=$("$ROOT/scripts/publish-plan.sh" "$DIR" | sed -n 's/^version=//p')
 }
 
 WORK=$(mktemp -d)
+started=""
 cleanup() {
-  "$ENGINE" rm -f "$REG" >/dev/null 2>&1 || true
-  "$ENGINE" network rm "$NET" >/dev/null 2>&1 || true
+  [ -z "$started" ] || stop_registry "$REG"
   rm -rf "$WORK"
 }
 trap cleanup EXIT
-cleanup
-"$ENGINE" network create "$NET" >/dev/null
-"$ENGINE" run -d --name "$REG" --network "$NET" -p "127.0.0.1:$PORT:5000" "$REGISTRY_IMAGE" >/dev/null
+started=1
+PORT=$(start_registry "$REG" "${REHEARSAL_REGISTRY_PORT:-}")
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   curl -fsS "http://localhost:$PORT/v2/" >/dev/null 2>&1 && break
   sleep 1

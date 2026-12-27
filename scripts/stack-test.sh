@@ -15,6 +15,9 @@
 #   TEST_SOURCE_<NAME>  its pinned upstream source, left by the build
 # and TEST_ROOT (this repository), TEST_TIMEOUT.
 #
+# STACK_CLUSTER names the kind cluster; by default a name no other run uses
+# (run_name in lib.sh). Only a cluster this run created is deleted; one of that
+# name already there is another run's, and the run fails (SA-10722).
 # STACK_SKIP_BUILD=1 reuses images already built (localhost/stakater/<name>:build).
 # STACK_NO_CLUSTER=1 runs test.sh against the current kubeconfig, with no kind
 # cluster and no image loading; the unit tests use it.
@@ -28,7 +31,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DIR=${1:?usage: stack-test.sh stacks/<name>}
 DIR=${DIR%/}
 NAME=$(basename "$DIR")
-CLUSTER=${STACK_CLUSTER:-certified-images-stack-$NAME}
+CLUSTER=${STACK_CLUSTER:-$(run_name "stack-$NAME")}
 die() {
   echo "stack-test: $*" >&2
   exit 1
@@ -76,12 +79,15 @@ if [ -z "${STACK_NO_CLUSTER:-}" ]; then
   done
   KUBECONFIG=$(mktemp)
   export KUBECONFIG
+  created=""
   cleanup() {
-    kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+    [ -z "$created" ] || kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
     rm -f "$KUBECONFIG"
   }
   trap cleanup EXIT
-  kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+  kind_name_free "$CLUSTER" STACK_CLUSTER
+  echo "stack-test: cluster $CLUSTER" >&2
+  created=1
   kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s >&2
   kind load docker-image "${refs[@]}" --name "$CLUSTER" >&2
 fi

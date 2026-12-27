@@ -13,7 +13,8 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 . "$(dirname "$0")/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 FIXTURE="$ROOT/tests/fixtures/network"
-TAG=localhost/stakater/hermetic-test:fixture
+# This run's own tags (SA-10722: several jobs may share one engine).
+TAG=localhost/stakater/hermetic-test:$(run_name fixture)
 
 build() { "$ENGINE" build --no-cache "$@" -f "$FIXTURE/Containerfile" -t "$TAG" "$FIXTURE"; }
 cleanup() { "$ENGINE" rmi -f "$TAG" >/dev/null 2>&1 || true; }
@@ -42,7 +43,7 @@ echo "test-hermetic: builds cannot reach the network"
 #      jq is neither in the base nor reachable any other way
 RPM_FIXTURE="$ROOT/tests/fixtures/rpm"
 RPM_CTX="$ROOT/.ctx/hermetic-rpm"
-RPM_TAG=localhost/stakater/hermetic-test:rpm
+RPM_TAG=localhost/stakater/hermetic-test:$(run_name rpm)
 trap 'cleanup; "$ENGINE" rmi -f "$RPM_TAG" >/dev/null 2>&1 || true' EXIT
 rm -rf "$RPM_CTX"
 mkdir -p "$RPM_CTX/src" "$RPM_CTX/empty/hermeto-output/deps/rpm/x86_64/repos.d"
@@ -90,7 +91,7 @@ echo "test-hermetic: UBI packages install from the lock, offline"
 #      the prefetch is what makes it work
 PIP_FIXTURE="$ROOT/tests/fixtures/pip"
 PIP_CTX="$ROOT/.ctx/hermetic-pip"
-PIP_TAG=localhost/stakater/hermetic-test:pip
+PIP_TAG=localhost/stakater/hermetic-test:$(run_name pip)
 trap 'cleanup; "$ENGINE" rmi -f "$RPM_TAG" "$PIP_TAG" >/dev/null 2>&1 || true' EXIT
 pip_ctx() { # <context dir>: an empty checkout for Hermeto, as part 2's
   rm -rf "$1" && mkdir -p "$1/src"
