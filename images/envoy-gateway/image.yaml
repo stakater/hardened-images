@@ -50,8 +50,8 @@ upstream:
   version: v1.10.1
   commit: e2c83b25ec870dfaec99f116ef971ddc08c8b075   # tag must dereference to this (ADR-003)
   # Upstream's published image of this version (scripts/check-parity.sh); the
-  # one upstream's chart (gateway-helm) deploys.
-  image: docker.io/envoyproxy/gateway:{version}
+  # one upstream's chart (gateway-helm) deploys. Its tags carry the v (v1.10.1).
+  image: docker.io/envoyproxy/gateway:v{version}
   license: Apache-2.0
 
 build:
