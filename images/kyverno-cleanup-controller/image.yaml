@@ -1,0 +1,121 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# One of five images built from the same Kyverno commit (Jira SA-10920):
+# kyverno (the admission controller), kyvernopre (its init container),
+# kyverno-background-controller, kyverno-cleanup-controller and
+# kyverno-reports-controller. They only work together: stacks/kyverno runs
+# ours with each other. Upstream's other images from this tag are not built
+# here: kyverno-cli (only the chart's Helm hooks run it; the smoke test
+# renders the chart with --no-hooks) and readiness-checker (only the chart's
+# helm test runs it).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10920):
+#   (a) no Red Hat image of this project: registry.access.redhat.com/v2/hi/kyverno
+#       answers 404, and the Red Hat Ecosystem Catalog (API, repository ~
+#       kyverno) lists only Nirmata's partner-certified images on
+#       registry.connect.redhat.com (nirmata/kyverno, nirmata/kyvernopre,
+#       nirmata/enterprise-kyverno, nirmata/enterprise-kyverno-rhmp): a
+#       partner's, which need a Red Hat login to pull, not Red Hat's own;
+#   (b) Apache-2.0: LICENSE at v1.20.0 (read 2026-12-26 from the tag in
+#       github.com/kyverno/kyverno), the only licence file in the
+#       repository's own code (cmd/*/kodata/LICENSE are copies of it); NOTICE
+#       ships with it;
+#   (c) maintained: v1.20.0 released 2026-11-12 (the newest stable release;
+#       v1.20.1-rc.2 of 2026-12-23 is a release candidate);
+#   (d) by the owner's decision (ADR-002 revision 22), below: no Stakater
+#       product deploys Kyverno (approved/in-use/ names none). Upstream
+#       commits go.sum (ADR-003).
+kind: container
+name: kyverno-cleanup-controller
+displayName: Stakater build of the Kyverno cleanup controller
+summary: "Kyverno cleanup controller rebuilt from source on Red Hat UBI"
+description: >-
+  Kyverno is a policy engine for Kubernetes: its policies, Kubernetes resources with CEL expressions, validate, mutate, generate and clean up resources and verify images. This is its cleanup controller, which deletes resources by schedule (deleting policies) or when their time to live runs out. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [kyverno, policy, cleanup, controller, kubernetes, security]
+
+upstream:
+  repo: https://github.com/kyverno/kyverno
+  # renovate: datasource=github-tags depName=kyverno/kyverno
+  version: v1.20.0
+  commit: f666af06e9bd310c7e730f1523c0430e90371a89   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh). The
+  # chart pulls it from reg.kyverno.io, which serves the same digest.
+  image: ghcr.io/kyverno/cleanup-controller:v{version}
+  license: Apache-2.0
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-10920's description: "admitted as a catalogue product of its own
+  # by the owner's decision of 2026-12-26 (admission.catalogue), unless a
+  # Stakater product is found to deploy it".
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-26); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One root module;
+  # upstream commits no vendor/ directory.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image (ko on a Wolfi static base), on purpose:
+# UBI minimal in place of it, with UBI's CA bundle, and USER 1001 in place of
+# 65532. The binary, entrypoint and ko's data directory (/var/run/ko, with
+# KO_DATA_PATH) are where upstream's image has them; PATH does not add
+# /ko-app.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # No version flag: at -v 2 the binary logs its version first thing, then
+  # stops for want of a cluster; that line is what is checked (ADR-010,
+  # rule 22).
+  version:
+    command: ["--v=2"]
+
+# Smoke test: Kyverno's five images only work together. smoke/deploy.sh
+# (images/kyverno/smoke/deploy.sh, shared) renders upstream's own chart
+# (3.10.0, for v1.20.0, pinned by checksum) with this image as its component
+# and upstream's images, by digest (test-pins.env), for the other four, under
+# restricted pod security, this image with no route to the internet, and
+# Kyverno's webhooks limited to the test namespace. functional/test.sh then
+# proves this component's job. stacks/kyverno runs our five images together.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: smoke/deploy.sh already installs upstream's chart with
+# this image; declaring the chart for scripts/chart-test.sh follows in its
+# own pull request, as for the images before it.
+chartsWaiver:
+  reason: "Story T.3: smoke/deploy.sh installs upstream's chart (3.10.0) with this image already; the chart is declared for chart-test.sh in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
+  until: 2027-01-25
+
+# Staged to ghcr.io/stakater/ubi/kyverno-cleanup-controller, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  One of the five Kyverno images, which only work together (stacks/kyverno);
+  its functional test proves the cleanup controller deletes resources on a schedule: a NamespacedDeletingPolicy deletes the ConfigMap it names; one without its label (the control) stays. Deletion by the cleanup.kyverno.io/ttl label is not tested: the TTL controller needs leave to delete a kind in every namespace, which a test kept to its namespace cannot give.
+  Kyverno v1.20 enforces only the policies.kyverno.io kinds: the legacy
+  kyverno.io ClusterPolicy and Policy are no longer enforced. Upstream's
+  go.mod at v1.20.0 replaces github.com/kyverno/api with a contributor's fork
+  (github.com/aditip149209/api), built here as upstream builds it.
+
+# Go module bumps for the CVE gate (ADR-002 rule 2, /fix-cve option 4): not
+# yet in a Kyverno release. Same go.mod in all five images (SA-10920).
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules, not yet fixed in the pinned upstream release. Generated by scripts/auto-fix.sh on 2026-12-27; drop when an upstream release carries the fixes.
+    fixes:
+      - CVE-2026-78661
+      - CVE-2026-97044
+      - GO-2026-7051
+      - CVE-2026-116587
+      - GHSA-mgcc-cww5-fp2q
+    bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.5 -> v4.1.6
+      - golang.org/x/net v0.60.0 -> v0.64.0
+    upstreamPR: none yet

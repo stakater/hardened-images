@@ -1094,6 +1094,54 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-route53
     dmap:
       "sha256:5cc3aecb4dcf7a2d35a75680f4265389f885af65056d19254ff0b4d79ee67cc1": ["v2.10.0-1"]
+  - name: python-3-15
+    purpose: "Python 3.15 (CPython) with pip, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/python-3-15
+    dmap:
+      "sha256:d0cf94a9406fde3903d05b537a182cf6e3d2784dfefb4c7ef8a19c873e303642": ["v3.15.3-1"]
+  - name: plugin-barman-cloud-sidecar
+    purpose: "CloudNativePG Barman Cloud plugin's sidecar rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/plugin-barman-cloud-sidecar
+    dmap:
+      "sha256:2ce96f0751598f624e35525b2341a9498042d7bca82da582ced248ecba960b68": ["v0.16.0-1"]
+  - name: provider-ansible
+    purpose: "Crossplane provider-ansible rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-ansible
+    dmap:
+      "sha256:8f59ec0d5c4a3cc4c0ae374058415ce81fd4a3583952ddea485af33aa496f487": ["v0.8.0-1"]
+  - name: provider-aws-s3
+    purpose: "Crossplane provider-aws-s3 rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-aws-s3
+    dmap:
+      "sha256:70b0ea6ea8faf40e7390d61941c177d48ebeb147b05257d0bf2e13c69bb41815": ["v2.10.0-1"]
+  - name: sealed-secrets
+    purpose: "Sealed Secrets controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/sealed-secrets
+    dmap:
+      "sha256:da8a2533a8224ed71f68321b9b92dd98c060bfcdaf943b0f9188f53666218ef3": ["v0.41.2-1"]
+  - name: victoria-metrics
+    purpose: "VictoriaMetrics single-node time series database rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/victoria-metrics
+    dmap:
+      "sha256:85be7e41749e6a11aa432291824d54472b37cfc8e2d9cbee23c6ae9d473b48ac": ["v1.159.0-1"]
+  - name: trivy-operator
+    purpose: "Trivy Operator, which keeps security reports on Kubernetes workloads as Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/trivy-operator
+    dmap:
+      "sha256:5d8b048d083d7046e3b272759bbc84fcea0845bbc6d29f30fe0cbb0aa828ed5a": ["v0.37.0-1"]
+  - name: sops
+    purpose: "SOPS, the editor of encrypted files, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/sops
+    dmap:
+      "sha256:ca6bfed15a9fecc7c99f1c047c25f14a37abe9b8133f552a7e10636dacf5f83b": ["v3.13.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
