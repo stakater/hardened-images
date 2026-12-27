@@ -2647,12 +2647,12 @@ expect_fail "fetch-source: without submoduleOf, an extra source on an existing p
 # copies it to /src/.git stamps v<release> as its main module's version
 # (story V.4, SA-10720; scripts/test-gate.sh builds and scans one). A stub
 # engine answers prefetch.sh's image.yaml read: prefetch '[]', no Maven
-# lockfile, one extra source.
+# lockfile, no Gradle lockfile or builds (story L.5), one extra source.
 PV="$TMP/prefetch-vcs"
 mkdir -p "$PV/bin"
 cat >"$PV/bin/engine" <<'STUB'
 #!/usr/bin/env bash
-printf '[]\n\n_sources/extra\n'
+printf '[]\n\n\n\n_sources/extra\n'
 STUB
 chmod +x "$PV/bin/engine"
 pv_prefetch() { ENGINE="$PV/bin/engine" scripts/prefetch.sh "$1" "$2"; }
@@ -10657,7 +10657,7 @@ no_fixed_tags() { # a test's own image tags come from the run: every local image
   fixed=$(grep -noE 'localhost/stakater/[^ "]*' scripts/test-smoke.sh scripts/test-hermetic.sh scripts/test-gate.sh | grep -vF '$') || true
   [ -z "$fixed" ] || { echo "fixed image names: $fixed"; return 1; }
   # shellcheck disable=SC2016 # the scripts' own text, not expanded
-  ! grep -nE 'gate-zlib:\$1"' scripts/test-gate.sh && grep -q 'GATE_REPO=localhost/stakater/\$(run_name gate-zlib)' scripts/test-gate.sh
+  ! grep -nE 'gate-zlib:\$1"' scripts/test-gate.sh && grep -q 'GATE_REPO=localhost/stakater/\$(run_name gate)' scripts/test-gate.sh
 }
 expect_pass "one job per engine: the self-tests' image tags are the run's, not fixed" no_fixed_tags
 
