@@ -1,0 +1,77 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/thanos/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-27T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-42154"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/thanos?tag=v0.42.5"
+        },
+        {
+          "@id": "pkg:golang/github.com/prometheus/prometheus@v0.309.1"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "GHSA-8rm2-7qqf-34qm (CVE-2026-42154): Prometheus's remote-read endpoint does not validate a snappy body's declared length, a denial of service. Thanos v0.42.5 compiles in github.com/prometheus/prometheus v0.309.1 but does not serve Prometheus's remote-read endpoint: its source has no call to storage/remote NewReadHandler, and its only use of /api/v1/read is as a client, the sidecar reading from its own Prometheus (pkg/store/prometheus.go:462). The vulnerable server-side decoding of a request body is not in any execute path. The fix (Prometheus v0.311.3) cannot be taken as a go.mod-only bump: it removes tsdb/errors, which v0.42.5 imports (checked 2026-12-27). Owner decision 2026-12-27, Jira SA-10926. Re-validate on every upstream bump (ADR-008 \u00a76).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-8rm2-7qqf-34qm"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/thanos?tag=v0.42.5"
+        },
+        {
+          "@id": "pkg:golang/github.com/prometheus/prometheus@v0.309.1"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "GHSA-8rm2-7qqf-34qm (CVE-2026-42154): Prometheus's remote-read endpoint does not validate a snappy body's declared length, a denial of service. Thanos v0.42.5 compiles in github.com/prometheus/prometheus v0.309.1 but does not serve Prometheus's remote-read endpoint: its source has no call to storage/remote NewReadHandler, and its only use of /api/v1/read is as a client, the sidecar reading from its own Prometheus (pkg/store/prometheus.go:462). The vulnerable server-side decoding of a request body is not in any execute path. The fix (Prometheus v0.311.3) cannot be taken as a go.mod-only bump: it removes tsdb/errors, which v0.42.5 imports (checked 2026-12-27). Owner decision 2026-12-27, Jira SA-10926. Re-validate on every upstream bump (ADR-008 \u00a76).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-42151"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/thanos?tag=v0.42.5"
+        },
+        {
+          "@id": "pkg:golang/github.com/prometheus/prometheus@v0.309.1"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "GHSA-wg65-39gg-5wfj (CVE-2026-42151): Prometheus's /-/config endpoint shows an Azure AD remote-write client_secret in plain text. Thanos v0.42.5 compiles in github.com/prometheus/prometheus v0.309.1 but serves no Prometheus /-/config endpoint: no thanos component serves Prometheus's configuration over HTTP. thanos rule parses a remote_write configuration (cmd/thanos/rule.go) and never serves it, so an Azure AD client_secret in it is not exposed through the vulnerable path. Its only use of a status/config path is as a client of Prometheus (pkg/promclient/promclient.go). The fix (Prometheus v0.311.3) cannot be taken as a go.mod-only bump: it removes tsdb/errors, which v0.42.5 imports (checked 2026-12-27). Owner decision 2026-12-27, Jira SA-10926. Re-validate on every upstream bump (ADR-008 \u00a76).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-wg65-39gg-5wfj"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/thanos?tag=v0.42.5"
+        },
+        {
+          "@id": "pkg:golang/github.com/prometheus/prometheus@v0.309.1"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "GHSA-wg65-39gg-5wfj (CVE-2026-42151): Prometheus's /-/config endpoint shows an Azure AD remote-write client_secret in plain text. Thanos v0.42.5 compiles in github.com/prometheus/prometheus v0.309.1 but serves no Prometheus /-/config endpoint: no thanos component serves Prometheus's configuration over HTTP. thanos rule parses a remote_write configuration (cmd/thanos/rule.go) and never serves it, so an Azure AD client_secret in it is not exposed through the vulnerable path. Its only use of a status/config path is as a client of Prometheus (pkg/promclient/promclient.go). The fix (Prometheus v0.311.3) cannot be taken as a go.mod-only bump: it removes tsdb/errors, which v0.42.5 imports (checked 2026-12-27). Owner decision 2026-12-27, Jira SA-10926. Re-validate on every upstream bump (ADR-008 \u00a76).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
