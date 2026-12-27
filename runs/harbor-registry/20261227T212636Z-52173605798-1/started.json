@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798406796,
+  "image": "harbor-registry",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/harbor-registry@sha256:b5a6215e735034f93d58ebc8843f656ba9e176652fae75e4035ed8084cd2b1cf",
+  "tag": "v2.16.0-1",
+  "commit": "5bcc398fd5a02b1860d26d2bca222934449c3a7f",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52173605798"
+}
