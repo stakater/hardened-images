@@ -106,6 +106,12 @@ ARG KUSTOMIZE_COMMIT=6e4452f7b136fb9a261afe60830867a875183a71
 ARG GIT_LFS_VERSION=v3.8.1
 ARG GIT_LFS_COMMIT=a662a6dbfedf706cfa9fc7a5b7bcc7ba2e2c8a65
 COPY src/ /src/
+# The checkout's git metadata, tagged with the release (scripts/prefetch.sh,
+# story V.4): go build stamps the release as the main module's version, so
+# the scanners match advisories against the project itself. The build fails
+# unless it does (v<release>, or v<release>+dirty when a deviation patch
+# changed the tree).
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 # The UI built above, where upstream's Dockerfile puts it; ui/embed.go puts it
@@ -125,7 +131,10 @@ RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags timetzdata \
       -ldflags "-X ${pkg}.version=${UPSTREAM_VERSION#v} -X ${pkg}.gitCommit=${UPSTREAM_COMMIT} \
         -X ${pkg}.gitTreeState=clean -X ${pkg}.gitTag=${UPSTREAM_VERSION} -X ${pkg}.kubectlVersion=${kubectl_version}" \
-      -o /out/argocd ./cmd
+      -o /out/argocd ./cmd && \
+    stamped=$(go version -m /out/argocd | awk '$1 == "mod" { print $3 }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; }
 # Helm, as its Makefile builds it (version flags without the date).
 WORKDIR /src/_sources/helm
 RUN . /tmp/hermeto.env && \
