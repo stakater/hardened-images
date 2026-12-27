@@ -1,0 +1,129 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (Jira SA-10918):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/sops
+#       answers 404 (tags/list, 2026-12-26), and the Ecosystem Catalog's
+#       repository search for "sops" returns none (2026-12-26);
+#   (b) MPL-2.0 (LICENSE at v3.13.3, read 2026-12-26), ask-first: the owner's
+#       sign-off is in docs/licences/images/sops.yaml;
+#   (c) maintained: v3.13.3 released 2026-07-23, upstream's latest (v3.13.2
+#       2026-06-30, v3.13.1 2026-05-16); the repository is not archived;
+#   (d) by the owner's decision (ADR-002 revision 22), below: no file in
+#       approved/in-use/ names sops (2026-12-26).
+# Upstream commits go.sum (ADR-003).
+kind: container
+name: sops
+displayName: Stakater build of sops
+summary: "SOPS, the editor of encrypted files, rebuilt from source on Red Hat UBI"
+description: >-
+  SOPS encrypts and decrypts the values of YAML, JSON, ENV, INI and binary files with age, PGP, HashiCorp Vault and the key services of AWS, GCP, Azure and HuaweiCloud, so that secrets can be kept in Git. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [sops, secrets, encryption, age, gitops, kms]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's decision of
+  # 2026-12-26 (Jira SA-10918): admitted to the catalogue as a product of
+  # its own.
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/getsops/sops
+  # renovate: datasource=github-tags depName=getsops/sops
+  version: v3.13.3
+  commit: 26e2f4784ca61353082c32dbd987c25eda086dc9   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh):
+  # goreleaser's Debian image (.release/Dockerfile), tagged with the v.
+  image: ghcr.io/getsops/sops:v{version}
+  license: MPL-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream commits no
+  # vendor/ directory.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      The CVE gate of the first build (PR #906, 2026-12-26) found fixable
+      CRITICAL and HIGH vulnerabilities in Go modules compiled into the
+      binary: golang.org/x/net v0.57.0, google.golang.org/grpc v1.82.1,
+      github.com/go-jose/go-jose/v4 v4.1.4 (trivy and grype), and
+      golang.org/x/crypto v0.54.0 and golang.org/x/text v0.40.0 (trivy).
+      Not fixed in v3.13.3, upstream's latest release; upstream's default
+      branch already has newer versions (x/net v0.65.0, grpc v1.86.0,
+      go-jose v4.1.9; go.mod read 2026-12-26), so the deviation ends with
+      upstream's next release. go get (Go 1.27.5) also raised x/sync,
+      x/sys and x/term, which x/net v0.64.0 and x/crypto v0.60.0 require,
+      and go.mod's go line to 1.26.0.
+    fixes: [GO-2026-6612, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6617, GO-2026-7051, CVE-2026-78661, CVE-2026-78669, CVE-2026-97044, CVE-2026-56854, CVE-2026-56851, CVE-2026-84304, CVE-2026-84445, GHSA-2v4p-qf9q-27wj, GHSA-vp52-pcj8-j9qc, CVE-2026-116587, GHSA-mgcc-cww5-fp2q]
+    bumps:
+      - golang.org/x/net v0.57.0 -> v0.64.0
+      - golang.org/x/crypto v0.54.0 -> v0.60.0
+      - golang.org/x/text v0.40.0 -> v0.44.0
+      - google.golang.org/grpc v1.82.1 -> v1.83.2
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - golang.org/x/sync v0.22.0 -> v0.25.0
+      - golang.org/x/sys v0.47.0 -> v0.50.0
+      - golang.org/x/term v0.45.0 -> v0.48.0
+    upstreamPR: none yet   # upstream's default branch already has the fix
+
+# Differences from upstream's image (ghcr.io/getsops/sops), on purpose:
+#   - UBI minimal in place of Debian bookworm-slim, and USER 1001 in place of
+#     root.
+#   - The same binary path, /usr/local/bin/sops, and the same entrypoint,
+#     sops (found on PATH).
+#   - The binary is built as upstream's release build builds it
+#     (.goreleaser.yaml): ./cmd/sops, no cgo, -trimpath, -mod=readonly,
+#     -s -w, and the version as github.com/getsops/sops/v3/version.Version.
+#   - Upstream's image adds awscli, azure-cli, curl, gnupg and vim, and sets
+#     EDITOR=vim. UBI minimal has gpg (GnuPG 2), which sops runs for PGP
+#     keys; age, Vault and the cloud key services are built into sops and
+#     need no tool. The rest are not part of sops, and the build has no
+#     network to add them: ours has no editor, so `sops edit` needs EDITOR
+#     pointed at one the image does not have; `sops encrypt` and `sops
+#     decrypt` (what CI jobs run) need none. None of these is a path
+#     check-parity.sh compares, so none is recorded under parity.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  # --disable-version-check: otherwise sops asks GitHub for its newest
+  # release, which a pod with no route to the internet cannot reach.
+  command: ["--version", "--disable-version-check"]
+  # "sops 3.13.3" (ADR-010, rule 22).
+  version:
+    command: ["--version", "--disable-version-check"]
+  # A configuration file that does not exist must be refused, with a message
+  # (rule 23).
+  badConfig:
+    command: ["--config", "/no/such/.sops.yaml", "encrypt", "/etc/os-release"]
+    message: "/no/such/.sops.yaml"
+
+# Smoke test: sops serves nothing, so smoke/deploy.sh runs it as a pod that
+# waits, under restricted pod security, and is Ready once sops answers.
+# functional/test.sh then encrypts and decrypts files in that pod with age
+# and PGP keys made for the run, with controls.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: no Helm chart deploys sops; upstream publishes none.
+chartsWaiver:
+  reason: "No chart deploys sops: it is a command-line tool for CI jobs and scripts, upstream publishes no chart, and it is admitted to the catalogue with no product deploying it (SA-10918). Declare one here when a chart deploys it."
+  until: 2027-01-25
+
+# Staged to ghcr.io/stakater/ubi/sops, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  The sops command line, for CI jobs and scripts that encrypt or decrypt
+  secrets kept in Git. Its functional test encrypts a YAML file and a binary
+  file to an age key made for the run, decrypts them with that key, and
+  checks the wrong key and a tampered file are refused; and does the same
+  with a PGP key made in the pod with UBI's gpg. sops edit needs an editor,
+  which the image does not carry (upstream's has vim).
