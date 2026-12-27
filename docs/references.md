@@ -504,6 +504,23 @@ hermetically on UBI with every package from sdist, Rust extensions
 included (Red Hat builds `python3-cryptography` from source as an RPM, the
 nearest). The plan's step 0 is the evidence so far; listed under Gaps.
 
+## 36. A copy of upstream's reference image, by digest (read 2026-12-26, story T.4, SA-10785)
+
+✅ read on 2026-12-26; ⚠️ not re-read.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Kubernetes, [image promotion](https://github.com/kubernetes-sigs/promo-tools/blob/main/docs/image-promotion.md) (promo-tools, the process behind registry.k8s.io) ✅ | Its manifests list images by `sha256:` digest; it copies with `crane.Copy`, which "forwards the original manifest and layer bytes unchanged, so the digest is preserved"; attestations "about other digests never count" | Copy by digest with crane, so the copy has upstream's digest; a copy is good only for the digest it holds |
+| go-containerregistry, [`crane copy`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane_copy.md) ✅ | "Efficiently copy a remote image from src to dst while retaining the digest value"; `--platform` defaults to all | `scripts/mirror-upstream.sh`: `crane copy <upstream>@<digest> <mirror>@<digest>`, every platform; the digest checked after the copy |
+| AWS, [Amazon ECR Public service quotas](https://docs.aws.amazon.com/AmazonECR/latest/public/public-service-quotas.html) ✅ | "For unauthenticated customers, Amazon ECR Public supports up to 500GB of data per month. This is the max amount of data supported and isn't adjustable"; unauthenticated pulls 1 per second | The cause: GitHub's shared runners share source IPs, so the allowance is used up by others; asking a tag's digest (a HEAD request, no data) still answered in the failed runs, the downloads did not |
+| CNCF Distribution, [registry as a pull-through cache](https://distribution.github.io/distribution/recipes/mirror/) (§34) ⚠️ not re-read | A cache that fetches on first pull | Not copied: a cache still reads upstream on a miss, from our shared IP; a copy made once, by hand, does not |
+| This repository, `scripts/push-image.sh` and `maven-lockfile.yaml` ✅ | A push by digest with no tag; a manual workflow with `packages: write` that pushes one private package | The workflow `mirror-upstream.yaml`, and no tag on the copy |
+
+**Not found:** a reference that reads a comparison image (not a base or a
+dependency) from a mirror and checks its digest against upstream's tag at
+each use. It is the promoter's "by digest" applied to a read; small, and
+listed under Gaps.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - Python applications built entirely from sdists on UBI, Rust extensions included, and a package taken from its release archive where its sdist cannot be used (ADR-003 decision 19, §35): Hermeto and Konflux document the mechanism, not a build of this size on UBI.
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
@@ -517,4 +534,5 @@ nearest). The plan's step 0 is the evidence so far; listed under Gaps.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
 - The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§28).
 - A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
+- Reading the parity check's comparison image from our mirror, its digest checked against upstream's tag at each use (§36, story T.4): the promoter copies by digest, nobody we read applies it to a comparison read.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.
