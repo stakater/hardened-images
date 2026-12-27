@@ -1160,6 +1160,36 @@ images:
     repository: ghcr.io/stakater/ubi/policy-reporter
     dmap:
       "sha256:62f00d443e1ca61a368aa12d1bdb1b9f2cdc63719018a95e64666a77dfadf435": ["v3.11.2-1"]
+  - name: kyverno
+    purpose: "Kyverno admission controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kyverno
+    dmap:
+      "sha256:bb20df32e3b5fb1eada93927db7aaf6c3bb6e311cf7b77ea7589b234027b85c1": ["v1.20.0-1"]
+  - name: kyverno-background-controller
+    purpose: "Kyverno background controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kyverno-background-controller
+    dmap:
+      "sha256:df1d3bd561823d9bb6ef85fdcc515688b9e4786f7f2420faba72b315a2631092": ["v1.20.0-1"]
+  - name: kyverno-cleanup-controller
+    purpose: "Kyverno cleanup controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kyverno-cleanup-controller
+    dmap:
+      "sha256:18bcfb6b3cfbb8fda43f8b28504848c3773d7862a4ab080dcc21f7f81967b2d5": ["v1.20.0-1"]
+  - name: kyverno-reports-controller
+    purpose: "Kyverno reports controller rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kyverno-reports-controller
+    dmap:
+      "sha256:926f1393e170b0bed2428d73713720ccf4812efc18e790da72562d0a56b6b337": ["v1.20.0-1"]
+  - name: kyvernopre
+    purpose: "Kyverno init container rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/kyvernopre
+    dmap:
+      "sha256:3aa62167f80202e8c54fb0a98d8f61495577c19fb48546de4745aa0275ee1d53": ["v1.20.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
