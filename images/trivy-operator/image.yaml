@@ -1,0 +1,133 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26 (SA-10922):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/trivy-operator
+#       and hi/trivy do not exist (not found, 2026-12-26). Red Hat's catalog
+#       lists no repository named like trivy-operator, and for "trivy" only
+#       registry.connect.redhat.com/aquasec/trivy, Aqua Security's own partner
+#       build, not Red Hat's. Red Hat Advanced Cluster Security is a different
+#       product, not a build of this one;
+#   (b) Apache-2.0: LICENSE at v0.37.0 (Apache License 2.0, read from the tag
+#       on 2026-12-26), with a NOTICE file; one Go module at the root;
+#   (c) maintained: v0.37.0 released 2026-12-07 (v0.36.1 on 2026-10-29);
+#   (d) no Stakater product deploys it (approved/in-use/, 2026-12-26):
+#       admitted to the catalogue as a product of its own (admission.catalogue,
+#       the owner's decision of 2026-12-26, SA-10922).
+# Upstream commits go.sum (ADR-003) and no vendor/ directory.
+kind: container
+name: trivy-operator
+displayName: Stakater build of Trivy Operator
+summary: "Trivy Operator, which keeps security reports on Kubernetes workloads as Kubernetes resources, rebuilt from source on Red Hat UBI"
+description: >-
+  The Trivy Operator watches a Kubernetes cluster and keeps security reports on it as Kubernetes resources: configuration audits of workloads against built-in checks, vulnerability and exposed-secret reports from scan jobs, RBAC and infrastructure assessments and compliance reports. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [trivy, trivy-operator, security, vulnerability-scanning, misconfiguration, operator]
+
+upstream:
+  repo: https://github.com/aquasecurity/trivy-operator
+  # renovate: datasource=github-tags depName=aquasecurity/trivy-operator
+  version: v0.37.0
+  commit: afd392c9a699385c68e0956db439d96f09a4f8f2   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # one upstream's chart deploys (deploy/helm, image.registry mirror.gcr.io).
+  # Upstream publishes none on ghcr.io (not found, 2026-12-26).
+  image: mirror.gcr.io/aquasec/trivy-operator:{version}
+  license: Apache-2.0
+
+admission:
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own (owner, 2026-12-26); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/aquasecurity/trivy-operator).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net v0.62.0 (CVE-2026-97044,
+      grype's GO-2026-7051), reported by both trivy and grype on the first
+      build (2026-12-26, PR run 52016444481), not fixed in v0.37.0, the newest
+      release. Made with scripts/fix-go-deps.sh (go get of x/net only, on
+      2026-12-27); x/net v0.64.0 requires x/crypto v0.60.0, which go moved
+      with it.
+    fixes: [CVE-2026-97044]
+    bumps:
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+# The program takes no arguments: it reads its configuration from the
+# environment (OPERATOR_*) and the ConfigMaps upstream's chart makes, and
+# runs until stopped. Without a cluster it logs its start ("Starting
+# operator", with the version) and exits 1, so the start-up test checks that
+# line (see parity: the program is the image's command, not its entrypoint).
+test:
+  command: ["/bin/bash", "-c", "/usr/local/bin/trivy-operator 2>&1 | grep -F '\"msg\":\"Starting operator\"'"]
+  # The start line names the version compiled in ("Version":"0.37.0").
+  version:
+    command: ["/usr/local/bin/trivy-operator"]
+  # Started outside a cluster with no OPERATOR_NAMESPACE, it says so and fails.
+  badConfig:
+    command: ["/usr/local/bin/trivy-operator"]
+    message: "OPERATOR_NAMESPACE must be set"
+
+# Smoke test: smoke/deploy.sh renders upstream's own chart from the pinned
+# source (deploy/helm) with its CRDs and this image, the operator watching the
+# test namespace only, the configuration audit on and every scanner that
+# starts scan jobs or needs a download off. functional/test.bats then has it
+# audit Deployments there.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/trivy-operator, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+
+# Where ours differs from upstream's image (scripts/check-parity.sh, T.2,
+# SA-10157): what a chart written for upstream's image would notice.
+parity:
+  - difference: entrypoint
+    reason: >-
+      Upstream's image has the entrypoint trivy-operator; ours has none, and
+      runs /usr/local/bin/trivy-operator as its command (below). The program
+      takes no arguments, so a start-up test through an entrypoint could not
+      pass: it exits 1 outside a cluster whatever it is given (as for
+      images/ratelimit, SA-10511). Upstream's
+      chart (deploy/helm, 0.39.0) sets neither command nor args, so it runs
+      the same program on both; a pod spec that sets args alone would run
+      them as the program on ours.
+  - difference: cmd
+    reason: >-
+      Ours runs /usr/local/bin/trivy-operator, the path upstream's image has
+      it at; upstream's image has no command (see entrypoint).
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. The smoke test already runs it from upstream's chart (deploy/helm at the pinned commit), rendered, not installed."
+  until: 2027-01-25
+notes: >-
+  Built at upstream's path (/usr/local/bin/trivy-operator), as a command, not
+  an entrypoint (parity). The scan jobs this operator starts (vulnerability,
+  exposed-secret, SBOM) run a trivy image that the operator's ConfigMap
+  names (trivy.repository and trivy.tag, upstream's chart's trivy.image);
+  the binary has no default of its own, and this image ships no trivy.
+  Upstream's chart names mirror.gcr.io/aquasec/trivy at the version it pins;
+  no factory build of trivy exists yet (SA-10938). Tested on the
+  configuration audit only, which needs no download: with no route to the
+  internet the operator uses the checks compiled into it
+  (trivy.useEmbeddedRegoPolicies, upstream's chart's default), while a
+  vulnerability scan needs trivy's database from the internet or a mirror.
+  The test: a Deployment without a read-only root filesystem gets a
+  ConfigAuditReport that fails check KSV-0014; control, a hardened one gets a
+  report without that failure.

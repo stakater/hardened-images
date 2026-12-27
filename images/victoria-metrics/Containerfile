@@ -1,0 +1,116 @@
+# Stakater build of VictoriaMetrics (single node): rebuilt from upstream source on Red Hat UBI.
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
+# Hermeto-prefetches Go modules into ./hermeto-output, then builds with the network off.
+# Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# Upstream's go.mod says go 1.27.5, and upstream builds with golang:1.27.5
+# (deployment/docker/Makefile, GO_BUILDER_IMAGE).
+# renovate: datasource=docker depName=docker.io/library/golang
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## build stage (not shipped) ##########
+FROM docker.io/library/golang:${GO_TAG} AS build
+# renovate: datasource=github-tags depName=VictoriaMetrics/VictoriaMetrics
+ARG UPSTREAM_VERSION=v1.159.0
+ARG UPSTREAM_COMMIT=23dfa5664490cbd3ae2d62af917f91a74a06c75f
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+WORKDIR /src
+# No network here: modules come from upstream's committed vendor/ directory,
+# which Hermeto checked against go.sum (hermeto.env sets the Go environment).
+# As upstream's Makefile builds app/victoria-metrics (app-via-docker): the
+# netgo and osusergo tags, and the version in lib/buildinfo.Version, in
+# upstream's shape "<app>-<date>-tags-<tag>-0-g<commit>" less the build date,
+# so the same source gives the same binary (ShortVersion() still finds the
+# tag in it). CGO off, as upstream's "-pure" build: upstream's own image links
+# gozstd, a cgo binding to a libzstd.a upstream ships prebuilt in the module,
+# which this factory does not ship (ADR-002 rule 2); without cgo the binary
+# uses the pure-Go zstd of klauspost/compress, which reads and writes the
+# same format.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN . /tmp/hermeto.env && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
+      -tags 'netgo osusergo' \
+      -ldflags "-s -w \
+        -X 'github.com/VictoriaMetrics/VictoriaMetrics/lib/buildinfo.Version=victoria-metrics-tags-${UPSTREAM_VERSION}-0-g${UPSTREAM_COMMIT:0:10}'" \
+      -o /out/victoria-metrics-prod ./app/victoria-metrics && \
+    mkdir -p /out/rootfs/victoria-metrics-data && \
+    chmod 0770 /out/rootfs/victoria-metrics-data
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=VictoriaMetrics/VictoriaMetrics
+ARG UPSTREAM_VERSION=v1.159.0
+ARG UPSTREAM_COMMIT=23dfa5664490cbd3ae2d62af917f91a74a06c75f
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. Without them the image would inherit UBI's build date, commit,
+# URL and tags.
+LABEL name="stakater/victoria-metrics" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="VictoriaMetrics single-node time series database rebuilt from source on Red Hat UBI" \
+      description="VictoriaMetrics is a time series database and monitoring solution. The single-node server takes samples by Prometheus remote write, its import APIs, InfluxDB line protocol, OpenTelemetry and others, stores them on local disk, and answers PromQL and MetricsQL queries through the Prometheus querying API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. It keeps its data under /victoria-metrics-data: on a read-only root filesystem, give it a writable volume there." \
+      io.k8s.display-name="Stakater build of VictoriaMetrics" \
+      io.k8s.description="VictoriaMetrics is a time series database and monitoring solution. The single-node server takes samples by Prometheus remote write, its import APIs, InfluxDB line protocol, OpenTelemetry and others, stores them on local disk, and answers PromQL and MetricsQL queries through the Prometheus querying API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. It keeps its data under /victoria-metrics-data: on a read-only root filesystem, give it a writable volume there." \
+      io.openshift.tags="victoriametrics,victoria-metrics,tsdb,time-series,prometheus,promql,metricsql,monitoring,metrics" \
+      org.opencontainers.image.title="Stakater build of VictoriaMetrics" \
+      org.opencontainers.image.description="VictoriaMetrics is a time series database and monitoring solution. The single-node server takes samples by Prometheus remote write, its import APIs, InfluxDB line protocol, OpenTelemetry and others, stores them on local disk, and answers PromQL and MetricsQL queries through the Prometheus querying API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. It keeps its data under /victoria-metrics-data: on a read-only root filesystem, give it a writable volume there." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/victoria-metrics" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/victoria-metrics" \
+      com.stakater.upstream.repo="https://github.com/VictoriaMetrics/VictoriaMetrics" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# Red Hat certification: /licenses (HasLicense). Keep upstream's licence files.
+# Upstream ships one licence file at the top (no NOTICE).
+COPY --from=build /src/LICENSE /licenses/LICENSE
+
+# Same paths as upstream's image: the binary at /victoria-metrics-prod, the
+# working directory /, and so the default -storageDataPath,
+# victoria-metrics-data, is /victoria-metrics-data, writable by group 0 so an
+# arbitrary UID can use it (OpenShift); deployments normally mount a volume
+# there. Copied with its parent so that the directory's mode (0770, set in
+# the build stage) comes along.
+COPY --from=build --chown=1001:0 --chmod=0555 /out/victoria-metrics-prod /victoria-metrics-prod
+COPY --from=build --chown=1001:0 /out/rootfs/ /
+WORKDIR /
+
+EXPOSE 8428
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+USER 1001
+
+ENTRYPOINT ["/victoria-metrics-prod"]
