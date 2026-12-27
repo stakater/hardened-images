@@ -1,0 +1,62 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-csi-snapshotter-1798357262 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot CRDs installed from the pinned upstream source (client/config/crd), where the cluster served none"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the CSI hostpath driver (driver hostpath-143742950.smoke.stakater.com), upstream's provisioner, the snapshot controller and the csi-snapshotter sidecar are up; csi-hostpath runs the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the claim fn-src-179835728726197 is provisioned by the CSI driver hostpath-143742950.smoke.stakater.com (volume ec8a5e18-01c8-11f2-8343-32f380524b4d)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the VolumeSnapshot fn-snap-179835728726197 of fn-src-179835728726197 is ReadyToUse: the snapshot controller created its content snapcontent-f245611d-8e86-4321-9740-bfd03bb2d55c and bound them, and csi-snapshotter took the snapshot of volume ec8a5e18-01c8-11f2-8343-32f380524b4d on the driver (snapshot handle ecb057d7-01c8-11f2-8343-32f380524b4d)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: fn-noclass-179835728726197, which names a VolumeSnapshotClass that does not exist, is refused (Failed to get snapshot class with error volumesnapshotclass.snapshot.storage.k8s.io \"fn-missing-179835728726197\" not fou), has no content and is not ReadyToUse"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleted, the snapshot fn-snap-179835728726197 took its content snapcontent-f245611d-8e86-4321-9740-bfd03bb2d55c with it (the snapshot on the driver deleted by csi-snapshotter)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

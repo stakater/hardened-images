@@ -1,0 +1,66 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the cluster has no CRD of the groups this test installs (snapshot.storage.k8s.io groupsnapshot.storage.k8s.io), except from earlier runs of ours"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-csi-snapshot-controller-1798357132 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: snapshot CRDs installed from the pinned upstream source (client/config/crd), where the cluster served none"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the CSI hostpath driver (driver hostpath-2258436584.smoke.stakater.com), upstream's provisioner, the snapshot controller and the csi-snapshotter sidecar are up; snapshot-controller runs the image under test (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the claim fn-src-1798357156243 is provisioned by the CSI driver hostpath-2258436584.smoke.stakater.com (volume 9eae446f-01c8-11f2-a367-d2e3767aa9f9)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the VolumeSnapshot fn-snap-1798357156243 of fn-src-1798357156243 is ReadyToUse: the snapshot controller created its content snapcontent-b1537f86-e0f2-4cd8-a794-1c6851b0a6dd and bound them, and csi-snapshotter took the snapshot of volume 9eae446f-01c8-11f2-a367-d2e3767aa9f9 on the driver (snapshot handle 9ed3ee2f-01c8-11f2-a367-d2e3767aa9f9)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: fn-noclass-1798357156243, which names a VolumeSnapshotClass that does not exist, is refused (Failed to get snapshot class with error volumesnapshotclass.snapshot.storage.k8s.io \"fn-missing-1798357156243\" not found), has no content and is not ReadyToUse"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deleted, the snapshot fn-snap-1798357156243 took its content snapcontent-b1537f86-e0f2-4cd8-a794-1c6851b0a6dd with it (the snapshot on the driver deleted by csi-snapshotter)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

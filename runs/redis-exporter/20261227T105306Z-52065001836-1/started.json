@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798368786,
+  "image": "redis-exporter",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/redis-exporter@sha256:17d5975a12ea594d2a505cc8c3ee82ae34b542d0a100fc3a0597d19837d838db",
+  "tag": "v1.100.0-1",
+  "commit": "dc1d75dd59653c29317d99414385a4ccf0d2dca9",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52065001836"
+}

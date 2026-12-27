@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798367173,
+  "image": "provider-aws-route53",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-aws-route53@sha256:5cc3aecb4dcf7a2d35a75680f4265389f885af65056d19254ff0b4d79ee67cc1",
+  "tag": "v2.10.0-1",
+  "commit": "dc1d75dd59653c29317d99414385a4ccf0d2dca9",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52065001836"
+}
