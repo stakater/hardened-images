@@ -21,8 +21,8 @@
 #     portal's Service, harbor-portal. externalURL is http://harbor-core;
 #   - garbage collection may delete what was deleted just now
 #     (GC_TIME_WINDOW_HOURS=0 for the core), so the functional test can run it.
-# Changed so it runs the way the smoke test runs every pod (upstream's peers
-# excepted, see below): restricted pod security, a read-only root filesystem (each container gets an emptyDir at
+# Changed so it runs the way the smoke test runs every pod: restricted pod
+# security, a read-only root filesystem (each container gets an emptyDir at
 # /tmp), the arbitrary UID in group 0 (TEST_RUN_AS_USER; without it, on
 # OpenShift, the chart's fixed UID and fsGroup 10000 are removed and the
 # cluster assigns them), and no route to the internet (the init container
@@ -186,21 +186,26 @@ manifests=$(helm template harbor "$chart" --namespace "$NS" --values "$values" |
   kubectl create --dry-run=client -o json -f - | jq -s '[.[] | select(.kind != null)]') ||
   die "could not render upstream's chart"
 
-# Upstream's images, as peers (fixtures, never the image under test), run as
-# their own user, 10000, with a writable root filesystem: their scripts
-# (entrypoint.sh 0764, owned by 10000:10000) cannot be run by an arbitrary
-# UID in group 0, and install_cert.sh copies into /harbor and /etc/pki at
-# every start (checked on upstream's v2.16.0 images, 2026-12-27). Still
-# restricted pod security: non-root, no capabilities, no escalation. The
-# image under test, and the images a caller sets (ours, in the stack), run
-# as the arbitrary UID with a read-only root filesystem. Where the cluster
-# assigns the UID (OpenShift, TEST_RUN_AS_USER empty), nothing changes.
+# Upstream's images, as peers (fixtures, never the image under test), start
+# their binary directly, as their entrypoint does last: the entrypoint
+# scripts (0764, owned by 10000:10000) cannot be run by an arbitrary UID in
+# group 0, and the install_cert.sh they run first copies into /harbor and
+# /etc/pki, which a read-only root filesystem refuses (checked on upstream's
+# v2.16.0 images, 2026-12-27). install_cert.sh only adds the CAs of Harbor's
+# internal TLS (/etc/harbor/ssl), which this deployment does not use. So
+# every part, ours or upstream's, runs as the same UID with a read-only root
+# filesystem; the registry and the registry controller share /storage.
+# Upstream's portal (nginx) needs no change.
 rendered=$(jq --arg ns "$NS" --arg uid "$uid" --argjson init "$init_list" --argjson images "$images" \
   --argjson upstream "$upstream_parts" '
-  def secure($name): (.securityContext // {}) | del(.privileged, .runAsUser, .runAsGroup)
+  def secure: (.securityContext // {}) | del(.privileged)
     + { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true,
-        capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } }
-    + (if $uid != "" and ($upstream | index($name)) != null then { runAsUser: 10000, runAsGroup: 10000, readOnlyRootFilesystem: false } else {} end);
+        capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } };
+  def upstream_command: {
+    core: ["/harbor/harbor_core"],
+    jobservice: ["/harbor/harbor_jobservice", "-c", "/etc/jobservice/config.yml"],
+    registry: ["/usr/bin/registry_DO_NOT_USE_GC", "serve", "/etc/registry/config.yml"],
+    registryctl: ["/home/harbor/harbor_registryctl", "-c", "/etc/registryctl/config.yml"] };
   { apiVersion: "v1", kind: "List", items: [ .[]
     | select(.kind != "Ingress")
     | .metadata.namespace = $ns
@@ -216,7 +221,10 @@ rendered=$(jq --arg ns "$NS" --arg uid "$uid" --argjson init "$init_list" --argj
             | .containers |= map(
                 .image = ($images[.name] // error("a container of the chart this test does not know: " + .name))
                 | .imagePullPolicy = "IfNotPresent"
-                | .securityContext = secure(.name)
+                | .name as $c
+                | if ($upstream | index($c)) != null and upstream_command[$c] != null
+                  then .command = upstream_command[$c] else . end
+                | .securityContext = secure
                 | .volumeMounts = ((.volumeMounts // []) + [ { name: "stakater-tmp", mountPath: "/tmp" } ])))
       elif .kind == "Pod" or .kind == "Job" or .kind == "StatefulSet" or .kind == "DaemonSet" or .kind == "CronJob" then
         error("upstream'"'"'s chart now renders a " + .kind + " (" + .metadata.name + "), which this test does not secure")
@@ -258,4 +266,4 @@ restarts=$(jq -r '[.items[].status.containerStatuses[]?.restartCount] | add // 0
   kubectl -n "$NS" get pods -l app=harbor >&2 || true
   die "a Harbor container restarted ($restarts restarts)"
 }
-echo "ok   - Harbor is up from upstream's chart ($CHART_VERSION): its $COMPONENT runs the image under test, the other parts $([ -n "${HARBOR_CORE_IMAGE:-}" ] && echo "the images the caller set" || echo "upstream's images, by digest"); UID ${uid:-assigned by the cluster}, read-only root filesystem$([ -n "$uid" ] && [ "$upstream_parts" != '[]' ] && echo " (upstream's peers: UID 10000, writable root filesystem)"), no capabilities, no route to the internet, no restarts"
+echo "ok   - Harbor is up from upstream's chart ($CHART_VERSION): its $COMPONENT runs the image under test, the other parts $([ -n "${HARBOR_CORE_IMAGE:-}" ] && echo "the images the caller set" || echo "upstream's images, by digest"); UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities, no route to the internet, no restarts"
