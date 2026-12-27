@@ -62,13 +62,13 @@ haproxy_pod() {
 }
 
 # backend_pod <namespace> <pod> <label> <name>
-# A backend HTTP server: Traefik's whoami (WHOAMI_IMAGE, tools.env) on port
+# A backend HTTP server: Traefik's whoami (WHOAMI_IMAGE, test-pins.env) on port
 # 8080, under the same restrictions, answering every path with what it
 # received and "Name: <name>"; /health answers 200. Waits until Ready.
 backend_pod() {
   local ns=$1 pod=$2 label=$3 name=$4
   jq -n --arg pod "$pod" --arg label "$label" --arg name "$name" \
-    --arg image "${WHOAMI_IMAGE:?WHOAMI_IMAGE must be set (tools.env)}" \
+    --arg image "${WHOAMI_IMAGE:?WHOAMI_IMAGE must be set (test-pins.env)}" \
     --argjson psc "$(haproxy_pod_security)" --argjson init "$(haproxy_init_list)" '
     {
     apiVersion: "v1", kind: "Pod",

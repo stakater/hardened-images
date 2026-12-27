@@ -8,7 +8,7 @@
 # haproxy.cfg mounted where upstream's image reads it (functional/haproxy.bash,
 # haproxy_pod), under restricted pod security with no route to the internet.
 # Its backends are two HTTP servers in the namespace, a and b (Traefik's
-# whoami, WHOAMI_IMAGE in tools.env), and a client pod (UBI minimal,
+# whoami, WHOAMI_IMAGE in test-pins.env), and a client pod (UBI minimal,
 # UBI_MINIMAL_IMAGE) sends requests to it over the network, as an
 # application would. The smoke test's mutation (TEST_IMAGE replaced by one
 # that does nothing) leaves no proxy, so every case fails.
