@@ -18,6 +18,12 @@ FROM docker.io/library/golang:${GO_TAG} AS build
 ARG UPSTREAM_VERSION=v0.30.0
 ARG UPSTREAM_COMMIT=7e14eb2dbd65c994e7246622061ff61a33f942d2
 COPY src/ /src/
+# The checkout's git metadata, tagged with the release (scripts/prefetch.sh,
+# story V.4): go build stamps the release as the main module's version, so
+# the scanners match advisories against the project itself. The build fails
+# unless it does (v<release>, or v<release>+dirty when a deviation patch
+# changed the tree).
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 WORKDIR /src
@@ -31,7 +37,10 @@ RUN . /tmp/hermeto.env && \
         -X github.com/prometheus/common/version.Version=${UPSTREAM_VERSION#v} \
         -X github.com/prometheus/common/version.Revision=${UPSTREAM_COMMIT} \
         -X github.com/prometheus/common/version.Branch=HEAD" \
-      -o /out/blackbox_exporter .
+      -o /out/blackbox_exporter . && \
+    stamped=$(go version -m /out/blackbox_exporter | awk '$1 == "mod" { print $3 }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; }
 
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
