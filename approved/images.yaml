@@ -1142,6 +1142,12 @@ images:
     repository: ghcr.io/stakater/ubi/sops
     dmap:
       "sha256:ca6bfed15a9fecc7c99f1c047c25f14a37abe9b8133f552a7e10636dacf5f83b": ["v3.13.3-1"]
+  - name: envoy-gateway
+    purpose: "Envoy Gateway, a Kubernetes Gateway API controller for Envoy Proxy, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/envoy-gateway
+    dmap:
+      "sha256:92b81780163e5c59eaa22de0343b0acd91037598e063e5e979724c4f2cdb2c77": ["v1.10.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
