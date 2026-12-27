@@ -1226,6 +1226,12 @@ images:
     repository: ghcr.io/stakater/ubi/harbor-registryctl
     dmap:
       "sha256:ae79c5038ab068a48a3b796f8c542adaec516a3fc639edb1f8ab61ea14c922f6": ["v2.16.0-1"]
+  - name: haproxy
+    purpose: "HAProxy, the TCP and HTTP load balancer and proxy, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/haproxy
+    dmap:
+      "sha256:29d464e2c4e61f6c1ed9af3b7788c6af6a73d2779d86686bdd5adba2073c81b6": ["v3.4.11-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
