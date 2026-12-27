@@ -117,6 +117,9 @@ setup() {
   bats_require_minimum_version 1.5.0
   bats_load_library bats-support
   bats_load_library bats-assert
+  # Functions defined in setup_file do not reach the cases: source both again.
+  # shellcheck source=images/haproxy/functional/haproxy.bash
+  . "$BATS_TEST_DIRNAME/haproxy.bash"
   # shellcheck source=scripts/functional-lib.sh
   . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
 }
