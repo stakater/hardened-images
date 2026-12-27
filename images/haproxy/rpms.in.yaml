@@ -1,0 +1,24 @@
+# What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
+# rpm-lockfile-prototype's input format; UBI's repositories only.
+# Build stage only (nothing of it is shipped): the C toolchain and the
+# headers of the libraries HAProxy is built with, as upstream's own image
+# builds it: OpenSSL (TLS and QUIC, USE_OPENSSL, USE_QUIC), PCRE2 (regular
+# expressions, USE_PCRE2 and its JIT) and libxcrypt (crypt(3) for password
+# lists, linux-glibc's USE_LIBCRYPT). Their runtime libraries, openssl-libs,
+# pcre2 and libxcrypt, are in the base already, so the shipped image installs
+# nothing. Lua (USE_LUA, which upstream's image enables) is left out: UBI
+# ships lua-libs but not lua-devel, its headers (see image.yaml).
+contentOrigin:
+  repos:
+    - repoid: ubi-9-baseos-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages:
+  - gcc
+  - make
+  - binutils
+  - openssl-devel
+  - pcre2-devel
+  - libxcrypt-devel
+arches: [x86_64]

@@ -1,0 +1,126 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10618: HAProxy, rebuilt from source on UBI 9 minimal, from the
+# newest long-term-support branch, 3.4 (haproxy.org: LTS, maintained until
+# 2031-Q2). Upstream keeps each stable branch in a repository of its own on
+# git.haproxy.org; the GitHub mirror, haproxy/haproxy, holds only the
+# development branch, so the pinned tag is not on GitHub. A move to the next
+# LTS branch changes upstream.repo by hand: Renovate sees only this branch's
+# tags.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-24:
+#   (a) by the owner's decision (ADR-002 revision 22), below: Red Hat ships
+#       registry.access.redhat.com/hi/haproxy (its tags/list answered 200
+#       without a login on 2026-12-24; timestamp tags only); rhel8/, rhel9/,
+#       rhel10/ and ubi9/haproxy do not exist (404). The owner builds ours
+#       all the same;
+#   (b) GPL-2.0-or-later, ask-first, signed off by the owner (Rasheed Amir)
+#       on 2026-12-21 (docs/licences.yaml, signoffs.haproxy). LICENSE at
+#       v3.4.11 (read 2026-12-24): the GPL for everything (src/*.c: "version
+#       2 of the License, or (at your option) any later version"), the LGPL
+#       for the exportable include files (include/: "version 2.1
+#       exclusively", LGPL-2.1-only, in the same sign-off), and an exemption
+#       that allows linking with OpenSSL. Some files carry their own
+#       permissive licence: MIT (ebtree and cebtree, mjson, parts of HPACK
+#       and H2) and MIT-0 (src/systemd.c);
+#   (c) maintained: v3.4.11 was released on 2026-12-23 (tag 3109b47c, its
+#       commit of the same day);
+#   (d) the hardened Valkey and Redis charts (Jira SA-10535; ADR-012
+#       decision 45, story C.3 step 9) run it in front of Sentinel, for
+#       clients that cannot follow a failover (SA-10549). Those charts are
+#       not one of rule 32's product names, so consumers stays empty.
+# No lockfile is needed: HAProxy links only UBI libraries (OpenSSL, PCRE2,
+# libxcrypt), locked in rpms.lock.yaml (ADR-003 decision 15).
+#
+# What it ships: /usr/local/sbin/haproxy and upstream's error pages in
+# /usr/local/etc/haproxy/errors, with upstream image's entrypoint and
+# command, so a chart written for docker.io/library/haproxy mounts its
+# haproxy.cfg in /usr/local/etc/haproxy and runs unchanged.
+kind: container
+name: haproxy
+displayName: Stakater build of HAProxy
+summary: "HAProxy, the TCP and HTTP load balancer and proxy, rebuilt from source on Red Hat UBI"
+description: >-
+  HAProxy balances and proxies TCP and HTTP connections across backend servers, with health checks, TLS, HTTP/2 and HTTP/3. Rebuilt by Stakater from the upstream source of the 3.4 long-term-support branch on Red Hat UBI 9 minimal, with OpenSSL, QUIC, PCRE2 and the Prometheus exporter, in /usr/local/sbin as in upstream's image, with its entrypoint and its configuration path, /usr/local/etc/haproxy/haproxy.cfg; Lua is not included. Runs as UID 1001 in group 0 and writes nothing to its root filesystem; mount the configuration.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [haproxy, load-balancer, proxy, tcp, http]
+
+upstream:
+  repo: https://git.haproxy.org/git/haproxy-3.4.git
+  # renovate: datasource=git-tags depName=https://git.haproxy.org/git/haproxy-3.4.git
+  version: v3.4.11
+  commit: d76dac166f635cf90735f18264cc80555370ad73   # annotated tag 3109b47c; must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh).
+  image: docker.io/library/haproxy:{version}
+  license: GPL-2.0-or-later
+
+admission:
+  # ADR-002 revision 22, (a) by decision. The owner's words and date, from
+  # Jira SA-10618 (description, 2026-12-21).
+  redHat:
+    image: registry.access.redhat.com/hi/haproxy
+    reason: "The owner builds our own although Red Hat ships one (2026-12-19, applied to this image 2026-12-21): one build, patch SLA, test evidence and version line for every catalogue image"
+    owner: Rasheed Amir
+    decided: 2026-12-21
+
+build:
+  # Nothing for a typed package-manager fetcher: HAProxy has no third-party
+  # dependencies in its tree beyond its own imported code (include/import),
+  # and the build stage's UBI packages come from rpms.lock.yaml
+  # (openssl-devel, pcre2-devel, libxcrypt-devel; the shipped image installs
+  # nothing).
+  # Not built: Lua (USE_LUA, which upstream's image enables). UBI 9 ships
+  # lua-libs 5.4.4 but not lua-devel, its headers; they would come from
+  # Lua's source at 5.4.4 (headersFor, ADR-003 decision 17). Nothing the
+  # charts above configure uses Lua; SA-10733.
+  # ⚠️ The CVE gate does not see HAProxy itself: no scanner reads a package
+  # list out of a C binary, and the main source has no sources-SBOM entry
+  # yet (SA-10734; as redis-8-12, SA-10699).
+  prefetch: '[]'
+
+# Differences from upstream's image (docker.io/library/haproxy, Debian), on
+# purpose:
+#   - UBI 9 minimal; built with make from the source at the tag, with
+#     upstream image's make options apart from Lua (see build); it builds
+#     from the release tarball, which is the same tree;
+#   - no Lua (see build);
+#   - the entrypoint is written in the Containerfile, doing what upstream
+#     image's docker-entrypoint.sh does (docker-library's repository, not
+#     HAProxy's): arguments that start with an option go to haproxy, and
+#     haproxy runs with -W -db;
+#   - no socat (upstream's image adds it to talk to the stats socket):
+#     kubectl exec has the same use, and UBI 9 does not ship it.
+
+test:
+  # Start-up test: through the entrypoint, as a pod with this command runs.
+  command: ["haproxy", "-v"]
+  version:
+    entrypoint: haproxy
+    command: ["-v"]
+  badConfig:
+    entrypoint: haproxy
+    command: ["-c", "-f", "/no/such/haproxy.cfg"]
+    message: "Cannot open configuration file"
+
+# Smoke test: smoke/deploy.sh runs the image as one pod with its default
+# entrypoint and command under restricted pod security, with a minimal
+# haproxy.cfg mounted at /usr/local/etc/haproxy, and asks it for its
+# monitor page.
+
+redhat:
+  # Partner Connect container component (fill after creating the component:
+  # ADR-002). Not set by the implementer.
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/haproxy, private. Never public: customers
+# get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Story T.3, rule 36. The Valkey chart deploys HAProxy only with Sentinel and
+# replicas (valkey-io/valkey-helm, haproxy.enabled, off by default), and its
+# pinned version's wrapper keeps it off until this image is built (story
+# C.2). The chart test of that install follows as its own story.
+chartsWaiver:
+  reason: "The Valkey chart runs HAProxy only with Sentinel and replicas, kept off in its wrapper until this image is published (story C.2); the chart test of that install follows as its own story (SA-10735)."
+  until: 2027-01-23
