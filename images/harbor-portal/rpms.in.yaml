@@ -1,14 +1,17 @@
 # What scripts/rpm-lock.sh resolves into rpms.lock.yaml (ADR-003 decision 15).
 # rpm-lockfile-prototype's input format; UBI's repositories only.
-# The same as images/netbird-dashboard, on the same base (ubi9/nginx-126):
-# sqlite-libs (CVE-2026-154739 and CVE-2026-154740, High) and shadow-utils
-# (CVE-2026-150246, High) are missing their fix in the base, and UBI's
-# repository has it. Remove this file, the lock and the install in the
-# Containerfile when Red Hat rebuilds the base with them.
+# The portal's web server: Red Hat's nginx (nginx-core: the server, its
+# configuration and mime.types; not the nginx package, whose welcome page and
+# icons the portal does not serve), on ubi-minimal (owner, 2026-12-27,
+# SA-10325). Installed in the same layer as the site, so no file an RPM of the
+# base installed is changed (preflight HasModifiedFiles). nginx 1.20, UBI 9's
+# default: its 1.22-1.26 streams are modules, which the prefetched repository
+# does not carry.
 contentOrigin:
   repos:
     - repoid: ubi-9-baseos-rpms
       baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/baseos/os
-packages: []
-upgradePackages: [sqlite-libs, shadow-utils]
+    - repoid: ubi-9-appstream-rpms
+      baseurl: https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$basearch/appstream/os
+packages: [nginx-core]
 arches: [x86_64]

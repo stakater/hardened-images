@@ -56,11 +56,13 @@ build:
   prefetch: '[{"type": "npm", "path": "src/portal"}, {"type": "npm", "path": "src/portal/app-swagger-ui"}]'
 
 # Differences from upstream's image (docker.io/goharbor/harbor-portal), on
-# purpose: Red Hat's nginx 1.26 (ubi9/nginx-126) in place of Photon's nginx.
+# purpose: Red Hat's nginx 1.20 (nginx-core, UBI 9's default stream), installed
+# on ubi-minimal from rpms.lock.yaml in the layer that adds the site, in place
+# of Photon's nginx (owner, 2026-12-27, SA-10325: preflight HasModifiedFiles).
 # The rest is upstream's: the site in /usr/share/nginx/html (the portal, its
 # swagger.json and the API reference page, built here with the network off),
 # nginx's logs linked to the container's output, the user (10000), no
-# entrypoint (the base's s2i entrypoint is cleared), the command and
+# entrypoint (cleared), the command and
 # SIGQUIT. npm install scripts are off for both installs (see the
 # Containerfile).
 test:
