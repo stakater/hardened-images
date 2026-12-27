@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798403919,
+  "image": "policy-reporter",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/policy-reporter@sha256:62f00d443e1ca61a368aa12d1bdb1b9f2cdc63719018a95e64666a77dfadf435",
+  "tag": "v3.11.2-1",
+  "commit": "fb3b3c03dc359371129c253d77cda4628c25f498",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52167903473"
+}
