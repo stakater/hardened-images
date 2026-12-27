@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798382590,
+  "image": "sops",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/sops@sha256:ca6bfed15a9fecc7c99f1c047c25f14a37abe9b8133f552a7e10636dacf5f83b",
+  "tag": "v3.13.3-1",
+  "commit": "689cd9593b202d2849a22e83514e572ba5dcea78",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52124572400"
+}
