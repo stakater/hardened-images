@@ -1,0 +1,7 @@
+# The chart test's sentinel scenario of charts/redis (story C.3 step 4): the
+# chart's own ci/sentinel-values.yaml (keep the two the same) and, for the
+# image under test, its reference by tag (see default-values.yaml).
+architecture: sentinel
+image:
+  digest: ""
+  allowTagOnly: true

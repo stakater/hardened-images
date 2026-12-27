@@ -29,8 +29,17 @@ spec:
       imagePullPolicy: {{ .Values.image.pullPolicy }}
       command: [sh, /etc/redis/scripts/helm-test.sh]
       env:
+        {{- if eq .Values.architecture "sentinel" }}
+        - name: SENTINEL_HOST
+          value: {{ $fullname }}-sentinel
+        - name: SENTINEL_PORT
+          value: {{ .Values.sentinel.port | quote }}
+        - name: MASTER_SET
+          value: {{ .Values.sentinel.masterSet | quote }}
+        {{- else }}
         - name: REDIS_HOST
           value: {{ $fullname }}
+        {{- end }}
         - name: REDIS_PORT
           value: {{ .Values.service.port | quote }}
         - name: REDISCLI_HISTFILE

@@ -1,0 +1,5 @@
+# The sentinel scenario (scripts/check-chart.sh, and the chart test through
+# images/redis-8-12/charts/sentinel-values.yaml): the chart's defaults, which
+# are architecture sentinel (plan C.3 step 4). Said here so the scenario does
+# not change if the default does.
+architecture: sentinel

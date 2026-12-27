@@ -21,9 +21,17 @@ data:
     {{- .Files.Get "files/acl.sh" | nindent 4 }}
   probe.sh: |
     {{- .Files.Get "files/probe.sh" | nindent 4 }}
-  {{- if include "redis.replicated" . }}
+  {{- if eq .Values.architecture "replication" }}
   replication.sh: |
     {{- .Files.Get "files/replication.sh" | nindent 4 }}
+  {{- end }}
+  {{- if eq .Values.architecture "sentinel" }}
+  bootstrap.sh: |
+    {{- .Files.Get "files/bootstrap.sh" | nindent 4 }}
+  prestop.sh: |
+    {{- .Files.Get "files/prestop.sh" | nindent 4 }}
+  sentinel.sh: |
+    {{- .Files.Get "files/sentinel.sh" | nindent 4 }}
   {{- end }}
   helm-test.sh: |
     {{- .Files.Get "files/helm-test.sh" | nindent 4 }}

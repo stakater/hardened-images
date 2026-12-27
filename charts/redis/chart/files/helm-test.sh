@@ -1,12 +1,30 @@
 #!/bin/sh
-# helm test (charts/redis): through the client Service, as REDIS_USER (the app
+# helm test (charts/redis): through the client Service (with Sentinel, the
+# master the Sentinel Service names), as REDIS_USER (the app
 # user, its password REDISCLI_AUTH from the users Secret), a value is written,
 # read back and removed. With authentication on, a client with no user must be
 # refused. Checks what Redis does, not only that it answers.
 set -eu
 
-host=${REDIS_HOST:?REDIS_HOST must be set}
 port=${REDIS_PORT:-6379}
+if [ -n "${SENTINEL_HOST:-}" ]; then
+  # architecture sentinel: no master Service (R7). Ask the Sentinel Service,
+  # as a Sentinel-aware client does, and use the master it names.
+  set_name=${MASTER_SET:?MASTER_SET must be set with SENTINEL_HOST}
+  if [ -n "${REDIS_USER:-}" ]; then
+    host=$(redis-cli -h "$SENTINEL_HOST" -p "${SENTINEL_PORT:-26379}" --no-auth-warning --user "$REDIS_USER" SENTINEL get-master-addr-by-name "$set_name" | head -n 1)
+  else
+    host=$(redis-cli -h "$SENTINEL_HOST" -p "${SENTINEL_PORT:-26379}" SENTINEL get-master-addr-by-name "$set_name" | head -n 1)
+  fi
+  case $host in '' | *' '*)
+    echo "FAIL - Sentinel $SENTINEL_HOST names no master for $set_name: $host" >&2
+    exit 1
+    ;;
+  esac
+  echo "ok   - Sentinel $SENTINEL_HOST names $host as master"
+else
+  host=${REDIS_HOST:?REDIS_HOST must be set}
+fi
 key="helm-test:$(date +%s):$$"
 fail() {
   echo "FAIL - $*" >&2
