@@ -83,7 +83,19 @@ grep -q '^tests/' <<<"$tests_changed" || {
 
 # The head's tests on the merge base's code: at least one case must fail.
 wt=$(mktemp -d "${TMPDIR:-/tmp}/regression-base.XXXXXX")
-cleanup() { git worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"; }
+# The cleanup never changes the verdict: the base's tests may leave files the
+# runner's user cannot remove (containers' root-owned .ctx/<image>/
+# hermeto-output), and a failing rm under errexit made the gate exit 1 after
+# it had passed (PR #917). What is left is named, and the exit status stays.
+cleanup() {
+  local rc=$? left
+  git worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt" 2>/dev/null || {
+    # awk reads to the end: head would break the pipe (PR #873).
+    left=$(find "$wt" -mindepth 1 -maxdepth 4 2>/dev/null | awk 'NR <= 10') || true
+    echo "check-regression-test: warning: could not remove the base's worktree $wt; left: $(tr '\n' ' ' <<<"$left")" >&2
+  }
+  exit "$rc"
+}
 trap cleanup EXIT
 git worktree add -q --detach "$wt" "$mb"
 git -C "$wt" checkout -q "$HEAD" -- tests

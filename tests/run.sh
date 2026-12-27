@@ -10129,6 +10129,32 @@ grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" && exit 0
 for i in $(seq 1 5000); do echo "FAIL - case $i fails without the fix, with a long enough line"; done; exit 1')
 expect_pass "regression test: a fix whose new tests fail on the base by the thousand passes, and names the first ten (SA-10864)" \
   bash -c "$(declare -f rg); RG='$RG'; ROOT='$ROOT'; out=\$(rg '$d' RUN_ON_BASE=1) && [ \"\$(grep -c 'without the fix: FAIL - ' <<<\"\$out\")\" = 10 ]"
+# PR #917, 2026-12-27: the base's tests left files the runner's user cannot
+# remove (containers' root-owned .ctx/<image>/hermeto-output). The gate gave
+# its verdict, then its EXIT trap's rm -rf failed and, under errexit, made the
+# job exit 1 on every rerun. Here a directory made unreadable (chmod 0, which
+# binds a non-root user) stands in for the root-owned files.
+# shellcheck disable=SC2016 # the stub tests/run.sh's own text
+rg_locked_run='#!/usr/bin/env bash
+mkdir -p .ctx/opencost/hermeto-output && : >.ctx/opencost/hermeto-output/f && chmod 0 .ctx/opencost'
+rg_locked() { # <repo> [env...]: rg with the worktree in a TMPDIR of its own, its permissions restored after
+  local rc=0 t="$RG/locked-tmp"
+  mkdir -p "$t"
+  rg "$@" TMPDIR="$t" || rc=$?
+  chmod -R u+rwx "$t"
+  return "$rc"
+}
+d=$(rg_repo fix-test-red-locked fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  "tests/run.sh:$rg_locked_run
+"'grep -q fixed scripts/add.sh && echo "1 passed, 0 failed" || { echo "FAIL - add is fixed"; exit 1; }')
+expect_pass "regression test: files the base's tests leave that cannot be removed do not fail a passing gate, and are named (PR #917)" \
+  bash -c "$(declare -f rg rg_locked); RG='$RG'; ROOT='$ROOT'; out=\$(rg_locked '$d' RUN_ON_BASE=1 2>&1) || { echo \"exit \$?: \$out\"; exit 1; }
+    grep -q 'as a regression test must' <<<\"\$out\" && grep -q 'warning: could not remove .*regression-base\..*opencost' <<<\"\$out\" || { echo \"\$out\"; exit 1; }"
+d=$(rg_repo fix-test-green-locked fix/x "Fix the add script" "scripts/add.sh:echo fixed" \
+  "tests/run.sh:$rg_locked_run
+"'echo "2 passed, 0 failed"')
+expect_fail "regression test: files that cannot be removed do not change a failing gate's verdict either (PR #917)" "pass on the base" \
+  rg_locked "$d" RUN_ON_BASE=1
 d=$(rg_repo fix-cve feat/bump "Fix CVE-2026-12345 in golang.org/x/net" "scripts/add.sh:echo bumped")
 expect_pass "regression test: a vulnerability fix that names its CVE is left to the CVE gate" rg "$d"
 d=$(rg_repo fix-auto auto/fix-opencost "bump x/net" "scripts/add.sh:echo bumped")
