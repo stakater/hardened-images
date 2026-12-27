@@ -42,6 +42,10 @@ from its source at the version UBI ships (decision 17). Copy the closest one:
 sources, headers), `images/valkey` (C/C++ modules on Red Hat's Valkey).
 **Java with Maven** is covered by decision 18: see `images/keycloak` and
 `scripts/maven-lockfile.sh` (story L.3).
+**Java with Gradle** is covered by decision 21 (story L.5,
+`docs/planning/l5-gradle.md`): `build.gradle` in `image.yaml` (the record's
+digest, the repositories, each build), Gradle as a signed build tool, the JDK a
+pinned toolchain image, and a person runs `gradle-lockfile.yaml` to record it.
 
 **Python applications** are covered by decision 19 (story Y.1): pass
 `python` to `new-image.sh` (`scripts/templates/python/`). Every package is
