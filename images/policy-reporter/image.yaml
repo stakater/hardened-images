@@ -105,3 +105,16 @@ notes: >-
   only passing results shows no failure, and a deleted report's results go
   away. The web UI (policy-reporter-ui) is a separate image, not built here
   (SA-10944). SA-10921.
+
+# ADR-002 rule 2: a dependency-only patch (go.mod, go.sum), made with
+# scripts/fix-go-deps.sh ("go get" only, no "go mod tidy").
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: "Fixable HIGH vulnerabilities in golang.org/x/net v0.61.0, found by the CVE gate on this image's first build (trivy and grype, 2026-12-27). No upstream release has the fix (v3.11.2 is the latest), and upstream's default branch has v0.63.0, below the fixed v0.64.0 (checked 2026-12-27). go get also raised x/crypto, x/sync, x/sys, x/term and x/text to x/net v0.64.0's minimums. Drop when an upstream release carries the fix."
+    fixes:
+      - CVE-2026-78661
+      - CVE-2026-97044
+      - GO-2026-7051
+    bumps:
+      - golang.org/x/net v0.61.0 -> v0.64.0
+    upstreamPR: none yet
