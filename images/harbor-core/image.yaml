@@ -1,0 +1,135 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# One of five Harbor images, each built from goharbor/harbor at the same tag:
+# harbor-core, harbor-jobservice, harbor-registry, harbor-registryctl and
+# harbor-portal. They only work together: stacks/harbor runs ours with each
+# other, against our PostgreSQL and Valkey (Jira SA-10325). Harbor's exporter
+# and its Trivy adapter are not built yet (follow-ups on SA-10325).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-26:
+#   (a) no Red Hat image of Harbor: hi/harbor, hi/harbor-core,
+#       hi/harbor-registry and hi/harbor-portal answer 404 on
+#       registry.access.redhat.com (tags/list, 2026-12-26). Red Hat's
+#       hi/distribution is upstream's distribution, not the fork Harbor's
+#       registry is built from (harbor-registry);
+#   (b) Apache-2.0: LICENSE at v2.16.0, the only licence file in the
+#       repository outside test data (read 2026-12-26). go-swagger, built here
+#       only to generate code and never shipped, is Apache-2.0 too (LICENSE
+#       at v0.33.1);
+#   (c) maintained: v2.16.0 released 2026-11-10, upstream's latest release
+#       (v2.15.5, 2026-11-12, is a patch of the older line);
+#   (d) by the owner's decision, below: no Stakater product deploys it yet.
+#       Stakater means to run it itself, as registry.stakater.com (Jira
+#       SA-10502, story DS.1), which is not a product deploying it.
+# Upstream commits go.sum (src/go.sum; ADR-003).
+kind: container
+name: harbor-core
+displayName: Stakater build of Harbor core
+summary: "Harbor core, the API server and token service of the Harbor registry, rebuilt from source on Red Hat UBI"
+description: >-
+  Harbor is a cloud native registry that stores, signs and scans container images and other OCI artifacts. This is its core: the REST API, the token service the registry trusts, projects, users, robot accounts and policies, and the proxy in front of the registry for the OCI distribution API. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [harbor, registry, container-registry, oci, artifacts, api]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. From Jira SA-10325 (the owner's
+  # comment of 2026-12-26: "build it (catalogue product ...)").
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26); no Stakater product deploys it yet. Stakater means to run it as registry.stakater.com (SA-10502)"
+    owner: rasheedamir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/goharbor/harbor
+  # renovate: datasource=github-tags depName=goharbor/harbor
+  version: v2.16.0
+  commit: e69b1bfab9c945cdbddf74d04d19200011108af0   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh); the
+  # one upstream's chart (goharbor/harbor-helm 1.20.0) deploys by default.
+  image: docker.io/goharbor/harbor-core:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: Harbor's Go module
+  # (src/), and go-swagger's, the code generator built below.
+  prefetch: '[{"type": "gomod", "path": "src"}, {"type": "gomod", "path": "_sources/go-swagger"}]'
+  # A build tool, built from its pinned source and never shipped (ADR-003
+  # decision 13 b): upstream generates its API server code with go-swagger
+  # (Makefile gen_apis, SWAGGER_VERSION=v0.33.1, installed with go install in
+  # upstream's tools/swagger image) and does not commit the result. No renovate
+  # comment: it follows upstream's Makefile; the build fails if that moves.
+  extraSources:
+    - path: _sources/go-swagger
+      repo: https://github.com/go-swagger/go-swagger
+      version: v0.33.1
+      commit: 2af7725271cf99ace5d44ab134acb53bffcc5734
+      compiledIn: false
+
+# Differences from upstream's image (docker.io/goharbor/harbor-core), on
+# purpose: UBI 9 minimal in place of Photon OS 5, with no tzdata package (the
+# time zone database is compiled in instead: Go's timetzdata tag). The rest is
+# upstream's: /harbor and every file in it, the user (10000), the entrypoint
+# and its install_cert.sh, which on anything but Photon does nothing (it says
+# "Current OS is not Photon, skip appending ca bundle"): so, as with upstream's
+# image on any other OS, internal TLS CAs and /harbor_cust_cert are not added
+# to the system trust here. One change to entrypoint.sh: its arguments reach
+# harbor_core (see the Containerfile).
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  version:
+    none: >-
+      harbor_core has no version flag: it logs "Version: v2.16.0, Git commit:
+      e69b1bfa" only after it has read its configuration and reached its
+      database (core/main.go, read at the pinned commit, 2026-12-26). The
+      functional test reads the version from the running core's API
+      (/api/v2.0/systeminfo) and requires the pinned one.
+
+# Smoke test: Harbor's parts only work together. smoke/deploy.sh installs
+# upstream's chart (harbor-helm 1.20.0, pinned by checksum) with this image as
+# the core and upstream's images, by digest, for the other parts, with our
+# PostgreSQL 17 and our Valkey as its database and cache, under restricted pod
+# security and with no route to the internet. functional/test.sh then pushes
+# and pulls an image through it. stacks/harbor runs our five images together.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/harbor-core, private. Never public: customers
+# get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Rule 36 (story T.3): the chart that deploys it is upstream's harbor-helm;
+# the smoke test already installs it (above). Declaring it under charts, for
+# the chart test, is its own pull request, in the rollout order of
+# docs/planning/t3-images-in-their-charts.md.
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. Its smoke test already installs upstream's harbor-helm chart."
+  until: 2027-01-25
+notes: >-
+  A catalogue product (owner, 2026-12-26, SA-10325); Stakater means to run it
+  as registry.stakater.com (SA-10502). Tested in upstream's chart with our
+  PostgreSQL 17 and Valkey: every part healthy, an image pushed to a project
+  with crane and pulled back with the same digest, a garbage collection run
+  by the job service through the registry controller, the portal served;
+  (controls) a push with a wrong password and an anonymous push to a private
+  project are refused.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules of Harbor's src/ module, not yet fixed in the pinned upstream release (the CVE gate on pull request 911, 2026-12-27). Generated by scripts/fix-go-deps.sh on 2026-12-27; the same patch in harbor-core, harbor-jobservice and harbor-registryctl, which build the same module. Drop when an upstream release carries the fixes.
+    fixes:
+      - GO-2026-7051
+      - CVE-2026-78661
+      - GHSA-2v4p-qf9q-27wj
+      - CVE-2026-84445
+      - GHSA-fpmh-frq8-7rj8
+      - CVE-2026-116591
+      - GHSA-6gx8-r37x-4vw8
+      - CVE-2026-37236
+    bumps:
+      - github.com/grpc-ecosystem/grpc-gateway/v2 v2.26.3 -> v2.29.0
+      - github.com/klauspost/compress v1.18.7 -> v1.20.2
+      - golang.org/x/net v0.60.0 -> v0.64.0
+      - google.golang.org/grpc v1.83.1 -> v1.83.2
+    upstreamPR: none yet

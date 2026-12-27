@@ -1,0 +1,145 @@
+# Stakater build of Harbor's portal: rebuilt from upstream source on Red Hat UBI.
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
+# Hermeto-prefetches the npm packages of the portal's two package-lock.json
+# files into ./hermeto-output, then builds with the network off.
+# Base images are parameterised and digest-pinned (ADR-004). The runtime base is
+# ubi-minimal, with Red Hat's nginx installed from UBI's repository
+# (rpms.lock.yaml, ADR-003 decision 15) in the layer that also adds the site:
+# the site's index.html is where an nginx RPM would put one, and a file an RPM
+# of the base installed may not be changed (preflight HasModifiedFiles; owner,
+# 2026-12-27, SA-10325).
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:ef035740c07083958046691de352cf88de710866187d28116e9616afb55e8215
+
+########## build stage (not shipped) ##########
+# Node 22.22.3, the image upstream's Makefile builds the portal with
+# (NODEBUILDIMAGE=node:22.22.3). Debian (glibc): Hermeto prefetches every
+# platform's native packages (esbuild's, lmdb's), and the glibc ones are used
+# here.
+FROM docker.io/library/node:22.22.3-bookworm@sha256:2d178f2785b96dfbf62a416ca2e40f50e30150b4ff3320d706f0d96e90600eb3 AS build
+# renovate: datasource=github-tags depName=goharbor/harbor
+ARG UPSTREAM_VERSION=v2.16.0
+ARG UPSTREAM_COMMIT=e69b1bfab9c945cdbddf74d04d19200011108af0
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV NODE_OPTIONS=--max_old_space_size=4096 NG_CLI_ANALYTICS=false
+# No network here: the packages come from the Hermeto output (inject-files
+# pointed both package-lock.json files at the local tarballs). Then upstream's
+# build, step for step (make/photon/portal/Dockerfile): the API description
+# next to the portal, the API client generated from it (postinstall), the
+# build timestamp, the production build, swagger.json, and the API reference
+# page (app-swagger-ui). Install scripts are off for both installs (upstream
+# turns them off for the first: --ignore-scripts); the second's (tree-sitter's
+# native build, a telemetry ping) are not needed by its webpack build.
+WORKDIR /src/src/portal
+RUN . /tmp/hermeto.env && \
+    [ "$(cat /src/VERSION)" = "${UPSTREAM_VERSION}" ] && \
+    cp /src/api/v2.0/swagger.yaml swagger.yaml && \
+    npm ci --offline --ignore-scripts --no-audit --no-fund --loglevel=error && \
+    npm run postinstall && \
+    npm run generate-build-timestamp && \
+    node --max_old_space_size=2048 'node_modules/@angular/cli/bin/ng' build --configuration production && \
+    node -e "const yaml = require('js-yaml'); const fs = require('fs'); const swagger = yaml.load(fs.readFileSync('swagger.yaml', 'utf8')); fs.writeFileSync('swagger.json', JSON.stringify(swagger));" && \
+    cp /src/LICENSE dist/LICENSE
+WORKDIR /src/src/portal/app-swagger-ui
+RUN . /tmp/hermeto.env && \
+    npm ci --offline --ignore-scripts --no-audit --no-fund --loglevel=error && \
+    npm run build && \
+    mkdir -p /out/html && \
+    cp -R ../dist/. /out/html/ && cp ../swagger.json /out/html/ && cp -R dist/. /out/html/ && \
+    test -f /out/html/index.html && test -f /out/html/swagger-ui-index.html && \
+    test -s /out/html/3rdpartylicenses.txt && \
+    chmod -R a+rX,go-w /out/html
+
+########## runtime stage (certified) ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=goharbor/harbor
+ARG UPSTREAM_VERSION=v2.16.0
+ARG UPSTREAM_COMMIT=e69b1bfab9c945cdbddf74d04d19200011108af0
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. Without them the image would inherit the base's build date, commit,
+# URL and tags.
+LABEL name="stakater/harbor-portal" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Harbor portal, the web interface of the Harbor registry, rebuilt from source on Red Hat UBI" \
+      description="Harbor is a cloud native registry that stores, signs and scans container images and other OCI artifacts. This is its portal: the web interface, an Angular application built from the upstream source, and the API reference page, served by Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of Harbor portal" \
+      io.k8s.description="Harbor is a cloud native registry that stores, signs and scans container images and other OCI artifacts. This is its portal: the web interface, an Angular application built from the upstream source, and the API reference page, served by Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="harbor,registry,container-registry,web-ui,portal" \
+      io.openshift.expose-services="8080:http" \
+      io.openshift.s2i.scripts-url="" \
+      io.s2i.scripts-url="" \
+      usage="Run it behind Harbor's core with the nginx.conf of upstream's chart (it listens on 8080 and writes only to /tmp): mount a writable volume at /tmp" \
+      org.opencontainers.image.title="Stakater build of Harbor portal" \
+      org.opencontainers.image.description="Harbor is a cloud native registry that stores, signs and scans container images and other OCI artifacts. This is its portal: the web interface, an Angular application built from the upstream source, and the API reference page, served by Red Hat's nginx. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/harbor-portal" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/harbor-portal" \
+      com.stakater.upstream.repo="https://github.com/goharbor/harbor" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# Red Hat certification: /licenses (HasLicense). Harbor's licence, and the
+# licence texts of the npm packages bundled into the portal, as the Angular
+# build lists them (extractLicenses, in upstream's production configuration).
+COPY --from=build /src/LICENSE /licenses/LICENSE
+COPY --from=build /out/html/3rdpartylicenses.txt /licenses/portal-third-party-licenses.txt
+
+# In one layer: nginx (nginx-core), from the prefetched repository only, with
+# the network off and the signature checked (ADR-003 decision 15); the site
+# where upstream's image and chart have it, /usr/share/nginx/html, read-only
+# and owned by root; and nginx's logs to the container's output, as upstream's
+# image links them (the root filesystem is read-only; the chart's nginx.conf
+# names no log file).
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3041
+RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
+    --mount=type=bind,from=build,source=/out/html,target=/tmp/html \
+    microdnf install -y --nodocs --setopt=install_weak_deps=0 \
+      --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d nginx-core && \
+    microdnf clean all && \
+    test -d /usr/share/nginx/html && [ -z "$(ls -A /usr/share/nginx/html)" ] && \
+    cp -R /tmp/html/. /usr/share/nginx/html/ && \
+    chown -R 0:0 /usr/share/nginx/html && chmod -R a+rX,go-w /usr/share/nginx/html && \
+    ln -sf /dev/stdout /var/log/nginx/access.log && \
+    ln -sf /dev/stderr /var/log/nginx/error.log
+
+WORKDIR /
+EXPOSE 8080
+# As upstream: nginx stops gracefully on SIGQUIT.
+STOPSIGNAL SIGQUIT
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift). 10000,
+# the UID of upstream's nginx user, which upstream's chart sets.
+USER 10000
+
+ENTRYPOINT []
+CMD ["nginx", "-g", "daemon off;"]
