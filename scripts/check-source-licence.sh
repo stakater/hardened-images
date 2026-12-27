@@ -25,6 +25,13 @@
 # source-licences.txt (each licence and the files it was found in).
 # SOURCE_LICENCE_SCAN=<file> uses that trivy report instead of scanning
 # (tests); LICENCE_POLICY=<file> another policy (tests).
+#
+# SOURCE_LICENCE_TIMEOUT (a duration, default 30m) is trivy's --timeout for
+# the scan. trivy's own default is 5m, and the JDK's source (about 70,000
+# files) ran out of it on busy GitHub runners: "semaphore acquire: context
+# deadline exceeded", exactly 5m after trivy started (SA-10867, 2026-12-26).
+# 30m fits in the image job's 60 minutes. A scan that still runs out fails,
+# and says so.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -37,11 +44,14 @@ SRC=${2:?usage: check-source-licence.sh images/<name> <source dir> [<evidence di
 EV=${3:-}
 NAME=$(basename "$DIR")
 POLICY_FILE=${LICENCE_POLICY:-$(dirname "$0")/../docs/licences.yaml}
+TIMEOUT=${SOURCE_LICENCE_TIMEOUT:-30m}
 
 fail() {
   echo "check-source-licence: $NAME: $*" >&2
   exit 1
 }
+[[ "$TIMEOUT" =~ ^[0-9]+[smh]$ ]] ||
+  fail "SOURCE_LICENCE_TIMEOUT is '$TIMEOUT', not a duration (such as 30m)"
 
 license=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.upstream.license // ""' <"$DIR/image.yaml") ||
   fail "could not read $DIR/image.yaml"
@@ -64,9 +74,16 @@ if [ -n "${SOURCE_LICENCE_SCAN:-}" ]; then
 else
   [ -d "$SRC" ] || fail "no source at $SRC"
   src_abs=$(cd "$SRC" && pwd)
-  report=$("$ENGINE" run --rm -v "$src_abs:/src:ro" "$TRIVY_IMAGE" \
-    fs --scanners license --license-full --offline-scan --format json --quiet /src) ||
+  scan_err=$(mktemp)
+  trap 'rm -f "$scan_err"' EXIT
+  if ! report=$("$ENGINE" run --rm -v "$src_abs:/src:ro" "$TRIVY_IMAGE" \
+    fs --scanners license --license-full --offline-scan --timeout "$TIMEOUT" --format json --quiet /src 2>"$scan_err"); then
+    cat "$scan_err" >&2
+    grep -q 'context deadline exceeded' "$scan_err" &&
+      fail "the licence scan of the source did not finish within $TIMEOUT (trivy --timeout; raise SOURCE_LICENCE_TIMEOUT)"
     fail "the licence scan of the source failed (trivy, $TRIVY_IMAGE)"
+  fi
+  cat "$scan_err" >&2
 fi
 printf '%s' "$report" | jq -e '.Results | type == "array"' >/dev/null 2>&1 ||
   fail "the licence scan returned no results: not a trivy report"
