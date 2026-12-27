@@ -1130,6 +1130,12 @@ images:
     repository: ghcr.io/stakater/ubi/victoria-metrics
     dmap:
       "sha256:85be7e41749e6a11aa432291824d54472b37cfc8e2d9cbee23c6ae9d473b48ac": ["v1.159.0-1"]
+  - name: trivy-operator
+    purpose: "Trivy Operator, which keeps security reports on Kubernetes workloads as Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/trivy-operator
+    dmap:
+      "sha256:5d8b048d083d7046e3b272759bbc84fcea0845bbc6d29f30fe0cbb0aa828ed5a": ["v0.37.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
