@@ -71,8 +71,9 @@ req() {
 }
 status() { tail -n 1 <<<"$1"; }
 location() { sed -n 's/^[Ll]ocation: //p' <<<"$1" | head -n 1; }
-# cookies <answer>: its Set-Cookie headers as one Cookie header's value.
-cookies() { sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' <<<"$1" | grep -v '=$' | paste -sd ';' - | sed 's/;/; /g'; }
+# cookies <answer>: its Set-Cookie headers as one Cookie header's value,
+# leaving out the ones it clears (an empty value). A value may end in "=".
+cookies() { sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' <<<"$1" | grep -v '^[^=]*=$' | paste -sd ';' - | sed 's/;/; /g'; }
 served() { [ "$(status "$1")" = 200 ] && grep -q '^prometheus_build_info' <<<"$1"; }
 # token <realm URL>: an ID token for alice, from that realm's token endpoint.
 token() {
@@ -107,7 +108,8 @@ b64url() { base64 | tr -d '=\n' | tr '/+' '_-'; }
   # 1. The proxy sends the browser to the provider, with a CSRF cookie of its own.
   out=$(req "$PROXY/metrics")
   login=$(location "$out") proxy_cookies=$(cookies "$out")
-  [ -n "$login" ] && [ -n "$proxy_cookies" ] || fail "no redirect to the login, or no CSRF cookie (HTTP $(status "$out"))"
+  [ -n "$login" ] && [ -n "$proxy_cookies" ] ||
+    fail "no redirect to the login, or no CSRF cookie (HTTP $(status "$out"); $(grep -i '^set-cookie' <<<"$out" | cut -c1-60))"
   # 2. The provider's login form.
   out=$(req "$login")
   [ "$(status "$out")" = 200 ] || fail "the provider's login page: HTTP $(status "$out")"
@@ -124,7 +126,8 @@ b64url() { base64 | tr -d '=\n' | tr '/+' '_-'; }
   out=$(req "$callback" "Cookie: $proxy_cookies")
   [ "$(status "$out")" = 302 ] || fail "the callback: HTTP $(status "$out"), not a redirect back: $(tail -n 5 <<<"$out")"
   session=$(cookies "$out")
-  [[ "$session" == *_oauth2_proxy=* ]] || fail "the callback set no session cookie"
+  # A session too big for one cookie is split into _oauth2_proxy_0, _1, ...
+  grep -Eq '(^|; )_oauth2_proxy(_0)?=' <<<"$session" || fail "the callback set no session cookie: $(grep -i '^set-cookie' <<<"$out" | cut -c1-80)"
   printf '%s' "$session" >"$BATS_FILE_TMPDIR/session"
   # 5. With the session cookie, the upstream.
   out=$(req "$PROXY/metrics" "Cookie: $session")
