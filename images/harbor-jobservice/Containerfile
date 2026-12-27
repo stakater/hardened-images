@@ -35,13 +35,16 @@ RUN . /tmp/hermeto.env && \
       -o /out/harbor/harbor_jobservice ./jobservice
 # The start-up scripts upstream's image puts next to the binary
 # (make/photon/jobservice/Dockerfile). One change to upstream's entrypoint.sh:
-# it passes its arguments on to harbor_jobservice; with none, as charts run
-# it, it does what upstream's does. The build fails if upstream's script
-# changed.
+# given arguments, it runs them as the command (the start-up test runs the
+# binary through bash, image.yaml test.command); with none, as charts run
+# it, it does what upstream's does. harbor_jobservice itself cannot take one:
+# it loads its configuration from the core before it parses a flag. The
+# build fails if upstream's script changed.
 WORKDIR /src
 RUN grep -qx 'exec /harbor/harbor_jobservice -c /etc/jobservice/config.yml' make/photon/jobservice/entrypoint.sh && \
-    sed 's|^exec /harbor/harbor_jobservice -c /etc/jobservice/config.yml$|exec /harbor/harbor_jobservice -c /etc/jobservice/config.yml "$@"|' make/photon/jobservice/entrypoint.sh >/out/harbor/entrypoint.sh && \
-    grep -qx 'exec /harbor/harbor_jobservice -c /etc/jobservice/config.yml "$@"' /out/harbor/entrypoint.sh && \
+    sed 's%^exec /harbor/harbor_jobservice -c /etc/jobservice/config.yml$%[ "$#" -eq 0 ] || exec "$@"\nexec /harbor/harbor_jobservice -c /etc/jobservice/config.yml%' make/photon/jobservice/entrypoint.sh >/out/harbor/entrypoint.sh && \
+    grep -qxF '[ "$#" -eq 0 ] || exec "$@"' /out/harbor/entrypoint.sh && \
+    [ "$(tail -n 1 /out/harbor/entrypoint.sh)" = 'exec /harbor/harbor_jobservice -c /etc/jobservice/config.yml' ] && \
     cp make/photon/common/install_cert.sh /out/harbor/install_cert.sh && \
     chmod 0555 /out/harbor/harbor_jobservice /out/harbor/entrypoint.sh /out/harbor/install_cert.sh
 

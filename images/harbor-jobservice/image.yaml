@@ -60,11 +60,16 @@ build:
 # schedules name time zones). The rest is upstream's: /harbor and every file
 # in it, the user (10000), the entrypoint and its install_cert.sh, which on
 # anything but Photon does nothing, and the /var/log/jobs volume. One change
-# to entrypoint.sh: its arguments reach harbor_jobservice (see the
+# to entrypoint.sh: given arguments, it runs them as the command (see the
 # Containerfile).
 test:
-  # Start-up test: the image must exit 0 when run with these arguments.
-  command: ["--help"]
+  # Start-up test, as images/trivy-operator's (owner, 2026-12-27, SA-10325):
+  # harbor_jobservice has no flag that exits, because it loads its
+  # configuration from the core before it parses one (jobservice/main.go at
+  # the pinned commit), and with no core it panics. So the binary is run
+  # through bash, and the test passes when its first start-up line, from the
+  # adapters it registers as it starts, is in its output.
+  command: ["/bin/bash", "-c", "/harbor/harbor_jobservice -c /etc/jobservice/config.yml 2>&1 | grep -F 'the factory for adapter aws-ecr registered'"]
   version:
     none: >-
       harbor_jobservice has no version flag and logs no version (jobservice/
