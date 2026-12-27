@@ -49,7 +49,7 @@ restart() {
   deadline=$(($(date +%s) + TIMEOUT * 2))
   while :; do
     pod=$(kubectl -n "$NS" get pods -l "$SELECTOR" -o json | jq -r --arg old " $old " '
-      [.items[] | select(.metadata.deletionTimestamp == null) | select($old | contains(" " + .metadata.name + " ") | not)] | .[0].metadata.name // empty')
+      [.items[] | select(.metadata.deletionTimestamp == null) | select(.metadata.name as $n | $old | contains(" " + $n + " ") | not)] | .[0].metadata.name // empty')
     if [ -n "$pod" ]; then
       code=$(kubectl -n "$NS" get pod "$pod" -o json | jq -r '.status.initContainerStatuses[]? | select(.name == "kyverno-pre") | .state.terminated.exitCode // empty')
       [ -z "$code" ] || break
