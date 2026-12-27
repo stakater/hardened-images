@@ -132,8 +132,8 @@ crane_pod() { # <name> <secret or ""> <steps JSON: [[name, args...], ...]>
       restartPolicy: "Never", automountServiceAccountToken: false, enableServiceLinks: false,
       securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
-      volumes: [ { name: "work", emptyDir: {} } ]
-        + (if $secret == "" then [] else [ { name: "login", secret: { secretName: $secret } } ] end),
+      volumes: ([ { name: "work", emptyDir: {} } ]
+        + (if $secret == "" then [] else [ { name: "login", secret: { secretName: $secret } } ] end)),
       initContainers: (
         [ { name: "layer", image: $ubi, imagePullPolicy: "IfNotPresent", securityContext: sc, volumeMounts: mounts,
             command: [ "/bin/sh", "-c", "head -c 1024 /dev/zero >/work/layer.tar" ] } ]
