@@ -64,15 +64,15 @@ fi
 # Compiled-in sources (ADR-008 rev 4): an image whose image.yaml lists any
 # must carry their list, or the gate would pass without having seen them.
 sources=0
-compiled=$("$ENGINE" run --rm -i "$YQ_IMAGE" '[.build.extraSources[]? | select(.compiledIn == true)] | length' <"$DIR/image.yaml")
-if [ "$compiled" != 0 ]; then
+listed=$("$ENGINE" run --rm -i "$YQ_IMAGE" -o=json '.' <"$DIR/image.yaml" | jq "$SOURCES_LISTED")
+if [ "$listed" != false ]; then
   name=$("$ENGINE" run --rm -i "$YQ_IMAGE" '.name' <"$DIR/image.yaml")
   cid=$("$ENGINE" create "$REF")
   copied=0
   "$ENGINE" cp "$cid:/usr/share/$name/sources.spdx.json" "$EV/sources.spdx.json" && copied=1
   "$ENGINE" rm "$cid" >/dev/null
   if [ "$copied" != 1 ] || [ ! -s "$EV/sources.spdx.json" ]; then
-    echo "scan-image: image.yaml lists $compiled compiled-in sources, but the image does not carry their list at /usr/share/$name/sources.spdx.json (scripts/sources-sbom.sh; ADR-008 rev 4)" >&2
+    echo "scan-image: image.yaml lists compiled-in sources, but the image does not carry their list at /usr/share/$name/sources.spdx.json (scripts/sources-sbom.sh; ADR-008 rev 4 and rev 6)" >&2
     exit 1
   fi
   sources=1

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prove the CVE gate sees C/C++ compiled into an image (ADR-008 rev 4, story
-# L.2, SA-10138), and Python packages in a virtual environment (story Y.1,
-# part 2 below), with the real scanners:
+# L.2, SA-10138), Python packages in a virtual environment (story Y.1,
+# part 3 below) and Erlang (ADR-008 rev 6, story L.4, part 4), with the real
+# scanners:
 #   scripts/test-gate.sh
 #
 # Builds two images from UBI minimal that carry only a compiled-in sources
@@ -21,6 +22,13 @@
 #      unseen: no scanner can match an advisory against a module with no
 #      version;
 #   4. tagged v0.23.1: v0.23.1+dirty, and the gate must pass (control).
+# And Erlang (part 4, cases 7 and 8 below):
+#   7. tests/fixtures/gate-erlang: Erlang/OTP 27.3.2 by its CPE and the Hex
+#      package cowboy 2.0.0 from a lock.mk: the gate must fail, grype must
+#      name CVE-2025-32433 (OTP) and both scanners cowboy; trivy must still
+#      report nothing for OTP (a canary: if it starts to, ADR-008 rev 6 and
+#      SA-10845 are out of date);
+#   8. OTP 29.2.1 and cowboy 2.22.0: the gate must pass (control).
 # Needs the network for the bases and the vulnerability databases. Each
 # case's evidence is kept in GATE_OUT (default .ctx/test-gate/<case>).
 set -Eeuo pipefail
@@ -30,24 +38,28 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 . "$(dirname "$0")/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 FIXTURE="$ROOT/tests/fixtures/gate-zlib"
+NAME=gate-zlib
 OUT=${GATE_OUT:-$ROOT/.ctx/test-gate}
 SCAN="$OUT/scan" # one context for both, so the databases download once
 # This run's own image name (SA-10722: several jobs may share one engine);
-# the tag stays the case's name.
-GATE_REPO=localhost/stakater/$(run_name gate-zlib)
+# the tag stays the case's name (zlib's and Erlang's cases, all different).
+GATE_REPO=localhost/stakater/$(run_name gate)
 
 # gate <case> <sed expression for image.yaml>: builds and scans; sets
 # gate_rc to the gate's exit status. Anything else that fails stops the test.
+# FIXTURE and NAME say which fixture; a lock.mk beside its image.yaml is the
+# "archive" sources-sbom.sh reads the lock from (sed-edited the same way).
 gate() {
   local dir="$OUT/$1" ref="$GATE_REPO:$1"
   gate_rc=0
   rm -rf "$dir" && mkdir -p "$dir/img" "$dir/build" "$SCAN/hermeto-output"
   sed -e "$2" "$FIXTURE/image.yaml" >"$dir/img/image.yaml"
-  "$ROOT/scripts/sources-sbom.sh" "$dir/img" "$dir/build/sources.spdx.json" >&2
-  cat >"$dir/build/Containerfile" <<'CF'
+  [ ! -f "$FIXTURE/lock.mk" ] || sed -e "$2" "$FIXTURE/lock.mk" >"$dir/img/lock.mk"
+  "$ROOT/scripts/sources-sbom.sh" "$dir/img" "$dir/build/sources.spdx.json" "" "$dir/img" >&2
+  cat >"$dir/build/Containerfile" <<CF
 ARG BASE
-FROM ${BASE}
-COPY sources.spdx.json /usr/share/gate-zlib/sources.spdx.json
+FROM \${BASE}
+COPY sources.spdx.json /usr/share/$NAME/sources.spdx.json
 CF
   "$ENGINE" build -q --build-arg "BASE=$UBI_MINIMAL_IMAGE" -f "$dir/build/Containerfile" -t "$ref" "$dir/build" >&2
   echo '{"spdxVersion":"SPDX-2.3","packages":[]}' >"$SCAN/hermeto-output/bom.json"
@@ -214,3 +226,38 @@ if [ "$gate_rc" != 0 ]; then
 fi
 echo "ok   - PyYAML 6.0.3 in a venv passes the gate"
 echo "test-gate: the CVE gate sees Python packages in a virtual environment. Evidence in $OUT"
+
+# Part 4 (story L.4, ADR-008 rev 6): Erlang, cases 7 and 8.
+FIXTURE="$ROOT/tests/fixtures/gate-erlang"
+NAME=gate-erlang
+gate erlang-vulnerable 's/x/x/'
+if [ "$gate_rc" = 0 ]; then
+  echo "FAIL - Erlang/OTP 27.3.2 and cowboy 2.0.0 in the sources list passed the gate: the gate does not see Erlang" >&2
+  exit 1
+fi
+ev="$OUT/erlang-vulnerable/evidence"
+grep -q 'CVE-2025-32433' "$ev/grype-sources.txt" || {
+  tail -n 30 "$OUT/erlang-vulnerable/scan.log" >&2
+  echo "FAIL - grype did not report CVE-2025-32433 for Erlang/OTP 27.3.2 (by its CPE): the gate does not see OTP" >&2
+  exit 1
+}
+if ! grep -q 'cowboy' "$ev/grype-sources.txt" || ! grep -q 'cowboy' "$ev/trivy.txt"; then
+  tail -n 30 "$OUT/erlang-vulnerable/scan.log" >&2
+  echo "FAIL - the Hex package cowboy 2.0.0 was not reported by both scanners (pkg:hex): trivy $(grep -c cowboy "$ev/trivy.txt" || true), grype $(grep -c cowboy "$ev/grype-sources.txt" || true)" >&2
+  exit 1
+fi
+if grep -qiE 'otp|CVE-2025-32433' "$ev/trivy.txt"; then
+  echo "FAIL - trivy now reports Erlang/OTP: the gate no longer rests on grype alone for it. Update ADR-008 rev 6 ('What each scanner sees') and SA-10845, then this canary" >&2
+  exit 1
+fi
+echo "ok   - Erlang/OTP 27.3.2 (grype: CVE-2025-32433) and cowboy 2.0.0 (trivy and grype) fail the gate; trivy still sees nothing for OTP (SA-10845)"
+
+gate erlang-fixed 's/27\.3\.2/29.2.1/g; s/hex 2\.0\.0/hex 2.22.0/; s/_commit := 2\.0\.0/_commit := 2.22.0/'
+if [ "$gate_rc" != 0 ]; then
+  tail -n 30 "$OUT/erlang-fixed/scan.log" >&2
+  pkgs=$(packages "$OUT/erlang-fixed/evidence")
+  echo "FAIL - Erlang/OTP 29.2.1 and cowboy 2.22.0 failed the gate: the control is not clean, so the Erlang case proves nothing. In the control: ${pkgs:-no package named}" >&2
+  exit 1
+fi
+echo "ok   - Erlang/OTP 29.2.1 and cowboy 2.22.0 pass the gate"
+echo "test-gate: the CVE gate sees compiled-in C/C++ and Erlang. Evidence in $OUT"

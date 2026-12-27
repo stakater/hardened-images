@@ -1,0 +1,19 @@
+# The CVE gate's test fixture for Erlang (scripts/test-gate.sh, story L.4,
+# ADR-008 rev 6). Not an image: only what scan-image.sh and sources-sbom.sh
+# read. Erlang/OTP 27.3.2 by its CPE (grype: CVE-2025-32433, CRITICAL, fixed
+# in 27.3.3), and, from the lock beside this file, the Hex package cowboy
+# 2.0.0 (both scanners: CVE-2026-8466, HIGH). L.4 step 0, 2026-12-25: trivy
+# reads no CPE and matches no purl for OTP, so the OTP case is grype's alone,
+# and test-gate.sh checks trivy still reports nothing for it (SA-10845).
+# test-gate.sh rewrites it to OTP 29.2.1 and cowboy 2.22.0, which must pass.
+name: gate-erlang
+upstream:
+  repo: https://github.com/erlang/otp
+  version: 27.3.2
+  commit: 0000000000000000000000000000000000000000
+  purl: pkg:github/erlang/otp@OTP-27.3.2
+  cpe: 'cpe:2.3:a:erlang:erlang\/otp:27.3.2:*:*:*:*:*:*:*'
+  sourceDist:
+    lock: lock.mk
+build:
+  prefetch: '[]'
