@@ -74,7 +74,9 @@ jobs:
     # decision 13 (d)).
     # 60, not 45: provider-family-aws (build, a functional test run twice, the
     # stand-in check) was cancelled at 45 minutes on a busy runner (#793, 2026-12-24).
-    timeout-minutes: ${{ (inputs.image-dir == 'images/vector' || inputs.image-dir == 'images/valkey') && 240 || 60 }}
+    # nodejs-26 too: Node.js and its bundled V8 and ICU, compiled from source,
+    # was cancelled at 60 minutes (#843, SA-10809).
+    timeout-minutes: ${{ (inputs.image-dir == 'images/vector' || inputs.image-dir == 'images/valkey' || inputs.image-dir == 'images/nodejs-26') && 240 || 60 }}
     # Two publishes of one image must not race for the same release number.
     concurrency:
       group: ${{ inputs.publish && 'publish' || github.ref }}-${{ inputs.image-dir }}
