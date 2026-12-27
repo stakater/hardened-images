@@ -122,10 +122,14 @@ setup() {
 }
 
 # get <port> [path]: an HTTP request to HAProxy from the client pod; prints
-# the body, then the status code on a line of its own.
+# the body, then the status code on a line of its own. whoami echoes the
+# request it got with HTTP's CRLF line ends, so the carriage returns are
+# dropped; a failed request still fails.
 get() {
-  kubectl -n "$NS" exec "$CLIENT" -c client -- \
-    curl -s -m 10 -w '\n%{http_code}\n' "http://$HAPROXY_IP:$1${2:-/}"
+  local out
+  out=$(kubectl -n "$NS" exec "$CLIENT" -c client -- \
+    curl -s -m 10 -w '\n%{http_code}\n' "http://$HAPROXY_IP:$1${2:-/}") || return
+  printf '%s\n' "$out" | tr -d '\r'
 }
 
 # names <port> <count>: the backend names that answered <count> requests,
