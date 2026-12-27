@@ -9,8 +9,14 @@ proven) and ADR-011 (the approved list); what other vendors do is in
 
 ## Today, in one picture
 
-Every pull request that touches an image runs the whole chain below, and so
+Every pull request that changes an image runs the whole chain below, and so
 does every merge to `main` before it publishes. A failure anywhere stops it.
+A pull request that changes only tests (an image's `functional/` or `smoke/`,
+its test waivers, or a script that only tests an image) re-tests the newest
+published release instead, with that change's tests: the image checks, the
+smoke and functional tests, the chart test and the upgrade test, but no
+rebuild, SBOM, CVE gate or preflight, which a test cannot change (story DX.4,
+`retest-image.sh`). An image with no release of its current version is built.
 
 ```mermaid
 flowchart LR
