@@ -1,0 +1,35 @@
+# A chart the factory writes (ADR-012 revision 6, its third case): no upstream
+# Redis chart passes the bar of docs/references.md §32, so this one is ours.
+# Story C.3, plan docs/planning/c3-redis-chart.md; the ledger beside this
+# directory (../chart.yaml) records each design choice and why.
+#
+# Step 2 of the plan: standalone only. Replication, Sentinel (the default the
+# owner chose, rule 46) and Cluster follow in steps 3, 4 and 7; until Sentinel
+# exists the chart refuses an unset architecture rather than default to a
+# topology it cannot install yet.
+apiVersion: v2
+name: redis
+description: Redis on Stakater's hardened Redis image, by approved digest, with authentication on, no fixed UID and a read-only root filesystem
+type: application
+# SemVer of the chart's own (rule 40); appVersion is the Redis of the default image.
+version: 0.1.0
+appVersion: "8.12.2"
+home: https://github.com/stakater/hardened-images
+sources:
+  - https://github.com/stakater/hardened-images/tree/main/charts/redis
+keywords:
+  - redis
+  - key-value
+  - cache
+  - database
+  - hardened
+maintainers:
+  - name: Stakater
+    url: https://github.com/stakater
+annotations:
+  # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
+  # Digests only (rule 7); the same list as ../chart.yaml's images, and exactly
+  # the images the defaults render (scripts/check-chart.sh checks both).
+  helm.sh/images: |
+    - name: redis
+      image: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d

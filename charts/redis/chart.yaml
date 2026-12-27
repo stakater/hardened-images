@@ -1,0 +1,65 @@
+# The ledger of a chart the factory writes (ADR-012 revision 6, rule 36): its
+# design choices and why, not overrides of an upstream. Story C.3, plan
+# docs/planning/c3-redis-chart.md (R1..R16 are its requirements), Jira epic
+# SA-10535. scripts/check-chart.sh checks this file against the chart.
+#
+# The case (rule 35, first decision): no Redis chart is wrapped. The survey of
+# docs/references.md §32 found every candidate failing on something values
+# cannot change: Bitnami's Sentinel sidecar, IP identity and shell bootstrap
+# (and published charts with no matching public source found), redis-ha's
+# sidecar and single maintainer, CloudPirates' open full-stop Cluster bug,
+# valkey-helm running Valkey's commands, the OT operator being an operator
+# (ADR-012 rule 44).
+#
+# State: step 2 of the plan, standalone only. Not published (step 11; the
+# first release follows step 5, rule 47). The name is redis until Redis Ltd's
+# trademark policy is read (rules 43, 48): ⚠️ not read yet.
+kind: chart
+name: redis
+source: stakater
+displayName: Stakater Redis chart
+summary: "Redis on the factory's Redis image by approved digest: authentication on, no fixed UID, read-only root, NetworkPolicy on"
+license: Apache-2.0
+consumers:
+  - a customer buying hardened images who wants Redis itself (owner, SA-10461, 2026-12-23)
+
+# Rule 7: the same list as chart/Chart.yaml's helm.sh/images, by digest only.
+images:
+  - name: redis
+    image: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+
+# Every choice that bears on security, availability or durability, with the
+# shortcoming in another chart it answers.
+decisions:
+  - what: "Images by digest only, the factory's Redis image the default; registry/repository@digest rendered; global.imageRegistry for a mirror (R1)"
+    why: "Bitnami's free charts default to :latest; redis-ha, valkey-helm and groundhog2k have no digest field (docs/references.md §32)"
+  - what: "image.allowTagOnly, off by default: with digest \"\" the reference is registry/repository:tag"
+    why: "The chart test runs a pull request's build, which kind loads by tag only; the default render (the one check-chart.sh gates) is by digest"
+  - what: "No kubectl, busybox, os-shell or root init image; every script runs in the Redis image"
+    why: "Bitnami and Chainguard need a kubectl image; Bitnami's volumePermissions init runs as root (R1, ADR-012 rule 45)"
+  - what: "architecture is required, and standalone is its only value in this version"
+    why: "The owner's default is sentinel (rule 46), which step 4 adds; until then no install may silently get a topology that is about to change (plan, open question 3)"
+  - what: "Authentication on: ACL users, the default user off; admin (all), app (all but @dangerous), probe (PING, INFO, ROLE). Turning it off needs auth.acknowledgeNoAuth (R9)"
+    why: "Authentication is off by default in redis-ha, valkey-helm and groundhog2k (§32)"
+  - what: "Passwords only from a Secret: auth.existingSecret, or one generated on first install and kept (lookup, helm.sh/resource-policy: keep); none in values, a ConfigMap, an argument or a log (R9)"
+    why: "CLAUDE.md, secrets by reference. ⚠️ lookup finds nothing under helm template and in Argo CD, so there the passwords would change on every render: the values and NOTES say to use existingSecret"
+  - what: "The ACL file is written by an init container into an in-memory emptyDir, each password as its SHA-256 (files/acl.sh); probes read the probe password from the Secret as REDISCLI_AUTH (R9)"
+    why: "No password in a file Redis or a person reads by accident; Bitnami's probes break with Sentinel and ACL (bitnami/charts#36237)"
+  - what: "Pod: runAsNonRoot, RuntimeDefault seccomp, no runAsUser, runAsGroup or fsGroup (podSecurityContext opt-in); containers: read-only root, no privilege escalation, all capabilities dropped; no service-account token (R10)"
+    why: "Fixed UIDs in redis-ha (1000), valkey-helm (1000), groundhog2k (999) and OT (1000), which OpenShift's restricted-v2 refuses; runAsNonRoot at pod level is C.2's lesson (an empty pod context let a container be rejected)"
+  - what: "Persistence on (PVC, Retain), appendonly yes, appendfsync everysec, RDB snapshots on (R8, standalone part)"
+    why: "Redis's own durability guidance; the replica guards (min-replicas-*, acknowledgeDataLoss) come with replication in step 3"
+  - what: "NetworkPolicy on by default: the Redis port only from pods labelled <fullname>-client: \"true\", the release's own pods, and networkPolicy.extraFrom (R12)"
+    why: "Off by default in valkey-helm, CloudPirates and redis-ha (§32)"
+  - what: "No PodDisruptionBudget in standalone"
+    why: "For one pod a PDB either blocks every drain (minAvailable 1) or does nothing; the replicated topologies get one (R13, step 3 on)"
+  - what: "A helm test that writes and reads as app through the Service and checks that no user is refused (files/helm-test.sh)"
+    why: "Rule 42: the test checks what the software does, not that it answers"
+
+# Rule 6: parts off in the defaults because their image is not built yet.
+# None in this step: metrics (SA-10696), HAProxy (SA-10618) and backup come in
+# later steps, each with its image.
+off: []
+
+# Rule 10: exceptions to the policy gate. None.
+policyExceptions: []

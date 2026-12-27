@@ -1,0 +1,4 @@
+# The default scenario (scripts/check-chart.sh, and the chart test through
+# images/redis-8-12/charts/default-values.yaml): standalone, which the chart
+# requires be set until Sentinel, the default to come, exists (plan step 2).
+architecture: standalone

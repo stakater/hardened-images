@@ -1,0 +1,25 @@
+suite: the helm test pod
+templates:
+  - templates/tests/connection.yaml
+release:
+  name: ct-redis
+  namespace: ns
+set:
+  architecture: standalone
+tests:
+  - it: is a test hook on the factory image, restricted
+    asserts:
+      - isKind: { of: Pod }
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: test }
+      - matchRegex: { path: 'spec.containers[0].image', pattern: "@sha256:[a-f0-9]{64}$" }
+      - equal: { path: spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.automountServiceAccountToken, value: false }
+      - equal: { path: 'spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - notExists: { path: spec.securityContext.runAsUser }
+  - it: talks to the client Service as the app user, the password by reference
+    asserts:
+      - contains: { path: 'spec.containers[0].env', content: { name: REDIS_HOST, value: ct-redis } }
+      - contains: { path: 'spec.containers[0].env', content: { name: REDIS_USER, value: app } }
+      - contains:
+          path: spec.containers[0].env
+          content: { name: REDISCLI_AUTH, valueFrom: { secretKeyRef: { name: ct-redis-users, key: app } } }

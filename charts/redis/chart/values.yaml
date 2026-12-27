@@ -1,0 +1,124 @@
+# Redis on Stakater's hardened Redis image (charts/redis, story C.3).
+# Every value is in values.schema.json, which refuses any key it does not
+# know: a typo fails the install instead of being ignored.
+
+global:
+  # A mirror in front of every image's registry (an air-gapped cluster's).
+  imageRegistry: ""
+
+# architecture: which Redis to run. REQUIRED for now: only standalone exists
+# in this version (one Redis pod, its data on a PersistentVolumeClaim).
+# replication, sentinel and cluster follow; sentinel then becomes the
+# default. Until then an unset architecture is refused, so that no install
+# silently gets a topology that is about to change under it.
+# architecture: standalone
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # The factory's Redis image, by its approved digest (ADR-012 rule 6). The
+  # reference rendered is registry/repository@digest; tag is for people.
+  registry: ghcr.io
+  repository: stakater/ubi/redis-8-12
+  digest: sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+  tag: "8.12.2-1"
+  pullPolicy: IfNotPresent
+  # Only for an image under test that has no digest yet (a locally loaded
+  # build): with digest "" the reference is registry/repository:tag. Never in
+  # production: a tag can be moved under you.
+  allowTagOnly: false
+
+imagePullSecrets: []
+
+auth:
+  # ACL authentication, with the default user off. Turning it off needs
+  # acknowledgeNoAuth: anyone who can reach the pod then has every command.
+  enabled: true
+  acknowledgeNoAuth: false
+  # A Secret in the release's namespace with one key per user: admin, app and
+  # probe, each that user's password (no white space). Empty: the chart
+  # generates one on first install and keeps it on upgrade. Set it whenever
+  # the chart is rendered without a cluster (helm template, Argo CD), which
+  # would otherwise generate new passwords on every render.
+  existingSecret: ""
+
+persistence:
+  # Off: the data lives in an emptyDir and is lost with the pod.
+  enabled: true
+  size: 8Gi
+  # "" is the cluster's default storage class.
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # What happens to the PersistentVolumeClaim when the StatefulSet is deleted
+  # or scaled down. Retain keeps the data.
+  retentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+
+config:
+  # The append-only file, fsynced every second, and RDB snapshots: Redis's
+  # own recommendation for durability.
+  appendonly: true
+  appendfsync: everysec
+  save: "3600 1 300 100 60 10000"
+  # e.g. 768mb: about three quarters of the memory limit. "" is no limit
+  # (Redis grows until the container's memory limit kills it).
+  maxmemory: ""
+  maxmemoryPolicy: noeviction
+  # More redis.conf lines. Authentication (requirepass, user, aclfile) and
+  # the data directory are the chart's and are refused here.
+  extra: ""
+
+service:
+  type: ClusterIP
+  port: 6379
+  annotations: {}
+
+networkPolicy:
+  # Only pods labelled <fullname>-client: "true" in this namespace, and the
+  # release's own pods, may reach Redis. More peers (other namespaces) go in
+  # extraFrom, as NetworkPolicyPeer objects.
+  enabled: true
+  extraFrom: []
+
+serviceAccount:
+  # Its token is never mounted: nothing in these pods calls the API.
+  create: true
+  name: ""
+
+# Added to the pod's securityContext, which always has runAsNonRoot: true
+# and the RuntimeDefault seccomp profile. Empty by default: OpenShift's
+# restricted-v2 assigns the UID and fsGroup. On a Kubernetes whose volumes
+# are mounted owned by root, set fsGroup (any GID) so Redis can write them.
+podSecurityContext: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+probes:
+  startup:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    # Up to 5 minutes to load the data at start.
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+terminationGracePeriodSeconds: 30
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""

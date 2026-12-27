@@ -143,12 +143,26 @@ parity:
     reason: >-
       See entrypoint.
 
-# Story T.3, rule 36. No chart deploys this image yet: a Redis Helm chart,
-# built by the factory and tested in depth, follows as its own story (owner,
-# 2026-12-23).
-chartsWaiver:
-  reason: "No chart deploys it yet: a Redis Helm chart, built by the factory and tested in depth, follows as its own story (owner, SA-10461, 2026-12-23)."
-  until: 2027-01-22
+# Story T.3, rule 36: the chart that deploys this image is the factory's own,
+# charts/redis (story C.3, ADR-012 revision 6), from this commit. One entry
+# per install scenario; step 2 has the default one (standalone). The
+# functional test runs the scenario's charts/redis/tests/functional/<s>.bats
+# against the release's pod (functional/test.sh).
+charts:
+  - name: redis
+    local: charts/redis/chart
+    version: "0.1.0"
+    # The chart's ci/default-values.yaml, plus what an image under test with
+    # no digest needs (a kind run loads the build by tag).
+    values: charts/default-values.yaml
+    image:
+      registry: image.registry
+      repository: image.repository
+      tag: image.tag
+    # templates/tests/connection.yaml: SET and GET as app through the
+    # Service, and a client with no user refused.
+    helmTest: true
+    testPod: "{release}-0"
 notes: >-
   Story Q.2; SA-10461. Tested storing and reading values with a password,
   refusing a missing and a wrong one, what it stored after a restart and after

@@ -481,6 +481,20 @@ and the PR's own pipeline green.
    image list both ways, digest only, `approved.sh check`), red first in
    `tests/run.sh`, and SA-10550 extends them. The Redis image's `image.yaml`
    gains `charts:` with the `default` scenario (and loses its `chartsWaiver`).
+   *As built (2026-12-24, SA-10535):* `scripts/check-chart.sh` (the rules,
+   red first in `tests/run.sh`; SA-10550 had not merged), `make check-charts`
+   in `make verify`; pins `HELM_UNITTEST_IMAGE` (the newest Helm 3 image,
+   3.21) and `KUBECONFORM_IMAGE`; kubeconform reads yannh/kubernetes-json-schema
+   at a pinned commit over the network, which has schemas up to 1.34 only, so
+   it checks 1.34.12 and that commit's `master` (⚠️ no 1.35 or 1.36 schemas
+   of their own). Users `admin`, `app`, `probe` (the others come with their
+   topologies); the ACL file is written by `files/acl.sh` with each password's
+   SHA-256. The chart test runs a pull request's build, which kind loads by
+   tag only, so the chart has `image.allowTagOnly` (off by default) and the
+   scenario's values live in `images/redis-8-12/charts/default-values.yaml`
+   (rule 36 keeps values files in the image directory). Built on PR #586's
+   local-chart support of `chart-deploy.sh`, merged into the branch until
+   #586 merges.
 3. **Primary/replica.** `architecture: replication`; R8's render-time guard and
    `min-replicas-*`; the `replication` ACL user; read-only replicas; PDB.
    PR scenario `replication`, functional `replication.bats`; unit cases for the
