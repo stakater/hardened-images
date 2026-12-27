@@ -1,0 +1,4 @@
+# The replication scenario (scripts/check-chart.sh, and the chart test through
+# images/redis-8-12/charts/replication-values.yaml): a master and the default
+# two read-only replicas, everything else the chart's defaults (plan C.3 step 3).
+architecture: replication

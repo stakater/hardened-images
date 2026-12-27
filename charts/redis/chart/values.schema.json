@@ -12,10 +12,20 @@
       }
     },
     "architecture": {
-      "description": "Which Redis to run. Required until sentinel, the default to come, exists; only standalone does in this version",
+      "description": "Which Redis to run: standalone, or replication (a master and read-only replicas, no failover). Required until sentinel, the default to come, exists",
       "type": "string",
-      "enum": ["standalone"]
+      "enum": ["standalone", "replication"]
     },
+    "replication": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1, "description": "Replicas besides the master" },
+        "minReplicasToWrite": { "type": "integer", "minimum": 0, "description": "min-replicas-to-write: the master refuses writes with fewer replicas in reach" },
+        "minReplicasMaxLag": { "type": "integer", "minimum": 1, "description": "min-replicas-max-lag, in seconds" }
+      }
+    },
+    "clusterDomain": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
     "image": {
@@ -52,7 +62,7 @@
         "acknowledgeNoAuth": { "type": "boolean", "description": "Required to turn authentication off" },
         "existingSecret": {
           "type": "string",
-          "description": "A Secret with the keys admin, app and probe. Required when the chart is rendered without a cluster (helm template, Argo CD)",
+          "description": "A Secret with the keys admin, app and probe (and replication with replicas). Required when the chart is rendered without a cluster (helm template, Argo CD)",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         }
       }
@@ -62,6 +72,7 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
+        "acknowledgeDataLoss": { "type": "boolean", "description": "Required for persistence off with replicas" },
         "size": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E)?$" },
         "storageClass": { "type": "string" },
         "accessModes": {
@@ -145,6 +156,12 @@
         "readiness": { "$ref": "#/definitions/probe" }
       }
     },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "maxUnavailable": { "type": "integer", "minimum": 1 } }
+    },
+    "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
     "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1 },
     "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
     "podLabels": { "type": "object", "additionalProperties": { "type": "string" } },

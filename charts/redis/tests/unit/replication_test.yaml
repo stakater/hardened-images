@@ -1,0 +1,130 @@
+# architecture: replication (plan C.3 step 3): one master, ordinal 0, and
+# replication.replicas read-only replicas that follow it as the replication
+# ACL user. Table-driven over the templates it touches (plan C.3, Checks 2).
+suite: primary/replica
+templates:
+  - templates/statefulset.yaml
+  - templates/configmap.yaml
+  - templates/service.yaml
+  - templates/pdb.yaml
+  - templates/secret.yaml
+release:
+  name: ct-redis-replication
+  namespace: ns
+set:
+  architecture: replication
+tests:
+  - it: runs a master and two replicas by default, in one StatefulSet
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: spec.replicas, value: 3 }
+      - equal: { path: spec.podManagementPolicy, value: OrderedReady }
+  - it: takes another number of replicas
+    template: templates/statefulset.yaml
+    set:
+      replication.replicas: 4
+    asserts:
+      - equal: { path: spec.replicas, value: 5 }
+  - it: has an init container that writes each pod's replication settings from its name
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[1].name', value: replication }
+      - equal: { path: 'spec.template.spec.initContainers[1].command', value: [sh, /etc/redis/scripts/replication.sh] }
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content: { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content: { name: MASTER_HOST, value: ct-redis-replication-0.ct-redis-replication-headless.ns.svc.cluster.local }
+      - equal:
+          path: 'spec.template.spec.initContainers[1].securityContext'
+          value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+  - it: names the master by the cluster domain it is given
+    template: templates/statefulset.yaml
+    set:
+      clusterDomain: k8s.example
+    asserts:
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content: { name: MASTER_HOST, value: ct-redis-replication-0.ct-redis-replication-headless.ns.svc.k8s.example }
+  - it: spreads its pods over nodes when it can, without refusing to schedule
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].topologyKey', value: kubernetes.io/hostname }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable', value: ScheduleAnyway }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].maxSkew', value: 1 }
+  - it: takes the customer's own topologySpreadConstraints instead
+    template: templates/statefulset.yaml
+    set:
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: { matchLabels: { a: b } } }
+    asserts:
+      - lengthEqual: { path: spec.template.spec.topologySpreadConstraints, count: 1 }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].topologyKey', value: topology.kubernetes.io/zone }
+  - it: makes replicas read-only and refuses writes on a master with no replica in reach (R8)
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^replica-read-only yes$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^min-replicas-to-write 1$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^min-replicas-max-lag 10$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^include /etc/redis/acl/replication.conf$" }
+      - notMatchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^(replicaof|masterauth|masteruser)" }
+  - it: takes other min-replicas values
+    template: templates/configmap.yaml
+    documentIndex: 0
+    set:
+      replication.minReplicasToWrite: 2
+      replication.minReplicasMaxLag: 5
+    asserts:
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^min-replicas-to-write 2$" }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^min-replicas-max-lag 5$" }
+  - it: has a replication user that may only PSYNC, REPLCONF and PING, with no password in the rules (R9)
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user replication on resetkeys resetchannels -@all \\+psync \\+replconf \\+ping$" }
+      - notMatchRegex: { path: 'data["users.acl.in"]', pattern: "(>|#[0-9a-f]{64})" }
+  - it: ships the replication script
+    template: templates/configmap.yaml
+    documentIndex: 1
+    asserts:
+      - exists: { path: 'data["replication.sh"]' }
+  - it: points the client Service at the master, ordinal 0, only (R7)
+    template: templates/service.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: metadata.name, value: ct-redis-replication }
+      - equal: { path: 'spec.selector["statefulset.kubernetes.io/pod-name"]', value: ct-redis-replication-0 }
+  - it: has a read Service over every pod, master and replicas
+    template: templates/service.yaml
+    documentIndex: 2
+    asserts:
+      - equal: { path: metadata.name, value: ct-redis-replication-read }
+      - notExists: { path: 'spec.selector["statefulset.kubernetes.io/pod-name"]' }
+      - equal: { path: 'spec.selector["app.kubernetes.io/component"]', value: server }
+  - it: lets one pod at a time be disrupted (R13)
+    template: templates/pdb.yaml
+    asserts:
+      - isKind: { of: PodDisruptionBudget }
+      - equal: { path: spec.maxUnavailable, value: 1 }
+      - equal: { path: 'spec.selector.matchLabels["app.kubernetes.io/component"]', value: server }
+  - it: generates a password for the replication user too
+    template: templates/secret.yaml
+    asserts:
+      - matchRegex: { path: data.replication, pattern: "^[A-Za-z0-9+/=]{40,}$" }
+  - it: keeps an existing replication password, and adds one to a Secret that lacks it
+    template: templates/secret.yaml
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: { version: v1, resource: secrets }
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: { name: ct-redis-replication-users, namespace: ns }
+          data: { admin: YWRtaW4tYmVmb3Jl, app: YXBwLWJlZm9yZQ==, probe: cHJvYmUtYmVmb3Jl }
+    asserts:
+      - equal: { path: data.admin, value: YWRtaW4tYmVmb3Jl }
+      - matchRegex: { path: data.replication, pattern: "^[A-Za-z0-9+/=]{40,}$" }

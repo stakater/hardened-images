@@ -19,6 +19,12 @@ spec:
   selector:
     {{- include "redis.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: server
+    {{- if include "redis.replicated" . }}
+    # replication: the master is always ordinal 0 (no failover in this
+    # topology), so the client Service, the one that takes writes, selects it
+    # by name. Reads may also go to <fullname>-read (R7).
+    statefulset.kubernetes.io/pod-name: {{ include "redis.fullname" . }}-0
+    {{- end }}
 ---
 # The StatefulSet's governing Service: a stable DNS name per pod.
 apiVersion: v1
@@ -38,3 +44,28 @@ spec:
   selector:
     {{- include "redis.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: server
+{{- if include "redis.replicated" . }}
+---
+# Reads from any pod, master or replica. A replica may lag the master by up
+# to min-replicas-max-lag seconds, and refuses writes (READONLY).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "redis.fullname" . }}-read
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: redis
+      port: {{ .Values.service.port }}
+      targetPort: redis
+      protocol: TCP
+  selector:
+    {{- include "redis.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+{{- end }}

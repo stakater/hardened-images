@@ -9,8 +9,9 @@ setup() {
   PROBE="$BATS_TEST_DIRNAME/../../chart/files/probe.sh"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
-  # The stub prints REPLY, and records its arguments and REDISCLI_AUTH.
-  printf '#!/bin/sh\necho "$*" >"%s/args"\necho "${REDISCLI_AUTH:-}" >"%s/auth"\necho "$REPLY"\n' "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR" >"$B/redis-cli"
+  # The stub prints REPLY (INFO_REPLY for INFO), and records its arguments
+  # and REDISCLI_AUTH.
+  printf '#!/bin/sh\necho "$*" >"%s/args"\necho "${REDISCLI_AUTH:-}" >"%s/auth"\ncase " $* " in *" INFO "*) printf "%%b\\n" "${INFO_REPLY:-}" ;; *) echo "$REPLY" ;; esac\n' "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR" >"$B/redis-cli"
   chmod +x "$B/redis-cli"
   export PATH="$B:$PATH"
   unset REDIS_PROBE_USER
@@ -57,6 +58,24 @@ setup() {
   REPLY=PONG run sh "$PROBE" ready
   run cat "$BATS_TEST_TMPDIR/args"
   refute_output --partial '--user'
+}
+
+@test "a master is ready" {
+  INFO_REPLY='# Replication\r\nrole:master\r\nconnected_slaves:2\r' REPLY=PONG run sh "$PROBE" ready
+  assert_success
+}
+
+@test "a replica whose link to the master is up is ready" {
+  INFO_REPLY='# Replication\r\nrole:slave\r\nmaster_link_status:up\r' REPLY=PONG run sh "$PROBE" ready
+  assert_success
+}
+
+@test "a replica with its link to the master down (not synced) is alive but not ready, and says so" {
+  INFO_REPLY='# Replication\r\nrole:slave\r\nmaster_link_status:down\r\nmaster_sync_in_progress:1\r' REPLY=PONG run sh "$PROBE" ready
+  assert_failure
+  assert_output --partial 'link to the master is down'
+  INFO_REPLY='# Replication\r\nrole:slave\r\nmaster_link_status:down\r' REPLY=PONG run sh "$PROBE" alive
+  assert_success
 }
 
 @test "an unknown mode is a usage error" {

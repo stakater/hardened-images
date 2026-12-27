@@ -1,0 +1,7 @@
+# The chart test's replication scenario of charts/redis (story C.3 step 3):
+# the chart's own ci/replication-values.yaml (keep the two the same) and, for
+# the image under test, its reference by tag (see default-values.yaml).
+architecture: replication
+image:
+  digest: ""
+  allowTagOnly: true

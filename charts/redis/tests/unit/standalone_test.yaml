@@ -1,0 +1,40 @@
+# What standalone does NOT get from step 3 (plan C.3): no replica settings,
+# no replication user, no PodDisruptionBudget, no read Service.
+suite: standalone has no replication parts
+templates:
+  - templates/statefulset.yaml
+  - templates/configmap.yaml
+  - templates/service.yaml
+  - templates/pdb.yaml
+  - templates/secret.yaml
+release:
+  name: ct-redis
+  namespace: ns
+set:
+  architecture: standalone
+tests:
+  - it: has no replication init container and no spread constraints
+    template: templates/statefulset.yaml
+    asserts:
+      - lengthEqual: { path: spec.template.spec.initContainers, count: 1 }
+      - notExists: { path: spec.template.spec.topologySpreadConstraints }
+  - it: has no replica settings and no replication user
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - notMatchRegex: { path: 'data["redis.conf"]', pattern: "(min-replicas|replica-read-only|include )" }
+      - notMatchRegex: { path: 'data["users.acl.in"]', pattern: "replication" }
+  - it: has no PodDisruptionBudget
+    template: templates/pdb.yaml
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: has two Services, the client one selecting the pod by component only
+    template: templates/service.yaml
+    asserts:
+      - hasDocuments: { count: 2 }
+      - notExists: { path: 'spec.selector["statefulset.kubernetes.io/pod-name"]' }
+        documentIndex: 0
+  - it: generates no replication password
+    template: templates/secret.yaml
+    asserts:
+      - notExists: { path: data.replication }

@@ -10,7 +10,7 @@ tests:
           errorPattern: "architecture is required"
   - it: refuses an architecture this version does not have
     set:
-      architecture: sentinel
+      architecture: cluster
     asserts:
       - failedTemplate: {}
   - it: refuses authentication off without acknowledgeNoAuth
@@ -57,3 +57,36 @@ tests:
       config.extra: "maxclients 100"
     asserts:
       - notFailedTemplate: {}
+  - it: takes replication
+    set:
+      architecture: replication
+    asserts:
+      - notFailedTemplate: {}
+  - it: refuses persistence off with replicas, quoting Redis's own warning (R8)
+    set:
+      architecture: replication
+      persistence.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "strongly advised to have persistence turned on in the master and in the replicas.*persistence.acknowledgeDataLoss"
+  - it: takes persistence off with replicas once the data loss is acknowledged
+    set:
+      architecture: replication
+      persistence.enabled: false
+      persistence.acknowledgeDataLoss: true
+    asserts:
+      - notFailedTemplate: {}
+  - it: refuses min-replicas-to-write above the number of replicas (no write could ever succeed)
+    set:
+      architecture: replication
+      replication.replicas: 2
+      replication.minReplicasToWrite: 3
+    asserts:
+      - failedTemplate:
+          errorPattern: "replication.minReplicasToWrite"
+  - it: refuses zero replicas (that is standalone)
+    set:
+      architecture: replication
+      replication.replicas: 0
+    asserts:
+      - failedTemplate: {}
