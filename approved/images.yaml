@@ -1154,6 +1154,12 @@ images:
     repository: ghcr.io/stakater/ubi/falcosidekick
     dmap:
       "sha256:7b2e9993ab29b80e4689a58757d43542b5b9e501e1c77244db55854aef7241b7": ["2.35.1-1"]
+  - name: policy-reporter
+    purpose: "Kyverno Policy Reporter rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/policy-reporter
+    dmap:
+      "sha256:62f00d443e1ca61a368aa12d1bdb1b9f2cdc63719018a95e64666a77dfadf435": ["v3.11.2-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
