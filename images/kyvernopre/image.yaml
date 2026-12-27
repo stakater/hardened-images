@@ -113,6 +113,9 @@ deviations:
       - CVE-2026-78661
       - CVE-2026-97044
       - GO-2026-7051
+      - CVE-2026-116587
+      - GHSA-mgcc-cww5-fp2q
     bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.5 -> v4.1.6
       - golang.org/x/net v0.60.0 -> v0.64.0
     upstreamPR: none yet
