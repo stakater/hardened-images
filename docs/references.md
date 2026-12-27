@@ -57,6 +57,7 @@ Using Hermeto now, in GitHub Actions, means the Konflux migration (ADR-007) does
 | Rebuild continuously on upstream/base updates, not on a schedule | github.com/chainguard-dev/apko ✅ | ADR-002 patch SLA, Renovate |
 | SBOM produced by the build, not by a later scan | chainguard.dev "Super SBOMs" ✅ | ADR-008 |
 | Every image signed (Sigstore) with SBOM + SLSA provenance attestations | edu.chainguard.dev retrieve-image-sboms ✅ | ADR-008 |
+| Go binaries built in the release checkout with its tag, so Go stamps the release as the main module's version (`v0.22.1+dirty`, `vcs.revision` the upstream commit) | observed with `go version -m` on `cgr.dev/chainguard/crane:latest` and `cosign:latest` ✅ (2026-12-25); Red Hat's `hi/dex` and `hi/oauth2-proxy` say `(devel)` and rely on upstream's `-X …version` flag instead | story V.4, `scripts/prefetch.sh` (`keep_vcs`), `scripts/templates/go/Containerfile` |
 
 Don't copy: apko/Wolfi as the runtime base. Red Hat certification needs UBI.
 
