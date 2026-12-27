@@ -58,9 +58,13 @@ RUN [ -f pkg/ui/static/react/index.html ] && \
     echo "the UI built here:      $(find pkg/ui/static/react -type f | wc -l) files"
 # No network here: modules come from the Hermeto cache (GOPROXY/GOMODCACHE set by hermeto.env).
 # Version flags as in upstream's .promu.yml (the version is the tag without
-# its "v", as upstream's VERSION file); no cgo, netgo, as upstream's release.
+# its "v", as upstream's VERSION file); no cgo, and the build tags of
+# upstream's .promu.yml: netgo and slicelabels. Without slicelabels Thanos's
+# unsafe label code (it assumes labels.Labels is a slice) reads garbage, and
+# the sidecar panics in gRPC Marshal ("makeslice: len out of range";
+# thanos-io/thanos#8543; CI run 52025646857).
 RUN . /tmp/hermeto.env && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags netgo \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -tags netgo,slicelabels \
       -ldflags "-s -w \
         -X github.com/prometheus/common/version.Version=${UPSTREAM_VERSION#v} \
         -X github.com/prometheus/common/version.Revision=${UPSTREAM_COMMIT}" \
