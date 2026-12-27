@@ -1190,6 +1190,12 @@ images:
     repository: ghcr.io/stakater/ubi/kyvernopre
     dmap:
       "sha256:3aa62167f80202e8c54fb0a98d8f61495577c19fb48546de4745aa0275ee1d53": ["v1.20.0-1"]
+  - name: thanos
+    purpose: "Thanos highly available Prometheus setup with long-term storage rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/thanos
+    dmap:
+      "sha256:325f7231d5219fbc9c7d81ee0636c2a38ff44719013b05dd1b073dcfdf62f17a": ["v0.42.5-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
