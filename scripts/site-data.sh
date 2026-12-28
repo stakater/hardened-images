@@ -770,7 +770,11 @@ done
 # The Helm charts the factory builds (owner, 2026-12-23; ADR-012 rev 4): one
 # entry per charts/<name>/chart.yaml, with its wrapper's version, the upstream
 # chart it wraps, the images it runs and the chart test of each image that
-# declares it. None is fine: the page says so. A chart that cannot be read
+# declares it (once, however many scenarios it runs). A chart the factory
+# writes (source: stakater, ADR-012 rev 6, its third case; the Redis chart,
+# story C.3) has no upstream: upstream is null, its licence is the ledger's and
+# its version its own Chart.yaml's. An image a ledger names by reference
+# (image: or reference:) is found in the catalogue by that repository's name. None is fine: the page says so. A chart that cannot be read
 # fails, as an image does; it is never skipped. Charts are private: the ledger
 # records each image's reference, and none of it is carried.
 : >"$work/charts.jsonl"
@@ -790,14 +794,22 @@ for cdir in "$CHARTS"/*/; do
   jq -cn --slurpfile l "$work/c-ledger.json" --slurpfile w "$work/c-wrapper.json" --slurpfile t "$work/c-tests.json" \
     --slurpfile images "$work/images.jsonl" --arg local "charts/$cname/chart" '
     $l[0] as $l | $w[0] as $w | ([ $images[].name ]) as $known |
+    def str: if . == null then null else tostring end;
+    ($l.source == "stakater") as $ours |
     { name: $l.name, displayName: ($l.displayName // null), summary: ($l.summary // null),
-      visibility: "private",
-      chart: { name: $w.name, version: ($w.version | tostring), appVersion: ($w.appVersion // null | if . == null then null else tostring end) },
-      upstream: { chart: $l.upstream.chart, version: ($l.upstream.version | tostring), repo: $l.upstream.repo, license: $l.upstream.license },
+      visibility: "private", source: (if $ours then "stakater" else "upstream" end),
+      license: (if $ours then $l.license else $l.upstream.license end // null),
+      chart: { name: $w.name, version: ($w.version | str), appVersion: ($w.appVersion | str) },
+      upstream: (if $ours then null else
+        { chart: $l.upstream.chart, version: ($l.upstream.version | str), repo: $l.upstream.repo, license: $l.upstream.license } end),
       overrides: (($l.overrides // []) | length),
-      images: [ ($l.images // [])[] | { name, job: (.job // null), inCatalogue: (.name as $n | $known | index($n) != null),
-        offByDefault: (.offByDefault // null), note: (.note // null) } ],
-      tests: [ $t[0][] | select(.local == $local) | { image, script: "scripts/chart-test.sh", helmTest } ] }' >>"$work/charts.jsonl"
+      images: [ ($l.images // [])[]
+        | (.name as $n | if ($known | index($n)) != null then $n
+           else ((.reference // .image // "") | sub("@.*$"; "") | sub(":[^/]*$"; "") | split("/") | last // "") as $r
+             | if $r != "" and ($known | index($r)) != null then $r else null end end) as $cat
+        | { name, catalogue: $cat, job: (.job // null), inCatalogue: ($cat != null),
+            offByDefault: (.offByDefault // null), note: (.note // null) } ],
+      tests: ([ $t[0][] | select(.local == $local) | { image, script: "scripts/chart-test.sh", helmTest } ] | unique) }' >>"$work/charts.jsonl"
 done
 # A chart is private: its data names no registry address, archive or digest.
 if grep -E 'ghcr\.io|oci://|sha256:' "$work/charts.jsonl" >/dev/null; then
