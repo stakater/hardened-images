@@ -6655,6 +6655,8 @@ cat >"$SO/smoke-test" <<'STUB'
   echo "SMOKE_REQUIRE_SCC=$SMOKE_REQUIRE_SCC"
   echo "SMOKE_LEFTOVERS=$SMOKE_LEFTOVERS"
   echo "kubectl=$(command -v kubectl)"
+  echo "KUBECONFIG=[${KUBECONFIG:-}]"
+  [ -z "${KUBECONFIG:-}" ] || [ ! -f "$KUBECONFIG" ] || sed 's/^/kc: /' "$KUBECONFIG"
 } >>"$SO_LOG"
 exit "${STUB_SMOKE_EXIT:-0}"
 STUB
@@ -6710,6 +6712,43 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# kubectl turns its in-cluster credentials off as soon as a request flag such
+# as --request-timeout is given, and then asks localhost:8080 (cloudnative-pg's
+# Pooler test on the in-cluster runner, runs 52234604623 and 52250133188,
+# SA-11006). So on that runner, with no kubeconfig of its own, the run gets
+# one that names the service account's files: the paths, never the token.
+mkdir -p "$SO/sa" "$SO/home"
+printf 'not-a-real-token-SO\n' >"$SO/sa/token"
+: >"$SO/sa/ca.crt"
+printf 'runner-ns' >"$SO/sa/namespace"
+so_in_cluster() { # [VAR=value...]: an in-cluster runner with no kubeconfig
+  so_run "$SO/incluster.log" KUBECONFIG= HOME="$SO/home" KUBERNETES_SERVICE_HOST=10.0.0.1 KUBERNETES_SERVICE_PORT=443 \
+    SMOKE_SERVICE_ACCOUNT_DIR="$SO/sa" "$@" >/dev/null 2>&1
+}
+so_kubeconfig_written() {
+  local l="$SO/incluster.log"
+  so_in_cluster || return 1
+  grep -q '^KUBECONFIG=\[/' "$l" &&
+    grep -qx 'kc:     server: https://10.0.0.1:443' "$l" &&
+    grep -qx "kc:     certificate-authority: $SO/sa/ca.crt" "$l" &&
+    grep -qx "kc:     tokenFile: $SO/sa/token" "$l" &&
+    grep -qx 'kc:     namespace: runner-ns' "$l" &&
+    ! grep -q 'not-a-real-token-SO' "$l" || {
+    cat "$l"
+    return 1
+  }
+}
+expect_pass "smoke-openshift: on the in-cluster runner, kubectl gets a kubeconfig naming the service account's files, so a request flag keeps the credentials (SA-11006)" so_kubeconfig_written
+so_kubeconfig_kept() {
+  so_in_cluster KUBECONFIG="$SO/given-kubeconfig" || return 1
+  grep -qx "KUBECONFIG=\[$SO/given-kubeconfig\]" "$SO/incluster.log"
+}
+expect_pass "smoke-openshift: a kubeconfig the machine has is used as it is" so_kubeconfig_kept
+so_kubeconfig_none() {
+  so_run "$SO/outside.log" KUBECONFIG= HOME="$SO/home" KUBERNETES_SERVICE_HOST= >/dev/null 2>&1 || return 1
+  grep -qx 'KUBECONFIG=\[\]' "$SO/outside.log"
+}
+expect_pass "smoke-openshift: outside a cluster, no kubeconfig is made" so_kubeconfig_none
 # Stopped from outside (run_with_limit: SIGTERM to the whole process group),
 # the smoke test cleans the cluster up with the pinned kubectl this wrapper
 # put in its temporary directory. The wrapper used to remove that directory
