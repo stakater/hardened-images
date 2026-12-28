@@ -6728,15 +6728,15 @@ so_in_cluster() { # [VAR=value...]: an in-cluster runner with no kubeconfig
 so_kubeconfig_written() {
   local l="$SO/incluster.log"
   so_in_cluster || return 1
-  grep -q '^KUBECONFIG=\[/' "$l" &&
+  if ! { grep -q '^KUBECONFIG=\[/' "$l" &&
     grep -qx 'kc:     server: https://10.0.0.1:443' "$l" &&
     grep -qx "kc:     certificate-authority: $SO/sa/ca.crt" "$l" &&
     grep -qx "kc:     tokenFile: $SO/sa/token" "$l" &&
     grep -qx 'kc:     namespace: runner-ns' "$l" &&
-    ! grep -q 'not-a-real-token-SO' "$l" || {
+    ! grep -q 'not-a-real-token-SO' "$l"; }; then
     cat "$l"
     return 1
-  }
+  fi
 }
 expect_pass "smoke-openshift: on the in-cluster runner, kubectl gets a kubeconfig naming the service account's files, so a request flag keeps the credentials (SA-11006)" so_kubeconfig_written
 so_kubeconfig_kept() {
