@@ -890,10 +890,14 @@ if [ -d "$DIR/functional" ]; then
     # No resourceVersion: the replace is unconditional, so a workload whose
     # status moved since it was read (pods that just failed over) is not
     # refused with Conflict (#838, run 51793517489).
+    # An object already being deleted is left out: a pod a test deleted
+    # without waiting is still listed while it terminates, and replacing it
+    # fails with NotFound once it is gone (publish run 52250133188, SA-11005).
     replaced=$(kubectl -n "$NS" get pods,deployments,statefulsets,daemonsets -o json | jq --arg ref "$REF" --arg mutant "$MUTANT" '
       def uses: [ (.spec.template.spec // .spec) | (.containers // [])[], (.initContainers // [])[] | .image ] | index($ref);
       def swap: (.spec.template.spec // .spec) |= ((.containers, .initContainers) |= (if . == null then null else map(if .image == $ref then .image = $mutant else . end) end));
       { apiVersion: "v1", kind: "List", items: [ .items[]
+          | select(.metadata.deletionTimestamp == null)
           | select(uses)
           | select(.kind != "Pod" or ((.metadata.ownerReferences // []) | length) == 0)
           | swap
