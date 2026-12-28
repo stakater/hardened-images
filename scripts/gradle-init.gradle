@@ -1,0 +1,55 @@
+// The repositories of a Gradle build, replaced (story L.5, ADR-003 decision
+// 21): applied with --init-script by scripts/gradle-lockfile.sh, which records
+// a build with the network, and by an image's Containerfile, which builds
+// offline from Hermeto's prefetched repository.
+//
+//   -Dfactory.gradle.repositories=<url>[,<url>...]
+//
+// Every repository a settings file, a build script's buildscript block or a
+// project declares is removed, and these are used instead, in this order, for
+// plugins (pluginManagement), for settings-level dependency resolution and for
+// every project. A repository on the local disk (a file: URL, such as
+// mavenLocal(), where one build of the image publishes what a later one
+// uses) is kept: what is built here is never downloaded. Copied from the
+// init script that Gradle's user manual shows for an enterprise repository
+// ("remove repo" in repositories.all), and from Debian's
+// gradle-debian-helper, which points every build at one local repository.
+def urls = (System.getProperty('factory.gradle.repositories') ?: '').split(',').findAll { it }
+if (urls.isEmpty()) {
+  throw new GradleException('factory.gradle.repositories is not set: pass -Dfactory.gradle.repositories=<url>[,<url>...]')
+}
+def ours = { repo -> repo.name.startsWith('factory') }
+def local = { repo -> repo instanceof MavenArtifactRepository && repo.url.scheme == 'file' && !repo.name.startsWith('factory') }
+def only = { RepositoryHandler handler, String where ->
+  handler.all { ArtifactRepository repo ->
+    if (!ours(repo) && !local(repo)) {
+      logger.info("factory: removed repository '${repo.name}' (${where})")
+      handler.remove(repo)
+    }
+  }
+  urls.eachWithIndex { u, i ->
+    if (handler.findByName("factory${i}") == null) {
+      handler.maven { name = "factory${i}"; url = u }
+    }
+  }
+}
+
+beforeSettings { settings ->
+  only(settings.pluginManagement.repositories, 'pluginManagement')
+  only(settings.dependencyResolutionManagement.repositories, 'dependencyResolutionManagement')
+}
+
+// Project repositories are not allowed, or ignored, when settings say so
+// (RepositoriesMode.FAIL_ON_PROJECT_REPOS, PREFER_SETTINGS): then the
+// settings' repositories above are the only ones and nothing is added here.
+def projectRepos = true
+settingsEvaluated { settings ->
+  projectRepos = settings.dependencyResolutionManagement.repositoriesMode.get().name() == 'PREFER_PROJECT'
+}
+
+allprojects { project ->
+  only(project.buildscript.repositories, "buildscript of ${project.path}")
+  if (projectRepos) {
+    only(project.repositories, "project ${project.path}")
+  }
+}

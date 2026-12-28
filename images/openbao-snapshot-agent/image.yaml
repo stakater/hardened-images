@@ -1,0 +1,159 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+kind: container
+name: openbao-snapshot-agent
+displayName: Stakater build of openbao-snapshot-agent
+summary: "OpenBao raft snapshot agent, with bao and rclone built from source on Red Hat UBI"
+description: >-
+  openbao-snapshot-agent takes a raft snapshot of an OpenBao cluster, logged in with its Kubernetes service account, and uploads it to S3-compatible object storage, deleting snapshots older than a set number of days. Run as a Kubernetes CronJob. This image holds upstream's snapshot script, changed to upload with rclone instead of s3cmd, and the bao and rclone programs. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [openbao, backup, snapshot, raft, s3]
+
+upstream:
+  repo: https://github.com/openbao/openbao-snapshot-agent
+  # renovate: datasource=github-tags depName=openbao/openbao-snapshot-agent
+  version: v0.5.0
+  commit: b08b066a46bceda42dc3e7760237939ff747a674   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh),
+  # tagged without the v.
+  image: ghcr.io/openbao/openbao-snapshot-agent:{version}
+  # MPL-2.0 (LICENSE at v0.5.0). Ask-first: signed off by the owner on
+  # 2026-12-25 (docs/licences/images/openbao-snapshot-agent.yaml, rule 37).
+  # bao is MPL-2.0 too, rclone and rclone-web MIT (their images, same pins).
+  license: MPL-2.0
+
+build:
+  # Upstream compiles nothing: its Dockerfile copies bao out of upstream's
+  # OpenBao image and installs s3cmd with apk. Here bao and rclone (with its
+  # web GUI, which rclone embeds) are built from their pinned sources in this
+  # image's own offline build (the owner's decision, SA-10333, 2026-12-25),
+  # at the same pins as images/openbao and images/rclone, and with the same
+  # dependency patches. Typed fetchers only (ADR-003): the two Go module
+  # trees and rclone-web's npm packages. Upstream's own tree has no lockfile:
+  # nothing in it is built.
+  prefetch: '[{"type": "gomod", "path": "_sources/openbao"}, {"type": "gomod", "path": "_sources/rclone"}, {"type": "npm", "path": "_sources/rclone-web"}]'
+  # More pinned sources (ADR-003 decision 10). No renovate comment on purpose:
+  # each follows its own image's pin (images/openbao, images/rclone) and its
+  # patch below is re-pathed from that image's; bump them together, by hand.
+  # The Containerfile's OPENBAO_* and RCLONE_RELEASE arguments name the same pins,
+  # and the build checks the versions against the sources.
+  extraSources:
+    - path: _sources/openbao
+      repo: https://github.com/openbao/openbao
+      version: v2.7.3
+      commit: 0439ef5812538733afb277b4445a54706edc1db7
+    - path: _sources/rclone
+      repo: https://github.com/rclone/rclone
+      version: v1.76.1
+      commit: 90b51bb9bccc1df9ab0edb9524b30345315ab00b
+    # rclone's web GUI: rclone embeds it (cmd/gui/dist.zip, go:embed); built
+    # here from its source, as images/rclone does. Follows rclone's
+    # cmd/gui/dist.tag (the build fails if the two disagree).
+    - path: _sources/rclone-web
+      repo: https://github.com/rclone/rclone-web
+      version: 1.2.3
+      commit: c8aca2c5da2f784e6da47fb41ef3fdb716f8c8c5
+
+# Deviations from upstream (ADR-002 rule 2).
+deviations:
+  # The dependency bumps of images/openbao and images/rclone, re-pathed under
+  # _sources/. Remove each one when its upstream ships the fix.
+  - patch: patches/0001-openbao-bump-vulnerable-go-modules.patch
+    reason: >-
+      images/openbao's patch 0001, unchanged but for its paths: fixable HIGH
+      vulnerabilities in Go modules compiled into bao, not fixed in v2.7.3.
+    fixes: [CVE-2026-116587, CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - github.com/go-jose/go-jose/v4 v4.1.4 -> v4.1.6
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+  - patch: patches/0002-rclone-bump-vulnerable-go-modules.patch
+    reason: >-
+      images/rclone's patch 0001, unchanged but for its paths: golang.org/x/net
+      v0.62.0, compiled into rclone, has two fixable vulnerabilities, fixed in
+      v0.64.0; not fixed in v1.76.1. go get also raised the x/ modules x/net
+      v0.64.0 requires.
+    fixes: [CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.58.0 -> v0.60.0
+      - golang.org/x/sync v0.24.0 -> v0.25.0
+      - golang.org/x/sys v0.49.0 -> v0.50.0
+      - golang.org/x/term v0.47.0 -> v0.48.0
+      - golang.org/x/text v0.43.0 -> v0.44.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+  # The behaviour change (ADR-002 rev 26, story B.1, check-image rule 41).
+  - patch: patches/0003-upload-with-rclone.patch
+    kind: script
+    reason: >-
+      Upstream's script uploads and prunes snapshots with s3cmd, whose last
+      release is v2.4.0 (2023-12-12) and which is Python, which the factory
+      cannot build yet. The owner decided to ship the script changed to call
+      rclone, which this image builds from source, from the same environment
+      variables (S3_URI, S3_HOST, S3_BUCKET, S3_EXPIRE_DAYS, S3CMD_EXTRA_FLAG;
+      its s3cmd options that have an rclone equivalent are translated, any
+      other stops the run). The snapshot and the OpenBao login are unchanged.
+      Remove when upstream ships an S3 client the factory builds.
+    files: [kubernetes/bao-snapshot.sh]
+    owner: Rasheed Amir
+    decided: 2026-12-25   # SA-10333 ("approve all four"; "go with option 1", SA-10810)
+    offer:
+      by: a person at Stakater (an agent writes nothing for OpenBao)
+      where: https://github.com/openbao/openbao-snapshot-agent/issues
+      aiPolicy: forbidden   # OpenBao's AGENTS.md (openbao/openbao at v2.7.3): AI-generated contributions are rejected
+
+# Differences from upstream's image, on purpose:
+#   - UBI minimal in place of Alpine, and USER 1001 in place of root.
+#   - rclone, and no s3cmd: the script's upload (patch 0003 above). Same
+#     environment variables; an s3cmd option in S3CMD_EXTRA_FLAG with no
+#     rclone equivalent stops the run with a message instead of being passed
+#     on. A bucket that does not exist is not made (--s3-no-check-bucket), as
+#     s3cmd put did not. Expiry uses the objects' upload time, as s3cmd ls
+#     listed it, at S3_URI's own level only.
+#   - bao is built without the web UI (build tag "openbao" only): a client
+#     needs none. Otherwise as images/openbao builds it.
+#   - The same paths: the script at /bao-snapshot.sh as the command, bao at
+#     /usr/local/bin/bao, and /bao-snapshots for the snapshot (group 0,
+#     group-writable; upstream's cronjob mounts an emptyDir there). rclone at
+#     /usr/local/bin/rclone. HOME is /tmp, where rclone keeps its cache.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments
+  # (no entrypoint: they replace the command, as with upstream's image).
+  command: ["bao", "version"]
+  version:
+    none: >-
+      The agent is a shell script, which reports no version of its own; the
+      image's version label carries upstream's tag. bao reports OpenBao's
+      version (v2.7.3), not the agent's.
+  # Outside a pod there is no service account token to log in to OpenBao
+  # with: the script must stop at once, saying which file it lacks (rule 23).
+  badConfig:
+    command: ["/bao-snapshot.sh"]
+    message: "serviceaccount/token: No such file"
+
+# Smoke test: the agent serves nothing, and runs once and exits, as a
+# CronJob's job does. smoke/deploy.sh runs, in the namespace, our own OpenBao
+# (OPENBAO_IMAGE, raft storage, initialised and unsealed, with Kubernetes auth
+# for the test's service account) and our own SeaweedFS (SEAWEEDFS_IMAGE)
+# serving S3, then a pod that waits with the image under test. The functional
+# test runs the agent in that pod: a snapshot must land in the bucket.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream publishes no chart (a CronJob manifest,
+# kubernetes/cronjob.yaml), and SCO deploys it with a CronJob of its own.
+chartsWaiver:
+  reason: "Upstream publishes no Helm chart (only kubernetes/cronjob.yaml), and SCO deploys the agent with a CronJob of its own chart. Declare a chart here if one deploys it."
+  until: 2027-01-24
+
+# Staged to ghcr.io/stakater/ubi/openbao-snapshot-agent, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers:
+  - stakater-cloud-orchestrator   # runs upstream's 0.4.5 in production (SA-10329, 2026-12-14)
+notes: >-
+  Upstream's script, changed to upload with rclone instead of s3cmd (a
+  kind: script deviation, the owner's decision); bao (no web UI) and rclone
+  built from source. Tested against our OpenBao (raft, Kubernetes auth) and
+  our SeaweedFS over S3: a snapshot lands in the bucket; (controls) a wrong
+  role uploads nothing and exits non-zero. SA-10333.

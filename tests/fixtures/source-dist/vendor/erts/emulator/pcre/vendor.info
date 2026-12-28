@@ -1,0 +1,12 @@
+// A fixture: the shape of Erlang/OTP's vendor.info (OTP-29.2.1,
+// erts/emulator/pcre/vendor.info), for scripts/sources-sbom.sh.
+[
+  {
+    "ID": "erts-pcre2",
+    "name": "pcre2",
+    "versionInfo": "10.48",
+    "downloadLocation": "https://github.com/PCRE2Project/pcre2",
+    "licenseDeclared": "BSD-3-Clause",
+    "purl": "pkg:github/PCRE2Project/pcre2"
+  }
+]

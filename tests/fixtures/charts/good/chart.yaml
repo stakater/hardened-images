@@ -1,0 +1,8 @@
+# Fixture for scripts/check-chart.sh: a chart the factory writes (ADR-012
+# revision 6, rule 36), the smallest that passes every rule.
+kind: chart
+name: example
+source: stakater
+images:
+  - name: example
+    image: ghcr.io/stakater/ubi/pushgateway@sha256:2222222222222222222222222222222222222222222222222222222222222222

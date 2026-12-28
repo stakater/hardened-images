@@ -57,6 +57,7 @@ Using Hermeto now, in GitHub Actions, means the Konflux migration (ADR-007) does
 | Rebuild continuously on upstream/base updates, not on a schedule | github.com/chainguard-dev/apko ✅ | ADR-002 patch SLA, Renovate |
 | SBOM produced by the build, not by a later scan | chainguard.dev "Super SBOMs" ✅ | ADR-008 |
 | Every image signed (Sigstore) with SBOM + SLSA provenance attestations | edu.chainguard.dev retrieve-image-sboms ✅ | ADR-008 |
+| Go binaries built in the release checkout with its tag, so Go stamps the release as the main module's version (`v0.22.1+dirty`, `vcs.revision` the upstream commit) | observed with `go version -m` on `cgr.dev/chainguard/crane:latest` and `cosign:latest` ✅ (2026-12-25); Red Hat's `hi/dex` and `hi/oauth2-proxy` say `(devel)` and rely on upstream's `-X …version` flag instead | story V.4, `scripts/prefetch.sh` (`keep_vcs`), `scripts/templates/go/Containerfile` |
 
 Don't copy: apko/Wolfi as the runtime base. Red Hat certification needs UBI.
 
@@ -475,19 +476,6 @@ Both hold as the DX.6 plan described them, except that how Chainguard's catalogu
 signed OCI artifact from a single scheduled job, read by digest by every
 other job. It is trivy's "host it yourself" applied to both; listed under
 Gaps.
-## 35. Ephemeral build runners on Kubernetes, for a public repository (read 2026-12-24, story DX.5 step 3, ADR-007 rev 7)
-
-Read on 2026-12-24. ✅ read; ⚠️ not checked.
-
-| Source | What it does | What we copy |
-|---|---|---|
-| GitHub, Actions Runner Controller: `gha-runner-scale-set` chart 0.15.1, its `values.yaml` ✅ | A runner scale set: `githubConfigUrl` (a repository, an organisation or an enterprise), `minRunners`, `maxRunners`, and a pod `template`. Its documented Docker-in-Docker template: an init container copying the runner's externals, a privileged `dind` sidecar (`restartPolicy: Always`) serving `/var/run/docker.sock`, the runner with `DOCKER_HOST` and `RUNNER_WAIT_FOR_DOCKER_IN_SECONDS`, `emptyDir` volumes | The pod shape the planning doc asks of the organisation's runner configuration: a privileged Docker sidecar, the runner unprivileged, Docker's storage on `emptyDir` |
-| GitHub Docs, "Authenticating ARC to the GitHub API" ✅ | A GitHub App for repository-level runners needs Administration read and write and Metadata read on the repository, and Self-hosted runners read and write on the organisation | Prefer a runner group at the organisation limited to this repository, so the App holds no Administration right on the repository (ADR-007 rev 7) |
-| GitHub Docs, "Secure use reference", self-hosted runners ✅ | "Self-hosted runners should almost never be used for public repositories"; just-in-time runners "perform at most one job before being automatically removed"; re-used hardware "can risk exposing information from the environment"; runner groups as boundaries | ADR-007 rev 7 assumes hostile code: one pod per job (ARC's runners are just-in-time), nodes of their own, no RBAC, no secret, publishing elsewhere |
-| GitHub, `actions/runner` `images/Dockerfile` ✅ | The runner image ARC uses: .NET runtime-deps on Ubuntu 24.04, sudo, curl, jq, unzip, git, the Docker CLI and buildx, user `runner` (1001) in group `docker` (123) | `tools/build-runner/`: that image by digest, plus what the factory's scripts call on the host (make, gawk, kind, kubectl) |
-
-⚠️ Not checked: Docker-in-Docker and kind inside a pod on OpenShift (CRI-O, cgroup v2, SELinux). The pilot checks it (`docs/planning/dx5-runners-openshift.md`, step 2).
-
 ## 35. Python applications built from sdists (read 2026-12-25, story Y.1, SA-10623, ADR-003 decision 19)
 
 ✅ read on 2026-12-25; ⚠️ not re-read.
@@ -504,7 +492,64 @@ hermetically on UBI with every package from sdist, Rust extensions
 included (Red Hat builds `python3-cryptography` from source as an RPM, the
 nearest). The plan's step 0 is the evidence so far; listed under Gaps.
 
-## 36. A copy of upstream's reference image, by digest (read 2026-12-26, story T.4, SA-10785)
+## 36. A downstream change to an upstream script (read 2026-12-25, story B.1, ADR-002 rev 26)
+
+| Source | What it gives | What we copy |
+|---|---|---|
+| Debian DEP-3, "Patch Tagging Guidelines" (dep-team.pages.debian.net/deps/dep3/, State: ACCEPTED, 2009-11-26; page last edited 2025-11-29) ✅ read 2026-12-25 | The header starts on the patch's first non-empty line and ends at the first empty line. `Description` (or `Subject`) is the only field always required; `Origin` is required unless `Author` (or `From`) is present; `Forwarded`, `Bug`, `Bug-<Vendor>`, `Last-Update`, `Applied-Upstream` are optional. `Forwarded: no` means not sent upstream yet, `not-needed` means vendor-specific and never to be sent, any other value (ideally a URL) means sent | The header of every `kind: script` patch, checked by rule 41, stricter than DEP-3: `Description`, `Author` or `Origin`, `Forwarded` required and never `not-needed` (ADR-002 rule 2 requires the offer upstream), and `Bug-Stakater`, the ticket that drops it (as §16 does for a patched tool) |
+| Fedora packaging guidelines, "Patch Upstream Status" ⚠️ (known, not re-read: the page refused an automated read on 2026-12-25, as on 2026-12-04, §16) | Each patch in a spec file carries a comment with its upstream status; upstream first | The rule that every downstream patch is offered upstream, here enforced (`offer`, `Forwarded`) rather than asked for. Verify by reading the page in a browser |
+
+**What we add:** a distribution patches whatever its maintainers decide; we allow a behaviour patch only to files that are not compiled, named one by one, by a recorded decision of the owner, and the build refuses any other file (`scripts/fetch-source.sh`). ⚠️ No reference limits downstream patches by file type this way: the denylist of compiled sources is our own, listed under Gaps.
+
+## 37. Erlang/OTP, Elixir and RabbitMQ from source (read 2026-12-25, story L.4, ADR-003 decision 20, ADR-008 rev 6)
+
+| Source | What it gives | What we copy |
+|---|---|---|
+| RabbitMQ's own packaging at v4.4.2: `rabbitmq-server-4.4.2-1.el8.src.rpm` (`rabbitmq-server.spec`) and `rabbitmq-server_4.4.2-1.debian.tar.xz` (`debian/rules`, `debian/control`) ✅ read 2026-12-25 | Both build from the release's signed source archive with `env -u DEPS_DIR make dist`, then `make install install-bin`; `BuildRequires: erlang, elixir, zip, rsync`; Debian lists the OTP applications needed (eunit among them), OTP `>= 27`, `< 30` | The archive as the input; the commands; the install layout; OTP 27–29 |
+| RabbitMQ's `deps/rabbitmq_cli/mix.exs` at v4.4.2 ✅ 2026-12-25 | "the source archive must be self-contained and RabbitMQ must be buildable offline"; the CLI's dependencies are `path:` dependencies; `elixir: ">= 1.17.0 and < 1.21.0"` | That the archive is meant for offline builds (confirmed by step 0's offline build); Elixir 1.20.x |
+| Fedora `rpms/rabbitmq-server` and `rpms/erlang` (src.fedoraproject.org, rawhide) ✅ 2026-12-25 | RabbitMQ from the same archive, built offline in Koji; Erlang from the `OTP-<version>` tag's tree with the system zlib (`--enable-shared-zlib`) and the committed bootstrap compiler | Erlang from the tag's tree; zlib from UBI; the bootstrap compiler used, not shipped |
+| Docker's official image, `docker-library/rabbitmq` `4.4/ubuntu/Dockerfile` ✅ 2026-12-25 | OTP built from source with `--enable-jit`, `--disable-hipe` and a `--without-` list (ssh, wx, odbc, ...); `src`, `include` and `examples` removed; a `crypto:supports()` and `ssl:versions()` check | The configure set, except eunit, which RabbitMQ's build needs; the crypto check. Not its prebuilt RabbitMQ |
+| Erlang/OTP `OTP-29.2.1` tree ✅ 2026-12-25 | `vendor.info` files (SPDX fields, purl) for the code it vendors; a committed `configure`; 262 committed `bootstrap/` beams | `vendor.info` as an input of the compiled-in sources list (ADR-008 rev 6) |
+| erlang.mk (the copy in the v4.4.2 archive, `erlang.mk` and its autopatch rules) ✅ 2026-12-25 | How a bundled dependency is changed: `ebin/` removed, `.app.src` rewritten, a `Makefile` generated for a rebar package, the `include` line and a `mix.exs` line rewritten (erlang.mk:2360) | The list of differences `check-source-dist.sh` allows, each by name |
+
+**What we add:** distributions trust the archive's signature alone. We also check every file of it against the pinned commit, each bundled Hex package against repo.hex.pm at the sha256 the archive's own `lock.mk` records, and each git dependency against its commit (`scripts/check-source-dist.sh`). ⚠️ No reference does this; it is listed under Gaps.
+
+## 38. Gradle builds offline, from a record of one build (read 2026-12-26, story L.5, SA-10931, ADR-003 decision 21)
+
+✅ read on 2026-12-26; ⚠️ not re-read.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Gradle user manual 9.9.4, "Securing dependencies" (`docs.gradle.org/9.9.4/userguide/securing_dependencies.html`, where `dependency_verification.html` redirects) ✅ | `--write-verification-metadata sha256` "scans all the dependencies", computes each one's SHA-256 and writes `gradle/verification-metadata.xml`; with `<verify-metadata>true</verify-metadata>` Gradle then verifies every artifact and metadata file it resolves against it; `--dry-run` writes a preview without running tasks | The recording runs the real tasks with `--write-verification-metadata sha256`; each build's file goes with the lockfile and into the source before the offline build, so Gradle itself refuses any file not recorded. Not `--dry-run`: files resolved only while tasks run would be missed (the lesson of L.3's 214 files) |
+| Gradle user manual 9.9.4, "Initialization scripts", the enterprise repository example (`init_scripts.html`) ✅ | An init script that, in `allprojects { repositories { all { ... remove repo } } }`, removes every repository not pointing at the enterprise URL and adds that one | `scripts/gradle-init.gradle`: the same `all { remove }`, applied also to `pluginManagement`, settings-level `dependencyResolutionManagement` and every `buildscript`, with the image's listed repositories instead of one URL; a local `file:` repository (mavenLocal) kept |
+| gradle/gradle#37729, "Expose API to get provenance metadata for downloaded dependencies" (open, opened 2026-04-28) ✅ | Gradle's lock and verification files do not record the repository a file came from | Why the recorder names each URL itself: the first listed repository whose published `.sha1` equals the file's SHA-1 (or whose file has the same sha256) |
+| Hermeto, hermetoproject/hermeto#1561 "Gradle Package Manager" (open, opened 2026-05-12) and Hermeto 0.64.0's fetchers (the `tools.env` `HERMETO_IMAGE`: bundler, cargo, generic, gomod, javascript, maven, python, rpm) ✅ | No Gradle fetcher; the issue proposes guessing the repository from the build's `repositories` configuration, because of #37729 | Not waited for: the record uses Hermeto's `x-maven` (decision 18 c), which lays out any file by group, artifact, version and the URL's file name, checks its sha256, and lists it in the SBOM as `pkg:maven` (its source, `hermeto/core/package_managers/maven/main.py` and `models.py`) |
+| Konflux documentation, prefetching dependencies ⚠️ no Gradle page found | Konflux's prefetch is Hermeto's, so it has no Gradle support either (follows from #1561) | Nothing |
+| Nixpkgs, Gradle setup hook README (`pkgs/development/tools/build-managers/gradle/README.md`, master) ✅ | Runs the Gradle build with the network once and records every file it fetched (with `mitm-cache`, an intercepting proxy), because "Gradle doesn't offer a way to export the list of dependency URLs and hashes"; warns that snapshots are "horrible for reproducibility"; then builds offline from the record | The same idea: record one networked build, build offline from the record; refuse SNAPSHOTs. Not the proxy: it needs TLS interception with a CA the JVM trusts, one more tool to pin; Gradle's own cache already holds every downloaded file under its SHA-1 |
+| Debian, `java-team/gradle-debian-helper` (salsa.debian.org, master: `gradle.pm`, `DebianHelperPlugin.java`) ✅ | Runs `gradle --offline --no-daemon --console plain --gradle-user-home .gradle`; its plugin adds the local repository `file:/usr/share/maven-repo/` first to every project, every `buildscript` and `pluginManagement` | `--offline`, `--no-daemon`, `--console=plain`, a Gradle user home of the build's own, one local Maven-layout repository for projects, build scripts and plugins: Hermeto's `deps/maven` |
+| Fedora, `rpms/gradle` (src.fedoraproject.org, `dead.package` on rawhide) ✅ | Gradle was retired from Fedora: "out of date, broken, fails to build, basically unmaintainable" | Nothing: Fedora no longer packages Gradle |
+| Gradle distributions, `services.gradle.org/distributions/` ✅ | Each `gradle-<v>-bin.zip` has a `.sha256` and an OpenPGP `.asc`. 9.2.0: sha256 `df67a32e…5444` (the downloaded file's too); signed 2025-12-04 by `1BD97A6A154E7810EE0BC832E2F38302C8075E3D` (Gradle Inc.), a key revoked on 2026-08-08 with reason 0x01, "superseded"; `gpgv` still reports VALIDSIG (with status REVKEYSIG). 9.9.4 (current) is signed by subkey `51FBF517CE6D6B80` of `EA96F38569C044AAEF7FCF732887F479B0B9771A` (Gradle Inc., created 2026-08-14) | Gradle as a decision 16 build tool: the zip and its signature in `artifacts.lock.yaml` by sha256, the key committed, `gpgv` in the build. The revoked key's signatures are trusted as made before its revocation, which says "superseded", not "compromised" |
+| This repository, `scripts/maven-lockfile.sh` and `maven-lockfile.yaml` (story L.3, ADR-003 decision 18 c) ✅ | A manual workflow on linux/amd64 records one networked build, lists every downloaded file with URL and sha256 in x-maven's `lockfile.json`, refuses an unknown repository, and pushes the record as one OCI image pinned by digest | `gradle-lockfile.sh` and `gradle-lockfile.yaml` copy its shape, its pack and push, and its `check` |
+
+**Not found:** a public reference that records a Gradle build's downloads
+from Gradle's own cache and replays them through Hermeto. Nixpkgs records
+the same set with a proxy; ours is that idea with Gradle's cache instead.
+Listed under Gaps.
+
+## 39. Ephemeral build runners on Kubernetes, for a public repository (read 2026-12-24, story DX.5 step 3, ADR-007 rev 7)
+
+Read on 2026-12-24. ✅ read; ⚠️ not checked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| GitHub, Actions Runner Controller: `gha-runner-scale-set` chart 0.15.1, its `values.yaml` ✅ | A runner scale set: `githubConfigUrl` (a repository, an organisation or an enterprise), `minRunners`, `maxRunners`, and a pod `template`. Its documented Docker-in-Docker template: an init container copying the runner's externals, a privileged `dind` sidecar (`restartPolicy: Always`) serving `/var/run/docker.sock`, the runner with `DOCKER_HOST` and `RUNNER_WAIT_FOR_DOCKER_IN_SECONDS`, `emptyDir` volumes | The pod shape the planning doc asks of the organisation's runner configuration: a privileged Docker sidecar, the runner unprivileged, Docker's storage on `emptyDir` |
+| GitHub Docs, "Authenticating ARC to the GitHub API" ✅ | A GitHub App for repository-level runners needs Administration read and write and Metadata read on the repository, and Self-hosted runners read and write on the organisation | Prefer a runner group at the organisation limited to this repository, so the App holds no Administration right on the repository (ADR-007 rev 7) |
+| GitHub Docs, "Secure use reference", self-hosted runners ✅ | "Self-hosted runners should almost never be used for public repositories"; just-in-time runners "perform at most one job before being automatically removed"; re-used hardware "can risk exposing information from the environment"; runner groups as boundaries | ADR-007 rev 7 assumes hostile code: one pod per job (ARC's runners are just-in-time), nodes of their own, no RBAC, no secret, publishing elsewhere |
+| GitHub, `actions/runner` `images/Dockerfile` ✅ | The runner image ARC uses: .NET runtime-deps on Ubuntu 24.04, sudo, curl, jq, unzip, git, the Docker CLI and buildx, user `runner` (1001) in group `docker` (123) | `tools/build-runner/`: that image by digest, plus what the factory's scripts call on the host (make, gawk, kind, kubectl) |
+
+⚠️ Not checked: Docker-in-Docker and kind inside a pod on OpenShift (CRI-O, cgroup v2, SELinux). The pilot checks it (`docs/planning/dx5-runners-openshift.md`, step 2).
+
+## 40. A copy of upstream's reference image, by digest (read 2026-12-26, story T.4, SA-10785)
 
 ✅ read on 2026-12-26; ⚠️ not re-read.
 
@@ -522,6 +567,9 @@ each use. It is the promoter's "by digest" applied to a read; small, and
 listed under Gaps.
 
 ## Gaps: decisions with no reference (flagged as risk)
+- A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
+- A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§36), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
+- A Gradle build recorded from Gradle's own download cache, each file's URL found by its published checksum, and replayed through Hermeto's `x-maven` (ADR-003 decision 21, §38): Nixpkgs records the same set with a proxy; Gradle and Hermeto document neither.
 - Python applications built entirely from sdists on UBI, Rust extensions included, and a package taken from its release archive where its sdist cannot be used (ADR-003 decision 19, §35): Hermeto and Konflux document the mechanism, not a build of this size on UBI.
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
@@ -534,5 +582,5 @@ listed under Gaps.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
 - The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§28).
 - A build tool from a lockfile of our own (ADR-003 decision 11): Hermeto expects the Yarn program committed upstream; we add it through a dependency-only patch and check it against upstream's own checksum. The check is ours.
-- Reading the parity check's comparison image from our mirror, its digest checked against upstream's tag at each use (§36, story T.4): the promoter copies by digest, nobody we read applies it to a comparison read.
+- Reading the parity check's comparison image from our mirror, its digest checked against upstream's tag at each use (§40, story T.4): the promoter copies by digest, nobody we read applies it to a comparison read.
 - **Things the reference systems do that we do not yet:** continuous re-scan of published images (Iron Bank, Chainguard); a policy gate on release (Konflux's Conforma); building with Red Hat's own Go toolchain (`ubi9/go-toolset`) as Red Hat does; a label policy (see Red Hat's container image guidelines), where today we inherit several of UBI's labels unchanged. Keep it close to Iron Bank's manifest fields to limit invention.

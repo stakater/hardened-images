@@ -1,0 +1,10 @@
+# The chart test's default scenario of charts/redis (story C.3 step 2): the
+# chart's own ci/default-values.yaml (keep the two the same) and, for the image
+# under test, its reference by tag. A kind run loads the PR's build by tag
+# only, and an OpenShift run's reference is <name>:latest@<digest>, which
+# scripts/chart-deploy.sh sets as image.tag; with digest "" the chart renders
+# registry/repository:tag, which it refuses unless allowTagOnly is set.
+architecture: standalone
+image:
+  digest: ""
+  allowTagOnly: true

@@ -1,0 +1,9 @@
+suite: the fixture's deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: runs the image by digest
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: "@sha256:"

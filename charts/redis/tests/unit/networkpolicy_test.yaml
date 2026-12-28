@@ -1,0 +1,35 @@
+suite: the NetworkPolicy (R12)
+templates:
+  - templates/networkpolicy.yaml
+release:
+  name: ct-redis
+  namespace: ns
+set:
+  architecture: standalone
+tests:
+  - it: exists by default, on the Redis pods, for ingress
+    asserts:
+      - isKind: { of: NetworkPolicy }
+      - equal: { path: 'spec.podSelector.matchLabels["app.kubernetes.io/component"]', value: server }
+      - equal: { path: spec.policyTypes, value: [Ingress] }
+  - it: lets in only labelled clients and the release's own pods, on the Redis port
+    asserts:
+      - equal: { path: 'spec.ingress[0].ports', value: [{ port: 6379, protocol: TCP }] }
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector: { matchLabels: { ct-redis-client: "true" } }
+            - podSelector: { matchLabels: { app.kubernetes.io/instance: ct-redis } }
+  - it: adds the peers in extraFrom
+    set:
+      networkPolicy.extraFrom:
+        - namespaceSelector: { matchLabels: { team: a } }
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content: { namespaceSelector: { matchLabels: { team: a } } }
+  - it: is not rendered when turned off
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }

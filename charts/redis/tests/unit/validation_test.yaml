@@ -1,0 +1,115 @@
+# What the chart refuses, each with its message (plan C.3, Checks 2). One case
+# per row: the values, and the message the install must fail with.
+suite: refused values
+templates:
+  - templates/statefulset.yaml
+tests:
+  - it: defaults to sentinel (the owner's default, plan C.3 open question 3)
+    asserts:
+      - notFailedTemplate: {}
+  - it: refuses an empty architecture
+    set:
+      architecture: ""
+    asserts:
+      - failedTemplate: {}
+  - it: refuses an architecture this version does not have
+    set:
+      architecture: cluster
+    asserts:
+      - failedTemplate: {}
+  - it: refuses authentication off without acknowledgeNoAuth
+    set:
+      architecture: standalone
+      auth.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.acknowledgeNoAuth"
+  - it: refuses an image with no digest
+    set:
+      architecture: standalone
+      image.digest: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "image.digest is required"
+  - it: refuses a digest that is not sha256
+    set:
+      architecture: standalone
+      image.digest: "latest"
+    asserts:
+      - failedTemplate: {}
+  - it: refuses an unknown value (the schema is strict)
+    set:
+      architecture: standalone
+      replicaCount: 3
+    asserts:
+      - failedTemplate: {}
+  - it: refuses requirepass in config.extra (authentication is the chart's)
+    set:
+      architecture: standalone
+      config.extra: "requirepass hunter2"
+    asserts:
+      - failedTemplate: {}
+  - it: refuses an aclfile line in config.extra
+    set:
+      architecture: standalone
+      config.extra: "maxclients 100\naclfile /tmp/x"
+    asserts:
+      - failedTemplate: {}
+  - it: takes other redis.conf lines in config.extra
+    set:
+      architecture: standalone
+      config.extra: "maxclients 100"
+    asserts:
+      - notFailedTemplate: {}
+  - it: takes replication
+    set:
+      architecture: replication
+    asserts:
+      - notFailedTemplate: {}
+  - it: refuses persistence off with replicas, quoting Redis's own warning (R8)
+    set:
+      architecture: replication
+      persistence.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "strongly advised to have persistence turned on in the master and in the replicas.*persistence.acknowledgeDataLoss"
+  - it: takes persistence off with replicas once the data loss is acknowledged
+    set:
+      architecture: replication
+      persistence.enabled: false
+      persistence.acknowledgeDataLoss: true
+    asserts:
+      - notFailedTemplate: {}
+  - it: refuses min-replicas-to-write above the number of replicas (no write could ever succeed)
+    set:
+      architecture: replication
+      replication.replicas: 2
+      replication.minReplicasToWrite: 3
+    asserts:
+      - failedTemplate:
+          errorPattern: "replication.minReplicasToWrite"
+  - it: refuses zero replicas (that is standalone)
+    set:
+      architecture: replication
+      replication.replicas: 0
+    asserts:
+      - failedTemplate: {}
+  - it: refuses fewer than three Sentinels (a majority must survive one loss)
+    set:
+      sentinel.replicas: 2
+      sentinel.quorum: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: "sentinel.replicas"
+  - it: refuses a quorum above the number of Sentinels (no failover could ever start)
+    set:
+      sentinel.quorum: 4
+    asserts:
+      - failedTemplate:
+          errorPattern: "sentinel.quorum"
+  - it: refuses persistence off under Sentinel too, unless acknowledged
+    set:
+      persistence.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "persistence.acknowledgeDataLoss"

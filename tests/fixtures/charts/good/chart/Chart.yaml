@@ -1,0 +1,10 @@
+apiVersion: v2
+name: example
+description: A fixture chart for scripts/check-chart.sh
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+annotations:
+  helm.sh/images: |
+    - name: example
+      image: ghcr.io/stakater/ubi/pushgateway@sha256:2222222222222222222222222222222222222222222222222222222222222222

@@ -1,0 +1,19 @@
+# The CVE gate's test fixture for a Go image's own module (scripts/test-gate.sh,
+# story V.4, SA-10720). Not an image: only what fetch-source.sh, prefetch.sh
+# and scan-image.sh read. test-gate.sh makes a throwaway upstream from src/
+# under the module path github.com/kopia/kopia, tags it v0.22.3 and v0.23.1,
+# and fills in the repository, the version and the commit. kopia's
+# CVE-2026-45695 (CRITICAL, fixed in 0.23.0) is filed against that module in
+# both vulnerability databases (trivy by its CVE, grype as GHSA-2q4c-3mrw-63c3),
+# so a binary that names its release v0.22.3 must fail the gate and one that
+# names v0.23.1 must pass. The program is a placeholder, not kopia.
+name: gate-go
+upstream:
+  repo: __REPO__
+  version: __VERSION__
+  commit: __COMMIT__
+build:
+  prefetch: '[]'
+# A dependency-only patch, as a deviation would be: the tree then differs from
+# the tag, so Go stamps v<release>+dirty, which both scanners compare as
+# v<release>.

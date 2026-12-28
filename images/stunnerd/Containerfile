@@ -18,6 +18,12 @@ FROM docker.io/library/golang:${GO_TAG} AS build
 ARG UPSTREAM_VERSION=v2.0.2
 ARG UPSTREAM_COMMIT=ea262a03b9846574d63c5abffa1157854e9e566e
 COPY src/ /src/
+# The checkout's git metadata, tagged with the release (scripts/prefetch.sh,
+# story V.4): go build stamps the release as the main module's version, so
+# the scanners match advisories against the project itself. The build fails
+# unless it does (v<release>, or v<release>+dirty when a deviation patch
+# changed the tree).
+COPY src.git/ /src/.git/
 COPY hermeto-output/ /tmp/hermeto-output/
 COPY hermeto.env /tmp/hermeto.env
 WORKDIR /src
@@ -25,10 +31,14 @@ WORKDIR /src
 # The ldflags are upstream's Makefile's (build-bin), with the build date left
 # out so the same source gives the same binary. Only stunnerd is built:
 # upstream's stunnerd image ships nothing else.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
       -ldflags "-s -w -X main.version=${UPSTREAM_VERSION} -X main.commitHash=${UPSTREAM_COMMIT}" \
-      -o /out/stunnerd ./cmd/stunnerd
+      -o /out/stunnerd ./cmd/stunnerd && \
+    stamped=$(go version -m /out/stunnerd | awk '$1 == "mod" { print $3 }') && \
+    { [ "$stamped" = "${UPSTREAM_VERSION}" ] || [ "$stamped" = "${UPSTREAM_VERSION}+dirty" ] || \
+      { echo "go build stamped the main module ${stamped}, not ${UPSTREAM_VERSION} (story V.4)" >&2; exit 1; }; }
 
 ########## runtime stage (certified) ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}

@@ -1,0 +1,198 @@
+# Redis on Stakater's hardened Redis image (charts/redis, story C.3).
+# Every value is in values.schema.json, which refuses any key it does not
+# know: a typo fails the install instead of being ignored.
+
+global:
+  # A mirror in front of every image's registry (an air-gapped cluster's).
+  imageRegistry: ""
+
+# architecture: which Redis to run.
+#   sentinel     (the default) a master and replication.replicas replicas,
+#                and sentinel.replicas Sentinels that fail over to a replica
+#                when the master is lost. Clients ask the Sentinel Service
+#                <fullname>-sentinel for the master (Sentinel-aware
+#                clients); there is no master Service. Needs as many
+#                schedulable nodes as Sentinels for the spread to hold.
+#   replication  a master (ordinal 0) and replication.replicas read-only
+#                replicas. No failover: if the master is down, writes wait
+#                for it. The client Service is the master, <fullname>-read
+#                any pod.
+#   standalone   one Redis pod, its data on a PersistentVolumeClaim.
+architecture: sentinel
+
+# architecture: replication and sentinel.
+replication:
+  # Replicas besides the master.
+  replicas: 2
+  # The master refuses writes unless this many replicas are connected and
+  # at most minReplicasMaxLag seconds behind (R8): a write cannot be
+  # acknowledged by a master that has lost every replica. 0 turns it off.
+  minReplicasToWrite: 1
+  minReplicasMaxLag: 10
+
+# architecture: sentinel only.
+sentinel:
+  # At least three, each on its own node (a hard spread); quorum is how many
+  # must agree the master is down before a failover starts. The failover
+  # itself always needs a majority of all Sentinels.
+  replicas: 3
+  quorum: 2
+  # The name clients ask for: SENTINEL get-master-addr-by-name <masterSet>.
+  masterSet: mymaster
+  port: 26379
+  # The master is down after this long without an answer; a failover then
+  # takes a few seconds. Writes since the last replication may be lost
+  # (Sentinel's own caveat): the master refuses writes with no replica in
+  # reach (replication.minReplicasToWrite), which bounds that window.
+  downAfterMilliseconds: 10000
+  failoverTimeout: 30000
+  parallelSyncs: 1
+  # A Redis pod at start (files/bootstrap.sh): how long it waits for a
+  # Sentinel to answer, then for a peer that is master (any ordinal but 0
+  # then stops and is started again; it never promotes itself).
+  # Caveat: after a full stop of every pod with no Sentinel state to go by
+  # (the Sentinels' volumes lost too), pod 0 becomes primary even if another
+  # pod had newer data, so writes pod 0 never received are lost.
+  bootstrap:
+    sentinelWaitSeconds: 30
+    peerWaitSeconds: 120
+  persistence:
+    # sentinel.conf: the master, epochs and peers Sentinel learnt. Off, a
+    # Sentinel that restarts learns them again from the others.
+    enabled: true
+    size: 100Mi
+    storageClass: ""
+  podDisruptionBudget:
+    maxUnavailable: 1
+  # Empty: one per node, hard, and spread over zones when it can.
+  topologySpreadConstraints: []
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+# The cluster's DNS domain, for each pod's stable name.
+clusterDomain: cluster.local
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # The factory's Redis image, by its approved digest (ADR-012 rule 6). The
+  # reference rendered is registry/repository@digest; tag is for people.
+  registry: ghcr.io
+  repository: stakater/ubi/redis-8-12
+  digest: sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+  tag: "8.12.2-1"
+  pullPolicy: IfNotPresent
+  # Only for an image under test that has no digest yet (a locally loaded
+  # build): with digest "" the reference is registry/repository:tag. Never in
+  # production: a tag can be moved under you.
+  allowTagOnly: false
+
+imagePullSecrets: []
+
+auth:
+  # ACL authentication, with the default user off. Turning it off needs
+  # acknowledgeNoAuth: anyone who can reach the pod then has every command.
+  enabled: true
+  acknowledgeNoAuth: false
+  # A Secret in the release's namespace with one key per user: admin, app and
+  # probe, each that user's password (no white space). Empty: the chart
+  # generates one on first install and keeps it on upgrade. Set it whenever
+  # the chart is rendered without a cluster (helm template, Argo CD), which
+  # would otherwise generate new passwords on every render.
+  existingSecret: ""
+
+persistence:
+  # Off: the data lives in an emptyDir and is lost with the pod. With
+  # replicas that also empties every replica when the master restarts, so it
+  # is refused unless acknowledgeDataLoss is set.
+  enabled: true
+  acknowledgeDataLoss: false
+  size: 8Gi
+  # "" is the cluster's default storage class.
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # What happens to the PersistentVolumeClaim when the StatefulSet is deleted
+  # or scaled down. Retain keeps the data.
+  retentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+
+config:
+  # The append-only file, fsynced every second, and RDB snapshots: Redis's
+  # own recommendation for durability.
+  appendonly: true
+  appendfsync: everysec
+  save: "3600 1 300 100 60 10000"
+  # e.g. 768mb: about three quarters of the memory limit. "" is no limit
+  # (Redis grows until the container's memory limit kills it).
+  maxmemory: ""
+  maxmemoryPolicy: noeviction
+  # More redis.conf lines. Authentication (requirepass, user, aclfile) and
+  # the data directory are the chart's and are refused here.
+  extra: ""
+
+service:
+  type: ClusterIP
+  port: 6379
+  annotations: {}
+
+networkPolicy:
+  # Only pods labelled <fullname>-client: "true" in this namespace, and the
+  # release's own pods, may reach Redis. More peers (other namespaces) go in
+  # extraFrom, as NetworkPolicyPeer objects.
+  enabled: true
+  extraFrom: []
+
+serviceAccount:
+  # Its token is never mounted: nothing in these pods calls the API.
+  create: true
+  name: ""
+
+# Added to the pod's securityContext, which always has runAsNonRoot: true
+# and the RuntimeDefault seccomp profile. Empty by default: OpenShift's
+# restricted-v2 assigns the UID and fsGroup. On a Kubernetes whose volumes
+# are mounted owned by root, set fsGroup (any GID) so Redis can write them.
+podSecurityContext: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+probes:
+  startup:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    # Up to 5 minutes to load the data at start.
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# With replicas: how many Redis pods a drain may take at once.
+podDisruptionBudget:
+  maxUnavailable: 1
+
+# Empty: with replicas, a soft spread over nodes (kubernetes.io/hostname,
+# ScheduleAnyway). Set to replace it, for example with a zone spread.
+topologySpreadConstraints: []
+
+terminationGracePeriodSeconds: 30
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""

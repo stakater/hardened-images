@@ -1,0 +1,11 @@
+# The factory's build runners (ADR-007 rev 7, story DX.5 step 3). They are
+# defined in the organisation's runner configuration, outside this
+# repository, by its owners; docs/planning/dx5-runners-openshift.md says what
+# that configuration must provide. This file holds the two facts this
+# repository's workflows depend on, so tests/run.sh can check them:
+#   label       the runs-on label of those runners;
+#   maxRunners  the most runners of that label at once. Every matrix on the
+#               label has max-parallel at most this. Whoever changes the
+#               runner configuration's maximum changes this line too.
+label: hardened-images-build
+maxRunners: 4

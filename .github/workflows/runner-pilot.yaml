@@ -1,0 +1,179 @@
+# The build runners' pilot (story DX.5 step 3, step 2 of
+# docs/planning/dx5-runners-openshift.md; ADR-007 rev 7). Started by hand
+# only. Runs the same work on our runners (hardened-images-build, defined in
+# the organisation's runner configuration outside this repository; label and
+# maximum in .github/build-runners.yaml) and on GitHub's (ubuntu-24.04), and records
+# each step's duration in the run summary, for the comparison the plan asks
+# for:
+#   1. make verify;
+#   2. a heavy image's full pull-request job, without a registry login:
+#      prefetch, offline build, image tests, the kind smoke test with its
+#      functional test and the do-nothing control, SBOMs and the CVE gate,
+#      preflight dry run, test result, publish rehearsal against a local
+#      registry. A Go image (provider-family-aws) and a C image (memcached);
+#   3. make test-hermetic: builds still cannot reach the network.
+#
+# It pushes nothing, signs nothing, holds no secret, logs in to no registry
+# and asks for no id-token: tests/run.sh ("no secrets on our runners")
+# rejects any of those on a job on hardened-images-build. Jobs there have no
+# harden-runner: in a runner pod it monitors nothing (docs/hardened-actions.md);
+# the NetworkPolicy limits their egress instead.
+name: runner-pilot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-pilot
+  cancel-in-progress: false
+
+# bash, named explicitly, runs with pipefail. The default shell does not, and
+# then a failure on the left of a pipe is silently ignored.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify-ours:
+    name: make verify (our runner)
+    runs-on: hardened-images-build
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Summary header
+        run: printf '### make verify on our runner\n| step | time | result |\n|---|---|---|\n' >>"$GITHUB_STEP_SUMMARY"
+      - name: make verify
+        run: scripts/timed.sh "make verify" -- make verify
+
+  verify-github:
+    name: make verify (GitHub's runner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Summary header
+        run: printf "### make verify on GitHub's runner\n| step | time | result |\n|---|---|---|\n" >>"$GITHUB_STEP_SUMMARY"
+      - name: make verify
+        run: scripts/timed.sh "make verify" -- make verify
+
+  image-ours:
+    name: ${{ matrix.image }} (our runner)
+    runs-on: hardened-images-build
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # at most maxRunners in .github/build-runners.yaml (tests/run.sh)
+      matrix:
+        image: [provider-family-aws, memcached]
+    env:
+      IMAGE_DIR: images/${{ matrix.image }}
+    steps:
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Summary header
+        run: printf '### %s on our runner\n| step | time | result |\n|---|---|---|\n' "$IMAGE_DIR" >>"$GITHUB_STEP_SUMMARY"
+      - name: Build (pinned source, prefetch, network off)
+        run: scripts/timed.sh build -- make build IMAGE_DIR="$IMAGE_DIR" RELEASE=0
+      - name: Test the image
+        run: scripts/timed.sh test-image -- make test-image IMAGE_DIR="$IMAGE_DIR" RELEASE=0
+      - name: Smoke test on a local cluster
+        run: scripts/timed.sh smoke -- make smoke IMAGE_DIR="$IMAGE_DIR"
+      - name: SBOMs and CVE gate
+        run: scripts/timed.sh scan -- make scan IMAGE_DIR="$IMAGE_DIR"
+      - name: Certification dry run (preflight)
+        run: scripts/timed.sh preflight -- make preflight IMAGE_DIR="$IMAGE_DIR"
+      - name: Test result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/timed.sh test-result -- make test-result IMAGE_DIR="$IMAGE_DIR" RUN_URL="$RUN_URL"
+      - name: Publish rehearsal (local registry, no credentials)
+        run: scripts/timed.sh publish-rehearsal -- make publish-rehearsal IMAGE_DIR="$IMAGE_DIR"
+
+  image-github:
+    name: ${{ matrix.image }} (GitHub's runner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # the organisation's runners are shared (DX.5)
+      matrix:
+        image: [provider-family-aws, memcached]
+    env:
+      IMAGE_DIR: images/${{ matrix.image }}
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Summary header
+        run: printf "### %s on GitHub's runner\n| step | time | result |\n|---|---|---|\n" "$IMAGE_DIR" >>"$GITHUB_STEP_SUMMARY"
+      - name: Build (pinned source, prefetch, network off)
+        run: scripts/timed.sh build -- make build IMAGE_DIR="$IMAGE_DIR" RELEASE=0
+      - name: Test the image
+        run: scripts/timed.sh test-image -- make test-image IMAGE_DIR="$IMAGE_DIR" RELEASE=0
+      - name: Smoke test on a local cluster
+        run: scripts/timed.sh smoke -- make smoke IMAGE_DIR="$IMAGE_DIR"
+      - name: SBOMs and CVE gate
+        run: scripts/timed.sh scan -- make scan IMAGE_DIR="$IMAGE_DIR"
+      - name: Certification dry run (preflight)
+        run: scripts/timed.sh preflight -- make preflight IMAGE_DIR="$IMAGE_DIR"
+      - name: Test result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/timed.sh test-result -- make test-result IMAGE_DIR="$IMAGE_DIR" RUN_URL="$RUN_URL"
+      - name: Publish rehearsal (local registry, no credentials)
+        run: scripts/timed.sh publish-rehearsal -- make publish-rehearsal IMAGE_DIR="$IMAGE_DIR"
+
+  hermetic-ours:
+    name: make test-hermetic (our runner)
+    runs-on: hardened-images-build
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Summary header
+        run: printf '### make test-hermetic on our runner\n| step | time | result |\n|---|---|---|\n' >>"$GITHUB_STEP_SUMMARY"
+      - name: make test-hermetic
+        run: scripts/timed.sh "make test-hermetic" -- make test-hermetic
+
+  hermetic-github:
+    name: make test-hermetic (GitHub's runner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Summary header
+        run: printf "### make test-hermetic on GitHub's runner\n| step | time | result |\n|---|---|---|\n" >>"$GITHUB_STEP_SUMMARY"
+      - name: make test-hermetic
+        run: scripts/timed.sh "make test-hermetic" -- make test-hermetic

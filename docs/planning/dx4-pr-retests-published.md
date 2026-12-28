@@ -90,6 +90,7 @@ New classification (everything else unchanged):
 | `TEST_SCRIPTS` (new list, below) | every image, built | every image and stack, re-tested |
 | `CHART_SCRIPTS` (DX.3, #609) | images that declare charts, built | the same images, re-tested |
 | `BY_USER` (`functional-lib`, ...) | the images and stacks that name it, built | the same, re-tested |
+| `charts/<name>/` (a chart the factory builds) | the images and stacks that name it, built | the same, re-tested (added while implementing: a chart is what the chart test installs, not part of the image) |
 | `images/<name>/`, kind `test` (step 1) | that image and its readers, built | the same, re-tested |
 | `images/<name>/`, kind `image` | built | built (unchanged) |
 | `stacks/<name>/` | the stack and its images, built | unchanged in v1 (out of scope) |

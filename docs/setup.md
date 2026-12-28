@@ -147,7 +147,7 @@ pull`; `docs/planning/dx7-build-caching.md`, step 1).
 ## 1d. The mirror of upstream reference images (story T.4, SA-10785)
 
 `scripts/check-parity.sh` reads upstream's image from
-`ghcr.io/stakater/mirror/<registry>/<repository>` when that holds the exact
+`ghcr.io/stakater/mirror/<repository's last path element>` when that holds the exact
 digest of upstream's tag, so public.ecr.aws's download limit cannot fail a
 pull request. Today: amazon-eks-pod-identity-webhook only.
 
@@ -462,6 +462,17 @@ the workflow token; the cluster's nodes need their own, before the switch:
 Without it, every OpenShift test of a private image fails to pull (as on
 2026-12-20, when Red Hat's signature server failed every pull of the test's
 init image).
+
+## 13. The build runners (story DX.5 step 3, ADR-007 rev 7)
+
+The factory's own runners for pull-request builds and tests run as ephemeral
+pods on the OpenShift test cluster. They are defined in the organisation's
+runner configuration, outside this repository, by its owners.
+`docs/planning/dx5-runners-openshift.md`, "What the runner configuration must
+provide", lists what to set there, and who does each step: the organisation
+admin, the cluster's owners and the owner. This repository holds the runner
+image (`tools/build-runner`), the label and maximum
+(`.github/build-runners.yaml`) and the pilot (`runner-pilot.yaml`).
 
 ## For the next image
 

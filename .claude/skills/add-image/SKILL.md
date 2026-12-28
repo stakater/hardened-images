@@ -42,6 +42,10 @@ from its source at the version UBI ships (decision 17). Copy the closest one:
 sources, headers), `images/valkey` (C/C++ modules on Red Hat's Valkey).
 **Java with Maven** is covered by decision 18: see `images/keycloak` and
 `scripts/maven-lockfile.sh` (story L.3).
+**Java with Gradle** is covered by decision 21 (story L.5,
+`docs/planning/l5-gradle.md`): `build.gradle` in `image.yaml` (the record's
+digest, the repositories, each build), Gradle as a signed build tool, the JDK a
+pinned toolchain image, and a person runs `gradle-lockfile.yaml` to record it.
 
 **Python applications** are covered by decision 19 (story Y.1): pass
 `python` to `new-image.sh` (`scripts/templates/python/`). Every package is
@@ -69,6 +73,16 @@ A Go program with a web UI built with pnpm is covered (ADR-003 §8): see
 A web UI built with Yarn 4, whose Yarn program upstream fetches at build time
 (corepack, `packageManager`), is covered too (ADR-003 §11): see `images/traefik`
 for the lockfile of our own that brings Yarn, and the checksum check.
+
+**Changing upstream's behaviour** is a deviation only in one case: a
+`kind: script` deviation (ADR-002 rev 26, story B.1) changes an existing,
+non-compiled upstream file (a shell script) that the owner has decided to
+change, named file by file. Never write one the owner has not decided; stop
+and ask. It needs `owner`, `decided`, `reason`, `files`, `offer` (`by`,
+`where`, `aiPolicy`) and a DEP-3 header in the patch (check-image rule 41). If
+upstream forbids AI-written contributions, write nothing for upstream: say in
+the PR what a person could propose. Any other change to upstream's code is
+still refused.
 
 ## 2. Scaffold
 
@@ -195,6 +209,11 @@ In the Containerfile:
   `go.mod`, as `tag@sha256:digest`. Get the digest with
   `docker buildx imagetools inspect docker.io/library/golang:<version>`.
 - The main package directory and any `-ldflags` upstream uses for its version.
+- Keep `COPY src.git/ /src/.git/` and the check after `go build`: the binary
+  must name the release as its main module's version (`go version -m`), or
+  no scanner can match advisories against the project itself (story V.4).
+  Where Go cannot (a tag without `v`, a `vN` tag on a module path without
+  `/vN`, `go.mod` below the root), drop both and say why in `image.yaml`.
 - Labels (ADR-009): `summary`, `description`, `io.openshift.tags` and
   `org.opencontainers.image.licenses` must equal `image.yaml`; the image test
   compares them. Leave the labels that use `${...}` build arguments alone: the

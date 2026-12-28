@@ -1,0 +1,33 @@
+# Breaks the build runners' rules on purpose (ADR-007 rev 7): tests/run.sh
+# must reject it. Jobs on hardened-images-build with an id-token, a secret, a
+# registry login, a matrix wider than the scale set, and the label hidden in a
+# matrix. Never copy from it.
+name: build-runner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: hardened-images-build
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      max-parallel: 9
+      matrix:
+        x: [1, 2]
+    steps:
+      - run: echo "${{ secrets.SOME_TOKEN }}" | wc -c
+      - run: echo token | docker login ghcr.io -u x --password-stdin
+  hidden:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      max-parallel: 2
+      matrix:
+        runner: [hardened-images-build]
+    steps:
+      - uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0

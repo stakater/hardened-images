@@ -1,5 +1,7 @@
-# Builds the factory's patched pipeline tools (ADR-003 decision 12):
-# tools/hermeto, until upstream releases its fix (issue #221).
+# Builds the factory's pipeline tools (ADR-003 decision 12):
+# tools/hermeto, until upstream releases its fix (issue #221), and
+# tools/build-runner, the image of the build runners (ADR-007 rev 7, story
+# DX.5).
 #
 # Pull request: build each tool only. The build applies the patches and runs
 # the tool's self-test offline, so a patch that no longer applies, or no
@@ -29,7 +31,7 @@ on:
         description: The tool to publish (its directory under tools/)
         required: true
         type: choice
-        options: [hermeto]
+        options: [hermeto, build-runner]
 
 permissions:
   contents: read
@@ -50,7 +52,7 @@ jobs:
       fail-fast: false
       max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
-        tool: [hermeto]
+        tool: [hermeto, build-runner]
     env:
       TOOL_DIR: tools/${{ matrix.tool }}
       LOCAL_REF: localhost/stakater/tools/${{ matrix.tool }}:build
@@ -73,7 +75,7 @@ jobs:
       fail-fast: false
       max-parallel: 6 # the organisation's runners are shared (DX.5)
       matrix:
-        tool: [hermeto]
+        tool: [hermeto, build-runner]
     # Two publishes of one tool must not race for the same tag.
     concurrency:
       group: tools-${{ matrix.tool }}
@@ -91,6 +93,10 @@ jobs:
       # 2026-12-04 for Hermeto (docs/setup.md §1b). Pull-request builds and a
       # local `make image` pull tools without a login. Hermeto is GPL-3.0; its
       # source is upstream's, and our patches are in tools/<tool>/patches/.
+      # The build runner (story DX.5) declares the same ceiling: the cluster
+      # pulls it without a login if a person makes the package public
+      # (docs/planning/dx5-runners-openshift.md); it holds only open-source
+      # tools.
       VISIBILITY: public
       BEFORE: ${{ github.event.before }}
       DISPATCHED: ${{ inputs.tool }}

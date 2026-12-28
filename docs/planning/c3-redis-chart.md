@@ -308,6 +308,14 @@ Sentinel → Cluster.
   master after failover ([OT #1403](https://github.com/OT-CONTAINER-KIT/redis-operator/issues/1403)).
   ⚠️ Our own design (no reference implements it correctly); the e2e suite is its
   evidence.
+
+  **Owner's decision, 2026-12-25: "accept ordinal 0 for the Redis chart".**
+  The branch "ordinal 0 with no data, or the reachable member with the
+  highest replication offset" is built as "ordinal 0" (step 4, as built
+  below). Caveat, stated in the chart's docs: after a full stop of every pod
+  with no Sentinel state to go by, pod 0 becomes primary even if another pod
+  had newer data, so writes pod 0 never received are lost. A later step may
+  choose the pod with the highest offset from its data on disk.
 - **R6. Cluster mode by hostname.** `cluster-announce-hostname` set to the pod's
   headless-DNS name, `cluster-preferred-endpoint-type hostname`, `nodes.conf` on
   the PVC; the cluster is created once by a post-install hook Job
@@ -481,13 +489,72 @@ and the PR's own pipeline green.
    image list both ways, digest only, `approved.sh check`), red first in
    `tests/run.sh`, and SA-10550 extends them. The Redis image's `image.yaml`
    gains `charts:` with the `default` scenario (and loses its `chartsWaiver`).
+   *As built (2026-12-24, SA-10535):* `scripts/check-chart.sh` (the rules,
+   red first in `tests/run.sh`; SA-10550 had not merged), `make check-charts`
+   in `make verify`; pins `HELM_UNITTEST_IMAGE` (the newest Helm 3 image,
+   3.21) and `KUBECONFORM_IMAGE`; kubeconform reads yannh/kubernetes-json-schema
+   at a pinned commit over the network, which has schemas up to 1.34 only, so
+   it checks 1.34.12 and that commit's `master` (⚠️ no 1.35 or 1.36 schemas
+   of their own). Users `admin`, `app`, `probe` (the others come with their
+   topologies); the ACL file is written by `files/acl.sh` with each password's
+   SHA-256. The chart test runs a pull request's build, which kind loads by
+   tag only, so the chart has `image.allowTagOnly` (off by default) and the
+   scenario's values live in `images/redis-8-12/charts/default-values.yaml`
+   (rule 36 keeps values files in the image directory). Built on PR #586's
+   local-chart support of `chart-deploy.sh`, merged into the branch until
+   #586 merges.
 3. **Primary/replica.** `architecture: replication`; R8's render-time guard and
    `min-replicas-*`; the `replication` ACL user; read-only replicas; PDB.
    PR scenario `replication`, functional `replication.bats`; unit cases for the
    guard.
+   *As built (2026-12-25, SA-10535):* one StatefulSet, ordinal 0 the master
+   and `replication.replicas` (2) replicas of it by its headless-DNS name;
+   `files/replication.sh` (an init container) writes each pod's `replicaof`,
+   `masteruser replication` and `masterauth` into the in-memory file
+   `redis.conf` includes (Redis must send the password, so it is in that file
+   and nowhere else). With no failover in this topology the master is always
+   ordinal 0, so the client Service selects it by
+   `statefulset.kubernetes.io/pod-name` and `<fullname>-read` selects every
+   pod; Sentinel (step 4) has no master Service, as R7 says. A replica is
+   ready only with `master_link_status:up` (`files/probe.sh`), so the read
+   Service and `helm test` wait for the sync. A soft spread over nodes by
+   default (a hard one would refuse a one-node cluster). The R8 refusal quotes
+   Redis's replication docs (read 2026-12-25 from `redis/docs`,
+   `content/operate/oss_and_stack/management/replication.md`); the replication
+   user's three commands are Redis's ACL docs' (`security/acl.md`).
+   **One harness change, against "What is NOT changing":** the do-nothing
+   stand-in could not replace a StatefulSet of several pods, because a
+   rolling update stops at the first stand-in pod (never Ready) and leaves
+   the others on the image under test, so `wait_until_replaced` timed out.
+   `scripts/smoke-test.sh` now switches a replaced StatefulSet to `OnDelete`
+   (as it switches a Deployment to `Recreate`) and deletes its pods that run
+   the image; red first in `tests/run.sh`. It changes a script every image's
+   test runs, so this step's pull request runs every image once.
 4. **Sentinel.** R4, R5, R7 (Sentinel-aware part), R13 (Sentinel `preStop`). The
    `bootstrap.sh` and `prestop.sh` script-unit cases come first. PR scenario
    `sentinel` with the one forced failover.
+   *As built (2026-12-25, SA-10535):* `architecture: sentinel` is now the
+   default (open question 3). Redis pods start in parallel (`Parallel`), each
+   deciding its role in `files/bootstrap.sh`; one deviation from R5's
+   diagram: "ordinal 0 with no data, or the member with the highest
+   replication offset" became "ordinal 0". Before any server runs no
+   member's offset can be asked, and in a full stop with no Sentinel state
+   every other ordinal waits in its bootstrap, so the offset rule would
+   deadlock. Sentinel state on its volume (`files/sentinel.sh`) is what
+   normally decides after a full stop. Redis's configuration is assembled
+   into a writable in-memory file because Sentinel runs `CONFIG REWRITE` on
+   the pods it reconfigures. Authentication on Sentinel too: its default
+   user off, `admin` and `sentinel` superusers, `app` with the
+   client-discovery commands Redis's Sentinel docs list
+   (`content/operate/oss_and_stack/management/sentinel.md`, read
+   2026-12-25), `probe`. The Redis-side `sentinel` user has exactly the
+   commands Redis's ACL docs list. ⚠️ The `sentinel` password is in
+   `sentinel.conf` on the Sentinels' volumes (Sentinel must send it). The
+   functional test (`sentinel.bats`) fails over four ways: `SENTINEL
+   FAILOVER`, a master paused past `down-after-milliseconds` (`CLIENT
+   PAUSE`), a graceful delete (the preStop hand-over) and a forced
+   delete. ⚠️ Check 5's negative run (the forced failover with one Sentinel)
+   needs a cluster and is not recorded yet.
 5. **The nightly suite.** Multi-node kind config for e2e, `tests/e2e/redis_*`:
    failover, partition, lost-write measurement, durability, performance smoke;
    the `redis-chart` job in `e2e.yaml`. Red first: each scenario run once against

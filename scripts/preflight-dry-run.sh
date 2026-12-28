@@ -11,24 +11,22 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
-PORT=${PREFLIGHT_REGISTRY_PORT:-5055}
-NET=preflight-dry-run
-REG=preflight-dry-run-registry
+# The registry and its network are this run's own (SA-10722: several jobs may
+# share one engine): a name no other run uses, and a host port the engine
+# chooses, unless PREFLIGHT_REGISTRY_PORT asks for one.
+REG=$(run_name preflight)
+NET=$REG
 
 REF=${1:?usage: preflight-dry-run.sh <image-ref> <context-dir>}
 CTX=${2:?usage: preflight-dry-run.sh <image-ref> <context-dir>}
 mkdir -p "$CTX/evidence/preflight"
 OUT=$(cd "$CTX/evidence/preflight" && pwd)
 
-cleanup() {
-  "$ENGINE" rm -f "$REG" >/dev/null 2>&1 || true
-  "$ENGINE" network rm "$NET" >/dev/null 2>&1 || true
-}
+started=""
+cleanup() { [ -z "$started" ] || stop_registry "$REG"; }
 trap cleanup EXIT
-cleanup
-
-"$ENGINE" network create "$NET" >/dev/null
-"$ENGINE" run -d --name "$REG" --network "$NET" -p "127.0.0.1:$PORT:5000" "$REGISTRY_IMAGE" >/dev/null
+started=1
+PORT=$(start_registry "$REG" "${PREFLIGHT_REGISTRY_PORT:-}")
 
 name=${REF##*/}
 local_ref="localhost:$PORT/$name"

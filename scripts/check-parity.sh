@@ -44,7 +44,12 @@
 # (CRANE_IMAGE, tools.env). Upstream's is read from our mirror's copy of the
 # digest its tag names (scripts/mirror-upstream.sh, story T.4) when there is
 # one, else from upstream's registry; a '--- parity: upstream's image read
-# from' line says which, and a copy with another digest fails. --compare runs the comparison alone on a directory
+# from' line says which, and a copy with another digest fails. A registry that
+# rate-limits (public.ecr.aws: "TOOMANYREQUESTS: Data limit exceeded", or an
+# HTTP 429: SA-10785) is waited out, a read at a time, with the pauses in
+# PARITY_BACKOFF (seconds, default "30 60 120 240": 7.5 minutes in all for the
+# run); after the last one it fails and says so. Any other error is not waited
+# on. --compare runs the comparison alone on a directory
 # holding ours/ and upstream/ (each config.json, files.txt as `tar -tv` lists
 # it, passwd if the image has one) and image.json (image.yaml as JSON).
 set -Eeuo pipefail
@@ -298,6 +303,42 @@ earlier_patch() {
   [ "$best" -lt 0 ] || echo "$repo:$prefix$major.$minor.$best$suffix"
 }
 
+# A registry that rate-limits anonymous reads (SA-10785: public.ecr.aws
+# answered "TOOMANYREQUESTS: Data limit exceeded" to most image jobs of a pull
+# request that rebuilt every image) answers again a few minutes later. Only
+# such an answer is waited out, with the pauses of PARITY_BACKOFF, shared by
+# every read of the run; any other error is not. The patterns are what crane
+# prints: the registry's error code (TOOMANYREQUESTS; Docker Hub's reads
+# "toomanyrequests: You have reached your pull rate limit"), or the HTTP
+# status when it sends none. Matched ignoring case.
+RATE_LIMITED='toomanyrequests|status code 429|429 too many requests|rate limit|data limit exceeded'
+read -r -a backoff <<<"${PARITY_BACKOFF-30 60 120 240}" || true
+next_wait=0 waited=0
+# rate_wait <stderr file> <what>: the read failed. If the registry rate-limited
+# it and a pause is left, say so, wait, and return 0 (try again); else 1.
+rate_wait() {
+  grep -Eiq -- "$RATE_LIMITED" "$1" || return 1
+  [ "$next_wait" -lt "${#backoff[@]}" ] || return 1
+  local s=${backoff[$next_wait]}
+  next_wait=$((next_wait + 1))
+  echo "parity: the registry rate-limited reading $2; waiting ${s}s before try $((next_wait + 1)) of $((${#backoff[@]} + 1))" >&2
+  sleep "$s"
+  waited=$((waited + s))
+}
+# rate_note <stderr file>: ", the registry rate-limited ..." when it did
+rate_note() {
+  if grep -Eiq -- "$RATE_LIMITED" "$1"; then
+    printf ': the registry rate-limited every try, after waiting %ss in all (PARITY_BACKOFF: %s)' "$waited" "${backoff[*]-none}"
+  fi
+}
+# digest_of <ref>: its digest, a rate limit waited out; crane's errors of
+# the last try in $work/crane.err
+digest_of() {
+  while ! crane digest "$1" 2>"$work/crane.err"; do
+    rate_wait "$work/crane.err" "$1" || return 1
+  done
+}
+
 # Upstream's image of our exact version. When the registry answers that the
 # tag is unknown (upstream has released the version, its image is not out yet:
 # SA-10738, haproxy 3.4.11 a day before Docker Hub had it), compare with
@@ -305,13 +346,15 @@ earlier_patch() {
 # a WARN line, which test-result.sh records under warnedTests. Never another
 # minor line; any other failure to read (network, login, a missing
 # repository) fails, as before.
-if ! digest=$(crane digest "$UP" 2>"$work/crane.err"); then
+if digest_of "$UP" >"$work/digest"; then
+  digest=$(cat "$work/digest")
+else
   err=$(cat "$work/crane.err")
   case "$err" in
     *MANIFEST_UNKNOWN*) ;;
     *)
       printf '%s\n' "$err" >&2
-      echo "FAIL - parity: could not read upstream's image $UP"
+      echo "FAIL - parity: could not read upstream's image $UP$(rate_note "$work/crane.err")"
       exit 1
       ;;
   esac
@@ -323,10 +366,12 @@ if ! digest=$(crane digest "$UP" 2>"$work/crane.err"); then
     echo "FAIL - parity: could not read upstream's image $UP (the registry does not know the tag), and upstream has no earlier image of the ${VERSION%.*} line to compare with"
     exit 1
   }
-  digest=$(crane digest "$earlier") || {
-    echo "FAIL - parity: could not read upstream's image $earlier"
+  digest_of "$earlier" >"$work/digest" || {
+    cat "$work/crane.err" >&2
+    echo "FAIL - parity: could not read upstream's image $earlier$(rate_note "$work/crane.err")"
     exit 1
   }
+  digest=$(cat "$work/digest")
   echo "WARN - parity: compared with upstream's $earlier, not $VERSION: upstream has not published $VERSION yet ($UP: the registry does not know the tag); compare again once it has"
   UP=$earlier
 fi
@@ -356,22 +401,31 @@ fi
 # read_image <side> <ref>: its config, the listing of its files and its
 # /etc/passwd, from the engine if it has the image, else from the registry.
 # A download that breaks off (a large image, a network blip) is tried once
-# more; a listing from a cut-off archive is never compared: it fails.
+# more; a listing from a cut-off archive is never compared: it fails. A rate
+# limit is waited out (rate_wait), and does not use up that one more try.
 read_image() {
-  local side=$1 ref=$2 dir="$work/$1" try cid inspect
-  for try in 1 2; do
+  local side=$1 ref=$2 dir="$work/$1" again=1 cid inspect err="$work/read.err"
+  while :; do
+    : >"$err"
     if [ "$side" = ours ] && inspect=$("$ENGINE" image inspect "$ref" 2>/dev/null); then
       printf '%s' "$inspect" | jq '.[0].Config' >"$dir/config.json" &&
         cid=$("$ENGINE" create --platform linux/amd64 "$ref") &&
         { "$ENGINE" export "$cid" >"$dir/rootfs.tar"; local rc=$?; "$ENGINE" rm -f "$cid" >/dev/null; [ "$rc" -eq 0 ]; }
     else
-      crane config --platform linux/amd64 "$ref" | jq -e '.config' >"$dir/config.json" &&
-        crane export --platform linux/amd64 "$ref" - >"$dir/rootfs.tar"
+      crane config --platform linux/amd64 "$ref" 2>>"$err" | jq -e '.config' >"$dir/config.json" &&
+        crane export --platform linux/amd64 "$ref" - 2>>"$err" >"$dir/rootfs.tar"
     fi && tar -tvf "$dir/rootfs.tar" >"$dir/files.txt" 2>/dev/null && break
-    [ "$try" = 2 ] && {
+    cat "$err" >&2
+    rate_wait "$err" "$ref ($side)" && continue
+    if grep -Eiq -- "$RATE_LIMITED" "$err"; then
+      echo "FAIL - parity: could not read the image $ref ($side)$(rate_note "$err")"
+      exit 1
+    fi
+    [ "$again" = 1 ] || {
       echo "FAIL - parity: could not read the image $ref ($side), twice"
       exit 1
     }
+    again=0
     echo "parity: reading $ref ($side) broke off; once more" >&2
   done
   tar -xOf "$dir/rootfs.tar" etc/passwd >"$dir/passwd" 2>/dev/null || rm -f "$dir/passwd"

@@ -1,6 +1,6 @@
 # Manual, OUTWARD-FACING: copies an image's upstream reference image
 # (image.yaml upstream.image, at upstream.version) into our mirror,
-# ghcr.io/stakater/mirror/<registry>/<repository>, by digest, with no tag
+# ghcr.io/stakater/mirror/<repository's last path element>, by digest, with no tag
 # (scripts/mirror-upstream.sh, story T.4, SA-10785). scripts/check-parity.sh
 # then reads that copy instead of upstream's registry, whose anonymous
 # download allowance GitHub's shared runners use up (public.ecr.aws:

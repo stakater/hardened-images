@@ -1,0 +1,180 @@
+# architecture: sentinel, the default (plan C.3 step 4, open question 3): a
+# Redis StatefulSet whose pods decide their role at start (files/bootstrap.sh,
+# R5) and fail over before they stop (files/prestop.sh, R13), and a Sentinel
+# StatefulSet of its own (R4). Table-driven over the templates it touches.
+suite: Sentinel
+templates:
+  - templates/statefulset.yaml
+  - templates/sentinel-statefulset.yaml
+  - templates/configmap.yaml
+  - templates/service.yaml
+  - templates/sentinel-service.yaml
+  - templates/pdb.yaml
+  - templates/secret.yaml
+  - templates/networkpolicy.yaml
+release:
+  name: ct-redis-sentinel
+  namespace: ns
+tests:
+  - it: is the default architecture
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - exists: { path: 'data["sentinel-users.acl.in"]' }
+  - it: starts every Redis pod at once, each deciding its role itself
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: spec.replicas, value: 3 }
+      - equal: { path: spec.podManagementPolicy, value: Parallel }
+      - equal: { path: 'spec.template.spec.initContainers[1].name', value: bootstrap }
+      - equal: { path: 'spec.template.spec.initContainers[1].command', value: [sh, /etc/redis/scripts/bootstrap.sh] }
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content: { name: POD_HOST, value: "$(POD_NAME).ct-redis-sentinel-headless.ns.svc.cluster.local" }
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content:
+            name: REDIS_HOSTS
+            value: "ct-redis-sentinel-0.ct-redis-sentinel-headless.ns.svc.cluster.local ct-redis-sentinel-1.ct-redis-sentinel-headless.ns.svc.cluster.local ct-redis-sentinel-2.ct-redis-sentinel-headless.ns.svc.cluster.local"
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content:
+            name: SENTINEL_HOSTS
+            value: "ct-redis-sentinel-sentinel-0.ct-redis-sentinel-sentinel-headless.ns.svc.cluster.local ct-redis-sentinel-sentinel-1.ct-redis-sentinel-sentinel-headless.ns.svc.cluster.local ct-redis-sentinel-sentinel-2.ct-redis-sentinel-sentinel-headless.ns.svc.cluster.local"
+      - contains:
+          path: 'spec.template.spec.initContainers[1].env'
+          content: { name: MASTER_SET, value: mymaster }
+  - it: runs redis-server on the configuration the bootstrap wrote, in memory and writable (Sentinel rewrites it)
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].args', value: [/etc/redis/run/redis.conf] }
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: run, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+      - contains:
+          path: 'spec.template.spec.containers[0].volumeMounts'
+          content: { name: run, mountPath: /etc/redis/run }
+  - it: fails over before a master stops, within the grace period (R13)
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].lifecycle.preStop.exec.command', value: [sh, /etc/redis/scripts/prestop.sh] }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: PRESTOP_TIMEOUT, value: "25" }
+  - it: has a StatefulSet of three Sentinels of its own, by digest, restricted (R4, R1, R10)
+    template: templates/sentinel-statefulset.yaml
+    asserts:
+      - isKind: { of: StatefulSet }
+      - equal: { path: metadata.name, value: ct-redis-sentinel-sentinel }
+      - equal: { path: spec.replicas, value: 3 }
+      - equal: { path: spec.serviceName, value: ct-redis-sentinel-sentinel-headless }
+      - equal: { path: spec.podManagementPolicy, value: Parallel }
+      - equal: { path: 'spec.template.spec.containers[0].command', value: [redis-sentinel, /data/sentinel.conf] }
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+  - it: spreads the Sentinels over nodes, hard, and over zones when it can (R4)
+    template: templates/sentinel-statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].topologyKey', value: kubernetes.io/hostname }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable', value: DoNotSchedule }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[1].topologyKey', value: topology.kubernetes.io/zone }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[1].whenUnsatisfiable', value: ScheduleAnyway }
+  - it: keeps sentinel.conf on a small volume of its own, which outlives a restart (R4)
+    template: templates/sentinel-statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.volumeClaimTemplates[0].metadata.name', value: sentinel-data }
+      - equal: { path: 'spec.volumeClaimTemplates[0].spec.resources.requests.storage', value: 100Mi }
+      - equal: { path: 'spec.template.spec.initContainers[0].command', value: [sh, /etc/redis/scripts/sentinel.sh] }
+  - it: writes the configuration with the quorum and timings it is given
+    template: templates/sentinel-statefulset.yaml
+    set:
+      sentinel.quorum: 3
+      sentinel.replicas: 5
+      sentinel.downAfterMilliseconds: 7000
+    asserts:
+      - equal: { path: spec.replicas, value: 5 }
+      - contains: { path: 'spec.template.spec.initContainers[0].env', content: { name: QUORUM, value: "3" } }
+      - contains: { path: 'spec.template.spec.initContainers[0].env', content: { name: DOWN_AFTER, value: "7000" } }
+  - it: gives Redis a sentinel user with the commands Redis's ACL docs list, and no password (R9)
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex:
+          path: 'data["users.acl.in"]'
+          pattern: "(?m)^user sentinel on resetchannels &__sentinel__:hello \\+multi \\+slaveof \\+ping \\+exec \\+subscribe \\+config\\|rewrite \\+role \\+publish \\+info \\+client\\|setname \\+client\\|kill \\+script\\|kill$"
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user replication on " }
+      - notMatchRegex: { path: 'data["users.acl.in"]', pattern: "(>|#[0-9a-f]{64})" }
+  - it: gives Sentinel its own users, the default one off, app only what a client needs (R9)
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user default off" }
+      - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user sentinel on allchannels \\+@all$" }
+      - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user app on resetchannels -@all .*\\+sentinel\\|get-master-addr-by-name" }
+      - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user app .*\\+sentinel\\|failover" }
+      - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(>|#[0-9a-f]{64})" }
+  - it: has no include line; the bootstrap writes the pod's lines after the chart's
+    template: templates/configmap.yaml
+    documentIndex: 0
+    asserts:
+      - notMatchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^include " }
+      - matchRegex: { path: 'data["redis.conf"]', pattern: "(?m)^min-replicas-to-write 1$" }
+  - it: ships the bootstrap, preStop and Sentinel scripts
+    template: templates/configmap.yaml
+    documentIndex: 1
+    asserts:
+      - exists: { path: 'data["bootstrap.sh"]' }
+      - exists: { path: 'data["prestop.sh"]' }
+      - exists: { path: 'data["sentinel.sh"]' }
+  - it: has no master Service (R7) and no read Service, only the headless one
+    template: templates/service.yaml
+    asserts:
+      - hasDocuments: { count: 1 }
+      - equal: { path: metadata.name, value: ct-redis-sentinel-headless }
+  - it: has a Sentinel Service for clients and a headless one for the Sentinels
+    template: templates/sentinel-service.yaml
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: metadata.name, value: ct-redis-sentinel-sentinel }
+        documentIndex: 0
+      - equal: { path: 'spec.ports[0].port', value: 26379 }
+        documentIndex: 0
+      - equal: { path: 'spec.selector["app.kubernetes.io/component"]', value: sentinel }
+        documentIndex: 0
+      - equal: { path: spec.clusterIP, value: None }
+        documentIndex: 1
+      - equal: { path: spec.publishNotReadyAddresses, value: true }
+        documentIndex: 1
+  - it: lets one Redis pod and one Sentinel at a time be disrupted
+    template: templates/pdb.yaml
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: 'spec.selector.matchLabels["app.kubernetes.io/component"]', value: sentinel }
+        documentIndex: 1
+      - equal: { path: spec.maxUnavailable, value: 1 }
+        documentIndex: 1
+  - it: generates a password for the sentinel user
+    template: templates/secret.yaml
+    asserts:
+      - matchRegex: { path: data.sentinel, pattern: "^[A-Za-z0-9+/=]{40,}$" }
+      - matchRegex: { path: data.replication, pattern: "^[A-Za-z0-9+/=]{40,}$" }
+  - it: lets clients and the release reach the Sentinel port, nothing else (R12)
+    template: templates/networkpolicy.yaml
+    documentIndex: 1
+    asserts:
+      - equal: { path: 'spec.podSelector.matchLabels["app.kubernetes.io/component"]', value: sentinel }
+      - equal: { path: 'spec.ingress[0].ports[0].port', value: 26379 }
+      - contains:
+          path: 'spec.ingress[0].from'
+          content: { podSelector: { matchLabels: { ct-redis-sentinel-client: "true" } } }

@@ -1,0 +1,323 @@
+{{- include "redis.validate" . -}}
+{{- $image := include "redis.image" . -}}
+{{- $fullname := include "redis.fullname" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "redis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # standalone: one pod (no PodDisruptionBudget, the ledger says why).
+  # replication: ordinal 0 the master, then replication.replicas replicas.
+  replicas: {{ include "redis.podCount" . }}
+  serviceName: {{ $fullname }}-headless
+  # sentinel: every pod at once. Each decides its role itself (R5) and a
+  # pod waiting in order for ordinal 0 could wait for a master Sentinel
+  # moved elsewhere.
+  podManagementPolicy: {{ ternary "Parallel" "OrderedReady" (eq .Values.architecture "sentinel") }}
+  updateStrategy:
+    type: RollingUpdate
+  {{- if .Values.persistence.enabled }}
+  persistentVolumeClaimRetentionPolicy:
+    {{- toYaml .Values.persistence.retentionPolicy | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "redis.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: server
+  template:
+    metadata:
+      labels:
+        {{- include "redis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "redis.configData" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "redis.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "redis.podSecurityContext" . | nindent 8 }}
+      initContainers:
+        # Writes the ACL file into memory from the users Secret (files/acl.sh):
+        # each password as its SHA-256, never in a ConfigMap, an argument or a log.
+        - name: acl
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/acl.sh]
+          env:
+            - name: ACL_RULES
+              value: /etc/redis/conf/users.acl.in
+            - name: ACL_FILE
+              value: /etc/redis/acl/users.acl
+            - name: USERS_DIR
+              value: /etc/redis/users
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+        {{- if eq .Values.architecture "sentinel" }}
+        # Master or replica, and of whom, from the Sentinels and the peers
+        # (files/bootstrap.sh, R5): written with redis.conf into memory.
+        - name: bootstrap
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/bootstrap.sh]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_HOST
+              value: "$(POD_NAME).{{ $fullname }}-headless.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}"
+            {{- include "redis.sentinelEnv" . | nindent 12 }}
+            - name: BASE_CONF
+              value: /etc/redis/conf/redis.conf
+            - name: OUT_CONF
+              value: /etc/redis/run/redis.conf
+            - name: SENTINEL_WAIT
+              value: {{ .Values.sentinel.bootstrap.sentinelWaitSeconds | quote }}
+            - name: PEER_WAIT
+              value: {{ .Values.sentinel.bootstrap.peerWaitSeconds | quote }}
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: run
+              mountPath: /etc/redis/run
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+        {{- end }}
+        {{- if eq .Values.architecture "replication" }}
+        # Who this pod follows, from its name: ordinal 0 is the master, every
+        # other one a replica of it as the replication user (files/replication.sh).
+        - name: replication
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, /etc/redis/scripts/replication.sh]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MASTER_HOST
+              value: {{ include "redis.podHost" (dict "root" . "ordinal" 0) }}
+            - name: MASTER_PORT
+              value: "6379"
+            - name: AUTH_ENABLED
+              value: {{ .Values.auth.enabled | quote }}
+            - name: OUT_FILE
+              value: /etc/redis/acl/replication.conf
+            - name: USERS_DIR
+              value: /etc/redis/users
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+            {{- if .Values.auth.enabled }}
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+        {{- end }}
+      containers:
+        - name: redis
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [redis-server]
+          args: [{{ ternary "/etc/redis/run/redis.conf" "/etc/redis/conf/redis.conf" (eq .Values.architecture "sentinel") }}]
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          env:
+            - name: REDISCLI_HISTFILE
+              value: /dev/null
+            {{- if .Values.auth.enabled }}
+            - name: REDIS_PROBE_USER
+              value: probe
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "redis.usersSecret" . }}
+                  key: probe
+            {{- end }}
+            {{- if eq .Values.architecture "sentinel" }}
+            {{- include "redis.sentinelEnv" . | nindent 12 }}
+            - name: PRESTOP_TIMEOUT
+              value: {{ sub (int .Values.terminationGracePeriodSeconds) 5 | quote }}
+            {{- end }}
+          {{- if eq .Values.architecture "sentinel" }}
+          # A master hands over to a replica before it stops (R13).
+          lifecycle:
+            preStop:
+              exec:
+                command: [sh, /etc/redis/scripts/prestop.sh]
+          {{- end }}
+          startupProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, alive]
+            {{- toYaml .Values.probes.startup | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, alive]
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: [sh, /etc/redis/scripts/probe.sh, ready]
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          securityContext:
+            {{- include "redis.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/redis/conf
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/redis/scripts
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+            {{- if eq .Values.architecture "sentinel" }}
+            - name: run
+              mountPath: /etc/redis/run
+            {{- end }}
+            {{- if .Values.auth.enabled }}
+            # For a person or a test working inside the pod (redis-cli --user
+            # admin, the password read from here); Redis itself reads only the ACL file.
+            - name: users
+              mountPath: /etc/redis/users
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}
+        - name: scripts
+          configMap:
+            name: {{ $fullname }}-scripts
+        - name: acl
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- if eq .Values.architecture "sentinel" }}
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- end }}
+        {{- if .Values.auth.enabled }}
+        - name: users
+          secret:
+            secretName: {{ include "redis.usersSecret" . }}
+        {{- end }}
+        {{- if not .Values.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml .Values.topologySpreadConstraints | nindent 8 }}
+      {{- else if include "redis.replicated" . }}
+      # Master and replicas on different nodes when the cluster has them; on
+      # one node they still schedule (a soft rule).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "redis.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: server
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if .Values.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "redis.selectorLabels" . | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

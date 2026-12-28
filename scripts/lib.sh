@@ -18,6 +18,41 @@ while IFS='=' read -r _key _value; do
 done <"$_lib_root/tools.env"
 unset _lib_root _key _value
 
+# SOURCES_LISTED: a jq test, on image.yaml as JSON, of whether the image
+# carries a compiled-in sources list (scripts/sources-sbom.sh, ADR-008 rev 4
+# and rev 6): a compiledIn extra source, the main source's own purl or CPE,
+# vendor.info files, or the lock of a signed source archive. Shared by
+# sources-sbom.sh, scan-image.sh and site-data.sh, so the three cannot drift.
+# shellcheck disable=SC2034 # used by the scripts that source this file
+SOURCES_LISTED='(any(.build.extraSources[]?; .compiledIn == true)) or (.upstream.purl != null) or (.upstream.cpe != null) or (((.build.sourcesSbom.vendorInfo // []) | length) > 0) or (.upstream.sourceDist.lock != null)'
+
+# script_file_problem <path>: why a kind: script deviation (story B.1, ADR-002
+# rev 26, ADR-003 rev 18 §6) may not change this file of upstream's source, or
+# nothing when it may. Such a deviation changes a file that is shipped and run
+# as it is (a shell script or similar), never a source that is compiled, a
+# build file, or a dependency manifest (those have their own deviations).
+# Shared by fetch-source.sh and check-image.sh rule 41, so the two cannot drift.
+script_file_problem() {
+  local p=$1 base ext
+  case "/$p/" in
+    //* | */../* | */./* | *//*) echo "not a relative path inside the source" && return ;;
+    */.git/* | */vendor/* | */node_modules/* | */third_party/*) echo "inside a vendored or generated directory" && return ;;
+  esac
+  base=${p##*/}
+  ext=""
+  case "$base" in *.*) ext=${base##*.} ;; esac
+  case "$ext" in
+    go | c | h | cc | cpp | cxx | c++ | hh | hpp | hxx | inc | m | mm | rs | java | kt | kts | scala | groovy | clj | cs | fs | vb | swift | zig | d | nim | cr | hs | ml | mli | erl | ex | exs | dart | f | f90 | for | s | S | asm | wasm | proto | y | yy | l | ll | js | mjs | cjs | jsx | ts | mts | cts | tsx | vue | svelte | sass | scss | less)
+      echo "a compiled (or bundled) source, by its extension .$ext" && return ;;
+    mk | cmake | am | ac | m4 | in | bazel | bzl | gradle | sbt | csproj | sln | gyp | gypi | ninja | spec | lock)
+      echo "a build file, by its extension .$ext" && return ;;
+  esac
+  case "$base" in
+    Makefile | GNUmakefile | makefile | CMakeLists.txt | configure | meson.build | meson_options.txt | BUILD | WORKSPACE | MODULE.bazel | build.rs | Cargo.toml | Containerfile | Dockerfile | Dockerfile.* | Containerfile.* | Justfile | justfile | Taskfile.yml | Taskfile.yaml | Rakefile | setup.py | setup.cfg | pyproject.toml | go.mod | go.sum | go.work | go.work.sum | package.json | package-lock.json | pnpm-lock.yaml | yarn.lock | requirements*.txt | pom.xml | lockfile.json | artifacts.lock.yaml | build.xml | .goreleaser.yml | .goreleaser.yaml)
+      echo "a build file or dependency manifest, by its name" && return ;;
+  esac
+}
+
 # load_image_pins <images/<name> or stacks/<name>>: export the test-fixture
 # pins in its test-pins.env, the way tools.env is loaded above: a variable
 # already set wins. A pin only one image's or stack's tests use lives there,
@@ -31,6 +66,58 @@ load_image_pins() {
     case "$k" in '' | \#*) continue ;; esac
     [ -n "${!k:-}" ] || export "$k=$v"
   done <"$f"
+}
+
+# run_name <prefix>: a name for a kind cluster, container, network or local
+# image tag that this run alone uses (SA-10722, story DX.5). Several jobs may
+# share one container engine (self-hosted runners), so a fixed name would let
+# one job delete or overwrite another's. A random part always (two matrix
+# entries of one job share the run, the attempt and the job), then, in CI, the
+# run, attempt and job, to trace a leftover to its run. Lowercase letters,
+# digits and '-', at most 40 characters (kind names a node <name>-control-plane);
+# the prefix is cut first, so the random part survives.
+run_name() {
+  local prefix rand ci=""
+  prefix=$(printf '%s' "$1" | tr 'A-Z_' 'a-z-' | tr -cd 'a-z0-9-' | cut -c1-16)
+  rand=$(od -An -N4 -tx1 /dev/urandom | tr -cd 'a-f0-9')
+  [ ${#rand} -eq 8 ] || {
+    echo "run_name: could not read 4 random bytes from /dev/urandom" >&2
+    return 1
+  }
+  [ -z "${GITHUB_RUN_ID:-}" ] || ci="-$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-}"
+  printf '%s-%s%s\n' "${prefix%-}" "$rand" "$ci" | tr 'A-Z_' 'a-z-' | tr -cd 'a-z0-9-\n' | cut -c1-40 | sed 's/-*$//'
+}
+
+# kind_name_free <name> <what sets it>: fails, saying so, when a kind cluster
+# of that name already exists. It is another run's, or one a person made:
+# never delete it, and never run on it (SA-10722).
+kind_name_free() {
+  local clusters
+  clusters=$(kind get clusters 2>/dev/null) || clusters=""
+  if printf '%s\n' "$clusters" | grep -qxF -- "$1"; then
+    echo "${0##*/}: a kind cluster named $1 already exists. It is not this run's, so it is left alone: unset $2 for a name of this run's own, or delete that cluster yourself" >&2
+    return 1
+  fi
+}
+
+# start_registry <name> [host port]: a throwaway registry container <name> on a
+# network of the same name, published on 127.0.0.1; prints its host port. The
+# engine chooses a free port unless one is given, and the port is read back,
+# never assumed (SA-10722). Remove both with stop_registry <name>.
+start_registry() {
+  local name=$1 asked=${2:-} got
+  "$ENGINE" network create "$name" >/dev/null || return 1
+  "$ENGINE" run -d --name "$name" --network "$name" -p "127.0.0.1:$asked:5000" "$REGISTRY_IMAGE" >/dev/null || return 1
+  got=$("$ENGINE" port "$name" 5000/tcp 2>/dev/null | sed -n 's/^127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -n 1)
+  if [ -z "$got" ] || { [ -n "$asked" ] && [ "$got" != "$asked" ]; }; then
+    echo "${0##*/}: could not read back the host port of registry $name (asked for '${asked:-any}', the engine said '$got')" >&2
+    return 1
+  fi
+  echo "$got"
+}
+stop_registry() {
+  "$ENGINE" rm -f "$1" >/dev/null 2>&1 || true
+  "$ENGINE" network rm "$1" >/dev/null 2>&1 || true
 }
 
 # crane <args...>: run crane from its pinned image, with the registry
@@ -50,13 +137,16 @@ crane() {
 
 # mirror_of <registry/repository@sha256:...>: the same digest in our mirror of
 # upstream reference images (story T.4, SA-10785), the upstream repository's
-# full name under UPSTREAM_MIRROR: public.ecr.aws/eks/x@sha256:d becomes
-# ghcr.io/stakater/mirror/public.ecr.aws/eks/x@sha256:d. Private, like every
+# last path element under UPSTREAM_MIRROR: public.ecr.aws/eks/x@sha256:d becomes
+# ghcr.io/stakater/mirror/x@sha256:d. Flat, because GHCR refused to create the
+# nested public.ecr.aws/eks/... package from Actions (DENIED, 2026-12-27); two
+# upstream repositories with the same last element would share one package,
+# which digests keep apart. Private, like every
 # package (ADR-002 rev 23). scripts/mirror-upstream.sh fills it;
 # scripts/check-parity.sh reads it.
 UPSTREAM_MIRROR=${UPSTREAM_MIRROR:-ghcr.io/stakater/mirror}
 mirror_of() {
-  printf '%s/%s\n' "$UPSTREAM_MIRROR" "$1"
+  printf '%s/%s\n' "$UPSTREAM_MIRROR" "${1##*/}"
 }
 
 # run_with_limit <seconds> <cmd...>: run <cmd> and return its exit status; if
