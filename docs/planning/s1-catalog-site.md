@@ -266,6 +266,16 @@ same day that factory charts are private, as the packages are (ADR-002 rev 23).
   carried (the ledger's image references are dropped), and the generation
   stops if one is. No chart directory gives an empty list; a chart that
   cannot be read, or has no wrapper, stops the generation.
+- A chart the factory writes (2026-12-28, SA-10991; ADR-012 revision 6, its
+  third case, `source: stakater`: the Redis chart, story C.3) has no upstream.
+  Each chart carries `source` (`stakater` or `upstream`) and `license` (the
+  ledger's own, or the upstream chart's); for one of ours `upstream` is null,
+  never fields that are null or the string "null". An image the ledger names
+  by reference (`image:` or `reference:`) is found in the catalogue by that
+  repository's name (`catalogue`), and an image that runs a chart in several
+  scenarios is one chart test. The Charts page shows such a chart as "Written
+  by Stakater", linking to `charts/<name>`, and reads every field with a
+  guard: one chart without upstream took the whole page down that day.
 - `site/charts.html` lists them in the image list's style, each "Customers
   only" with the same customer notice as a private image, and no pull or
   install command. With none: "No charts published yet." No chart is called

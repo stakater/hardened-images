@@ -9059,8 +9059,8 @@ expect_pass "site-data: a chart is listed with its version, app version and the 
     and .upstream == {chart: "kv", version: "2.0.0", repo: "https://github.com/example/kv-helm", license: "BSD-3-Clause"}
     and .summary == "Upstream'"'"'s KV chart with our image by approved digest" and .overrides == 2)'
 expect_pass "site-data: a chart names the images it runs, and which of them the catalogue holds" \
-  sdq '.charts[0].images == [{name: "pub", job: "the datastore", inCatalogue: true, offByDefault: null, note: null},
-    {name: "exporter", job: "metrics", inCatalogue: false, offByDefault: "metrics.enabled", note: "Not built"}]'
+  sdq '.charts[0].images == [{name: "pub", catalogue: "pub", job: "the datastore", inCatalogue: true, offByDefault: null, note: null},
+    {name: "exporter", catalogue: null, job: "metrics", inCatalogue: false, offByDefault: "metrics.enabled", note: "Not built"}]'
 expect_pass "site-data: a chart's test is the chart test of each image that declares it" \
   sdq '.charts[0].tests == [{image: "pub", script: "scripts/chart-test.sh", helmTest: true}]'
 expect_pass "site-data: a chart is private and the data names no address or pull reference for it" \
@@ -9071,6 +9071,49 @@ expect_pass "site-data: with no chart directory the chart list is empty, not an 
 mkdir -p "$SD/badcharts/kv" "$SD/badcharts-out" && cp "$SD/charts/kv/chart.yaml" "$SD/badcharts/kv/"
 expect_fail "site-data: a chart without its wrapper's Chart.yaml fails, the chart is not skipped" "kv" \
   env SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/badcharts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/badcharts-out"
+# A chart the factory writes (ADR-012 rev 6, its third case; story C.3, the
+# Redis chart): source stakater, no upstream. Its licence is the ledger's, its
+# version the chart's own; it names its image by `image:`, a reference whose
+# repository is the catalogue's name, and the image that declares it may run
+# it in several scenarios. The live site broke on one (2026-12-28: the data
+# said upstream null and version "null", and the page read upstream.repo).
+mkdir -p "$SD/own/charts/kvs/chart" "$SD/own/out" && cp -R "$SD/images" "$SD/own/images" && cp -R "$SD/charts/kv" "$SD/own/charts/"
+cat >"$SD/own/charts/kvs/chart.yaml" <<'LEDGER'
+kind: chart
+name: kvs
+source: stakater
+displayName: Stakater KVS chart
+summary: KVS on our image by approved digest
+license: Apache-2.0
+images:
+  - name: kvs
+    image: ghcr.io/stakater/ubi/pub@sha256:0000000000000000000000000000000000000000000000000000000000000000
+decisions: []
+off: []
+policyExceptions: []
+LEDGER
+printf 'apiVersion: v2\nname: kvs\ntype: application\nversion: 0.2.0\nappVersion: "1.0.0"\n' >"$SD/own/charts/kvs/chart/Chart.yaml"
+sed -i.bak 's#^charts:#charts:\
+  - name: kvs\
+    local: charts/kvs/chart\
+    version: "0.2.0"\
+    helmTest: true\
+  - name: kvs\
+    local: charts/kvs/chart\
+    version: "0.2.0"\
+    helmTest: true#' "$SD/own/images/pub/image.yaml" && rm -f "$SD/own/images/pub/image.yaml.bak"
+expect_pass "site-data: a chart the factory writes (source stakater) is listed as ours, with no upstream" \
+  bash -c "SITE_OFFLINE=1 SITE_IMAGES_DIR='$SD/own/images' SITE_STACKS_DIR='$SD/stacks' SITE_CHARTS_DIR='$SD/own/charts' SITE_EXTERNAL='$SD/external.json' scripts/site-data.sh '$SD/own/out' &&
+    jq -e '.charts[] | select(.name == \"kvs\") | .source == \"stakater\" and .upstream == null and .license == \"Apache-2.0\"
+      and .chart == {name: \"kvs\", version: \"0.2.0\", appVersion: \"1.0.0\"} and .overrides == 0' '$SD/own/out/catalog.json' >/dev/null"
+expect_pass "site-data: a wrapped upstream chart says source upstream" \
+  jq -e '.charts[] | select(.name == "kv") | .source == "upstream" and .license == "BSD-3-Clause"' "$SD/own/out/catalog.json"
+expect_pass "site-data: no chart's data holds the string null" \
+  bash -c "! jq -c '.charts' '$SD/own/out/catalog.json' | grep -q '\"null\"'"
+expect_pass "site-data: an image a chart names by reference is found in the catalogue by its repository" \
+  jq -e '.charts[] | select(.name == "kvs") | .images == [{name: "kvs", catalogue: "pub", job: null, inCatalogue: true, offByDefault: null, note: null}]' "$SD/own/out/catalog.json"
+expect_pass "site-data: an image that runs a chart in several scenarios is one chart test, not one per scenario" \
+  jq -e '.charts[] | select(.name == "kvs") | .tests == [{image: "pub", script: "scripts/chart-test.sh", helmTest: true}]' "$SD/own/out/catalog.json"
 
 # Test history (T.2 step 6): with a history checkout, the last run and the
 # runs of the last days are shown; a missing history is unknown, never passing.
@@ -9377,6 +9420,29 @@ cat >"$TMP/old-headline.js" <<'JS'
       el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
 JS
 expect_fail "site: a headline that names only images is refused" "does not name images and Helm charts" site_headline "$TMP/old-headline.js"
+# site_charts_guarded <app.js>: the Charts page renders a chart with no
+# upstream (source stakater, ADR-012 rev 6; the Redis chart, story C.3) as
+# Stakater's own, and calls nothing on a chart's upstream field, chart field
+# or list that may be missing. The live page broke on c.upstream.repo.replace
+# (2026-12-28): one chart without upstream took the whole page down.
+site_charts_guarded() {
+  local body
+  body=$(awk '/^function renderCharts/,/^}/' "$1")
+  [ -n "$body" ] || { echo "$1: no renderCharts"; return 1; }
+  grep -q '"Written by Stakater"' <<<"$body" || { echo "$1: a chart with no upstream is not shown as Stakater's own"; return 1; }
+  if grep -nE 'c\.upstream\.[a-zA-Z]+\.[a-zA-Z]+\(|c\.(images|tests)\.(map|length)|c\.chart\.(name|version) \+' <<<"$body"; then
+    echo "$1: the Charts page reads a field a chart may not have, without a guard"
+    return 1
+  fi
+}
+expect_pass "site: the Charts page shows a chart with no upstream, and guards every field it reads" site_charts_guarded site/app.js
+cat >"$TMP/unguarded-charts.js" <<'JS'
+function renderCharts(data, root, foot) {
+  const x = "Written by Stakater";
+  const rows = charts.map((c) => el("a", { href: c.upstream.repo }, c.upstream.repo.replace(/^https:\/\/github\.com\//, "")));
+}
+JS
+expect_fail "site: a Charts page that calls a method on c.upstream.repo is refused" "without a guard" site_charts_guarded "$TMP/unguarded-charts.js"
 # Both scanners on the pages (Jira SA-10230). clean() must also ask allRan():
 # zero findings from one scanner while the other did not run, or was not given
 # the compiled-in sources list, is not agreement.

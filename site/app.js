@@ -250,23 +250,29 @@ function renderCatalog(data, root, foot) {
 // ---------------------------------------------------------------- charts
 // The Helm charts the factory builds (owner, 2026-12-23; ADR-012 rev 4): an
 // upstream chart, wrapped so that it runs our images by approved digest, with
-// every change to upstream's defaults recorded with its reason. Charts are
-// private, as the packages are (ADR-002 rev 23): the page gives no address and
-// no command that pulls or installs one, only the customer notice.
+// every change to upstream's defaults recorded with its reason; or, where no
+// upstream chart passes the bar, one the factory writes (source stakater,
+// ADR-012 rev 6, its third case: the Redis chart, story C.3), which has no
+// upstream at all. Every field is read with a guard, so one odd entry cannot
+// break the page (it did, 2026-12-28). Charts are private, as the packages are
+// (ADR-002 rev 23): the page gives no address and no command that pulls or
+// installs one, only the customer notice.
 function renderCharts(data, root, foot) {
   const charts = data.charts || [];
+  const repoName = (url) => String(url || "").replace(/^https:\/\/github\.com\//, "");
+  const ours = (c) => c.source === "stakater" || !c.upstream || !c.upstream.chart;
   const hero = el("section", { class: "hero" },
     el("div", {},
       el("h1", {}, "Helm charts that run our images"),
-      el("p", { class: "lede" }, "Upstream's Helm chart, unchanged, wrapped so that its defaults run Stakater's images by approved digest. Every value the wrapper changes is recorded in the chart's ledger with its reason. A chart is tested by the chart test of each image that declares it: installed on a test cluster under restricted pod security with no route to the internet, every pod on the image under test, the chart's own helm test where it has one, the image's functional test against the install, and, where an earlier release of the chart is named, an upgrade from it.")));
+      el("p", { class: "lede" }, "Upstream's Helm chart, unchanged, wrapped so that its defaults run Stakater's images by approved digest. Every value the wrapper changes is recorded in the chart's ledger with its reason. A chart is tested by the chart test of each image that declares it: installed on a test cluster under restricted pod security with no route to the internet, every pod on the image under test, the chart's own helm test where it has one, the image's functional test against the install, and, where an earlier release of the chart is named, an upgrade from it. Where no upstream chart passes that bar, Stakater writes the chart itself, and its ledger records each design choice and why.")));
 
-  const imageCell = (c) => c.images.map((x) => el("div", {},
-    x.inCatalogue ? el("a", { class: "mono", href: "image.html?name=" + encodeURIComponent(x.name) }, x.name) : el("span", { class: "mono" }, x.name),
+  const imageCell = (c) => (c.images || []).map((x) => el("div", {},
+    x.inCatalogue ? el("a", { class: "mono", href: "image.html?name=" + encodeURIComponent(x.catalogue || x.name) }, x.name) : el("span", { class: "mono" }, x.name),
     x.job ? el("span", { class: "soft" }, " · " + x.job) : null,
     x.offByDefault ? el("div", { class: "sub" }, "Off by default (" + x.offByDefault + ")" + (x.inCatalogue ? "" : ": not built here")) : null,
     !x.offByDefault && !x.inCatalogue ? el("div", { class: "sub bad" }, "Not built here") : null));
-  const testCell = (c) => c.tests.length
-    ? c.tests.map((t) => el("div", {}, ok("Chart test with " + t.image), el("div", { class: "sub mono" }, t.script + (t.helmTest ? " · and its helm test" : ""))))
+  const testCell = (c) => (c.tests || []).length
+    ? (c.tests || []).map((t) => el("div", {}, ok("Chart test with " + t.image), el("div", { class: "sub mono" }, t.script + (t.helmTest ? " · and its helm test" : ""))))
     : el("span", { class: "bad" }, "No image declares it: not tested");
 
   const rows = charts.map((c) => el("tr", {},
@@ -274,19 +280,24 @@ function renderCharts(data, root, foot) {
       el("span", { class: "name" }, c.name),
       el("div", { class: "sub" }, c.summary || ""),
       el("div", {}, el("span", { class: "pill", title: PRIVATE_NOTE }, "Customers only"))),
-    el("td", {}, el("span", { class: "mono nowrap" }, c.chart.name + " " + c.chart.version),
-      c.chart.appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null),
-    el("td", {}, el("span", { class: "mono nowrap" }, c.upstream.chart + " " + c.upstream.version),
-      el("div", { class: "sub" }, el("a", { href: c.upstream.repo }, c.upstream.repo.replace(/^https:\/\/github\.com\//, ""))),
-      el("div", { class: "sub" }, c.upstream.license)),
+    el("td", {}, el("span", { class: "mono nowrap" }, [(c.chart || {}).name || c.name, (c.chart || {}).version].filter(Boolean).join(" ")),
+      (c.chart || {}).appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null),
+    ours(c)
+      ? el("td", {}, el("a", { href: data.source + "/tree/" + data.commit + "/charts/" + encodeURIComponent(c.name) }, "Written by Stakater"),
+          el("div", { class: "sub" }, "No upstream chart: the factory's own"),
+          c.license ? el("div", { class: "sub" }, c.license) : null)
+      : el("td", {}, el("span", { class: "mono nowrap" }, [c.upstream.chart, c.upstream.version].filter(Boolean).join(" ") || "Unknown"),
+          c.upstream.repo ? el("div", { class: "sub" }, el("a", { href: c.upstream.repo }, repoName(c.upstream.repo))) : null,
+          c.upstream.license || c.license ? el("div", { class: "sub" }, c.upstream.license || c.license) : null),
     el("td", {}, imageCell(c)),
-    el("td", {}, c.overrides > 0 ? el("span", { class: "pill blue" }, plural(c.overrides, "change", "changes")) : el("span", { class: "quiet" }, "None")),
+    el("td", {}, ours(c) ? el("span", { class: "quiet" }, "Not a wrapper")
+      : c.overrides > 0 ? el("span", { class: "pill blue" }, plural(c.overrides, "change", "changes")) : el("span", { class: "quiet" }, "None")),
     el("td", {}, testCell(c))));
 
   const list = el("section", { id: "charts", class: "stack" },
     charts.length
       ? [el("div", { class: "table-box" }, el("table", { class: "wide" },
-          el("thead", {}, el("tr", {}, ["Chart", "Version", "Wraps upstream", "Images it runs", "Changes to upstream's defaults", "Tests"].map((h) => el("th", { scope: "col" }, h)))),
+          el("thead", {}, el("tr", {}, ["Chart", "Version", "Upstream chart", "Images it runs", "Changes to upstream's defaults", "Tests"].map((h) => el("th", { scope: "col" }, h)))),
           el("tbody", {}, rows))),
         el("p", { class: "small" }, PRIVATE_NOTE + " No chart is called certified: this site says certified only of an image Red Hat's catalogue lists. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
       : el("p", { class: "quiet" }, "No charts published yet."));
