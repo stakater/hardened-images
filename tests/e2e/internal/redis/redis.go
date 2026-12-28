@@ -594,9 +594,10 @@ func Logs(ctx context.Context, r *resources.Resources, ns, pod, container string
 }
 
 // NewMasterWithout waits until a pod other than old reports master, it is
-// the only one besides old that does, and every Sentinel names it: the
-// master moved while old cannot be asked or still thinks it is master (a
-// partition). With no Sentinel nothing moves it, and this times out.
+// the only one besides old that does, and a majority of the Sentinels name
+// it and none another: the master moved while old cannot be asked or still
+// thinks it is master (a partition). With no Sentinel nothing moves it, and
+// this times out.
 func (rel *Release) NewMasterWithout(ctx context.Context, old string, timeout time.Duration) (string, error) {
 	var m string
 	err := kube.Retry(ctx, timeout, func() error {
@@ -610,10 +611,21 @@ func (rel *Release) NewMasterWithout(ctx context.Context, old string, timeout ti
 			return fmt.Errorf("%d masters besides %s (%s)", len(masters), old, rel.Describe(ctx))
 		}
 		m = masters[0]
+		// A Sentinel on a drained node may not answer; a majority must, and
+		// every one that answers must name m.
+		agree := 0
 		for n := 0; n < rel.Sentinels; n++ {
-			if got := rel.MasterBy(ctx, n); got != m {
+			got := rel.MasterBy(ctx, n)
+			if got == "" {
+				continue
+			}
+			if got != m {
 				return fmt.Errorf("sentinel %d names %q, the new master is %s", n, got, m)
 			}
+			agree++
+		}
+		if rel.Sentinels > 0 && agree <= rel.Sentinels/2 {
+			return fmt.Errorf("only %d of %d Sentinels name the new master %s", agree, rel.Sentinels, m)
 		}
 		return nil
 	})

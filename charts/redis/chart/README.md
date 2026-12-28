@@ -25,7 +25,8 @@ With the defaults (`architecture: sentinel`, `replication.minReplicasToWrite: 1`
 
 | How the client writes | What may be lost when the master fails, is partitioned, drained or upgraded |
 |---|---|
-| `SET` then `WAIT 1 <timeout>`, counted as written only when `WAIT` returns 1 or more | **Nothing.** A write a replica has acknowledged is never lost in the suite's scenarios. ⚠️ The suite checks this from its first run (C.3 step 5); `WAIT` does not make Redis strongly consistent, and a fault the suite does not make may still lose such a write. |
+| `SET` then `WAIT <replicas> <timeout>` (2 by default), counted as written only when `WAIT` says every replica has it | **Nothing** in the suite's scenarios. ⚠️ Not yet shown by a green nightly run; `WAIT` does not make Redis strongly consistent, and a fault the suite does not make may still lose such a write. While a replica is down, `WAIT` returns fewer and such writes are refused, not lost. |
+| `SET` then `WAIT 1 <timeout>` | **Not safe with two replicas.** Sentinel may promote the replica that did not acknowledge. Measured on 2026-12-28 (run 52286564729 of `e2e.yaml`): 173 of 8429 such writes lost in the partition, 168 of 8985 in the upgrade, about the last second before the master changed. The suite keeps measuring it and does not gate on it. |
 | `SET` alone, counted as written on `OK` | Only writes acknowledged from 1 s before the fault to `minReplicasMaxLag` + 2 s (12 s by default) after it. A master cut off from every replica refuses writes (`NOREPLICAS`) once no replica has acknowledged within `minReplicasMaxLag` seconds. |
 
 During a failover the writer cannot write for at most

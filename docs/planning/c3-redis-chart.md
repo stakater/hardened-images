@@ -577,10 +577,12 @@ and the PR's own pipeline green.
    full stop and start), `TestRedisUpgrade` (Redis 8.4 to 8.12, the
    approved `redis-8-4` and `redis-8-12`: a line upgrade; the chart-version
    upgrade starts with the first publish). A writer pod on the control
-   plane logs every acknowledged write, with `WAIT 1` and without; the
-   checker (`internal/redis/writes.go`, self-tested, check 6) requires no
-   loss with `WAIT 1` and, without it, losses only from 1 s before a fault
-   to `min-replicas-max-lag` + 2 s after (the bound now in the chart's
+   plane logs every acknowledged write three ways: with `WAIT` for every
+   replica, with `WAIT 1`, and without. The checker
+   (`internal/redis/writes.go`, self-tested, check 6) requires no loss of
+   a write every replica acknowledged and, without `WAIT`, losses only from
+   1 s before a fault to `min-replicas-max-lag` + 2 s after (the bound now
+   in the chart's
    `README.md`). Red: the plan's "quorum 1 with two Sentinels" is refused by
    the schema, so the failover and partition red is `architecture:
    replication` (`tests/e2e/testdata/redis-red-no-sentinel.yaml`, nothing
@@ -591,6 +593,13 @@ and the PR's own pipeline green.
    engine; they need one more harness change), 200 ms replication latency,
    the performance smoke (no baseline recorded yet), the Cluster cases
    (step 7) and HAProxy clients (step 9).
+   **Finding, against this plan's "with `WAIT 1` the loss must be zero":**
+   the first run (`e2e.yaml` run 52286564729, 2026-12-28) lost writes a
+   replica had acknowledged with `WAIT 1`: 173 of 8429 in the partition,
+   168 of 8985 in the upgrade, about the last second before the master
+   changed. With two replicas, Sentinel may promote the one that had not
+   acknowledged them. The suite now gates on `WAIT <replicas>` and measures
+   `WAIT 1` without gating, and the README says `WAIT 1` is not safe.
 6. **TLS.** R11 for client, replication, Sentinel; the unit matrix with ACL; the
    PR `sentinel` scenario turns TLS on (certificates from a Secret the test's
    `preInstall` makes with `openssl` on the runner). Cluster bus TLS lands in

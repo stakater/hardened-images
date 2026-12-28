@@ -9,7 +9,7 @@ package e2e
 // each, exactly one master, named by every Sentinel, within the bound
 // (down-after-milliseconds + failover-timeout + 10 s); no second master once
 // the old pod is back. Then the lost-write check (internal/redis/writer.go):
-// no write a replica acknowledged (WAIT 1) is lost, and a write only the
+// no write every replica acknowledged (WAIT 2) is lost, and a write only the
 // master acknowledged is lost only within the bound the chart's README
 // states.
 //
@@ -129,7 +129,7 @@ func TestRedisFailover(t *testing.T) {
 			}
 			return ctx
 		}).
-		Assess("no write a replica acknowledged is lost; others only within the bound", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+		Assess("no write every replica acknowledged is lost; others only within the bound", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			w.Check(ctx, t, windows)
 			return ctx
 		}).

@@ -112,8 +112,9 @@ section by section in parallel: `tests/sections.sh`).
   master's pod force-deleted, its node drained, the master partitioned
   (NetworkPolicy), every pod restarted, a full stop and start, and Redis 8.4
   to 8.12 by image. Lost acknowledged writes are measured
-  (`tests/e2e/internal/redis/writes.go`, self-tested): none with `WAIT 1`,
-  others only within the bound the chart's README states. Red runs:
+  (`tests/e2e/internal/redis/writes.go`, self-tested): none acknowledged by
+  every replica, others only within the bound the chart's README states;
+  `WAIT 1` is measured, not gated (it lost writes on 2026-12-28). Red runs:
   `E2E_REDIS_VALUES=tests/e2e/testdata/redis-red-*.yaml`, or Redis 8.12
   replaced by the do-nothing image (the workflow's inputs). `make e2e` runs
   everything else.

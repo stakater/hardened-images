@@ -8,7 +8,7 @@ package e2e
 // partition heals, exactly one master, and the old one its replica (no
 // split brain). Then the lost-write check: a write only the cut-off master
 // acknowledged is lost only within the bound the chart's README states, and
-// none a replica acknowledged.
+// none every replica acknowledged (WAIT 1 is measured, not gated).
 //
 // Red (recorded in the pull request): with E2E_REDIS_VALUES=
 // tests/e2e/testdata/redis-red-no-sentinel.yaml no new master is elected and
@@ -89,7 +89,7 @@ func TestRedisPartition(t *testing.T) {
 			}
 			return ctx
 		}).
-		Assess("no write a replica acknowledged is lost; others only within the bound", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+		Assess("no write every replica acknowledged is lost; others only within the bound", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			w.Check(ctx, t, windows)
 			return ctx
 		}).

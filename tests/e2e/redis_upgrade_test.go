@@ -4,7 +4,7 @@ package e2e
 // on the factory's Redis 8.4 (the approved redis-8-4) moved to Redis 8.12
 // (redis-8-12, the chart's default), as helm upgrade with a new image does,
 // with the writer running. Every pod ends on 8.12, no PersistentVolumeClaim
-// is made again, exactly one master, no write a replica acknowledged is
+// is made again, exactly one master, no write every replica acknowledged is
 // lost, and the writer is never without a master for longer than the
 // bound. The chart has no published version yet, so the upgrade from the
 // previous chart version (plan C.3) starts with the first publish (step 11);
@@ -99,7 +99,7 @@ func TestRedisUpgrade(t *testing.T) {
 			}
 			return ctx
 		}).
-		Assess("no write a replica acknowledged is lost, and the writer always found a master within the bound", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+		Assess("no write every replica acknowledged is lost, and the writer always found a master within the bound", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			w.Check(ctx, t, windows)
 			return ctx
 		}).
