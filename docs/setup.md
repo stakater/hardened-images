@@ -447,7 +447,10 @@ branch is in this repository).
 Once the factory's packages are private, the OpenShift test cluster pulls
 published images (`smoke-openshift.sh`, the daily re-test, the upgrade test's
 previous release) only with a GHCR login. CI's own jobs already log in with
-the workflow token; the cluster's nodes need their own, before the switch:
+the workflow token, the daily OpenShift re-test on the self-hosted runner
+included (SA-10986: it reads the tags and pulls on the runner); that login
+is the job's, and ends with it. The pods the test starts are pulled by the
+cluster's nodes, which need a login of their own, before the switch:
 
 1. A read-only credential for `ghcr.io/stakater/ubi/*`: a fine-grained token
    or a machine user with `read:packages` only, owned by the factory owner.
