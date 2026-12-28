@@ -127,11 +127,6 @@ smoke:
       sys.argv = ["http.server", "8080", "--bind", "0.0.0.0", "--directory", "/usr/local/lib/python3.15/json"];
       runpy.run_module("http.server", run_name="__main__")
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/python-3-15, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []

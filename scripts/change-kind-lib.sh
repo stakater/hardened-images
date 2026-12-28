@@ -23,7 +23,9 @@ publishing_images() { # <before> <after>: one image directory per line
   # these are deleted by their paths: the test waivers (test.functionalWaiver,
   # test.openshiftWaiver, chartsWaiver), the consumers, what check-parity.sh
   # reads (upstream.image, upstream.noImage, parity), the charts the chart test
-  # installs (charts, story T.3) and notes. Adding or renewing a waiver changes
+  # installs (charts, story T.3), notes, and the redhat: block, which never
+  # reached the image and which ADR-002 rev 27 removes from every image.yaml
+  # (story DS.5; check-image rule 13 refuses it). Adding or renewing a waiver changes
   # what is tested, not the image (owner, 2026-12-04, ADR-007 rev 5), so does a
   # parity record or a declared chart; a consumer says only who uses it, and
   # notes is free text about the image, never a label (SA-10730, DX.6).
@@ -31,7 +33,7 @@ publishing_images() { # <before> <after>: one image directory per line
   # lines: a value over several lines left text that was not YAML (SA-10767).
   # Fails if yq cannot run or a file does not parse, and then the image is
   # listed: unknown means publish, never skip.
-  local NOT_THE_IMAGE='del(.test.functionalWaiver, .test.openshiftWaiver, .chartsWaiver, .consumers, .upstream.image, .upstream.noImage, .parity, .charts, .notes)'
+  local NOT_THE_IMAGE='del(.test.functionalWaiver, .test.openshiftWaiver, .chartsWaiver, .consumers, .upstream.image, .upstream.noImage, .parity, .charts, .notes, .redhat)'
   local here
   here=$(dirname "${BASH_SOURCE[0]}")
   # shellcheck source=scripts/lib.sh
@@ -46,7 +48,7 @@ publishing_images() { # <before> <after>: one image directory per line
     while IFS= read -r dir; do
       # Only images that exist at <after>, with a plain slug name.
       [[ "$dir" =~ ^images/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || continue
-      # Only image.yaml changed, and only in its waivers, consumers, parity, charts, notes or comments: not listed.
+      # Only image.yaml changed, and only in its waivers, consumers, parity, charts, notes, redhat: block or comments: not listed.
       if [ "$(printf '%s\n' "$files" | grep "^$dir/")" = "$dir/image.yaml" ] &&
         git cat-file -e "$BEFORE:$dir/image.yaml" 2>/dev/null &&
         same_image "$dir"; then

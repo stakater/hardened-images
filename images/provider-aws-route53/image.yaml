@@ -106,9 +106,6 @@ test:
 # them again; a Zone under a ProviderConfig with a wrong secret is refused by
 # the authenticating Moto and is the control. Nothing reaches AWS.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10346, 2026-12-21)
 

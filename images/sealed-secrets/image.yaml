@@ -94,9 +94,6 @@ smoke:
   args:
     - --all-namespaces=false
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's chart (sealed-secrets, from
 # https://bitnami-labs.github.io/sealed-secrets) deploys this image, but is not
 # declared yet: it installs its CRD from crds/, which helm uninstall leaves on

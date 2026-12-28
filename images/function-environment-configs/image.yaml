@@ -50,13 +50,6 @@ test:
 # functional/test.sh then runs a composition next to our own function-kcl
 # (FUNCTION_KCL_IMAGE in tools.env): the value of an EnvironmentConfig must
 # reach the next step, and must not when this function is left out.
-redhat:
-  # Partner Connect container component, created by the owner (ID given
-  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
-  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f9364de701d5ac9cb83
-  # with this component's key, RH_REGISTRY_KEY in environment rh-function-environment-configs
-  # (checked with rh-login-check on 2026-12-09).
-  componentId: "6b154f9364de701d5ac9cb83"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-29: a rebuild of Apache-2.0 software on UBI.
 staging:

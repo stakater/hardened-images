@@ -68,9 +68,6 @@ test:
 # registered an ACME account there. functional/test.sh then obtains, lists and
 # revokes a certificate, with the HTTP-01 challenge served by lego itself.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no Helm chart deploys lego yet; upstream publishes none.
 chartsWaiver:
   reason: "No chart deploys lego yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10460). Declare one here when a chart deploys it."

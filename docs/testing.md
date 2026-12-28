@@ -139,8 +139,9 @@ section by section in parallel: `tests/sections.sh`).
 - **The product.** No SCO or MTO install has run end to end on our images
   (ADR-010 §6 planned it).
 - **OpenShift.** Level 2 (story P.2b) runs the same tests on a real
-  OpenShift cluster dedicated to these tests (ADR-007 rev 6): before
-  promotion to Red Hat, and daily on every published release, recorded next
+  OpenShift cluster dedicated to these tests (ADR-007 rev 6): after every publish (every image
+  without `test.openshiftWaiver`; nothing goes to Red Hat, ADR-002 rev 27),
+  and daily on every published release, recorded next
   to the kind runs. We may say "passed on OpenShift <version> on <date>"
   exactly when the history holds that run (ADR-010 rev 4). The runner is
   cluster-admin there (`deploy/openshift-runner/`, applied by the cluster's

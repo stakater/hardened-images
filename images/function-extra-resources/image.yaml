@@ -51,10 +51,6 @@ test:
 # functional/test.sh then runs two compositions next to our own function-kcl
 # (FUNCTION_KCL_IMAGE in tools.env): the value of an existing ConfigMap this
 # function fetched must reach the next step, and must not when nothing matches.
-redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002). Not set by the implementer.
-  componentId: "6b1cff2f269dc00ea56987f2"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-10: a rebuild of Apache-2.0 software on UBI.
 staging:

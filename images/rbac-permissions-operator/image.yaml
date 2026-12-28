@@ -80,10 +80,6 @@ test:
 # (smoke/deploy.sh), both from the pinned upstream source. functional/test.sh
 # then has a SubjectPermission bind a ClusterRole in selected namespaces.
 
-redhat:
-  # Partner Connect container component: a person creates it and fills this in.
-  componentId: "6b20449d0825955687ddd012"
-
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-13: a rebuild of Apache-2.0 software on UBI.
 staging:

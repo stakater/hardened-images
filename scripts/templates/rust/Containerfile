@@ -55,7 +55,7 @@ RUN . /tmp/hermeto.env && \
     [ "$(printf '%s\n' GLIBC_2.34 "${newest}" | sort -V | tail -n 1)" = "GLIBC_2.34" ] && \
     mkdir -p /out && cp "${bin}" /out/app
 
-########## runtime stage (certified) ##########
+########## runtime stage ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=github-tags depName=__REPO__
@@ -107,7 +107,7 @@ LABEL name="stakater/__NAME__" \
 # No package installs or updates here: the build has no network. OS fixes
 # arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
 
-# Red Hat certification: /licenses (HasLicense). Keep upstream's licence files.
+# /licenses (Red Hat's HasLicense check, run as a dry run). Keep upstream's licence files.
 # TODO: add NOTICE and third-party licence files if upstream ships them.
 COPY --from=build /src/LICENSE /licenses/LICENSE
 

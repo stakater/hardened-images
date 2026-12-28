@@ -2,7 +2,8 @@
 # it deploys to GitHub Pages.
 #
 # The site is generated, never edited: scripts/site-data.sh reads this
-# checkout, the registry, GitHub's attestations and Red Hat's catalogue, and
+# checkout, the registry and GitHub's attestations (no Red Hat status: ADR-002
+# rev 27), and
 # static pages render the result. It lists every image, public or private (ADR-002 rev 24).
 #
 # Pull requests build it and keep the result as an artifact; nothing is
@@ -120,9 +121,9 @@ jobs:
           {
             echo "### Catalogue site"
             echo
-            echo "| Image | Latest release | Provenance | Signature | Scan | Red Hat |"
-            echo "|---|---|---|---|---|---|"
-            jq -r '.images[] | "| \(.name) | \(.releases[0].tag // "none") | \(.releases[0].provenance // "-") | \(.signature) | \(.scan.status) \(.scan.total // "") | \(.redhat.status) |"' _site/catalog.json
+            echo "| Image | Latest release | Provenance | Signature | Scan |"
+            echo "|---|---|---|---|---|"
+            jq -r '.images[] | "| \(.name) | \(.releases[0].tag // "none") | \(.releases[0].provenance // "-") | \(.signature) | \(.scan.status) \(.scan.total // "") |"' _site/catalog.json
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the built site (pull requests)
         if: ${{ github.event_name == 'pull_request' }}

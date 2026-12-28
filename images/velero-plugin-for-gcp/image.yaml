@@ -126,9 +126,6 @@ test:
 # fake-gcs-server checks none. Signed URLs (velero backup download and logs),
 # KMS keys, workload identity and the disk snapshotter are not tested.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/velero-plugin-for-gcp, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

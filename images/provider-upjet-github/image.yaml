@@ -89,9 +89,6 @@ test:
 # create a team and delete it; a team under a ProviderConfig with a wrong
 # token must never be made. Nothing reaches GitHub.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/provider-upjet-github, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

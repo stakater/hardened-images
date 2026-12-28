@@ -85,7 +85,6 @@ mutate() {
 PROFILE_OK='{"runAsUser": 0, "capabilities": ["CHOWN", "DAC_READ_SEARCH"], "reason": "opens files by handle", "decided": "2026-12-15"}'
 NA='"vulnerability":{"name":"CVE-0000-00001"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","impact_statement":"not reachable","x-stakater-owner":"a@stakater.com"'
 THIS='"products":[{"@id":"pkg:oci/image-good?tag=v1.2.3-1"}]'
-CID=0123456789abcdef01234567
 # A stub engine that stands in for crane: STUB_OUT is what it prints, STUB_RC
 # its exit status.
 STUB_ENGINE="$TMP/stub-engine"

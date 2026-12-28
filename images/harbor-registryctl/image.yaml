@@ -19,7 +19,7 @@
 #   (c) maintained: v2.16.0 released 2026-11-10, upstream's latest release
 #       (v2.15.5, 2026-11-12, is a patch of the older line);
 #   (d) by the owner's decision, below: no Stakater product deploys it yet.
-#       Stakater means to run it itself, as registry.stakater.com (Jira
+#       Stakater means to run it itself, as registry.stakater.io (Jira
 #       SA-10502, story DS.1), which is not a product deploying it.
 # Upstream commits go.sum (src/go.sum; ADR-003).
 kind: container
@@ -90,9 +90,6 @@ test:
 # our PostgreSQL 17 and our Valkey, under restricted pod security and with no
 # route to the internet. functional/test.sh (shared too) then proves Harbor
 # works. stacks/harbor runs our five images together.
-
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 
 # Staged to ghcr.io/stakater/ubi/harbor-registryctl, private. Never public: customers
 # get it from the distribution channel (ADR-002 rev 23).

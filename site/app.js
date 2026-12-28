@@ -92,17 +92,6 @@ const notScannedText = (scan) => (scan && scan.status === "not-assessed"
 function ok(text) { return el("span", { class: "ok" }, tick(), text); }
 function para(text, ...more) { return el("p", { class: "soft" }, text, ...more); }
 
-function redhatText(image) {
-  const s = image.redhat.status;
-  if (s === "listed") return "Certified, listed by Red Hat";
-  if (s === "not-listed") return "Submitted to Red Hat, not listed yet";
-  if (s === "not-submitted") return "Not submitted to Red Hat";
-  return "Red Hat status could not be read";
-}
-function redhatCell(image) {
-  const s = image.redhat.status;
-  return el("span", { class: s === "listed" ? "strong" : s === "not-listed" ? "bad" : "quiet" }, redhatText(image).replace(" to Red Hat", ""));
-}
 
 // The licence of the upstream project, and in a word what kind it is.
 function licenceCell(image) {
@@ -138,22 +127,21 @@ function footer(data) {
   return [
     el("span", {}, "Generated " + when(data.generated)),
     el("span", {}, "from ", el("a", { href: data.source + "/tree/" + data.commit }, "commit " + data.commit.slice(0, 7))),
-    data.offline ? el("span", { class: "bad" }, "Generated without the registry, GitHub or Red Hat: releases and statuses are not shown.") : null,
+    data.offline ? el("span", { class: "bad" }, "Generated without the registry or GitHub: releases and statuses are not shown.") : null,
     el("span", {}, "Every release is tested under restricted pod security, or the security profile its page names, on a test cluster; an image says it ran on OpenShift only when a recorded run passed there."),
   ].filter(Boolean);
 }
 
 // ---------------------------------------------------------------- catalogue
 function renderCatalog(data, root, foot) {
-  // view: which tile filters the table ("all", "patched", "listed"); also in the URL hash.
-  const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0, listed: (i) => i.redhat.status === "listed" };
+  // view: which tile filters the table ("all", "patched"); also in the URL hash.
+  const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0 };
   const state = { query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
   const patched = data.images.filter((i) => i.deviations.length > 0).length;
-  const listed = data.images.filter((i) => i.redhat.status === "listed").length;
 
   // Each tile is a button that filters the table below to what it counts.
   const stats = el("div", { class: "stats", role: "group", "aria-label": "Show images" });
-  const tiles = [["all", "Images built here", data.images.length], ["patched", "Patched ahead of upstream", patched], ["listed", "Listed by Red Hat", listed]];
+  const tiles = [["all", "Images built here", data.images.length], ["patched", "Patched ahead of upstream", patched]];
 
   const hero = el("section", { class: "hero" },
     el("div", {},
@@ -204,8 +192,7 @@ function renderCatalog(data, root, foot) {
         el("td", {}, n > 0 ? el("span", { class: "pill blue" }, plural(n, "module", "modules")) : el("span", { class: "quiet" }, "Not needed")),
         el("td", {}, i.signature === "verified" && rel && rel.provenance === "verified" ? ok("Signed, provenance verified")
           : i.signature === "unknown" || !rel || rel.provenance === "unknown" ? el("span", { class: "quiet" }, "Could not be read")
-          : el("span", { class: "bad" }, "Not fully verified")),
-        el("td", {}, redhatCell(i)));
+          : el("span", { class: "bad" }, "Not fully verified")));
     }));
   }
 
@@ -213,10 +200,10 @@ function renderCatalog(data, root, foot) {
   const list = el("section", { id: "images", class: "stack" },
     el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
     el("div", { class: "table-box" }, el("table", { class: "wide" },
-      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
+      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
     empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
+    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. No image is certified by Red Hat: Stakater proves each one with the evidence on its page. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -299,7 +286,7 @@ function renderCharts(data, root, foot) {
       ? [el("div", { class: "table-box" }, el("table", { class: "wide" },
           el("thead", {}, el("tr", {}, ["Chart", "Version", "Upstream chart", "Images it runs", "Changes to upstream's defaults", "Tests"].map((h) => el("th", { scope: "col" }, h)))),
           el("tbody", {}, rows))),
-        el("p", { class: "small" }, PRIVATE_NOTE + " No chart is called certified: this site says certified only of an image Red Hat's catalogue lists. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
+        el("p", { class: "small" }, PRIVATE_NOTE + " No chart or image is certified by Red Hat. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
       : el("p", { class: "quiet" }, "No charts published yet."));
 
   root.replaceChildren(hero, list);
@@ -329,13 +316,13 @@ function overviewTab(image, rel) {
     image.stacks.length ? ["Works with the images it is deployed with", "Part of the " + image.stacks.join(", ") + " stack: built from the same commit as the others and run together with them."] : null,
     !temporary(image).length && (!scan || clean(scan, image)) ? ["CVE gate", "No fixable critical or high vulnerability when the release was built."]
       : temporary(image).length ? ["CVE gate, with an exception", "The gate refuses a fixable critical or high vulnerability unless a named owner accepted it, with a date, in the image's VEX file. This release was published with such an exception; it is listed below."] : null,
-    ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
+    ["Red Hat's container checks, as a dry run", "Run on every build with preflight, locally: nothing is submitted to Red Hat, and passing them is not certification."],
     os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + (image.checks.securityProfile ? ": admitted under a security context constraint of the test's own that allows its declared profile and no more." : ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned.") + " See the Tests tab."] : null,
   ].filter(Boolean);
   const gaps = [
     !os ? "It has not passed on OpenShift yet. The tests run " + (image.checks.securityProfile ? "" : "under restricted pod security ") + "on a test cluster, which approximates it." : null,
     !image.checks.functional ? "It has no test of what it does, only that it starts and answers." : null,
-    image.redhat.status !== "listed" ? "It is not certified by Red Hat." : null,
+    "It is not certified by Red Hat: no Stakater image is.",
     rel && rel.provenance !== "verified" ? "The newest release's build provenance did not verify when this page was generated." : null,
   ].filter(Boolean);
   return [
@@ -374,8 +361,7 @@ function containerTab(image, details, data) {
         fact("Base image", el("span", {}, image.base.image, el("div", { class: "mono wrap-any small" }, image.base.digest))),
         fact("Toolchain", image.toolchain),
         fact("Licence", image.upstream.license),
-        isPrivate(image) ? fact("Registry", PRIVATE_NOTE) : fact("Registry", image.repository, true),
-        image.redhat.address ? fact("Red Hat's address", image.redhat.address, true) : null)),
+        isPrivate(image) ? fact("Registry", PRIVATE_NOTE) : fact("Registry", image.repository, true))),
     el("section", { class: "card" },
       el("h2", {}, "Source"),
       el("dl", { class: "facts two" },
@@ -760,8 +746,7 @@ function renderImage(data, details, name, root, foot, crumb) {
     el("div", { class: "title" },
       el("h1", {}, image.name),
       rel ? el("span", { class: "mono" }, rel.tag) : null,
-      modules(image) > 0 ? el("span", { class: "pill blue" }, "Patched ahead of upstream") : null,
-      el("span", { class: image.redhat.status === "listed" ? "pill blue" : "pill" }, redhatText(image))),
+      modules(image) > 0 ? el("span", { class: "pill blue" }, "Patched ahead of upstream") : null),
     el("p", { class: "lede" }, image.description),
     el("div", { class: "headline" },
       el("dl", { class: "facts grid" },
@@ -780,13 +765,7 @@ function renderImage(data, details, name, root, foot, crumb) {
         ? el("div", { class: "pull" },
           el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
           el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"))
-        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."),
-    // Red Hat serves the same digest the pipeline published (copied or listed unchanged, ADR-002).
-    rel && image.redhat.address
-      ? el("div", { class: "pull" },
-        el("div", { class: "hint" }, "Or from Red Hat, where it is certified: the same digest. Log in first with a Red Hat account (podman login registry.connect.redhat.com)."),
-        el("code", {}, image.redhat.address + "@" + rel.digest), copyButton(image.redhat.address + "@" + rel.digest, "Copy Red Hat image reference to clipboard"))
-      : null);
+        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."));
 
   root.replaceChildren(head, tablist, panel);
   foot.replaceChildren(...footer(data));

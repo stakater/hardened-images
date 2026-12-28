@@ -199,18 +199,11 @@ done < <(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "l
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "alignment" and ((.alignedTo // "") | test("^[^:]+:[^:]+:[^:]*redhat-[^:]*$") | not)) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "alignment deviation $(echo "$bad" | tr '\n' ' ')needs alignedTo: <groupId>:<artifactId>:<redhat version>, the Red Hat POM it copies (ADR-003 decision 18)"
 
-# rule 13: the Partner Connect component ID is the placeholder or a real ID.
-# A typo here would push to the wrong repository. An image that is not for
-# Red Hat says so with redhat.none and a reason, and has no ID (SA-10274).
-component=$(get .redhat.componentId)
-none=$(get .redhat.none)
-if [ -n "$none" ]; then
-  [ -z "$component" ] || err 13 "redhat.none and redhat.componentId exclude each other: an image is for Red Hat or it is not"
-else
-  case "$component" in
-    TODO*) ;;
-    *) [[ "$component" =~ ^[a-f0-9]{24}$ ]] || err 13 "redhat.componentId must be the TODO placeholder or 24 hex characters, or redhat.none must give the reason the image is not for Red Hat, got '$component'" ;;
-  esac
+# rule 13: no redhat: block (ADR-002 rev 27, story DS.5). No image goes to
+# Red Hat any more: no component ID, no placeholder, no redhat.none. A block
+# left in would read as a promise that the image is certified.
+if printf '%s' "$JSON" | jq -e 'has("redhat")' >/dev/null; then
+  err 13 "image.yaml has a redhat: block; no image is distributed or certified through Red Hat (ADR-002 rev 27): remove it"
 fi
 
 # rule 14: a smoke test, so the image is run as a pod and asked to serve

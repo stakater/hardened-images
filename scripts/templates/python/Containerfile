@@ -40,7 +40,7 @@ RUN . /tmp/hermeto.env && /usr/bin/python3.12 -m venv --without-pip /opt/__NAME_
       --require-hashes --no-binary :all: -r /src/.hermeto-pip/requirements.txt
 USER 1001
 
-########## runtime stage (certified) ##########
+########## runtime stage ##########
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=github-tags depName=__REPO__
@@ -96,7 +96,7 @@ RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
       --setopt=reposdir=/tmp/hermeto-output/deps/rpm/x86_64/repos.d python3.12 && \
     microdnf clean all
 
-# Red Hat certification: /licenses (HasLicense). Keep upstream's licence files.
+# /licenses (Red Hat's HasLicense check, run as a dry run). Keep upstream's licence files.
 # TODO: and the licence of each shipped package (scripts/check-pip-licence.sh reports them).
 COPY --from=deps /src/LICENSE /licenses/LICENSE
 
