@@ -93,6 +93,9 @@ build:
 #     carry, or another source;
 #   - the user is 101 in group 0 (upstream: group 101), so OpenShift's
 #     arbitrary UID in group 0 may write where it may.
+#   - upstream's 10-listen-on-ipv6-by-default.sh, shipped unchanged, adds
+#     an IPv6 listen only on Debian or Alpine; on UBI it says "Unsupported
+#     distribution" and leaves default.conf on IPv4 (seen in CI, 2026-12-28).
 
 test:
   # Start-up test: checks the shipped configuration, through the entrypoint.

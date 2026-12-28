@@ -147,7 +147,9 @@ COPY --from=build /out/ /
 # nginx:nginx (configure's --user and --group), as upstream's does.
 # Logs go to the container's output, as in upstream's image. Every library
 # resolves (the loader lists none "not found"), and the shipped configuration
-# is valid.
+# is valid. nginx -t, run here as root, creates the pid file and the temporary
+# directories in /tmp: they are removed, so the image carries no root-owned
+# file there that would stop nginx as its own user, and no build leftovers.
 RUN echo "nginx:x:101:0:nginx user:/nonexistent:/sbin/nologin" >>/etc/passwd && \
     echo "nginx:x:101:" >>/etc/group && \
     mkdir -p /var/log/nginx /var/cache/nginx /usr/lib/nginx/modules && \
@@ -155,7 +157,8 @@ RUN echo "nginx:x:101:0:nginx user:/nonexistent:/sbin/nologin" >>/etc/passwd && 
     ln -s /usr/lib/nginx/modules /etc/nginx/modules && \
     chown -R 101:0 /etc/nginx /var/cache/nginx && chmod -R g+w /etc/nginx /var/cache/nginx && \
     ! /lib64/ld-linux-x86-64.so.2 --list /usr/sbin/nginx | grep "not found" && \
-    /usr/sbin/nginx -t
+    /usr/sbin/nginx -t && \
+    rm -rf /tmp/nginx.pid /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 EXPOSE 8080
