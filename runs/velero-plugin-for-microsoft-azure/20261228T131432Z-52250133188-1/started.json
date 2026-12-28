@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798463672,
+  "image": "velero-plugin-for-microsoft-azure",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/velero-plugin-for-microsoft-azure@sha256:3bffc37d969e47c8340d31b680a5aab483566ce1d6679613b89fdb6a3ff9fdf5",
+  "tag": "v1.15.0-2",
+  "commit": "547a0b3e000a36d43851721a3c861459ad6ff391",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52250133188"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798443792,
+  "image": "blackbox-exporter",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/blackbox-exporter@sha256:45c5c405cbb49d6ab24619016e5a55c9f1e7a6600ad9b46931db47bf88644d81",
+  "tag": "v0.30.0-3",
+  "commit": "547a0b3e000a36d43851721a3c861459ad6ff391",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52250133188"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798452660,
+  "image": "nats",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/nats@sha256:60cf3a4f502e3d0f5e1e93ac8697355a882cff88eead1ad1b1355078bf677fd4",
+  "tag": "v2.15.4-2",
+  "commit": "547a0b3e000a36d43851721a3c861459ad6ff391",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52250133188"
+}
