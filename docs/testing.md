@@ -106,6 +106,17 @@ section by section in parallel: `tests/sections.sh`).
   `tests/e2e/internal`. Each test is shown once to fail against a broken image
   (`E2E_IMAGE_<NAME>` overrides an approved image for that). First test:
   SCO's CloudNativePG upgrade, upstream 1.30.1 to the factory's 1.30.2.
+- **charts/redis's nightly suite** (story C.3 step 5): `make e2e-redis`
+  (`E2E_WORKERS=4`: kind with four workers) and job `redis-chart` of
+  `e2e.yaml`. The chart's defaults (Sentinel) with a writer running: the
+  master's pod force-deleted, its node drained, the master partitioned
+  (NetworkPolicy), every pod restarted, a full stop and start, and Redis 8.4
+  to 8.12 by image. Lost acknowledged writes are measured
+  (`tests/e2e/internal/redis/writes.go`, self-tested): none with `WAIT 1`,
+  others only within the bound the chart's README states. Red runs:
+  `E2E_REDIS_VALUES=tests/e2e/testdata/redis-red-*.yaml`, or Redis 8.12
+  replaced by the do-nothing image (the workflow's inputs). `make e2e` runs
+  everything else.
 - Every functional test, whatever its tier, must fail when the image does
   nothing (decision 9): the smoke test checks it on every run.
 
