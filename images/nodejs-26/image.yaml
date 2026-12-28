@@ -100,10 +100,13 @@ smoke:
   files:
     /srv/smoke/server.js: |
       const http = require('node:http');
-      http.createServer((req, res) => {
+      const server = http.createServer((req, res) => {
         res.writeHead(req.url === '/healthz' ? 200 : 404, { 'content-type': 'text/plain' });
         res.end(req.url === '/healthz' ? `ok ${process.version}\n` : 'not found\n');
       }).listen(8080);
+      // Node as PID 1 has no default action for SIGTERM: a program must
+      // stop on it itself, as real Node applications do.
+      process.on('SIGTERM', () => server.close(() => process.exit(0)));
 
 redhat:
   # Partner Connect container component (fill after creating the component:
