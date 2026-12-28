@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798438964,
+  "image": "kyverno-cleanup-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kyverno-cleanup-controller@sha256:18bcfb6b3cfbb8fda43f8b28504848c3773d7862a4ab080dcc21f7f81967b2d5",
+  "tag": "v1.20.0-1",
+  "commit": "c2e2cbf5c4d759948ee6abc745fbd72c5083840d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52234604623"
+}

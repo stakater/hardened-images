@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798442306,
+  "image": "redis-8-2",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/redis-8-2@sha256:79dc944eefb3292d8f8455a27e6ff1f056711986ece84e11e4b3e69ed06288d4",
+  "tag": "8.2.13-1",
+  "commit": "c2e2cbf5c4d759948ee6abc745fbd72c5083840d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52234604623"
+}

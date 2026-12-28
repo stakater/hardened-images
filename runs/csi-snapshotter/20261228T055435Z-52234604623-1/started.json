@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798437275,
+  "image": "csi-snapshotter",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/csi-snapshotter@sha256:bf4d1877e175ccad0d98a0eb17d9fcf40634d6162ebd0e672787acc429608ef8",
+  "tag": "v8.7.1-1",
+  "commit": "c2e2cbf5c4d759948ee6abc745fbd72c5083840d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52234604623"
+}

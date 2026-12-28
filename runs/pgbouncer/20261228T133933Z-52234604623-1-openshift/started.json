@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798465173,
+  "image": "pgbouncer",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/pgbouncer@sha256:6402979ab679a1fae3377aa6ec7f06ea0756546781e662d493e60ccf7fa7fc38",
+  "tag": "1.26.2-5",
+  "commit": "c2e2cbf5c4d759948ee6abc745fbd72c5083840d",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52234604623"
+}
