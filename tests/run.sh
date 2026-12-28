@@ -1301,6 +1301,58 @@ no_key_fails() {
 expect_pass "build-certify: a component with an ID and no registry login fails the Red Hat job, it does not skip" no_key_fails
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
+# SA-10986: the packages are private (story DS.3), and on the OpenShift runner
+# every private image's daily re-test failed at its first step: crane ls
+# answered "UNAUTHORIZED: authentication required" (run 52065001836, 53 of 56
+# failures). The retest kind job logged in; the openshift job did not. It may
+# read packages and logs in to GHCR before it reads a tag or pulls, with its
+# Docker config under the runner's temporary directory: the engine there is a
+# sidecar that shares the work directory, not the runner's home, and crane
+# (scripts/lib.sh) bind-mounts the login file into its own container.
+os_logs_in() { # <workflow> <job> <the step that reads GHCR>
+  local b
+  b=$(job_block ".github/workflows/$1" "$2")
+  grep -qE '^      packages: read( |$)' <<<"$b" || { echo "$1 $2: no packages: read"; return 1; }
+  # shellcheck disable=SC2016 # the workflow's own text, not expanded here
+  in_order "$b" 'DOCKER_CONFIG=$RUNNER_TEMP/' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
+    'registry: ghcr.io' 'password: ${{ secrets.GITHUB_TOKEN }}' "$3"
+}
+expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
+  os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
+# The login reaches crane on the OpenShift path: retest-openshift.sh runs
+# ENGINE=docker, and a stand-in docker answers crane ls only when the login
+# file in DOCKER_CONFIG is mounted (as GHCR does for a private package), then
+# refuses the pull, so the run stops there. Without a login, it stops at the tags.
+OSL="$TMP/os-login"
+mkdir -p "$OSL/bin" "$OSL/cfg"
+printf '{"auths":{"ghcr.io":{"auth":"eDp5"}}}\n' >"$OSL/cfg/config.json"
+cat >"$OSL/bin/docker" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >>"$OSL/log"
+case " \$* " in
+  *" ls ghcr.io/stakater/ubi/image-good "*)
+    if [[ " \$* " == *" -v $OSL/cfg/config.json:/auth/config.json:ro "* ]]; then echo v1.2.3-1; exit 0; fi
+    echo "UNAUTHORIZED: authentication required" >&2; exit 1 ;;
+esac
+[ "\$1" != pull ] || exit 1
+# Everything else (yq) on the real engine, with this machine's own login.
+env -u DOCKER_CONFIG "$(command -v "${ENGINE:-docker}")" "\$@"
+STUB
+chmod +x "$OSL/bin/docker"
+os_login_run() { # <DOCKER_CONFIG>: retest-openshift.sh's message
+  rm -f "$OSL/log"
+  ! rwl 60 env PATH="$OSL/bin:$PATH" DOCKER_CONFIG="$1" scripts/retest-openshift.sh "$FIX/image-good" "$OSL/out" "$OSL/records" 2>&1
+}
+os_login_tags() {
+  local got
+  got=$(os_login_run "$OSL/cfg") || { echo "it passed"; return 1; }
+  grep -q 'could not pull ghcr.io/stakater/ubi/image-good:v1.2.3-1' <<<"$got" || { echo "got: $got"; return 1; }
+  grep -q '^pull ' "$OSL/log"
+}
+expect_pass "retest-openshift: with a GHCR login in DOCKER_CONFIG, crane reads the tags and the pull is next" os_login_tags
+os_login_none() { os_login_run "$OSL/none"; }
+expect_pass "retest-openshift: without a login, a private package's tags cannot be read, and it says so" \
+  bash -c "$(declare -f os_login_run rwl os_login_none); OSL='$OSL' FIX='$FIX'; os_login_none | grep -q 'could not list tags of ghcr.io/stakater/ubi/image-good'"
 dir=$(os_waived os-no-reason '' 2026-12-20)
 expect_fail "check-image: an OpenShift waiver without a reason fails rule 25" "rule 25:.*reason" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(os_waived os-expired later 2026-11-20)
@@ -4305,7 +4357,9 @@ expect_fail "workflows: the Scorecard job's actions must still be pinned by SHA"
 # (queue: max): with GitHub's default of one pending job per group, a third
 # job waiting for the cluster cancels the one already waiting, so a daily
 # re-test of one job per image, or a publish of several images, would lose
-# runs (story P.2f).
+# runs (story P.2f). The read token may read packages too, and the job may
+# log in to GHCR with it (secrets.GITHUB_TOKEN, the job's own token): the
+# packages are private (story DS.3, SA-10986). Any other secret still fails.
 self_hosted_rules() {
   local f bad=0 triggers job runs cond perm sec grp queue
   for f in "$@"; do
@@ -4320,12 +4374,12 @@ self_hosted_rules() {
         echo "$f: job $job runs on a self-hosted runner without refusing pull-request events in its if:"
         bad=1
       fi
-      if [ "$sec" = yes ]; then
+      if [ "$sec" = yes ] && job_block "$f" "$job" | grep -oE 'secrets\.[A-Za-z0-9_]+' | grep -vqx 'secrets\.GITHUB_TOKEN'; then
         echo "$f: job $job runs on a self-hosted runner and uses a secret"
         bad=1
       fi
-      if [ "$perm" != "permissions: contents:read" ]; then
-        echo "$f: job $job runs on a self-hosted runner and must ask for contents: read and nothing else (has: ${perm:-none})"
+      if [ "$perm" != "permissions: contents:read" ] && [ "$perm" != "permissions: contents:read packages:read" ]; then
+        echo "$f: job $job runs on a self-hosted runner and must ask for contents: read (and packages: read) and nothing else (has: ${perm:-none})"
         bad=1
       fi
       if [ "$grp" != openshift-smoke ]; then
@@ -4359,8 +4413,22 @@ expect_fail "workflows: a self-hosted job whose concurrency group does not queue
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
 expect_fail "workflows: a self-hosted job that uses a secret is rejected" "uses a secret" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
-expect_fail "workflows: a self-hosted job with more than a read token is rejected" "contents: read and nothing else" \
+expect_fail "workflows: a self-hosted job with more than a read token is rejected" "contents: read \(and packages: read\) and nothing else" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
+# SA-10986: a read token that reads packages, and a GHCR login with the job's
+# own token, pass; packages: write, or any other secret beside it, does not.
+sh_job() { # <name> <permission lines> <password expression>
+  # shellcheck disable=SC2016 # a workflow's own expressions, not expanded here
+  printf 'name: x\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  cluster:\n    if: ${{ github.event_name != %s && github.event_name != %s }}\n    runs-on: [self-hosted, openshift-smoke]\n    concurrency:\n      group: openshift-smoke\n      queue: max\n    permissions:\n%b\n    steps:\n      - uses: stakater/actions/docker-login@x\n        with:\n          password: ${{ %s }}\n' \
+    "'pull_request'" "'pull_request_target'" "$2" "$3" >"$TMP/sh-$1.yaml"
+  echo "$TMP/sh-$1.yaml"
+}
+expect_pass "workflows: a self-hosted job may read packages and log in to GHCR with its own token" \
+  self_hosted_rules "$(sh_job read '      contents: read\n      packages: read' secrets.GITHUB_TOKEN)"
+expect_fail "workflows: a self-hosted job with packages: write is rejected" "contents: read \(and packages: read\) and nothing else" \
+  self_hosted_rules "$(sh_job write '      contents: read\n      packages: write' secrets.GITHUB_TOKEN)"
+expect_fail "workflows: a self-hosted job that logs in with another secret is rejected" "uses a secret" \
+  self_hosted_rules "$(sh_job other '      contents: read\n      packages: read' secrets.GHCR_PAT)"
 expect_fail "workflows: a self-hosted job outside the cluster's concurrency group is rejected" "one concurrency group" \
   self_hosted_rules "$FIX/bad/workflows/self-hosted.yaml"
 # The guard alone, in a called workflow: a workflow_call workflow is reached

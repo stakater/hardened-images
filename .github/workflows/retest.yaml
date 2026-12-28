@@ -191,6 +191,7 @@ jobs:
       queue: max
     permissions:
       contents: read
+      packages: read # read a private package's tags and pull it (story DS.3, SA-10986)
     env:
       IMAGE_DIR: ${{ matrix.dir }}
       SMOKE_NAMESPACE: ${{ inputs.openshift-namespace }}
@@ -199,6 +200,22 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+
+      # The packages are private (story DS.3): without a login, crane ls
+      # answers UNAUTHORIZED and nothing is tested (SA-10986). The login file
+      # goes under the runner's temporary directory, not its home: the engine
+      # here is a Docker sidecar that shares the work directory, not $HOME, and
+      # crane (scripts/lib.sh) bind-mounts the file into its container. Never
+      # uploaded: the artifacts below name their own directories.
+      - name: Docker config the engine can read
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Names
         id: names
@@ -232,6 +249,10 @@ jobs:
             !${{ runner.temp }}/openshift/*/src
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Log out of GHCR
+        if: ${{ always() }}
+        run: docker logout ghcr.io || true
 
   # One issue per image whose published release fails on OpenShift, apart
   # from its kind issue. A GitHub-hosted job: the token that writes issues
