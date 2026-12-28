@@ -4806,6 +4806,45 @@ copy_no_tag() {
   fi
 }
 expect_pass "copy-image: with no tag it copies to the digest, and writes no tag" copy_no_tag
+# GHCR answered a read of the tag it had just written with 404
+# MANIFEST_UNKNOWN for a moment (publish run 52250133188, grafana-operator,
+# SA-11004): the read-back is tried again for that answer, and only for it.
+# The stub engine: every copy succeeds; a digest read fails with STUB_ERR the
+# first STUB_MISSES times (counted in STUB_N), then prints D1.
+LAG_ENGINE="$TMP/lag-engine"
+cat >"$LAG_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *' digest '*)
+  n=$(($(cat "$STUB_N" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$STUB_N"
+  if [ "$n" -le "$STUB_MISSES" ]; then echo "$STUB_ERR" >&2; exit 1; fi ;;
+esac
+printf '%s\n' "$STUB_OUT"
+STUB
+chmod +x "$LAG_ENGINE"
+copy_lag() { # <misses> <error>: copy-image's output, then how many reads it made
+  local rc=0
+  rm -f "$TMP/lag.n"
+  STUB_OUT=$D1 STUB_N="$TMP/lag.n" STUB_MISSES=$1 STUB_ERR=$2 ENGINE="$LAG_ENGINE" REGISTRY_AUTH_FILE=/nonexistent COPY_READBACK_SECONDS=0 \
+    scripts/copy-image.sh "src.example/repo@$D1" dst.example/repo v1.2.3-1 || rc=$?
+  echo "reads: $(cat "$TMP/lag.n")"
+  return "$rc"
+}
+MU='Error: GET https://ghcr.io/v2/stakater/ubi/x/manifests/v1.2.3-1: MANIFEST_UNKNOWN: manifest unknown'
+copy_lag_ok() {
+  local out
+  out=$(copy_lag 2 "$MU" 2>/dev/null) || return 1
+  [ "$out" = "dst.example/repo@$D1
+reads: 3" ] || {
+    echo "got '$out'"
+    return 1
+  }
+}
+expect_pass "copy-image: a tag GHCR does not serve yet right after the copy is read again until it does (SA-11004)" copy_lag_ok
+expect_fail "copy-image: a tag that never appears still fails, after a bounded number of reads" \
+  "reads: [2-9]$" copy_lag 99 "$MU"
+expect_fail "copy-image: any other read-back error fails at once, with no second read" \
+  "reads: 1$" copy_lag 99 'UNAUTHORIZED: authentication required'
 
 # sign-image.sh: the signature, then every attestation, all on the digest.
 SIGN_BIN="$TMP/sign-bin"

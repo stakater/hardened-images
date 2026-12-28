@@ -30,10 +30,23 @@ crane copy "$SRC" "$DST" >&2 || {
   echo "copy-image: could not copy $SRC to $DST" >&2
   exit 1
 }
-got=$(crane digest "$DST") || {
-  echo "copy-image: copied, but could not read the digest of $DST" >&2
-  exit 1
-}
+# GHCR can answer a read of a tag it has just written with 404
+# MANIFEST_UNKNOWN for a moment (publish run 52250133188, SA-11004): that
+# answer, and only that one, is read again, a bounded number of times. Any
+# other error fails at once; the digest comparison below still decides.
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
+attempt=1
+until got=$(crane digest "$DST" 2>"$err"); do
+  cat "$err" >&2
+  if ! grep -q MANIFEST_UNKNOWN "$err" || [ "$attempt" -ge 5 ]; then
+    echo "copy-image: copied, but could not read the digest of $DST" >&2
+    exit 1
+  fi
+  echo "copy-image: the registry does not serve $DST yet (read $attempt of 5); reading again" >&2
+  sleep $((attempt * ${COPY_READBACK_SECONDS:-3}))
+  attempt=$((attempt + 1))
+done
 [ "$got" = "$want" ] || {
   echo "copy-image: digest changed in transit: source $want, destination $got" >&2
   exit 1
