@@ -101,6 +101,30 @@ settled() {
   done
   echo "$m"
 }
+# can_fail_over: every Sentinel sees the master with no failover in progress,
+# not down, and at least one replica it could promote (not down, not
+# disconnected). A case that asks for a hand-over waits for this first: a
+# failover an earlier case made may still be in progress (failover-timeout),
+# and Sentinel then refuses another (-INPROG), so the hand-over cannot happen
+# whatever the chart does (SA-11063: the preStop case failed on the second
+# run of the suite, with a replica still starting).
+can_fail_over() {
+  local n flags good
+  for n in $(seq 0 $((NSEN - 1))); do
+    flags=$(sentinel "$n" admin SENTINEL MASTER "$SET" | sed -n '/^flags$/{n;p;}')
+    case "$flags" in "" | *failover_in_progress* | *s_down* | *o_down*) echo "sentinel $n: master flags '$flags'"; return 1 ;; esac
+    good=$(sentinel "$n" admin SENTINEL REPLICAS "$SET" | sed -n '/^flags$/{n;p;}' | grep -cvE 's_down|o_down|disconnected' || true)
+    [ "$good" -ge 1 ] || { echo "sentinel $n: no replica it could promote"; return 1; }
+  done
+}
+# ready_to_hand_over <seconds>: can_fail_over, waited for; fails naming why.
+ready_to_hand_over() {
+  local deadline=$(($(date +%s) + $1)) why
+  until why=$(can_fail_over); do
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "not ready to fail over within $1s: $why" >&2; return 1; }
+    sleep 2
+  done
+}
 # write <key> <value>: on the master, acknowledged by every replica.
 write() {
   local m
@@ -188,6 +212,7 @@ everywhere() {
 
 @test "a master pod deleted gracefully hands over before it stops (preStop)" {
   local old new uid
+  ready_to_hand_over $((TIMEOUT * 2)) || fail "the set never became able to fail over"
   old=$(settled "$TIMEOUT") || fail "no settled master"
   write "before-delete:$RUN" kept || fail "write before the delete"
   uid=$(kubectl -n "$NS" get pod "$old" -o jsonpath='{.metadata.uid}')
@@ -225,6 +250,7 @@ everywhere() {
 
 @test "one forced deletion of the master pod: exactly one master within the bound, and the data kept" {
   local old new uid
+  ready_to_hand_over $((TIMEOUT * 2)) || fail "the set never became able to fail over"
   old=$(settled "$TIMEOUT") || fail "no settled master"
   write "before-force:$RUN" kept || fail "write before the forced delete"
   uid=$(kubectl -n "$NS" get pod "$old" -o jsonpath='{.metadata.uid}')
