@@ -8526,6 +8526,18 @@ go_deploy() { # <TEST_IMAGE>: deploy.sh passes and the deployment runs exactly i
     TEST_SOURCE="$GO/src" GRAFANA_IMAGE=registry.example/grafana@sha256:def images/grafana-operator/smoke/deploy.sh &&
     jq -e --arg i "$1" '[.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image] == [$i]' "$GO/applied.json"
 }
+# Harbor's job service exits if the core does not answer when it starts, and
+# the core being Available is not its Service answering: it restarted once in
+# the stack test (PRs #932 and #933, SA-11041). It is applied with an init
+# container that waits for the core's ping through the Service, and a restart
+# prints the log from before it.
+harbor_waits_for_core() {
+  local f=images/harbor-core/smoke/deploy.sh
+  grep -q 'name: "wait-for-core"' "$f" &&
+    grep -q 'http://harbor-core/api/v2.0/ping' "$f" &&
+    grep -q -- '--previous' "$f"
+}
+expect_pass "smoke deploy: Harbor's job service waits for the core's ping before it starts, and a restart shows its log (SA-11041)" harbor_waits_for_core
 expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
   go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
 expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
