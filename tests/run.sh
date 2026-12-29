@@ -1314,11 +1314,18 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
   b=$(job_block ".github/workflows/$1" "$2")
   grep -qE '^      packages: read( |$)' <<<"$b" || { echo "$1 $2: no packages: read"; return 1; }
   # shellcheck disable=SC2016 # the workflow's own text, not expanded here
-  in_order "$b" 'DOCKER_CONFIG=$RUNNER_TEMP/' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
+  # crane's container runs as its own user (65532); docker login writes a new
+  # config.json readable by the runner's user only, and keeps the mode of one
+  # that exists. So the file is made readable first (run 52459539570: 101 jobs
+  # failed on "open /auth/config.json: permission denied").
+  in_order "$b" 'DOCKER_CONFIG=$RUNNER_TEMP/docker-config' \
+    'chmod 0644 "$RUNNER_TEMP/docker-config/config.json"' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
     'registry: ghcr.io' 'password: ${{ secrets.GITHUB_TOKEN }}' "$3"
 }
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
+expect_pass "build-certify: the publish run's OpenShift job logs in to GHCR the same way before it pulls the staged digest (SA-10986)" \
+  os_logs_in build-certify.yaml openshift 'docker pull --platform linux/amd64 "$REF"'
 # The login reaches crane on the OpenShift path: retest-openshift.sh runs
 # ENGINE=docker, and a stand-in docker answers crane ls only when the login
 # file in DOCKER_CONFIG is mounted (as GHCR does for a private package), then
