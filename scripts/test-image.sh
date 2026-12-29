@@ -58,8 +58,17 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 printf '%s' "$INSPECT" | jq '.[0].Config.Labels // {}' >"$tmp/labels.json"
 printf '%s' "$JSON" >"$tmp/image.json"
-vcs=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)
-if [ -n "$vcs" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then vcs="$vcs-dirty"; fi
+# EXPECT_VCS_REF, when set, replaces this checkout's commit; set empty, the
+# revision label is not compared with any commit (still a full commit, equal
+# to vcs-ref): retest-image.sh, for a published release, which was built at
+# an earlier commit than the pull request re-testing it (SA-10992).
+if [ -n "${EXPECT_VCS_REF+x}" ]; then
+  vcs=$EXPECT_VCS_REF
+  [ -n "$vcs" ] || echo "note - the revision label is not compared with this checkout: the image was built at an earlier commit"
+else
+  vcs=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)
+  if [ -n "$vcs" ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then vcs="$vcs-dirty"; fi
+fi
 base=$(sed -n 's/^ARG BASE_TAG=.*@\(sha256:[a-f0-9]*\)$/\1/p' "$DIR/Containerfile")
 if EXPECT_RELEASE="${RELEASE:-}" EXPECT_VCS_REF="$vcs" EXPECT_BASE_DIGEST="$base" \
   "$ROOT/scripts/check-labels.sh" "$tmp/labels.json" "$tmp/image.json"; then

@@ -24,8 +24,9 @@
 # must be OpenShift: a run elsewhere is not level 2.
 #
 # kubectl comes from KUBECTL_IMAGE and helm from HELM_IMAGE (tools.env). Credentials are whatever it
-# finds: the pod's service account on the in-cluster runner, a kubeconfig on a
-# laptop. See docs/planning/p2b-level2-openshift.md.
+# finds: the pod's service account on the in-cluster runner (given to kubectl
+# as a kubeconfig that names its files, so request flags keep it; SA-11006), a
+# kubeconfig on a laptop. See docs/planning/p2b-level2-openshift.md.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -64,6 +65,40 @@ pinned_helm "$BIN" || {
   exit 1
 }
 export PATH="$BIN:$PATH"
+
+# On the in-cluster runner kubectl finds the pod's service account by itself,
+# but only while no request flag is given: --request-timeout (and the like)
+# turns that off, and kubectl then asks localhost:8080 (cloudnative-pg's Pooler
+# test, runs 52234604623 and 52250133188, SA-11006). With no kubeconfig of its
+# own, the run gets one that names the service account's files, so every flag
+# works. It holds their paths, never the token.
+SA=${SMOKE_SERVICE_ACCOUNT_DIR:-/var/run/secrets/kubernetes.io/serviceaccount}
+if [ -z "${KUBECONFIG:-}" ] && [ ! -f "$HOME/.kube/config" ] &&
+  [ -n "${KUBERNETES_SERVICE_HOST:-}" ] && [ -f "$SA/token" ]; then
+  host=$KUBERNETES_SERVICE_HOST
+  case "$host" in *:*) host="[$host]" ;; esac
+  cat >"$BIN/kubeconfig" <<EOF
+apiVersion: v1
+kind: Config
+clusters:
+- name: in-cluster
+  cluster:
+    server: https://$host:${KUBERNETES_SERVICE_PORT:-443}
+    certificate-authority: $SA/ca.crt
+users:
+- name: runner
+  user:
+    tokenFile: $SA/token
+contexts:
+- name: in-cluster
+  context:
+    cluster: in-cluster
+    user: runner
+    namespace: $(cat "$SA/namespace" 2>/dev/null || echo default)
+current-context: in-cluster
+EOF
+  export KUBECONFIG="$BIN/kubeconfig"
+fi
 
 project=1
 [ -z "${SMOKE_NAMESPACE:-}" ] || project=""

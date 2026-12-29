@@ -26,7 +26,8 @@
 # re-test:
 #   RETEST_IMAGE_CHECKS=1  scripts/test-image.sh (labels, /licenses, hygiene,
 #                          parity, a package's checks) on the published
-#                          release first, with RELEASE from its tag; a failure
+#                          release first, with RELEASE from its tag and its
+#                          revision label not compared with HEAD; a failure
 #                          is result=failed, and the smoke test does not run
 #   RETEST_UPGRADE=1       the upgrade test, from the newest other release of
 #                          the image (SMOKE_PREVIOUS_IMAGE); none if there is
@@ -105,7 +106,9 @@ fi
 
 if [ "${RETEST_IMAGE_CHECKS:-}" = 1 ]; then
   checks=${RETEST_CHECKS:-$ROOT/scripts/test-image.sh}
-  if ! RELEASE="${tag##*-}" "$checks" "$ref" "$DIR" >"$OUT/test-image.log" 2>&1; then
+  # The release was built at an earlier commit than this checkout: its
+  # revision label is not compared with HEAD (SA-10992).
+  if ! RELEASE="${tag##*-}" EXPECT_VCS_REF="" "$checks" "$ref" "$DIR" >"$OUT/test-image.log" 2>&1; then
     cp "$OUT/test-image.log" "$OUT/test.log"
     echo "result=failed"
     echo "stage=image-checks"
