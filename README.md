@@ -1,6 +1,6 @@
 # Stakater Hardened Artifacts
 
-**Stakater Hardened Artifacts** (Hardened Artifacts for short): hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each image is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. Some are also certified by Red Hat; the [catalogue site](https://stakater.github.io/hardened-images/) says which, and no other is called certified.
+**Stakater Hardened Artifacts** (Hardened Artifacts for short): hardened images of the upstream open-source software that Stakater products (MTO, SCO, Reloader Enterprise) ship. Each image is rebuilt from source on Red Hat UBI and published with SBOMs, a signature, build provenance and a signed record of the tests it passed. None is certified or distributed by Red Hat: from 2026-12-28 the images stay on Stakater's own registry, proven by the factory's own evidence, and only the Stakater product is published at Red Hat (owner's decision, ADR-002 revision 27, story DS.5).
 
 ## What "hardened" means here
 
@@ -14,7 +14,7 @@
 - is **tested again every day as published**, and scanned again every day;
 - is **signed**, with two SBOMs, build provenance and a signed list of the tests it passed attached.
 
-The product is called Hardened Artifacts since 2026-12-25 (owner's decision: name only). The repository keeps the name `hardened-images` for history, and so do the GHCR paths (`ghcr.io/stakater/ubi/<name>`), the catalogue site's address, and every script and path in it. The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most are not yet.
+The product is called Hardened Artifacts since 2026-12-25 (owner's decision: name only). The repository keeps the name `hardened-images` for history, and so do the GHCR paths (`ghcr.io/stakater/ubi/<name>`), the catalogue site's address, and every script and path in it. The repository was called `certified-images` until 2026-12-01. It was renamed because only images Red Hat lists are certified, and most were not; since ADR-002 revision 27 (2026-12-28) none is.
 
 **We build on existing, proven implementations rather than inventing our own:** Iron Bank, OpenShift ART, Konflux/Hermeto, Chainguard, Crossplane packaging. See [docs/references.md](docs/references.md).
 
@@ -63,16 +63,16 @@ The product is called Hardened Artifacts since 2026-12-25 (owner's decision: nam
 
 **Images:** the [catalogue site](https://stakater.github.io/hardened-images/) lists every image with its releases, evidence, test history and Red Hat status. This README does not list them (story DX.6): each image is a directory `images/<name>/`, and its `image.yaml` is the record of what it is built from, who deploys it, its deviations, waivers and exceptions. To list them, run `ls images`.
 
-For how an image reaches a customer through Red Hat, the three ways a component can be set up, and what is proven about each, see [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
+Why images are not distributed or certified through Red Hat, what stays from Red Hat (UBI bases, labels, `/licenses`, a local preflight dry run), and what Red Hat held before 2026-12-28: [docs/red-hat-distribution.md](docs/red-hat-distribution.md).
 
 ### Where images live
 
 | Address | What it is |
 |---|---|
-| `ghcr.io/stakater/ubi/<name>` | Our registry. Every build that passes the checks, signed, with SBOMs. Private by default; an image may declare itself public (open-source rebuilds only) |
-| `registry.connect.redhat.com/stakater/<name>` | Red Hat's address for the certified image. This is what customers and certified operator bundles reference |
+| `ghcr.io/stakater/ubi/<name>` | Our registry. Every build that passes the checks, signed, with SBOMs. Private (the images still public go private under story DS.3); customers get the images from Stakater, with credentials |
+| `registry.stakater.io` | Later: Stakater's own registry (Harbor, story DS.1), the one customer address. Until it is available the images are private on GHCR only (owner, 2026-12-28) |
 
-For most images Red Hat serves that address **from our GHCR**: we host, Red Hat lists. Being on GHCR does not make an image certified; being submitted and accepted does. A tag that Red Hat lists must never be deleted from GHCR.
+No image is distributed through Red Hat (ADR-002 revision 27). The owner removes the images' Partner Connect components; what Red Hat already copied was copied by digest, so the same digest is on GHCR. A release tag is never deleted from GHCR (ADR-002 rule 3).
 
 How we work: [docs/method.md](docs/method.md).
 

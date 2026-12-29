@@ -13,17 +13,23 @@ Stakater product deploys and turns it into an image that product can ship:
    network during the build;
 2. **checked**: it starts, it carries the labels and licences Red Hat requires,
    and it has no fixable CRITICAL or HIGH vulnerabilities by either of two scanners;
-3. **pushed** to a registry Stakater controls (GHCR), with an SBOM, a signature,
-   build provenance and a signed list of the tests it passed, so products can
-   test it;
-4. **certified** by Red Hat and listed under Red Hat's address, as the same
-   digest.
+3. **published** to a registry Stakater controls (GHCR, private), with an SBOM,
+   a signature, build provenance and a signed list of the tests it passed.
+   Customers get it from Stakater with credentials: on GHCR until Stakater's
+   own registry, `registry.stakater.io` (Harbor, story DS.1), is available.
+
+It is **not** certified, listed or hosted by Red Hat (ADR-002 revision 27,
+owner 2026-12-28, story DS.5): "we will keep them on our registry and then
+just publish the product there and we won't use redhat registry to
+distribute". The factory proves its images itself; only the Stakater product
+is published at Red Hat.
 
 **Why it exists.** Stakater products (Multi-Tenant Operator first, then SCO and
-Reloader Enterprise) must install in air-gapped OpenShift clusters, and a Red
-Hat certified operator may only deploy certified images. Upstream images pulled
-by tag from public registries satisfy neither. The factory solves both once,
-for every product.
+Reloader Enterprise) must install in air-gapped clusters, from images pinned
+by digest, with evidence a customer can check: SBOMs, signatures, provenance,
+test results and a patch commitment. Upstream images pulled by tag from public
+registries give neither. The factory solves both once, for every product, and
+the images are also sold as a product of their own (ADR-002 revision 22).
 
 **What kind of repo it is.** A build-and-release repo, not a service. There is
 no application code. The "code" is one directory per image
@@ -48,7 +54,7 @@ status, image names or version numbers here; they go stale.
 | What an image is pinned to, and its deviations | `images/<name>/image.yaml` |
 | What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
 | How the pieces fit together (diagrams) | `README.md`, "How it works" |
-| How an image reaches a customer through Red Hat | `docs/red-hat-distribution.md` |
+| Why images are not distributed or certified through Red Hat, and what stays from Red Hat | `docs/red-hat-distribution.md`, ADR-002 revision 27, `docs/planning/ds5-no-redhat-distribution.md` |
 | What the public catalogue site shows, and from what (every image, public or private; a private one with no pull address, ADR-002 rev 24) | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
 | How an engineer works a Jira ticket with Claude Code | `docs/contributing.md`, `/pick-up-ticket` |
@@ -140,7 +146,7 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
    (ADR-008 §6).
 8. **Claims match evidence.** Do not claim SLSA L3, FIPS, "certified" or
    "verified" for anything the pipeline has not actually produced (ADR-007,
-   ADR-008).
+   ADR-008). No factory image is certified by Red Hat (ADR-002 rev 27).
 
 ## Boundaries
 
@@ -152,20 +158,21 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   registry or submits the GHCR image, and Red Hat lists it publicly
   (`publish.yaml`, ADR-002). Never merge, push to `main`, or trigger a publish
   without explicit authorization. Work on a feature branch and open a PR.
-- **Never set a component ID without being asked.** It is what makes an image
-  go to Red Hat.
-- **Being on GHCR is not being certified.** An image is certified once it has
-  been submitted and Red Hat has accepted it. A public image's GHCR address
-  may be given to customers, by digest, and is shown on the catalogue site
-  (ADR-002 rev 12). Never call an image certified unless Red Hat lists it, and
-  never put a GHCR reference in an operator bundle submitted to Red Hat.
+- **No image goes to Red Hat** (ADR-002 rev 27, owner 2026-12-28). Never add
+  a `redhat:` block or a Partner Connect component ID to an `image.yaml`, and
+  never add a step that copies, submits or lists an image at Red Hat.
+- **Nothing here is certified.** Never call a factory image "certified", on
+  the site, in a summary, a commit or a doc. preflight runs as a local dry
+  run only, a quality check that submits nothing and is never reported as
+  certification. A public image's GHCR address may be given to customers, by
+  digest, until it goes private (ADR-002 rev 12, rev 23). What the Stakater
+  product's bundle names for its operands is the product teams' question
+  with Red Hat (Jira SA-10994), not this repository's.
 - **Never delete a tag or package from GHCR. A public package goes private
   only by a person, after story DS.3's preconditions** (ADR-002 rev 23: it is
-  in the distribution channel; every cluster that pulls it, and Red Hat for a
-  setup B component, holds a read credential; CI logs in). A release tag is
-  never changed or removed (ADR-002 rule 3), and
-  for a component Red Hat lists without hosting, Red Hat's address depends on
-  the image staying on GHCR (`docs/red-hat-distribution.md`).
+  in the distribution channel; every cluster that pulls it holds a read
+  credential; CI logs in). A release tag is never changed or removed (ADR-002
+  rule 3).
 - **GHCR packages are private** (ADR-002 rev 23, owner 2026-12-20). Never add
   `staging.visibility: public`; customers get images from the distribution
   channel. The images still declared public lose the line as each package
@@ -175,9 +182,9 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   with it at each publish (ADR-002 rev 21). No repository secret is named per image, and none
   is read by a computed name; never add one. Never read, echo or inline a secret's
   value, and never print an API response without redacting it.
-- **Human steps stay human.** Creating a Partner Connect component, submitting
-  an export questionnaire, adding repository secrets, and opening a PR on an
-  upstream project are done by a person. Say what is needed; do not attempt them.
+- **Human steps stay human.** Removing the images' Partner Connect components
+  (the owner, DS.5), adding or deleting repository secrets, and opening a PR
+  on an upstream project are done by a person. Say what is needed; do not attempt them.
 - **Branches named `auto/fix-*` belong to the re-scan workflow.** It rebuilds
   them from `main` and force-pushes. Do not commit to them; review their pull
   request, and merge or close it.

@@ -1,7 +1,16 @@
 # DS.1–DS.4 — private images, one customer address, Red Hat from our registry
 
+> **2026-12-28, story DS.5 (ADR-002 revision 27):** the owner decided that no
+> factory image is distributed, listed or certified through Red Hat. DS.4 is
+> killed, and every Red Hat step below (setup B credentials before DS.3,
+> DS.4's design) no longer applies. The customer address is
+> `registry.stakater.io`, not `.com` (owner, 2026-12-28: "it will be eventually
+> registry.stakater.io once the harbor is available! until then it will be
+> private and available on ghcr only"). Quotes of 2026-12-20 below keep the
+> name the owner used then. Plan: [ds5-no-redhat-distribution](ds5-no-redhat-distribution.md).
+
 Status: 📝 Draft. Jira: SA-10502 (DS.1), SA-10503 (DS.2), SA-10504 (DS.3), SA-10505 (DS.4), under SA-9843; the private details are there. Raised by the owner on 2026-12-19 ("I decided to make them
-private") and 2026-12-20 (the steps, and registry.stakater.com). Nothing here
+private") and 2026-12-20 (the steps, and the customer address, now registry.stakater.io). Nothing here
 is built; every step needs the owner's approval of its story first. Facts are
 dated; ⚠️ marks what is not checked yet, with what would check it.
 
@@ -14,7 +23,7 @@ customers buy, so the images must become private, and customers must get them
 from Stakater with credentials Stakater issues. Stakater already runs a
 distribution channel for SCO, a GHCR namespace whose access follows read
 access to the private repository that owns it (named in Jira, not here). The owner wants to
-get there in steps, and to give customers one address, `registry.stakater.com`,
+get there in steps, and to give customers one address, `registry.stakater.io`,
 that does not change when the storage behind it moves from GHCR to Harbor.
 
 ## Governing constraints
@@ -55,9 +64,9 @@ them through stakater/registry but we need to bring in registry.stakater.com
 later". So customers get the distribution channel's GHCR address and GitHub
 tokens first.
 
-What that costs, recorded so DS.1 plans for it: when registry.stakater.com
+What that costs, recorded so DS.1 plans for it: when registry.stakater.io
 arrives, every customer changes address and credentials once more (from the
-channel's GHCR address and a GitHub token to registry.stakater.com and a
+channel's GHCR address and a GitHub token to registry.stakater.io and a
 Stakater-issued credential), and so does Red Hat's read credential if DS.4 is
 done against GHCR. DS.1's planning doc owns that migration: announce it, run
 both addresses side by side, and keep the digests identical so manifests that
@@ -66,9 +75,9 @@ chosen: DS.1 first, so customers change once.)
 
 ## Design, by step
 
-### DS.1 — registry.stakater.com, with credentials Stakater issues
+### DS.1 — registry.stakater.io, with credentials Stakater issues
 
-A registry of our own at `registry.stakater.com`, from the start, not a name
+A registry of our own at `registry.stakater.io`, from the start, not a name
 pointed at GHCR:
 
 - **Harbor** (CNCF, Apache-2.0), with customer access as Harbor robot accounts
@@ -132,7 +141,7 @@ list; it never merges.
 4. **Products** move from `ghcr.io/stakater/ubi/…` to the customer address
    (DS.1), or remap it in the cluster (an IDMS or registry mirror: the digests
    are the same). `approved/images.yaml` records the new address.
-5. **Setup B components first:** Red Hat pulls those from GHCR. Before each is
+5. ~~**Setup B components first:**~~ (no longer needed: DS.5 removes every Red Hat component) Red Hat pulls those from GHCR. Before each is
    made private, Red Hat gets a read credential (Partner Connect, a person),
    or the component moves to Red Hat hosting.
 6. **The switch** is per package, by a person, in the package's settings:
@@ -141,10 +150,10 @@ list; it never merges.
    `image.yaml` drops `staging.visibility: public`, and `assert-visibility.sh`
    checks every publish from then on.
 
-### DS.4 — Red Hat lists the images from our registry
+### DS.4 — Red Hat lists the images from our registry (killed by DS.5, 2026-12-28)
 
 Red Hat's "listed, not hosted" model (setup B) with our registry as the source:
-Red Hat's address serves what `registry.stakater.com` holds, with a read
+Red Hat's address serves what `registry.stakater.io` holds, with a read
 credential we give Red Hat. Needs: DS.1 (the registry) and DS.3 (private);
 ⚠️ setup B proven first, with one image pulled through Red Hat's address
 (`docs/red-hat-distribution.md` has the two commands; they need a Red Hat
@@ -163,7 +172,7 @@ Red Hat's address returns our digest.
 
 ## Human steps and outward-facing actions
 
-DNS for registry.stakater.com; where Harbor runs and who operates it; changes
+DNS for registry.stakater.io; where Harbor runs and who operates it; changes
 to the distribution channel (its owners); package visibility (61, by hand);
 pull secrets on clusters; Partner Connect per component; telling customers.
 
