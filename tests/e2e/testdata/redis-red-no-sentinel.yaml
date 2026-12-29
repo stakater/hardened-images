@@ -1,0 +1,4 @@
+# A red run of the Redis nightly suite only (story C.3 step 5): no Sentinel,
+# so nothing fails over. TestRedisFailover's drain and TestRedisPartition
+# must fail with it. scripts/e2e.sh: E2E_REDIS_VALUES=<this file>.
+architecture: replication

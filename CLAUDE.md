@@ -333,7 +333,7 @@ scripts/xpkg-deps.sh           a package's dependencies (spec.dependsOn of its /
 scripts/smoke-kind.sh          the same on a throwaway kind cluster; test-smoke.sh proves it can fail (writes to the root filesystem, never listens, needs the internet)
 scripts/chart-test.sh          the image in each Helm chart its image.yaml declares (T.3): smoke-test.sh with chart-deploy.sh (pinned fetch, digest check, helm install through chart-postrender.sh, helm test) as its deploy step and chart-cleanup.sh as its cleanup; smoke-kind.sh and smoke-openshift.sh run it after the smoke test
 scripts/bats.sh                runs a functional/test.bats with bats from the pinned BATS_IMAGE (ADR-010 decision 10)
-tests/e2e/, scripts/e2e.sh     payload and upgrade tests in Go (sigs.k8s.io/e2e-framework) on a throwaway kind cluster; make e2e, and nightly in CI
+tests/e2e/, scripts/e2e.sh     payload and upgrade tests in Go (sigs.k8s.io/e2e-framework) on a throwaway kind cluster; make e2e, and nightly in CI; make e2e-redis, charts/redis's failover, partition, durability and upgrade suite on kind with four workers (C.3 step 5)
 scripts/functional-lib.sh      helpers a functional test may source: restart a pod from its own definition (cleanly or by force), start a client pod that has curl
 scripts/functional-helper-function.sh  installs one of our published Crossplane functions as a helper for a functional test (a function that makes nothing needs one that does)
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster; STACK_FROM_PUBLISHED=1 runs their published releases instead (DX.4)

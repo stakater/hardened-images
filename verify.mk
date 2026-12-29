@@ -17,7 +17,7 @@ CHART_DIRS      ?= $(patsubst %/chart.yaml,%,$(wildcard charts/*/chart.yaml))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-charts check-public check-scripts e2e test site
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-charts check-public check-scripts e2e e2e-redis test site
 
 verify: lint check-renovate check-images check-tools check-approved check-charts check-public check-scripts test ## run every check
 	@echo "verify: all checks passed"
@@ -57,8 +57,11 @@ lint-go: ## gofmt and go vet on the Go tests (tests/e2e, ADR-010 decision 10)
 	$(RUN) -w /work/$(GO_DIR) -e GOTOOLCHAIN=local -e GOFLAGS=-mod=readonly -e GOFMT=$(GOFMT) \
 	  $(GO_IMAGE) sh -c 'if [ "$$GOFMT" = 1 ] && [ -n "$$(gofmt -l .)" ]; then echo "gofmt: not formatted: $$(gofmt -l .)" >&2; exit 1; fi; go vet ./...'
 
-e2e: ## payload and upgrade tests on a throwaway kind cluster (scripts/e2e.sh)
-	ENGINE=$(ENGINE) scripts/e2e.sh
+e2e: ## payload and upgrade tests on a throwaway kind cluster (scripts/e2e.sh), all but charts/redis's
+	ENGINE=$(ENGINE) scripts/e2e.sh -skip '^TestRedis'
+
+e2e-redis: ## charts/redis's nightly suite: failover, partition, durability, upgrade, on kind with 4 workers (E2E_REDIS_VALUES=<file> for a red run)
+	ENGINE=$(ENGINE) E2E_WORKERS=4 E2E_TIMEOUT=50m scripts/e2e.sh -run '^TestRedis'
 
 check-approved: ## the approved list and each product's in-use file (scripts/approved.sh lint, ADR-011)
 	ENGINE=$(ENGINE) scripts/approved.sh lint

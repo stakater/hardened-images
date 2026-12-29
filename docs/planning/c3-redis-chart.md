@@ -560,6 +560,46 @@ and the PR's own pipeline green.
    the `redis-chart` job in `e2e.yaml`. Red first: each scenario run once against
    a deliberately broken chart (Sentinel quorum 1 with two Sentinels; persistence
    off with `acknowledgeDataLoss`) and seen failing, recorded in the PR.
+   *As built (2026-12-28, SA-10535):* `make e2e-redis` (`scripts/e2e.sh`
+   with `E2E_WORKERS=4`: a control plane and four workers on the pinned
+   `KIND_NODE_IMAGE`, the GHCR login mounted into each node) and job
+   `redis-chart` of `e2e.yaml`; `make e2e` now skips `TestRedis*`. The
+   chart is rendered by `scripts/e2e.sh` with the pinned Helm, once per
+   test namespace, from its defaults plus `auth.existingSecret` (the tests
+   make the Secret, so a second render keeps the passwords), and the tests
+   create the render's objects (no Helm in the Go image; the upgrade sets
+   the StatefulSets' image, as `helm upgrade` with a new `image.digest`
+   does). Four tests: `TestRedisFailover` (forced delete of the master pod;
+   drain of its node), `TestRedisPartition` (the master cut off by
+   NetworkPolicy from Sentinels and replicas, the writer still reaching
+   it; the old master must answer `NOREPLICAS`, and be a replica after the
+   heal), `TestRedisDurability` (2000 keys through a rolling restart and a
+   full stop and start), `TestRedisUpgrade` (Redis 8.4 to 8.12, the
+   approved `redis-8-4` and `redis-8-12`: a line upgrade; the chart-version
+   upgrade starts with the first publish). A writer pod on the control
+   plane logs every acknowledged write three ways: with `WAIT` for every
+   replica, with `WAIT 1`, and without. The checker
+   (`internal/redis/writes.go`, self-tested, check 6) requires no loss of
+   a write every replica acknowledged and, without `WAIT`, losses only from
+   1 s before a fault to `min-replicas-max-lag` + 2 s after (the bound now
+   in the chart's
+   `README.md`). Red: the plan's "quorum 1 with two Sentinels" is refused by
+   the schema, so the failover and partition red is `architecture:
+   replication` (`tests/e2e/testdata/redis-red-no-sentinel.yaml`, nothing
+   fails over), durability's is `redis-red-no-persistence.yaml`, and the
+   upgrade's is Redis 8.12 replaced by the do-nothing image; all three are
+   inputs of `e2e.yaml`'s manual run. Not in this step: the kind node
+   stopped (`docker stop`) and every node restarted (the Go tests have no
+   engine; they need one more harness change), 200 ms replication latency,
+   the performance smoke (no baseline recorded yet), the Cluster cases
+   (step 7) and HAProxy clients (step 9).
+   **Finding, against this plan's "with `WAIT 1` the loss must be zero":**
+   the first run (`e2e.yaml` run 52286564729, 2026-12-28) lost writes a
+   replica had acknowledged with `WAIT 1`: 173 of 8429 in the partition,
+   168 of 8985 in the upgrade, about the last second before the master
+   changed. With two replicas, Sentinel may promote the one that had not
+   acknowledged them. The suite now gates on `WAIT <replicas>` and measures
+   `WAIT 1` without gating, and the README says `WAIT 1` is not safe.
 6. **TLS.** R11 for client, replication, Sentinel; the unit matrix with ACL; the
    PR `sentinel` scenario turns TLS on (certificates from a Secret the test's
    `preInstall` makes with `openssl` on the runner). Cluster bus TLS lands in

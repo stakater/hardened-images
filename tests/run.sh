@@ -3822,6 +3822,31 @@ expect_pass "chart-deploy: preInstall runs before the install, with the release 
 mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\nexit 3\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
 expect_fail "chart-deploy: a preInstall that fails stops the install, and says which script" "preInstall script charts/pre.sh failed" ct_deploy_local "$dir" app "$root"
 
+# charts/redis's cluster tests (story C.3), static: the cluster runs (the
+# nightly e2e-redis job, the chart test) are their proof.
+# SA-10995: a partition's policy applies only once the network plugin has
+# programmed it, and replicas that connected again before that kept
+# replicating through it (run 52289513189). Partition() closes the master's
+# connections until it has no replica and no client but the writer, and
+# that moment is the fault's time.
+redis_partition_holds() {
+  local f=tests/e2e/internal/redis/redis.go
+  grep -q '^func Peers(info, clients, writerIP string) \[\]string' "$f" &&
+    grep -q 'func (rel \*Release) Partition(ctx context.Context, master string) (time.Time, error)' "$f" &&
+    grep -q 'did not take effect within a minute' "$f" &&
+    grep -q 'at, err := rel.Partition(ctx, old)' tests/e2e/redis_partition_test.go
+}
+expect_pass "redis e2e: the partition takes effect before its fault time is taken (SA-10995)" redis_partition_holds
+# SA-11063: Sentinel refuses a requested failover while one is in progress
+# or with no replica to promote; a hand-over case waits until it can.
+redis_handover_ready() {
+  local f=charts/redis/tests/functional/sentinel.bats
+  # shellcheck disable=SC2016 # the test file's own text, not expanded here
+  grep -q '^can_fail_over() {' "$f" &&
+    [ "$(grep -c 'ready_to_hand_over \$((TIMEOUT \* 2)) || fail' "$f")" = 2 ]
+}
+expect_pass "redis chart test: the hand-over cases wait until the set can fail over (SA-11063)" redis_handover_ready
+
 # ------------------------------------------------------- check-chart.sh
 # ADR-012 revision 6 (rules 36 to 42), story C.3 step 2: the static rules of a
 # chart the factory writes. The fixture is the smallest chart that passes

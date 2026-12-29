@@ -1,0 +1,7 @@
+# A red run of the Redis nightly suite only (story C.3 step 5, plan check 5):
+# persistence off, acknowledged, so a full stop loses the data.
+# TestRedisDurability's full stop must fail with it.
+# scripts/e2e.sh: E2E_REDIS_VALUES=<this file>.
+persistence:
+  enabled: false
+  acknowledgeDataLoss: true
