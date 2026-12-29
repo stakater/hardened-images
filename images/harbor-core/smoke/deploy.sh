@@ -247,7 +247,17 @@ if ! kubectl -n "$NS" wait --for=condition=Available deployment/harbor-core --ti
   show_failure
   die "Harbor's core did not become available within $((TIMEOUT * 4))s"
 fi
-jq '.items |= map(select(.kind == "Deployment" and .metadata.name == "harbor-jobservice"))' <<<"$rendered" |
+# The core being Available is not its Service answering yet: the job service
+# still exited once at start (stack harbor, PRs #932 and #933, 2026-12-28,
+# SA-11041). So it waits, in an init container, until the core answers its
+# ping through the Service, as the job service will ask it.
+wait_core=$(jq -n --arg image "${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}" '{
+  name: "wait-for-core", image: $image, imagePullPolicy: "IfNotPresent",
+  command: [ "sh", "-c", "until curl -fsS -m 3 -o /dev/null http://harbor-core/api/v2.0/ping; do sleep 2; done" ],
+  securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true,
+    capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } } }')
+jq --argjson w "$wait_core" '.items |= map(select(.kind == "Deployment" and .metadata.name == "harbor-jobservice")
+    | .spec.template.spec.initContainers = ((.spec.template.spec.initContainers // []) + [ $w ]))' <<<"$rendered" |
   kubectl -n "$NS" apply -f - >/dev/null || die "could not apply the job service of upstream's chart"
 
 if ! kubectl -n "$NS" wait --for=condition=Available deployment --all --timeout="$((TIMEOUT * 4))s" >/dev/null 2>&1; then
@@ -264,6 +274,12 @@ done
 restarts=$(jq -r '[.items[].status.containerStatuses[]?.restartCount] | add // 0' <<<"$pods")
 [ "$restarts" = 0 ] || {
   kubectl -n "$NS" get pods -l app=harbor >&2 || true
+  # Why: the log of each container that restarted, before its restart.
+  jq -r '.items[] | .metadata.name as $p | .status.containerStatuses[]? | select(.restartCount > 0) | "\($p) \(.name)"' <<<"$pods" |
+    while read -r p c; do
+      echo "--- $p $c, before its restart" >&2
+      kubectl -n "$NS" logs "$p" -c "$c" --previous --tail=30 >&2 || true
+    done
   die "a Harbor container restarted ($restarts restarts)"
 }
 echo "ok   - Harbor is up from upstream's chart ($CHART_VERSION): its $COMPONENT runs the image under test, the other parts $([ -n "${HARBOR_CORE_IMAGE:-}" ] && echo "the images the caller set" || echo "upstream's images, by digest"); UID ${uid:-assigned by the cluster}, read-only root filesystem, no capabilities, no route to the internet, no restarts"

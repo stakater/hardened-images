@@ -566,6 +566,21 @@ dependency) from a mirror and checks its digest against upstream's tag at
 each use. It is the promoter's "by digest" applied to a read; small, and
 listed under Gaps.
 
+## 41. One organisation, images and charts side by side (read 2026-12-29, story DS.6, ADR-013)
+
+✅ read in the registries on 2026-12-29 (`crane manifest`, each media type checked); ⚠️ not re-read.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| CloudNativePG ✅ | The operator image is `ghcr.io/cloudnative-pg/cloudnative-pg` (an OCI image index), and its Helm chart is `ghcr.io/cloudnative-pg/charts/cloudnative-pg` (config `application/vnd.cncf.helm.config.v1+json`): one organisation, charts in a `charts/` path of their own, and **the same name** for the image and the chart that deploys it | ADR-013 decisions 2 and 3: `hardened/images/<name>` and `hardened/charts/<name>`, a name unique within its kind and the same across kinds on purpose (valkey, redis) |
+| Jetstack, cert-manager ✅ | Images `quay.io/jetstack/cert-manager-controller` and its siblings, chart `quay.io/jetstack/charts/cert-manager` (Helm config media type): the same split, charts under `charts/` | The same split |
+| This organisation ✅ | Paths three levels deep already exist: `ghcr.io/stakater/registry/images/<name>`, `ghcr.io/stakater/saap-catalog/images/<name>` (named in this repository) | That GHCR holds `hardened/images/<name>`; whether this repository's workflow may create one is DS.6's first check (ADR-013 ⚠️) |
+| ADR-002 rule 3 (this repository) | A release tag is never changed or removed | ADR-013 decision 5: `ubi/` is frozen, not moved or copied |
+
+**Not found:** a factory that moved its publishing path while keeping its
+old releases where they were and continuing each image's release numbers
+across the two addresses (ADR-013 decision 6). Small, and listed under Gaps.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
 - A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§36), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
@@ -578,6 +593,7 @@ listed under Gaps.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
 - Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, and the do-nothing-image control run through a chart value. Big Bang declares and enforces; none of the references checks these. (Revision 2 of ADR-012 applies them in the product's own wrapper charts; the factory publishes none.)
 - The release counter (`next-release.sh`) reads the staging registry's tags. Modelled on the RPM release field; the mechanism is ours.
+- Release numbers continued across two publishing addresses, the old frozen and the new live (ADR-013 decision 6, §41): the counter reads both. Ours.
 - The pipeline is shell scripts called from GitHub Actions, not Konflux's Tekton tasks. Deliberate (ADR-007), and the part of the factory with the least prior art behind it.
 - OpenVEX with our own `x-stakater-owner` and `x-stakater-expires` fields.
 - The admission exception (ADR-002 rev 16): no reference has a "maintained" rule to except (§28).

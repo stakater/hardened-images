@@ -293,6 +293,12 @@ tools_env_shape() { # [file, default tools.env]
   ' "${1:-tools.env}"
 }
 expect_pass "tool pins: every tools.env entry is tag@digest with a renovate comment" tools_env_shape
+# The OpenShift runner pulls anonymously, from one address, for about 136
+# jobs a day: Docker Hub refused yq with 429 Too Many Requests in 35 of them,
+# before anything was tested (run 52459539570, SA-11043). yq comes from GHCR,
+# where its project publishes the same images.
+yq_not_docker_hub() { ! grep -qE '^YQ_IMAGE=(docker\.io/|[a-z0-9-]+/[a-z0-9-]+:)' tools.env; }
+expect_pass "tool pins: yq, which every OpenShift job pulls, is not from Docker Hub (SA-11043)" yq_not_docker_hub
 # Each name once: a second line for the same pin silently overrides the first
 # (two pull requests added NETBIRD_MANAGEMENT_IMAGE, 2026-12-23).
 tools_env_unique() { # [file]: fails naming each variable set twice
@@ -1249,7 +1255,7 @@ expect_pass "retest-image: a real failure is not tried again, and stays failed" 
 RTP="$TMP/retest-pr"
 mkdir -p "$RTP"
 # shellcheck disable=SC2016 # the stand-ins' own variables
-printf '#!/usr/bin/env bash\necho "release=$RELEASE ref=$1" >"%s/checks.txt"\n' "$RTP" >"$RTP/checks-ok.sh"
+printf '#!/usr/bin/env bash\necho "release=$RELEASE ref=$1" >"%s/checks.txt"\necho "vcs=[${EXPECT_VCS_REF-unset}]" >>"%s/checks.txt"\n' "$RTP" "$RTP" >"$RTP/checks-ok.sh"
 printf '#!/usr/bin/env bash\necho "FAIL - label release"; exit 1\n' >"$RTP/checks-fail.sh"
 # shellcheck disable=SC2016 # the stand-ins' own variables
 printf '#!/usr/bin/env bash\necho "previous=[${SMOKE_PREVIOUS_IMAGE:-}]" >"%s/smoke.txt"\necho "ok   - served"\n' "$RTP" >"$RTP/smoke.sh"
@@ -1261,6 +1267,50 @@ rtp_checks() {
     grep -qx "release=1 ref=${RT_REF%@*}" "$RTP/checks.txt"
 }
 expect_pass "retest-image: RETEST_IMAGE_CHECKS runs the image checks on the published release, with its tag's release" rtp_checks
+# A published release was built at an earlier commit than the pull request
+# that re-tests it, so its revision label never equals this checkout's HEAD
+# (SA-10992: every re-test of PR #922 and #933 failed on it). The image
+# checks get an empty EXPECT_VCS_REF: the label must still be a full commit,
+# equal to vcs-ref, but not this checkout's.
+rtp_checks_vcs() {
+  rm -f "$RTP/checks.txt"
+  rtp RETEST_IMAGE_CHECKS=1 RETEST_CHECKS="$RTP/checks-ok.sh" | grep -qx result=passed || return 1
+  if ! grep -qx 'vcs=\[\]' "$RTP/checks.txt"; then
+    cat "$RTP/checks.txt"
+    return 1
+  fi
+}
+expect_pass "retest-image: the image checks do not compare the release's revision label with this checkout (SA-10992)" rtp_checks_vcs
+# test-image.sh up to its label check: a stub engine gives image.yaml as JSON
+# and the image's labels (tests/fixtures/labels/good.json, revision 89abcdef...),
+# then refuses to create a container, which ends the script.
+TIV="$TMP/test-image-vcs"
+mkdir -p "$TIV"
+jq -n --slurpfile l tests/fixtures/labels/good.json '[{Config: {Labels: $l[0]}, Architecture: "amd64"}]' >"$TIV/inspect.json"
+cat >"$TIV/engine" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  run) cat >/dev/null; printf '{"name":"image-good"}\n' ;;
+  image) cat "$TIV_INSPECT" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$TIV/engine"
+tiv() { # [VAR=value...]: test-image.sh's output up to the label check
+  env ENGINE="$TIV/engine" TIV_INSPECT="$TIV/inspect.json" "$@" scripts/test-image.sh registry.example/img@sha256:abc "$FIX/image-good" 2>&1 || true
+}
+tiv_compares() { tiv | grep -q 'org.opencontainers.image.revision: expected'; }
+expect_pass "test-image: the revision label is compared with this checkout's commit (a build)" tiv_compares
+tiv_given_empty() {
+  local out
+  out=$(tiv EXPECT_VCS_REF=)
+  # The label check ran (it reports other labels of the fixture), and left the revision out.
+  if ! grep -q 'label version' <<<"$out" || grep -q 'org.opencontainers.image.revision: expected' <<<"$out"; then
+    echo "$out" | head -20
+    return 1
+  fi
+}
+expect_pass "test-image: EXPECT_VCS_REF set empty (a re-test of a published release) leaves that comparison out (SA-10992)" tiv_given_empty
 expect_pass "retest-image: ... and a failing check fails the re-test, before the smoke test" \
   bash -c "$(declare -f rtp rwl); RTP='$RTP' RT_REF='$RT_REF' FIX='$FIX'; rm -f '$RTP/smoke.txt'; rtp RETEST_IMAGE_CHECKS=1 RETEST_CHECKS='$RTP/checks-fail.sh' | grep -qx result=failed && [ ! -e '$RTP/smoke.txt' ]"
 expect_pass "retest-image: RETEST_UPGRADE hands the smoke test the release before" \
@@ -1314,11 +1364,19 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
   b=$(job_block ".github/workflows/$1" "$2")
   grep -qE '^      packages: read( |$)' <<<"$b" || { echo "$1 $2: no packages: read"; return 1; }
   # shellcheck disable=SC2016 # the workflow's own text, not expanded here
-  in_order "$b" 'DOCKER_CONFIG=$RUNNER_TEMP/' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
+  # crane's container runs as its own user (65532); docker login writes a new
+  # config.json readable by the runner's user only, and keeps the mode of one
+  # that exists. So the file is made readable first (run 52459539570: 101 jobs
+  # failed on "open /auth/config.json: permission denied").
+  in_order "$b" 'DOCKER_CONFIG=$RUNNER_TEMP/docker-config' \
+    'chmod 0644 "$RUNNER_TEMP/docker-config/config.json"' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
     'registry: ghcr.io' 'password: ${{ secrets.GITHUB_TOKEN }}' "$3"
 }
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
+# shellcheck disable=SC2016 # the workflow's own text, not expanded here
+expect_pass "build-certify: the publish run's OpenShift job logs in to GHCR the same way before it pulls the staged digest (SA-10986)" \
+  os_logs_in build-certify.yaml openshift 'docker pull --platform linux/amd64 "$REF"'
 # The login reaches crane on the OpenShift path: retest-openshift.sh runs
 # ENGINE=docker, and a stand-in docker answers crane ls only when the login
 # file in DOCKER_CONFIG is mounted (as GHCR does for a private package), then
@@ -4806,6 +4864,45 @@ copy_no_tag() {
   fi
 }
 expect_pass "copy-image: with no tag it copies to the digest, and writes no tag" copy_no_tag
+# GHCR answered a read of the tag it had just written with 404
+# MANIFEST_UNKNOWN for a moment (publish run 52250133188, grafana-operator,
+# SA-11004): the read-back is tried again for that answer, and only for it.
+# The stub engine: every copy succeeds; a digest read fails with STUB_ERR the
+# first STUB_MISSES times (counted in STUB_N), then prints D1.
+LAG_ENGINE="$TMP/lag-engine"
+cat >"$LAG_ENGINE" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in *' digest '*)
+  n=$(($(cat "$STUB_N" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$STUB_N"
+  if [ "$n" -le "$STUB_MISSES" ]; then echo "$STUB_ERR" >&2; exit 1; fi ;;
+esac
+printf '%s\n' "$STUB_OUT"
+STUB
+chmod +x "$LAG_ENGINE"
+copy_lag() { # <misses> <error>: copy-image's output, then how many reads it made
+  local rc=0
+  rm -f "$TMP/lag.n"
+  STUB_OUT=$D1 STUB_N="$TMP/lag.n" STUB_MISSES=$1 STUB_ERR=$2 ENGINE="$LAG_ENGINE" REGISTRY_AUTH_FILE=/nonexistent COPY_READBACK_SECONDS=0 \
+    scripts/copy-image.sh "src.example/repo@$D1" dst.example/repo v1.2.3-1 || rc=$?
+  echo "reads: $(cat "$TMP/lag.n")"
+  return "$rc"
+}
+MU='Error: GET https://ghcr.io/v2/stakater/ubi/x/manifests/v1.2.3-1: MANIFEST_UNKNOWN: manifest unknown'
+copy_lag_ok() {
+  local out
+  out=$(copy_lag 2 "$MU" 2>/dev/null) || return 1
+  [ "$out" = "dst.example/repo@$D1
+reads: 3" ] || {
+    echo "got '$out'"
+    return 1
+  }
+}
+expect_pass "copy-image: a tag GHCR does not serve yet right after the copy is read again until it does (SA-11004)" copy_lag_ok
+expect_fail "copy-image: a tag that never appears still fails, after a bounded number of reads" \
+  "reads: [2-9]$" copy_lag 99 "$MU"
+expect_fail "copy-image: any other read-back error fails at once, with no second read" \
+  "reads: 1$" copy_lag 99 'UNAUTHORIZED: authentication required'
 
 # sign-image.sh: the signature, then every attestation, all on the digest.
 SIGN_BIN="$TMP/sign-bin"
@@ -6655,6 +6752,8 @@ cat >"$SO/smoke-test" <<'STUB'
   echo "SMOKE_REQUIRE_SCC=$SMOKE_REQUIRE_SCC"
   echo "SMOKE_LEFTOVERS=$SMOKE_LEFTOVERS"
   echo "kubectl=$(command -v kubectl)"
+  echo "KUBECONFIG=[${KUBECONFIG:-}]"
+  [ -z "${KUBECONFIG:-}" ] || [ ! -f "$KUBECONFIG" ] || sed 's/^/kc: /' "$KUBECONFIG"
 } >>"$SO_LOG"
 exit "${STUB_SMOKE_EXIT:-0}"
 STUB
@@ -6710,6 +6809,43 @@ smoke_openshift_platform() {
   jq -e '.platform == "openshift" and ."openshift-version" == "4.20.3"' "$SO/platform.json" >/dev/null
 }
 expect_pass "smoke-openshift: writes the platform, OpenShift with its version, for the record and the signed result" smoke_openshift_platform
+# kubectl turns its in-cluster credentials off as soon as a request flag such
+# as --request-timeout is given, and then asks localhost:8080 (cloudnative-pg's
+# Pooler test on the in-cluster runner, runs 52234604623 and 52250133188,
+# SA-11006). So on that runner, with no kubeconfig of its own, the run gets
+# one that names the service account's files: the paths, never the token.
+mkdir -p "$SO/sa" "$SO/home"
+printf 'not-a-real-token-SO\n' >"$SO/sa/token"
+: >"$SO/sa/ca.crt"
+printf 'runner-ns' >"$SO/sa/namespace"
+so_in_cluster() { # [VAR=value...]: an in-cluster runner with no kubeconfig
+  so_run "$SO/incluster.log" KUBECONFIG= HOME="$SO/home" KUBERNETES_SERVICE_HOST=10.0.0.1 KUBERNETES_SERVICE_PORT=443 \
+    SMOKE_SERVICE_ACCOUNT_DIR="$SO/sa" "$@" >/dev/null 2>&1
+}
+so_kubeconfig_written() {
+  local l="$SO/incluster.log"
+  so_in_cluster || return 1
+  if ! { grep -q '^KUBECONFIG=\[/' "$l" &&
+    grep -qx 'kc:     server: https://10.0.0.1:443' "$l" &&
+    grep -qx "kc:     certificate-authority: $SO/sa/ca.crt" "$l" &&
+    grep -qx "kc:     tokenFile: $SO/sa/token" "$l" &&
+    grep -qx 'kc:     namespace: runner-ns' "$l" &&
+    ! grep -q 'not-a-real-token-SO' "$l"; }; then
+    cat "$l"
+    return 1
+  fi
+}
+expect_pass "smoke-openshift: on the in-cluster runner, kubectl gets a kubeconfig naming the service account's files, so a request flag keeps the credentials (SA-11006)" so_kubeconfig_written
+so_kubeconfig_kept() {
+  so_in_cluster KUBECONFIG="$SO/given-kubeconfig" || return 1
+  grep -qx "KUBECONFIG=\[$SO/given-kubeconfig\]" "$SO/incluster.log"
+}
+expect_pass "smoke-openshift: a kubeconfig the machine has is used as it is" so_kubeconfig_kept
+so_kubeconfig_none() {
+  so_run "$SO/outside.log" KUBECONFIG= HOME="$SO/home" KUBERNETES_SERVICE_HOST= >/dev/null 2>&1 || return 1
+  grep -qx 'KUBECONFIG=\[\]' "$SO/outside.log"
+}
+expect_pass "smoke-openshift: outside a cluster, no kubeconfig is made" so_kubeconfig_none
 # Stopped from outside (run_with_limit: SIGTERM to the whole process group),
 # the smoke test cleans the cluster up with the pinned kubectl this wrapper
 # put in its temporary directory. The wrapper used to remove that directory
@@ -8129,9 +8265,18 @@ case "$*" in
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
   *'apply -f -'*) cat >/dev/null ;;
-  *'replace -f -'*) cat >"${STUB_REPLACED:-/dev/null}" ;;
+  *'replace -f -'*)
+    cat >"${STUB_REPLACED:-/dev/null}"
+    # As the API server does: a pod that finished terminating is not there to replace.
+    if jq -e '.items[] | select(.metadata.deletionTimestamp != null)' "${STUB_REPLACED:-/dev/null}" >/dev/null 2>&1; then
+      echo 'Error from server (NotFound): error when replacing "STDIN": pods "management-1" not found' >&2
+      exit 1
+    fi ;;
   *'get pods,deployments,statefulsets,daemonsets -o json'*)
     if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then printf '{"items":[]}'
+    elif [ -n "${STUB_TERMINATING:-}" ]; then
+      # A Deployment on the image, and a bare pod on it that an earlier test deleted without waiting (SA-11005).
+      printf '{"items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"op"},"spec":{"strategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"management-1","deletionTimestamp":"2026-12-28T09:00:00Z"},"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}]}'
     elif [ -n "${STUB_STS:-}" ]; then
       printf '{"items":[{"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"name":"db","resourceVersion":"41"},"spec":{"replicas":3,"updateStrategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
     else
@@ -8381,6 +8526,18 @@ go_deploy() { # <TEST_IMAGE>: deploy.sh passes and the deployment runs exactly i
     TEST_SOURCE="$GO/src" GRAFANA_IMAGE=registry.example/grafana@sha256:def images/grafana-operator/smoke/deploy.sh &&
     jq -e --arg i "$1" '[.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].image] == [$i]' "$GO/applied.json"
 }
+# Harbor's job service exits if the core does not answer when it starts, and
+# the core being Available is not its Service answering: it restarted once in
+# the stack test (PRs #932 and #933, SA-11041). It is applied with an init
+# container that waits for the core's ping through the Service, and a restart
+# prints the log from before it.
+harbor_waits_for_core() {
+  local f=images/harbor-core/smoke/deploy.sh
+  grep -q 'name: "wait-for-core"' "$f" &&
+    grep -q 'http://harbor-core/api/v2.0/ping' "$f" &&
+    grep -q -- '--previous' "$f"
+}
+expect_pass "smoke deploy: Harbor's job service waits for the core's ping before it starts, and a restart shows its log (SA-11041)" harbor_waits_for_core
 expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
   go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
 expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
@@ -8408,6 +8565,15 @@ sts_replaced_ok() {
     grep -q 'delete pod db-0' "$FT/sts.klog"
 }
 expect_pass "mutation: a StatefulSet running the image gets the stand-in and OnDelete, and its pods are made again" sts_replaced_ok "$d"
+# A pod an earlier test deleted without waiting (netbird-management's
+# test.bats teardown) is still listed while it terminates; replacing it fails
+# with NotFound once it is gone (publish run 52250133188, SA-11005). A pod
+# being deleted runs nothing the next test reaches: it is left out.
+terminating_skipped() {
+  STUB_TERMINATING=1 STUB_REPLACED="$FT/term-replaced.json" smoke "$1" >/dev/null 2>&1 &&
+    jq -e '[.items[].metadata.name] == ["op"]' "$FT/term-replaced.json" >/dev/null
+}
+expect_pass "mutation: a pod already being deleted is not replaced, so its going does not fail the check (SA-11005)" terminating_skipped "$d"
 expect_fail "mutation: if nothing runs the image under test, the check fails, it is not skipped" "nothing in the namespace runs the image under test" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 # A Crossplane package (kind: xpkg): Crossplane runs the package pod from the
@@ -9511,9 +9677,12 @@ expect_fail "site: a header without Charts is caught" "no Charts" site_nav_chart
 expect_pass "site: the charts page says when there is no chart, and make site copies it" \
   bash -c "grep -q 'No charts published yet' site/app.js && make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/(\\*|charts)\\.html' && grep -q 'data-page=\"charts\"' site/charts.html"
 site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
-  local f=${1:-site/app.js}
-  sed -n '/^function renderCharts/,/^}/p' "$f" | grep -q 'PRIVATE_NOTE' || { echo "no renderCharts with the customer notice in $f"; return 1; }
-  ! sed -n '/^function renderCharts/,/^}/p' "$f" | grep -nE 'helm (pull|install)|oci://|ghcr\.io|\.repository'
+  local f=${1:-site/app.js} body
+  # The function's text first, then grep it: 'sed | grep -q' fails by SIGPIPE
+  # under pipefail when grep exits at its match (SA-10862, SA-10998).
+  body=$(sed -n '/^function renderCharts/,/^}/p' "$f")
+  grep -q 'PRIVATE_NOTE' <<<"$body" || { echo "no renderCharts with the customer notice in $f"; return 1; }
+  ! grep -nE 'helm (pull|install)|oci://|ghcr\.io|\.repository' <<<"$body"
 }
 expect_pass "site: the charts page gives no pull or install command (charts are private, owner 2026-12-23)" site_charts_no_pull
 printf 'function renderCharts(data) {\n  PRIVATE_NOTE;\n  "helm install x oci://ghcr.io/stakater/charts/x";\n}\n' >"$SX/charts-pull.js"
