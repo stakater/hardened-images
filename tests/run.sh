@@ -3573,6 +3573,46 @@ mirror_copy() { # <argument>: mirror-upstream.sh on it, with the stand-in crane
 expect_pass "mirror-upstream: an image directory's upstream image is copied by its digest, to the same digest" mirror_copy "$dir"
 expect_pass "mirror-upstream: a reference by digest is copied to the same digest" mirror_copy "example.com/example@$D1"
 expect_fail "mirror-upstream: a reference without a digest is refused" "by digest" mirror_copy "example.com/example:1.2.3"
+# A tool pin of tools.env (SA-11043): the OpenShift runner's anonymous Docker
+# Hub pulls are refused with 429, so its Docker Hub tools (helm, bats) are
+# taken from our mirror. The pin's digest is mirrored, its tag dropped.
+printf 'EXAMPLE_IMAGE=example.com/example:1.2.3@%s\n' "$D1" >"$PA/tools-mirror.env"
+expect_pass "mirror-upstream: a tools.env pin's name mirrors its digest, its tag dropped (SA-11043)" \
+  env MIRROR_TOOLS_ENV="$PA/tools-mirror.env" bash -c "$(declare -f mirror_copy); PA='$PA' D1='$D1'; mirror_copy EXAMPLE_IMAGE"
+expect_fail "mirror-upstream: a tools.env name that is not pinned there is refused" "not pinned" \
+  env MIRROR_TOOLS_ENV="$PA/tools-mirror.env" scripts/mirror-upstream.sh NOT_THERE_IMAGE
+# tool_ref (scripts/lib.sh): on the OpenShift runner (TOOLS_FROM_MIRROR=1),
+# a Docker Hub tool comes from our mirror's copy of the same digest, when the
+# mirror has it; otherwise, and everywhere else, from the pin itself.
+cat >"$PA/engine-toolref" <<'ENGINE'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$* " in
+  "pull -q mirror.example/m/helm@"*) [ "${STUB_HAS:-}" = 1 ] || { echo "manifest unknown" >&2; exit 1; } ;;
+  *) exit 1 ;;
+esac
+ENGINE
+chmod +x "$PA/engine-toolref"
+toolref() { # [VAR=value...] <ref>: tool_ref's answer, and the engine calls in $PA/toolref.log
+  local ref=${*: -1}
+  : >"$PA/toolref.log"
+  env ENGINE="$PA/engine-toolref" STUB_LOG="$PA/toolref.log" UPSTREAM_MIRROR=mirror.example/m "${@:1:$#-1}" \
+    bash -c '. scripts/lib.sh; tool_ref "$0"' "$ref" 2>"$PA/toolref.err"
+}
+HELM_REF="docker.io/alpine/helm:3.22.1@$D1"
+tr_mirror() { [ "$(toolref TOOLS_FROM_MIRROR=1 STUB_HAS=1 "$HELM_REF")" = "mirror.example/m/helm@$D1" ]; }
+expect_pass "tool_ref: on the OpenShift runner a Docker Hub tool comes from the mirror's copy of its digest (SA-11043)" tr_mirror
+tr_fallback() {
+  [ "$(toolref TOOLS_FROM_MIRROR=1 "$HELM_REF")" = "$HELM_REF" ] && grep -q 'not in our mirror' "$PA/toolref.err"
+}
+expect_pass "tool_ref: ... not yet in the mirror, the pin itself, and it says so" tr_fallback
+tr_elsewhere() { [ "$(toolref "$HELM_REF")" = "$HELM_REF" ] && [ ! -s "$PA/toolref.log" ]; }
+expect_pass "tool_ref: anywhere else the pin itself, with nothing pulled" tr_elsewhere
+tr_not_hub() { [ "$(toolref TOOLS_FROM_MIRROR=1 "registry.k8s.io/kubectl:v1@$D1")" = "registry.k8s.io/kubectl:v1@$D1" ] && [ ! -s "$PA/toolref.log" ]; }
+expect_pass "tool_ref: a tool from another registry is taken from it, the mirror not asked" tr_not_hub
+os_tools_mirror() { job_block ".github/workflows/$1" openshift | grep -qE '^      TOOLS_FROM_MIRROR: "1"$'; }
+expect_pass "retest: the OpenShift re-test takes Docker Hub tools from our mirror (SA-11043)" os_tools_mirror retest.yaml
+expect_pass "build-certify: the publish run's OpenShift job does too (SA-11043)" os_tools_mirror build-certify.yaml
 # A registry that rate-limits anonymous reads (SA-10785: public.ecr.aws
 # answered "TOOMANYREQUESTS: Data limit exceeded" to every image job of the
 # PRs that rebuilt all images). Only a rate-limit answer is waited out, with

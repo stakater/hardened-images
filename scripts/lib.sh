@@ -206,9 +206,29 @@ chart_tagged_ref() {
   printf '%s%s\n' "$name" "$digest"
 }
 
+# tool_ref <name:tag@sha256:...>: where a tool image is taken from. On the
+# OpenShift runner (TOOLS_FROM_MIRROR=1), whose anonymous Docker Hub pulls are
+# refused with 429 (run 52459539570, SA-11043), a Docker Hub tool comes from our
+# mirror's copy of the same digest (mirror_of; filled by mirror-upstream.yaml
+# with the pin's name), when the mirror has it. Otherwise, and everywhere
+# else, the pin itself. The digest decides what runs, either way.
+tool_ref() {
+  local ref=$1 m
+  if [ "${TOOLS_FROM_MIRROR:-}" = 1 ] && [[ "$ref" == docker.io/*@sha256:* ]]; then
+    m=$(mirror_of "${ref%%@*}")
+    m=${m%:*}@${ref##*@}
+    if "$ENGINE" pull -q "$m" >/dev/null 2>&1; then
+      echo "$m"
+      return 0
+    fi
+    echo "note - $m is not in our mirror (mirror-upstream.yaml with the pin's name fills it): taking $ref" >&2
+  fi
+  echo "$ref"
+}
+
 pinned_binary() { # <image> <path in it> <dir>
   local cid
-  cid=$("$ENGINE" create "$1") || return 1
+  cid=$("$ENGINE" create "$(tool_ref "$1")") || return 1
   "$ENGINE" cp "$cid:$2" "$3/$(basename "$2")" >/dev/null || {
     "$ENGINE" rm "$cid" >/dev/null 2>&1
     return 1
