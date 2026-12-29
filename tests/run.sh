@@ -1330,6 +1330,7 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
 }
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
+# shellcheck disable=SC2016 # the workflow's own text, not expanded here
 expect_pass "build-certify: the publish run's OpenShift job logs in to GHCR the same way before it pulls the staged digest (SA-10986)" \
   os_logs_in build-certify.yaml openshift 'docker pull --platform linux/amd64 "$REF"'
 # The login reaches crane on the OpenShift path: retest-openshift.sh runs
