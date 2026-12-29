@@ -8168,9 +8168,18 @@ case "$*" in
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
   *'apply -f -'*) cat >/dev/null ;;
-  *'replace -f -'*) cat >"${STUB_REPLACED:-/dev/null}" ;;
+  *'replace -f -'*)
+    cat >"${STUB_REPLACED:-/dev/null}"
+    # As the API server does: a pod that finished terminating is not there to replace.
+    if jq -e '.items[] | select(.metadata.deletionTimestamp != null)' "${STUB_REPLACED:-/dev/null}" >/dev/null 2>&1; then
+      echo 'Error from server (NotFound): error when replacing "STDIN": pods "management-1" not found' >&2
+      exit 1
+    fi ;;
   *'get pods,deployments,statefulsets,daemonsets -o json'*)
     if [ -n "${STUB_NOTHING_TO_REPLACE:-}" ]; then printf '{"items":[]}'
+    elif [ -n "${STUB_TERMINATING:-}" ]; then
+      # A Deployment on the image, and a bare pod on it that an earlier test deleted without waiting (SA-11005).
+      printf '{"items":[{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"op"},"spec":{"strategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}},{"apiVersion":"v1","kind":"Pod","metadata":{"name":"management-1","deletionTimestamp":"2026-12-28T09:00:00Z"},"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}]}'
     elif [ -n "${STUB_STS:-}" ]; then
       printf '{"items":[{"apiVersion":"apps/v1","kind":"StatefulSet","metadata":{"name":"db","resourceVersion":"41"},"spec":{"replicas":3,"updateStrategy":{"type":"RollingUpdate"},"template":{"spec":{"containers":[{"name":"m","image":"registry.example/img@sha256:abc"}]}}}}]}'
     else
@@ -8447,6 +8456,15 @@ sts_replaced_ok() {
     grep -q 'delete pod db-0' "$FT/sts.klog"
 }
 expect_pass "mutation: a StatefulSet running the image gets the stand-in and OnDelete, and its pods are made again" sts_replaced_ok "$d"
+# A pod an earlier test deleted without waiting (netbird-management's
+# test.bats teardown) is still listed while it terminates; replacing it fails
+# with NotFound once it is gone (publish run 52250133188, SA-11005). A pod
+# being deleted runs nothing the next test reaches: it is left out.
+terminating_skipped() {
+  STUB_TERMINATING=1 STUB_REPLACED="$FT/term-replaced.json" smoke "$1" >/dev/null 2>&1 &&
+    jq -e '[.items[].metadata.name] == ["op"]' "$FT/term-replaced.json" >/dev/null
+}
+expect_pass "mutation: a pod already being deleted is not replaced, so its going does not fail the check (SA-11005)" terminating_skipped "$d"
 expect_fail "mutation: if nothing runs the image under test, the check fails, it is not skipped" "nothing in the namespace runs the image under test" \
   env STUB_NOTHING_TO_REPLACE=1 bash -c "$(declare -f smoke); FT='$FT'; smoke '$d'"
 # A Crossplane package (kind: xpkg): Crossplane runs the package pod from the
