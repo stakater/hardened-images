@@ -293,6 +293,12 @@ tools_env_shape() { # [file, default tools.env]
   ' "${1:-tools.env}"
 }
 expect_pass "tool pins: every tools.env entry is tag@digest with a renovate comment" tools_env_shape
+# The OpenShift runner pulls anonymously, from one address, for about 136
+# jobs a day: Docker Hub refused yq with 429 Too Many Requests in 35 of them,
+# before anything was tested (run 52459539570, SA-11043). yq comes from GHCR,
+# where its project publishes the same images.
+yq_not_docker_hub() { ! grep -qE '^YQ_IMAGE=(docker\.io/|[a-z0-9-]+/[a-z0-9-]+:)' tools.env; }
+expect_pass "tool pins: yq, which every OpenShift job pulls, is not from Docker Hub (SA-11043)" yq_not_docker_hub
 # Each name once: a second line for the same pin silently overrides the first
 # (two pull requests added NETBIRD_MANAGEMENT_IMAGE, 2026-12-23).
 tools_env_unique() { # [file]: fails naming each variable set twice
