@@ -1249,7 +1249,7 @@ expect_pass "retest-image: a real failure is not tried again, and stays failed" 
 RTP="$TMP/retest-pr"
 mkdir -p "$RTP"
 # shellcheck disable=SC2016 # the stand-ins' own variables
-printf '#!/usr/bin/env bash\necho "release=$RELEASE ref=$1" >"%s/checks.txt"\n' "$RTP" >"$RTP/checks-ok.sh"
+printf '#!/usr/bin/env bash\necho "release=$RELEASE ref=$1" >"%s/checks.txt"\necho "vcs=[${EXPECT_VCS_REF-unset}]" >>"%s/checks.txt"\n' "$RTP" "$RTP" >"$RTP/checks-ok.sh"
 printf '#!/usr/bin/env bash\necho "FAIL - label release"; exit 1\n' >"$RTP/checks-fail.sh"
 # shellcheck disable=SC2016 # the stand-ins' own variables
 printf '#!/usr/bin/env bash\necho "previous=[${SMOKE_PREVIOUS_IMAGE:-}]" >"%s/smoke.txt"\necho "ok   - served"\n' "$RTP" >"$RTP/smoke.sh"
@@ -1261,6 +1261,50 @@ rtp_checks() {
     grep -qx "release=1 ref=${RT_REF%@*}" "$RTP/checks.txt"
 }
 expect_pass "retest-image: RETEST_IMAGE_CHECKS runs the image checks on the published release, with its tag's release" rtp_checks
+# A published release was built at an earlier commit than the pull request
+# that re-tests it, so its revision label never equals this checkout's HEAD
+# (SA-10992: every re-test of PR #922 and #933 failed on it). The image
+# checks get an empty EXPECT_VCS_REF: the label must still be a full commit,
+# equal to vcs-ref, but not this checkout's.
+rtp_checks_vcs() {
+  rm -f "$RTP/checks.txt"
+  rtp RETEST_IMAGE_CHECKS=1 RETEST_CHECKS="$RTP/checks-ok.sh" | grep -qx result=passed || return 1
+  if ! grep -qx 'vcs=\[\]' "$RTP/checks.txt"; then
+    cat "$RTP/checks.txt"
+    return 1
+  fi
+}
+expect_pass "retest-image: the image checks do not compare the release's revision label with this checkout (SA-10992)" rtp_checks_vcs
+# test-image.sh up to its label check: a stub engine gives image.yaml as JSON
+# and the image's labels (tests/fixtures/labels/good.json, revision 89abcdef...),
+# then refuses to create a container, which ends the script.
+TIV="$TMP/test-image-vcs"
+mkdir -p "$TIV"
+jq -n --slurpfile l tests/fixtures/labels/good.json '[{Config: {Labels: $l[0]}, Architecture: "amd64"}]' >"$TIV/inspect.json"
+cat >"$TIV/engine" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  run) cat >/dev/null; printf '{"name":"image-good"}\n' ;;
+  image) cat "$TIV_INSPECT" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$TIV/engine"
+tiv() { # [VAR=value...]: test-image.sh's output up to the label check
+  env ENGINE="$TIV/engine" TIV_INSPECT="$TIV/inspect.json" "$@" scripts/test-image.sh registry.example/img@sha256:abc "$FIX/image-good" 2>&1 || true
+}
+tiv_compares() { tiv | grep -q 'org.opencontainers.image.revision: expected'; }
+expect_pass "test-image: the revision label is compared with this checkout's commit (a build)" tiv_compares
+tiv_given_empty() {
+  local out
+  out=$(tiv EXPECT_VCS_REF=)
+  # The label check ran (it reports other labels of the fixture), and left the revision out.
+  if ! grep -q 'label version' <<<"$out" || grep -q 'org.opencontainers.image.revision: expected' <<<"$out"; then
+    echo "$out" | head -20
+    return 1
+  fi
+}
+expect_pass "test-image: EXPECT_VCS_REF set empty (a re-test of a published release) leaves that comparison out (SA-10992)" tiv_given_empty
 expect_pass "retest-image: ... and a failing check fails the re-test, before the smoke test" \
   bash -c "$(declare -f rtp rwl); RTP='$RTP' RT_REF='$RT_REF' FIX='$FIX'; rm -f '$RTP/smoke.txt'; rtp RETEST_IMAGE_CHECKS=1 RETEST_CHECKS='$RTP/checks-fail.sh' | grep -qx result=failed && [ ! -e '$RTP/smoke.txt' ]"
 expect_pass "retest-image: RETEST_UPGRADE hands the smoke test the release before" \
