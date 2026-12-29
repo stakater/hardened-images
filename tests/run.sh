@@ -3841,6 +3841,7 @@ expect_pass "redis e2e: the partition takes effect before its fault time is take
 # or with no replica to promote; a hand-over case waits until it can.
 redis_handover_ready() {
   local f=charts/redis/tests/functional/sentinel.bats
+  # shellcheck disable=SC2016 # the test file's own text, not expanded here
   grep -q '^can_fail_over() {' "$f" &&
     [ "$(grep -c 'ready_to_hand_over \$((TIMEOUT \* 2)) || fail' "$f")" = 2 ]
 }
