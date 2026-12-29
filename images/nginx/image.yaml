@@ -53,6 +53,15 @@ upstream:
   # at 1.31.7 (docker-nginx-unprivileged README, read 2026-12-20).
   image: docker.io/nginx/nginx-unprivileged:{version}
   license: BSD-2-Clause
+  # nginx itself, for the CVE gate (rule 42, ADR-008 rev 6): no scanner reads
+  # a package identity out of a C binary, so without this an nginx advisory
+  # would fail neither the gate nor the daily re-scan (SA-11009). NVD names it
+  # f5:nginx (582 CPE names, 41 CVEs) and, for two older CVEs, nginx:nginx
+  # (NVD API, read 2026-12-29). grype reads both from the sources list the
+  # image carries at /usr/share/nginx/sources.spdx.json.
+  cpe:
+    - "cpe:2.3:a:f5:nginx:1.31.11:*:*:*:*:*:*:*"
+    - "cpe:2.3:a:nginx:nginx:1.31.11:*:*:*:*:*:*:*"
 
 build:
   # Nothing for a typed package-manager fetcher: the UBI packages come from

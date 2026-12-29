@@ -139,6 +139,10 @@ RUN --mount=type=bind,source=hermeto-output,target=/tmp/hermeto-output,rw \
     microdnf clean all
 
 COPY --from=build /out/ /
+# The compiled-in sources list (scripts/sources-sbom.sh, ADR-008 rev 6): nginx
+# itself, by its CPEs, for the CVE gate (SA-11009). Beside html/, not in it,
+# so nginx does not serve it.
+COPY sources.spdx.json /usr/share/nginx/sources.spdx.json
 
 # Upstream's user, 101, named nginx, in group 0 (upstream: group 101), so
 # OpenShift's arbitrary UID in group 0 may change the configuration as
