@@ -890,6 +890,25 @@ without a Red Hat login.*
 **Story DS.4 — Red Hat lists the images from our own registry** 📝 *(raised by the owner 2026-12-20: "change the way we publish on RH from redhat registry to self hosted registry"; after DS.3, from the distribution channel until DS.1; Jira SA-10505; planning: [ds-private-distribution](planning/ds-private-distribution.md))*
 *As the owner, I want Red Hat to list the certified images from Stakater's registry instead of hosting copies, so that one copy, under our control, serves customers and Red Hat alike.*
 
+**Story DS.6 — one product prefix on GHCR: `hardened/images/<name>` and `hardened/charts/<name>`** 👍 *(approved by the owner 2026-12-29: "i don't like to be under ubi", proposing `ghcr.io/stakater/hardened/images/` and `ghcr.io/stakater/hardened/charts/`, then "yes write the story and ADR, approved ... we need to document the reasoning as well ... add that we have images and charts; becoz to handle scenarios like e.g. redis which is image and chart as well"; decision: [ADR-013](adr/ADR-013-artifact-addresses.md); prior art: `docs/references.md` §41; Jira SA-11076; planning: to write, `docs/planning/ds6-artifact-addresses.md`)*
+*As a customer, a product team or an auditor, I want every artifact of Stakater Hardened Artifacts at one address that names the product, with an image and the chart that deploys it side by side under the same name, so that I can find both without knowing how either was built, and nothing I already pin breaks.*
+
+Acceptance:
+- A new release of any image publishes to `ghcr.io/stakater/hardened/images/<name>`, a Crossplane package included, signed and attested there, and tagged last (ADR-002 rule 3); its release number continues from its newest release under `ghcr.io/stakater/ubi/<name>` (ADR-013 decision 6).
+- The first chart publishes to `ghcr.io/stakater/hardened/charts/<name>`; nothing is ever published under `hardened-charts/`.
+- `ghcr.io/stakater/ubi/` receives no new release, and keeps every release it has, with its signature and attestations: nothing is deleted, moved or re-tagged.
+- Every script that reads releases (`list-tags.sh`, `next-release.sh`, `published-release.sh`, the re-test, the re-scan, the parity sweep, `site-data.sh`) reads both addresses until no consumer is on an old one; the approved list names the address of each digest.
+- A Crossplane package built after the change names the new address in its `dependsOn`.
+- ADR-002 ("Where an image lives") and ADR-012 (the chart address) are revised to point to ADR-013, after PR #924 (ADR-002 revision 27) merges; `CLAUDE.md`, the README, the site and the docs name the new address.
+- Red first: a failing case in `tests/run.sh` for each script above before it changes.
+
+Steps (the plan details them):
+1. ⚠️ ADR-013's check: a workflow of this repository creates one package under `hardened/images/` and one under `hardened/charts/`; the answer recorded. If GHCR refuses, stop and revise ADR-013 (fallback `hardened-images/`, `hardened-charts/`).
+2. The readers of releases read both addresses (no change to where anything is published yet).
+3. The cutover: publish to the new address; the approved list's new entries there; xpkg `dependsOn`.
+4. ADR-002 and ADR-012 revisions, docs, site, `CLAUDE.md`, README.
+5. Product image-swap pull requests move to the new address at their next bump (no pull request just for the address).
+
 **Story R.1 — release notes for every image release** 👍 *(approved by the owner 2026-12-21, with R.2: "add details in the release notes ... so, our release notes are spot on!"; raised 2026-12-03: the owner asked whether there is a readable log of what each release adds)*
 *As an MTO or SCO engineer, or a customer, deciding whether to take
 `dex:v2.46.1-7` over `-6`, I want a short note that says why the release was

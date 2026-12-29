@@ -99,7 +99,10 @@ pointed at GHCR:
 What the channel needs, proposed to its owners:
 1. A source for the factory's images, read from `ghcr.io/stakater/ubi/…` and
    published under the channel's namespace as `ubi/<name>`, so they stay apart
-   from images of the same name already in the channel.
+   from images of the same name already in the channel. *Changed by ADR-013
+   (2026-12-29, story DS.6):* read from `ghcr.io/stakater/hardened/…` and
+   published as `hardened/images/<name>` and `hardened/charts/<name>`: the
+   same separation, under the product's name, and charts included.
 2. Its read token able to read the factory's packages once they are private
    (package settings: give the channel's repository read access; a person).
 3. Its copy to include what is signed beside the image: the cosign signature
