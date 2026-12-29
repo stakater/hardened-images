@@ -207,8 +207,17 @@ jobs:
       # here is a Docker sidecar that shares the work directory, not $HOME, and
       # crane (scripts/lib.sh) bind-mounts the file into its container. Never
       # uploaded: the artifacts below name their own directories.
+      # crane's container runs as its own user (65532), and docker login
+      # writes a new config.json readable by the runner's user only, but keeps
+      # the mode of one that exists: so the file is made first, readable, as on
+      # GitHub's hosted runners (run 52459539570: "open /auth/config.json:
+      # permission denied", SA-10986). The runner is one job's own pod.
       - name: Docker config the engine can read
-        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+        run: |
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          printf '{}\n' >"$RUNNER_TEMP/docker-config/config.json"
+          chmod 0644 "$RUNNER_TEMP/docker-config/config.json"
 
       - name: Log in to GHCR
         uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0

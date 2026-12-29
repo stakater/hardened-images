@@ -443,6 +443,7 @@ jobs:
       queue: max
     permissions:
       contents: read
+      packages: read # pull the staged digest of a private package (story DS.3, SA-10986)
     outputs:
       evidence: ${{ steps.names.outputs.evidence }}
     env:
@@ -451,6 +452,25 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+
+      # The packages are private (story DS.3): the staged digest is pulled,
+      # and crane reads tags, with a login. As in retest.yaml's openshift job
+      # (SA-10986): the login file under the runner's temporary directory, which
+      # the engine (a Docker sidecar) shares, made readable first for crane's
+      # own user. Never uploaded.
+      - name: Docker config the engine can read
+        run: |
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          printf '{}\n' >"$RUNNER_TEMP/docker-config/config.json"
+          chmod 0644 "$RUNNER_TEMP/docker-config/config.json"
+
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Names
         id: names
@@ -524,6 +544,10 @@ jobs:
             echo
             echo "Every pod admitted under \`restricted-v2\`, or the run's own SCC for a declared security profile; smoke, functional and mutation checks passed; nothing left on the cluster: \`$REF\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: ${{ always() }}
+        run: docker logout ghcr.io || true
 
   # Not reached unless the image passed on OpenShift: a failed or skipped
   # `openshift` job skips this one.
