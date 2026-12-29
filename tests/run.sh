@@ -9511,9 +9511,12 @@ expect_fail "site: a header without Charts is caught" "no Charts" site_nav_chart
 expect_pass "site: the charts page says when there is no chart, and make site copies it" \
   bash -c "grep -q 'No charts published yet' site/app.js && make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/(\\*|charts)\\.html' && grep -q 'data-page=\"charts\"' site/charts.html"
 site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
-  local f=${1:-site/app.js}
-  sed -n '/^function renderCharts/,/^}/p' "$f" | grep -q 'PRIVATE_NOTE' || { echo "no renderCharts with the customer notice in $f"; return 1; }
-  ! sed -n '/^function renderCharts/,/^}/p' "$f" | grep -nE 'helm (pull|install)|oci://|ghcr\.io|\.repository'
+  local f=${1:-site/app.js} body
+  # The function's text first, then grep it: 'sed | grep -q' fails by SIGPIPE
+  # under pipefail when grep exits at its match (SA-10862, SA-10998).
+  body=$(sed -n '/^function renderCharts/,/^}/p' "$f")
+  grep -q 'PRIVATE_NOTE' <<<"$body" || { echo "no renderCharts with the customer notice in $f"; return 1; }
+  ! grep -nE 'helm (pull|install)|oci://|ghcr\.io|\.repository' <<<"$body"
 }
 expect_pass "site: the charts page gives no pull or install command (charts are private, owner 2026-12-23)" site_charts_no_pull
 printf 'function renderCharts(data) {\n  PRIVATE_NOTE;\n  "helm install x oci://ghcr.io/stakater/charts/x";\n}\n' >"$SX/charts-pull.js"
