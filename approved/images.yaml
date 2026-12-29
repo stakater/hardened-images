@@ -78,6 +78,7 @@ images:
       "sha256:80f91fa081e90a93ae24f1b5aa9786a83a5a3c492eae95769c39e7b3ac4031e2": ["v2.5.0-12"]
       "sha256:1694f2fcf0fb3ceacf3db08ed065c330bfb96ac3fc30188326437fa5064c45c9": ["v2.5.0-13"]
       "sha256:b62920915bbd9c76a0f73c50d1e786d04c1fe6b68ebc0e6d72bf01dced3ff006": ["v2.5.0-14"]
+      "sha256:a7fa919068d3d94bf85d4a80df98645d6a739c0d33772d3da6d54d9085e7e1cc": ["v2.5.0-15"]
   - name: kcp
     purpose: kcp, the control plane SCO's workspaces run on. Started by kcp-operator, not by a chart.
     source: factory
@@ -90,6 +91,7 @@ images:
       "sha256:12d1a16f9a7b4e51d8e628617b2c927495106ee69355e2f20cf39c781a6b0797": ["v0.33.6-12"]
       "sha256:5534f21b729105f13233f89def45af17e5beaf43d877188f1e5f118fe9fb9125": ["v0.33.6-13"]
       "sha256:40a28df01c9144a3a2dd202dd3e26654c74ef3ec38640cd3631237672fd32930": ["v0.33.6-14"]
+      "sha256:3c43c89cfef9eb9a9a984133605de33927cdd1b19a4f5bc01074091f9483d265": ["v0.33.6-15"]
   - name: kcp-operator
     purpose: Deploys and runs kcp from RootShard and Shard resources.
     source: factory
@@ -103,6 +105,7 @@ images:
       "sha256:3060735ab1715534316f372dfab69d9a5e6a1b53db329cb6ab6037d213c438d8": ["v0.10.3-9"]
       "sha256:7eb6434778f5e418f312743fa1dfb1e1dde917b4db16d36aa7103e1feae8c0cc": ["v0.10.3-10"]
       "sha256:bbe08b05975dfaf630914201e662590ee16560d12004750f7b809ea7cec90091": ["v0.10.3-11"]
+      "sha256:e10a0eeaec3838ebbb7d7dc2bf5026694c60dd2fc92591019aafc3a78a2e9fed": ["v0.10.3-12"]
   - name: etcd-druid
     purpose: Runs the etcd clusters kcp stores its data in.
     source: factory
@@ -115,6 +118,7 @@ images:
       "sha256:2cd66c70ac07f325654c8710129846c9c450e244a13bf1de4429250505036b9c": ["v0.39.2-13"]
       "sha256:45f6f5180ed108365aa5b68447c099ef9a02d4ca2613c27cf3accd55248c439d": ["v0.39.2-14"]
       "sha256:11d668198d51bf44f59efa99717b5e3473cc456ba5eeb8135e64d36bd9700236": ["v0.39.2-15"]
+      "sha256:4ac29d093e367c1fcad378467d2e9acc61ce9f7c2a1c1d1f2eaf81197186c777": ["v0.39.2-16"]
   - name: etcd-wrapper
     purpose: The etcd member etcd-druid runs. Started by etcd-druid, not by a chart.
     source: factory
@@ -127,6 +131,7 @@ images:
       "sha256:113090a131517262f635ea9d98e2559bb62da82e041fa0d33d8ecb5176d2f851": ["v0.8.4-13"]
       "sha256:77be69c9226718365ab68cd2f211d5ed3ae48cf80bdecf88263d6c069ca213c7": ["v0.8.4-14"]
       "sha256:01017145b0da1e1852690d767dc3d34e538932752b5a0a133c0b7fc7a1a688e4": ["v0.8.4-15"]
+      "sha256:0deca876c078742d223da8bf374fe5a93ab87db7b7db7f0145dd60315cf7bd7b": ["v0.8.4-16"]
   - name: etcd-backup-restore
     purpose: The backup sidecar of each etcd member. Started by etcd-druid, not by a chart.
     source: factory
@@ -139,6 +144,7 @@ images:
       "sha256:34a765367c9b7c03fba3d154d2969cd07bc46ee90adddcd6d9b8cf325aa43c3a": ["v0.45.3-13"]
       "sha256:ce49755e9916e5f95a7a7e78acdb0a4e0e4593d6f68b455868998e4a7526d811": ["v0.45.3-14"]
       "sha256:20381fdf95b8a5bc90fd1b357a80426a0809aa6349e043cc448a54e09effb817": ["v0.45.3-15"]
+      "sha256:2b037103b583b3754ce669ea1535cce553e4a6d173f874e97e43c24b7e8edaa2": ["v0.45.3-16"]
   - name: cloudnative-pg
     purpose: PostgreSQL operator that runs SCO's databases. Also the init container of every PostgreSQL pod it starts.
     source: factory
@@ -152,6 +158,7 @@ images:
       "sha256:f60a1aef06face51a571a401f50bd2031f4e80be467ca39acfc7df3d8217b183": ["v1.30.2-9"]
       "sha256:7a61e0a337e998ba826c2e9c270a9f18b8b38ef3489a00f66ffc58f13de17c90": ["v1.30.2-10"]
       "sha256:cd3b66eca194d552f26d913c52f78738504958abc77c3dd86a5749f7b9c9cbcb": ["v1.30.2-11"]
+      "sha256:5a712ffd6f2dc75d7a4175357a86cbd0ae971f127080e2490642438a87121735": ["v1.30.2-12"]
   - name: openbao
     purpose: Secrets manager (the open-source Vault fork).
     source: factory
@@ -168,6 +175,7 @@ images:
       "sha256:dc2328b9164fc3ac562d1177e78df9a636f3781134e21bd7b6cf332225fe5079": ["v2.7.3-15"]
       "sha256:4bafffb03bac59adf1909319d86f7e746d3c03664999681a7229b03b350af370": ["v2.7.3-16"]
       "sha256:3255c17468d719cdd79e0a4fec59fc5b1e78d5afaf151228dc9403a396e89a08": ["v2.7.3-17"]
+      "sha256:e2bf841d090804b14d3948654bb90348eaa8f0d97f89276c56d2fae5f0b526e1": ["v2.7.3-18"]
   - name: netbird-management
     purpose: NetBird control plane for SCO's private networks.
     source: factory
@@ -180,6 +188,7 @@ images:
       "sha256:e7df01c9108bf5fecdeb7e689cbb58ecc718650d3ffbb8ba980af435e2530e15": ["v0.84.0-13"]
       "sha256:f538fbd04fb8fd5b9ff5336d6093140e22f10cfc6d29abbd7d1b590d6b0e42f9": ["v0.84.0-14"]
       "sha256:f12f382dc9c0b04bf7f96b6dbbda14961794cfbf34f18b472a98b85e78a0bcab": ["v0.84.0-15"]
+      "sha256:c702cc3192c1ababa8ddebda152694ceef49983ed78aa73c63d93015e9445d74": ["v0.84.0-16"]
   - name: netbird-signal
     purpose: NetBird signal server, which introduces peers to each other.
     source: factory
@@ -193,6 +202,7 @@ images:
       "sha256:cb630953c41089adb0006bdd548aedf8d49c44ef6bbd4ecd6e06fad10d273c0b": ["v0.84.0-12"]
       "sha256:2a336431de2e843e3827e2a11b4329d697996b80b104ad755a6b2ffa54ef75bb": ["v0.84.0-13"]
       "sha256:0b0295a7e4aaa754da5868004bc7a32afb8a16e24481b06436df3582534250b5": ["v0.84.0-14"]
+      "sha256:50fbe2524827a12271a34b2db9d4d53d00e375c15bd574ef9da958e765c563c9": ["v0.84.0-15"]
   - name: netbird-relay
     purpose: NetBird relay, which carries traffic between peers that cannot reach each other directly.
     source: factory
@@ -206,6 +216,7 @@ images:
       "sha256:d4c2220fbdc3c342dd20e4c8a61277f201dc4fd763ce889f4a2c3e6efe10cfd1": ["v0.84.0-13"]
       "sha256:8fa578b34a959020a804dc245cf8fdd49196b1ff6778fa52a82cfdd3c61e28b8": ["v0.84.0-14"]
       "sha256:ed40f52a7f19abbb86ea81a35eb5c8794e7e555645b98b5e5c47f4527be54f9d": ["v0.84.0-15"]
+      "sha256:732bb1524ccf6e51529c71924d103bfe09f57cc236fe12ab3853fd54960cabf3": ["v0.84.0-16"]
   - name: pushgateway
     purpose: Accepts metrics pushed by short-lived jobs.
     source: factory
@@ -219,6 +230,7 @@ images:
       "sha256:d75b2856d307c0d98e7a9bda938d8b533a3e878e0abbbb569583f99d16f0c06d": ["v1.11.4-9"]
       "sha256:3948fdb6b682cbc80efb4c64d48f91f6611aa123d9a5a387881a0ca9dfab3f30": ["v1.11.4-10"]
       "sha256:4b64eab17c917db243fce22c97daf4ae83a537a1db7a08a4c1737656d36c0819": ["v1.11.4-11"]
+      "sha256:f6a22662c7efc0e5ab3e0a3857f09566f157a48e4bdd18c0f779b35b5fbd54bb": ["v1.11.4-12"]
 
   - name: kubectl
     purpose: kubectl with bash, grep, sed and awk, for jobs and hooks that script against the Kubernetes API. The one image for what used oc (SA-9806); pulls without a login.
@@ -234,6 +246,7 @@ images:
       "sha256:a9cc1a8eb063102651b62195461eb4c9fdcf93ba2f7c4d024cefe329e62b75df": ["v1.37.3-9"]
       "sha256:9daedca20591130e46205abe02df183711d4ea2cd1482f312e4fba7ee6302c97": ["v1.37.3-10"]
       "sha256:ccbb6190ef5108b9b0cfb18e9bab700fd7dcef4dbefe82ac4863d3e36eb5b723": ["v1.37.3-11"]
+      "sha256:fbecb8763eb1b823a9630f09321d0172ed12397a3c56e3ee138835293b173ed2": ["v1.37.3-12"]
   - name: function-kcl
     purpose: Crossplane composition function that runs KCL programs, with its KCL engine built here (a Crossplane package, kind xpkg).
     source: factory
@@ -247,6 +260,7 @@ images:
       "sha256:e9babcef58048dd7d712516c9517a9ad22d6eabcedbe38c05593cddc75cf1305": ["v0.13.3-8"]
       "sha256:991a66faa15e70dd1152aa5d524f52ee078fcebf9b8f0d8b4a9967acff567a8f": ["v0.13.3-9"]
       "sha256:c26a56089e3ad04dbb2f05c2b3abac05ef330b57ae4e9743ae995f2496c80f87": ["v0.13.3-10"]
+      "sha256:d6bfcb4986b499074f50372414fa0f5ba087f2ff2282b288afd3a703289a639e": ["v0.13.3-11"]
 
   - name: dex
     purpose: OpenID Connect provider that federates other identity providers. The payload tests log in through it; MTO's own themed Dex is to be built on it.
@@ -274,6 +288,7 @@ images:
       "sha256:02321d25e30f2f8bbdafb8b1f21156b32593611b631962bfb49d62175bbffcbb": ["v2.20.0-11"]
       "sha256:5042f6e997115e3ea627a0bf62f2ecddf5c6925d752e12d328f95febe4264d61": ["v2.20.0-12"]
       "sha256:aabc9ee6762f492a8a3a6aec483b8d60eb5777c8930fd63f7582a9eb2677e5b9": ["v2.20.0-13"]
+      "sha256:418fc6e5ae1cc6809f1fb15902dbbb3fb41913693417c7e9e37b2d8aeace4a57": ["v2.20.0-14"]
   - name: prometheus
     purpose: Prometheus server (3.x), with its web UI. MTO runs 2.55.1 today and moves once its queries are tested on 3.x.
     source: factory
@@ -299,6 +314,7 @@ images:
       "sha256:39ff38266661c485d7f5cf3264b6e61e9bd2235bf2db44c6fdfa0388beca32e3": ["v1.121.5-16"]
       "sha256:05a10aae774b18bd5ce234419b3b6bf65da3ce7cf3d36cb470040b94c877eec3": ["v1.121.5-17"]
       "sha256:93583b6ca260b084f0f0ad376bc6d97d9d3aba311730ae701f392eab84e90027": ["v1.121.5-18"]
+      "sha256:a240128f1f67f45482e60a64e84226747a1921524a8ef45bf0baeea29d75a177": ["v1.121.5-19"]
   - name: prometheus-config-reloader
     purpose: "prometheus-config-reloader rebuilt from source on Red Hat UBI"
     source: factory
@@ -312,6 +328,7 @@ images:
       "sha256:eb33ea6acc060e310854450f4533a71dcc7a3119b1e2a3625d101f97ab5e79f4": ["v0.95.2-8"]
       "sha256:809f2410559c97f1a1a2991784f7467ebc0ebc508f4fa94f7438c4d936001e27": ["v0.95.2-9"]
       "sha256:840c37f0e96567be76292abc7e99750208dede5c8b0f995add5fc36603dd9d6b": ["v0.95.2-10"]
+      "sha256:70ff075462332c093e7d820b0a2effbbf6bf43f9a272e9d1b58e615c51387ad3": ["v0.95.2-11"]
   - name: group-sync-operator
     purpose: "group-sync-operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -325,6 +342,7 @@ images:
       "sha256:bd1b3ec3d3452a86aab9c985c49976e6f90b1f9313f35c8467e628137fb807ae": ["v0.1.3-8"]
       "sha256:b54fb86ac3ca76054c78535a1514bb0896e866a13ddb3be992afff88c470305c": ["v0.1.3-9"]
       "sha256:d39d7f7033ea1b492c88afb119596fb398ad5dd67a0a4957dcb3e3c505288080": ["v0.1.3-10"]
+      "sha256:cf9316ab0821fa8631c6c66d88a3495b18abf2db8f32fc57b3a5bd7574944c06": ["v0.1.3-11"]
   - name: plugin-barman-cloud
     purpose: "CloudNativePG Barman Cloud plugin rebuilt from source on Red Hat UBI"
     source: factory
@@ -337,6 +355,7 @@ images:
       "sha256:7af2eefe5a7575ad9ba3150c3b3351ae143380093dc4835869f0eb391447c860": ["v0.16.0-7"]
       "sha256:c9c8f49bdf80cbeb52f30e4aa87fccd8b5081d560eb641bfcedd96cf40773506": ["v0.16.0-8"]
       "sha256:1ae9a71ff49c0323c5e16a840984636302d0cd5256662faee604cda2999efe7b": ["v0.16.0-9"]
+      "sha256:8d05ac0788b8f11bca2918fef455ecbc3cf06ad6e502c3e7447b2af1d960e837": ["v0.16.0-10"]
   - name: kube-rbac-proxy
     purpose: "kube-rbac-proxy rebuilt from source on Red Hat UBI"
     source: factory
@@ -350,6 +369,7 @@ images:
       "sha256:63d7a334c595ea68b8f78cadc74f4195581fb580b31e46ad30c4d5a2d41c5853": ["v0.23.1-8"]
       "sha256:995a6de836508454018ef79fddc59968b2342ffa15eee7b812b9feeacc4c7a70": ["v0.23.1-9"]
       "sha256:8287b451617ab3fb71ad031364a069b3beb60f528d0287f9dcbfd09eb006e92c": ["v0.23.1-10"]
+      "sha256:0c9c6dc45659d72269373064ef8810b6814cc6c276510fab127d1d4d583e0bc9": ["v0.23.1-11"]
   - name: vector
     purpose: "Vector, the observability data pipeline, rebuilt from source on Red Hat UBI"
     source: factory
@@ -387,6 +407,7 @@ images:
       "sha256:45a4463dce91df936ed8f490f24839c5bcb92cd69192197569a29bc93107f718": ["v2.0.2-8"]
       "sha256:8ec6540a03286c825ff7b88ceb296994663a850b14dcbdd5433b81d7f31c5fb9": ["v2.0.2-9"]
       "sha256:98bc2936426e1ca2ea074d436e38de131152878488086d62d5a91680c74b55d2": ["v2.0.2-10"]
+      "sha256:5011d0a4e92aa42baae842dcfe3f6faa98b77fec0ec5b981d3f8f41a74acc686": ["v2.0.2-11"]
   - name: traefik
     purpose: "Traefik Proxy, a Kubernetes Gateway API controller and reverse proxy, rebuilt from source on Red Hat UBI"
     source: factory
@@ -399,6 +420,7 @@ images:
       "sha256:4a20a99c7e351f64f2c09a902256cb373deae604d278647aefae3ef7e5abf96c": ["v3.8.0-7"]
       "sha256:583efcab74a751591ca70e3c50d50ce445ff8c64ba68e4fbbf9cd4e19fab33aa": ["v3.8.0-8"]
       "sha256:6a255528ba96368b491d6afbbd8a300c559300a7c155bea44acc9bbf35f5030b": ["v3.8.0-9"]
+      "sha256:dc3c4a9994986942293855a12d73c522e824f94573a160a68984efd81beb90e8": ["v3.8.0-10"]
   - name: cert-manager-cainjector
     purpose: "cert-manager CA injector rebuilt from source on Red Hat UBI"
     source: factory
@@ -486,6 +508,7 @@ images:
       "sha256:7b1473cd95d902acb2c116fb7ea06c2a460e619dd05caeabbbe0bb45a8b57e74": ["v0.7.5-13"]
       "sha256:6d385600822178c658b5d0a824d2e58699cd853a136ee293934de4c3e74e6090": ["v0.7.5-14"]
       "sha256:c59e08165526cc1f1108ec3412c739903632b22ddd2d74435a672985f6abd9c0": ["v0.7.5-15"]
+      "sha256:2cafd85c6c3812f46405b6511e81edbed2055dbbea011f1744f23e4c0eb0da56": ["v0.7.5-16"]
   - name: function-environment-configs
     purpose: "Crossplane function-environment-configs rebuilt from source on Red Hat UBI"
     source: factory
@@ -499,6 +522,7 @@ images:
       "sha256:f26321b2a01c00624ffce0d22e32a33448ce10443d5e4741a3c041177af49f8e": ["v0.9.3-13"]
       "sha256:0a2a060e42057fe3298379b989c5d8f3a1b1ebaa1f530f960d2719b22bb42dd3": ["v0.9.3-14"]
       "sha256:a79069ff79b5f4b5f0de1ad7aa3be5d0a59b054f4a4e3d427d25f6b5fc39b6fa": ["v0.9.3-15"]
+      "sha256:7563456e978be47f6c24da6380dc480bfdfe611912286bc8e4ac1c615e273b9a": ["v0.9.3-16"]
   - name: provider-helm
     purpose: "Crossplane provider-helm rebuilt from source on Red Hat UBI"
     source: factory
@@ -511,6 +535,7 @@ images:
       "sha256:1c46ac68ecbceb192c6aaeaa2a1d6f291e8b37b9e7cdea91618246f8f9232fde": ["v1.5.0-10"]
       "sha256:d04b72fc0cb4d0a724f6f2e6168900667ae41be5fff4d1d0799fcff4a82e477e": ["v1.5.0-11"]
       "sha256:23af96b5385ac1bce6fa336e67a5256f7ce7c926fb4a9fea6a6c65df4393e0df": ["v1.5.0-12"]
+      "sha256:0e4ef6dbce27257a58def6b5212a261d591542e698e878e96e138f48727dd8b9": ["v1.5.0-13"]
   - name: provider-keycloak
     purpose: "Crossplane provider-keycloak rebuilt from source on Red Hat UBI"
     source: factory
@@ -535,6 +560,7 @@ images:
       "sha256:355cdc53521e0f36bbf9b222d118e0f359d24dab40c36a3d493bef85c5d4d7e2": ["v1.4.1-10"]
       "sha256:099324e6eb7c9ae25dc4ff47637ea9b725f49111bbf7d67d8c1ff641b66c944e": ["v1.4.1-11"]
       "sha256:eafdffa8177b444c19e0477313bc916468155121ef1e8c3bd02150dd2ca5ab22": ["v1.4.1-12"]
+      "sha256:3c4b5bb32eba558942668b90e576e2e354e7d0b14478e74d58a38f15d46edad0": ["v1.4.1-13"]
   - name: provider-vault
     purpose: "Crossplane provider-vault rebuilt from source on Red Hat UBI"
     source: factory
@@ -547,6 +573,7 @@ images:
       "sha256:8a5cdca6831472c0d5d456fb9f27df8e1c714bbaef20b725d8a0df1c4c0c9ba9": ["v4.1.1-11"]
       "sha256:8c9287bdda1c918fb234f8ffb6a745c94e467540319d7f9533ab02a3c1ea2553": ["v4.1.1-12"]
       "sha256:7ee671af0d357260d3e3f73541c57748736d4505805e79a511ae50e6e931405a": ["v4.1.1-13"]
+      "sha256:673514c961ed7e89d6bbd6196a70b925b64fc5987f3cb8c485cf4e9a03e64beb": ["v4.1.1-14"]
   - name: api-syncagent
     purpose: "kcp API sync agent rebuilt from source on Red Hat UBI"
     source: factory
@@ -558,6 +585,7 @@ images:
       "sha256:db95df5f8ddbe289e7d478aba9ddd692ae7695423236bab51474e02aa47059e3": ["v0.9.0-5"]
       "sha256:ec1e23077488278da5e7fbfd95a2398114703e16d63e863bf8e5faae2dd537ad": ["v0.9.0-6"]
       "sha256:35f6097e9632069d5440d9dfd0d632da787762a8a85c4b21e181b0cdabc1af6a": ["v0.9.0-7"]
+      "sha256:26592cd82b2291d26953546286d93a72cc511bd6874b6cbe517f291179e55b1f": ["v0.9.0-8"]
   - name: valkey
     purpose: "Red Hat's Valkey with the JSON and search modules, built from source and loaded by default"
     source: factory
@@ -581,6 +609,7 @@ images:
       "sha256:8fc65d045926410e5b59d7986c051c842d00d61bd1013ed3fc5029a38f6404ff": ["v0.4.1-5"]
       "sha256:ce179b369af620687ed42dbc1786c4572e0f2c5d710b636b6839a3d90648117e": ["v0.4.1-6"]
       "sha256:32383dd2130095e44b96395b00503e98ea2fd6109fa6a7a1feddb8841fae62a0": ["v0.4.1-7"]
+      "sha256:4786cbede79d738fbad0da3a4051cdc58c254d6b3950a03c7c956d15a1c913bf": ["v0.4.1-8"]
   - name: function-go-templating
     purpose: "Crossplane function-go-templating rebuilt from source on Red Hat UBI"
     source: factory
@@ -592,6 +621,7 @@ images:
       "sha256:e3d4ca045e15d273ffbebae2c049e85ac414f14491aa66489a84c5c23d282091": ["v0.13.3-4"]
       "sha256:3d1db365d729134f44a3a312f74188e4e5fa640a6b2644dae783d871c9b2bc0c": ["v0.13.3-5"]
       "sha256:f5a3449fa8f27086c5612b3a5c495db19f3afea9ad29de64d942d8d153a1ee94": ["v0.13.3-6"]
+      "sha256:11973dec1f51fa46ec8a7a8629bd2a53df8075f006432b4b77abef9b2a62014f": ["v0.13.3-7"]
   - name: function-patch-and-transform
     purpose: "Crossplane function-patch-and-transform rebuilt from source on Red Hat UBI"
     source: factory
@@ -604,6 +634,7 @@ images:
       "sha256:8237f042bdd785775ec9668355d3935680fc403810e214b5283a744986f6f768": ["v0.11.3-5"]
       "sha256:322a698052f7257ec232b83910e4bc41b1e24c2a9d51e42db71b19d1ced4e873": ["v0.11.3-6"]
       "sha256:b0b3acb229c3689edd5ab6e83c17b38f8a4951b1ca2557aa826aa7d2e54b73f8": ["v0.11.3-7"]
+      "sha256:5392493cf162eab9a5fdba11f2feb550a97ce5358231b8ac68e3b04eb356ef65": ["v0.11.3-8"]
   - name: cert-manager-acmesolver
     purpose: "cert-manager ACME HTTP-01 solver rebuilt from source on Red Hat UBI"
     source: factory
@@ -625,6 +656,7 @@ images:
       "sha256:c684c1d73826f58ed55fa2bb83edd5354d43c11a2356fd677ba8a6e2b49cd7a5": ["v0.24.0-3"]
       "sha256:0f1744f4ad69d932f92206c7741a83df5a05a3539f0459de99b5c637bd6462c5": ["v0.24.0-4"]
       "sha256:52240583e68dd66e7a269e60aeb1813afca4c49bbb87a5c5cd38eef527b825fa": ["v0.24.0-5"]
+      "sha256:45c0cab47611bed74c25a94cfff4d6ab986c9d802d35dd85ee4c26f1ed696bc5": ["v0.24.0-6"]
   - name: flux-helm-controller
     purpose: "Flux helm-controller rebuilt from source on Red Hat UBI"
     source: factory
@@ -675,6 +707,7 @@ images:
       "sha256:d61a04012034f116499ec7790d9b460de2227cdfef46751d0d900eba9fb5b2b0": ["v0.6.20-3"]
       "sha256:1ee91f905b191cd465be369fe05da074108e0662facc2a43457d3f9d2c216978": ["v0.6.20-4"]
       "sha256:889b972f1c8e7742d4a12b05f0d0926922fde120989d801ac3a6c136c3c85232": ["v0.6.20-5"]
+      "sha256:75d540934ba95d6d0e8a2dc20580d37b473bf26d4a5044da666abe4701ff2905": ["v0.6.20-6"]
   - name: patch-operator
     purpose: "patch-operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -685,6 +718,7 @@ images:
       "sha256:626114abec965f809df176cf9e97621724cf15d6abba0e2f7df90f6d6cc9370e": ["v0.1.11-3"]
       "sha256:c48d32e75b24e4b9155ca283adf3eec6640a7d1cf8abf6d069911d80857109fc": ["v0.1.11-4"]
       "sha256:c1da074137bad0c55bba60867fe7288ab190c6c1b144bbe7352a5a9afef19c9e": ["v0.1.11-5"]
+      "sha256:7cea08064bb99bd173d87d8a66299bcdca9253e5c42968b6bfb2e21565e44166": ["v0.1.11-6"]
   - name: rbac-permissions-operator
     purpose: "rbac-permissions-operator rebuilt from source on Red Hat UBI"
     source: factory
@@ -706,6 +740,7 @@ images:
       "sha256:650b03adfd3c33f8d86dbc48cf67a7f2bd0740962f8983e4d00dc4f3573019c5": ["v3.6.7-2"]
       "sha256:b0c8d67a06d3ed14dc59bf707e33a3d72ed887e5863e36b10e704bb2e1d098d7": ["v3.6.7-3"]
       "sha256:7b623e403ead2893ebd5555e7131a43496859b3ffaa34653aa9d2282fbd34a3e": ["v3.6.7-4"]
+      "sha256:1a6e094a81b013d6406368ce12b4c056075d5a8e0d4a6b95afcd46134f8ebd4c": ["v3.6.7-5"]
   - name: postgresql-17
     purpose: "PostgreSQL 17 with pgvector and pgaudit, built from source on UBI for CloudNativePG"
     source: factory
@@ -773,6 +808,7 @@ images:
       "sha256:e3ef3aad1db20bb864e84cc2d4fed52c6a77664d1455ca4cf09afcb7a7a81952": ["v5.26.0-1"]
       "sha256:8f40aec54dfc88f2fc2359936b25605b175cc81831ffcad9d9ca6a155426e6a9": ["v5.26.0-2"]
       "sha256:ad4dd0446ee22cde880158ea1f793483c48314cc314ac4f1bcf9edefeb0a45b2": ["v5.26.0-3"]
+      "sha256:1cfce8d628ddf209ffd5d57036138cb1eac33962ba89ef20c99304a918dfb584": ["v5.26.0-4"]
   - name: ratelimit
     purpose: "Envoy rate limit service rebuilt from source on Red Hat UBI"
     source: factory
@@ -799,6 +835,7 @@ images:
       "sha256:549d7e48b32b4ffbeb872a4b7bb17a0645167109b686352b15709c3d603c6e87": ["v3.7.11-1"]
       "sha256:2b8275582c0a493d521eeb3832f47cd2fdfab4b1cf1f71c17fdd81a20c3c75ba": ["v3.7.11-2"]
       "sha256:c85073a9eab70a5e9fcc8d8285aaa069f6414941b859be4bfcc1ef0c70c6e10b": ["v3.7.11-3"]
+      "sha256:5e42f869f78436df40333f36108600ff0c8f5683f86325656329a331ef8cd9bb": ["v3.7.11-4"]
   - name: mimir
     purpose: "Grafana Mimir long-term storage for Prometheus metrics, rebuilt from source on Red Hat UBI"
     source: factory
@@ -822,6 +859,7 @@ images:
       "sha256:8cd9523b5dc0c1108afb620726c46af73ab59402c8b16566fddfaa159982ea3b": ["v5.10.3-1"]
       "sha256:5ea626dee5b11be356c0985c5854b98c4f834d377a74f5dec6454dd7abe070c5": ["v5.10.3-2"]
       "sha256:29dccf45e1eba42647ec4217de28b65b43c07dd4206fb0d4c8c9c764c92d53e4": ["v5.10.3-3"]
+      "sha256:5707a2a652d6d08ebad62cc07f5fa399505535f43e6d4c4786064aa81b895613": ["v5.10.3-4"]
   - name: memcached-exporter
     purpose: "Prometheus memcached exporter rebuilt from source on Red Hat UBI"
     source: factory
@@ -830,6 +868,7 @@ images:
       "sha256:6b7b318bd2192d4583188c16977e7f795b5aaf8374613e77d0a420768c0e68d1": ["v0.18.0-1"]
       "sha256:19d1dae0872a0ef6072b6c6b8004f18834e40b9022cd8e5ae0a9b048321384a5": ["v0.18.0-2"]
       "sha256:fa766d639b7320c90d567c8fd64c10533e11d5d9f7914450f91e9cc91b1e9079": ["v0.18.0-3"]
+      "sha256:53f8252ee81aea3fe77eac17839ca3a4c4b839f80d72b268d4c82ef5ec4fbe16": ["v0.18.0-4"]
   - name: mariadb-operator
     purpose: "mariadb-operator, which runs and operates MariaDB servers from Kubernetes resources, rebuilt from source on Red Hat UBI"
     source: factory
@@ -845,6 +884,7 @@ images:
     dmap:
       "sha256:fe4c87692215ccfc7c1cdb9bd486e04baf0062ea186193cbd64423ee9937f0a2": ["v0.30.0-1"]
       "sha256:4e60a138ff76de3f5471e027a21c477bfb4057b63e24af3da24cfc74e85b92ee": ["v0.30.0-2"]
+      "sha256:45c5c405cbb49d6ab24619016e5a55c9f1e7a6600ad9b46931db47bf88644d81": ["v0.30.0-3"]
   - name: netbird-crossplane-provider
     purpose: "NetBird's Crossplane provider rebuilt from source on Red Hat UBI"
     source: factory
@@ -852,6 +892,7 @@ images:
     dmap:
       "sha256:a36896449477258bd833c5a9ee859d9243406e7be4b6df380e76281a818efc7f": ["v0.4.5-1"]
       "sha256:9da51ca9be074829e8f34cc4f5c050cadd4291d7d77e80ed8846258654964c9d": ["v0.4.5-2"]
+      "sha256:cdcbac1184530cf2601cd22b162e9e440db554f1bd9847996f91c2f0eaef1a8f": ["v0.4.5-3"]
   - name: provider-http
     purpose: "Crossplane provider-http rebuilt from source on Red Hat UBI"
     source: factory
@@ -859,6 +900,7 @@ images:
     dmap:
       "sha256:a5a54d0926e8179051e03a6244151f0f4affad53b6558a46146284010bf10aec": ["v1.0.16-1"]
       "sha256:6ffad1e1a7ed85ed8bca1e5003b5c84e67d14426d20e8da8633cfaaea671030d": ["v1.0.16-2"]
+      "sha256:66f0f9cca9ee64ccd05459ecbd7181781846375829e25357bfe74ec6516c3cc5": ["v1.0.16-3"]
   - name: provider-grafana
     purpose: "Crossplane provider-grafana rebuilt from source on Red Hat UBI"
     source: factory
@@ -866,6 +908,7 @@ images:
     dmap:
       "sha256:61fa5b3baa6e79b82f546abc23dd1ceebb738728b9e9aca82c95275321a22c18": ["v2.21.0-1"]
       "sha256:0773d3a0c0f8719ac3292d895f8fcf84ea58c92e2042d086eb4ce97783e66b15": ["v2.21.0-2"]
+      "sha256:22bd66565194697ab5ee4b7d458ec5db9bffbd0bda1dd5e91c7572f735dc61d2": ["v2.21.0-3"]
   - name: provider-upjet-github
     purpose: "Crossplane provider-upjet-github rebuilt from source on Red Hat UBI"
     source: factory
@@ -873,60 +916,70 @@ images:
     dmap:
       "sha256:b991a5ad3a6121fd4baf0e4a5b80ac955917018ff726999059715162b4329df3": ["v0.24.0-1"]
       "sha256:1c82ca56d97dbede84101b408b494889928cc21a994b2a3fd8eaf6fc0130f3bc": ["v0.24.0-2"]
+      "sha256:b489e812ed81a646840823bb457813ed6a747abda7ef3595f2dfd316045d1987": ["v0.24.0-3"]
   - name: netbird
     purpose: "NetBird client rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/netbird
     dmap:
       "sha256:6291534d48c6b0717aa816b0fc92f7c44496e7701d7a758357ff08155d68d4c2": ["v0.84.0-1"]
+      "sha256:7d38f825787ed7914039c328b4d496f72e48ff6899de753d68690f07835d8f2b": ["v0.84.0-2"]
   - name: provider-family-aws
     purpose: "Crossplane provider-family-aws rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-family-aws
     dmap:
       "sha256:0d2eb1aef714a71dbcaa5c5468b2d9ade4985094d5f0d09ff662121572029be0": ["v2.10.0-1"]
+      "sha256:f7ef563f45f89bb0b135b5ed4e9e9e5d136ba37776b99dbf5881199241be2f0c": ["v2.10.0-2"]
   - name: csi-provisioner
     purpose: "Kubernetes CSI external-provisioner sidecar rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/csi-provisioner
     dmap:
       "sha256:3459b2288d64ec73c97fdf8646207441b2613a5776a2cc511162c4b6773ba068": ["v6.4.1-1"]
+      "sha256:3a03e993f5c37df6a69e7c50b2d1601cc6016f71c0c092ff6410e0094a6e93f2": ["v6.4.1-2"]
   - name: rclone
     purpose: "rclone cloud storage sync program rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/rclone
     dmap:
       "sha256:7063e457101a9b81e25d10807289bac1368584a6d92f5e027e278f63d9158f3d": ["v1.76.1-1"]
+      "sha256:02e937cd2c5e8ab0d1125c3e53d6d52f9a0b045fb0be81ff8dfbf8ef25b21439": ["v1.76.1-2"]
   - name: provider-azuread
     purpose: "Crossplane provider-azuread rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-azuread
     dmap:
       "sha256:81be92c435e4e0bbf4eb0aa93e123cce28fa2fa4db45bf197faf8d3943a9d9fb": ["v2.5.0-1"]
+      "sha256:d4ece8f9607c8db3c3161fdcd7e6cb0eea8f686238527f845951dcc504b79a00": ["v2.5.0-2"]
   - name: nats
     purpose: "NATS messaging server rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/nats
     dmap:
       "sha256:065c3baee193e122b34f95c66b0f9a8a754b5a90e0535487c3bc19c7308b6177": ["v2.15.4-1"]
+      "sha256:60cf3a4f502e3d0f5e1e93ac8697355a882cff88eead1ad1b1355078bf677fd4": ["v2.15.4-2"]
   - name: redis-8-12
     purpose: "Redis 8.12, the server, rebuilt from source on UBI under AGPLv3"
     source: factory
     repository: ghcr.io/stakater/ubi/redis-8-12
     dmap:
       "sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d": ["8.12.2-1"]
+      "sha256:4252b603551f260051b69a4d1ec588e5a3e2e8c8db3978e160a804d1d71daace": ["8.12.2-2"]
   - name: velero
     purpose: "Velero backup and restore for Kubernetes, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/velero
     dmap:
       "sha256:363f3c050a6b78d8b20d27caae42e1f5f260f0c75830d97734047cf5a626d44d": ["v1.19.0-1"]
+      "sha256:e6725d361ba33fc571a5f66f715e9c2eb467a33b9c7da43b7654e8e1a0932012": ["v1.19.0-2"]
   - name: rabbitmq-cluster-operator
     purpose: "RabbitMQ Cluster Operator, which runs RabbitMQ clusters on Kubernetes from RabbitmqCluster resources, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/rabbitmq-cluster-operator
     dmap:
       "sha256:bb4b3626e1681d8d89f12ac69a9243e82f203b41bc5f90b2fe6e04acd41b5a91": ["v2.23.3-1"]
+      "sha256:bd696d8b442c8e89d7a78f6855fc59477aaf050cc9dbce7ca2a766f03eb23efc": ["v2.23.3-2"]
   - name: memcached
     purpose: "memcached, the in-memory key-value cache, rebuilt from source on Red Hat UBI"
     source: factory
@@ -939,6 +992,7 @@ images:
     repository: ghcr.io/stakater/ubi/kopia
     dmap:
       "sha256:545a384c2685a6f52dc68357c11dc4d11dc303acbb6e9bb2cdba74b2163f3878": ["v0.23.1-1"]
+      "sha256:69c4df034658a49959384cc845835765ad92137de25db4017b59d8365512bab6": ["v0.23.1-2"]
   - name: redis-8-4
     purpose: "Redis 8.4, the server, rebuilt from source on UBI under AGPLv3"
     source: factory
@@ -951,42 +1005,49 @@ images:
     repository: ghcr.io/stakater/ubi/velero-plugin-for-microsoft-azure
     dmap:
       "sha256:01982b5fba73cc57eb1788075849433f975031d7efc29c7f410734790a5bc2d8": ["v1.15.0-1"]
+      "sha256:3bffc37d969e47c8340d31b680a5aab483566ce1d6679613b89fdb6a3ff9fdf5": ["v1.15.0-2"]
   - name: restic
     purpose: "restic backup program rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/restic
     dmap:
       "sha256:66ab3702fa0647409690bb2db55459e6b2b5c32a49fea8d64690ad34365d5072": ["v0.20.0-1"]
+      "sha256:6fd7ad4500f73ac1accb910d40780219bbb3bb0725f15d371deefb438c56a570": ["v0.20.0-2"]
   - name: rabbitmq-messaging-topology-operator
     purpose: "RabbitMQ Messaging Topology Operator, which manages queues, exchanges, bindings, users and other RabbitMQ objects from Kubernetes resources, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/rabbitmq-messaging-topology-operator
     dmap:
       "sha256:9757c4ac716287306afb9418a9f8d2bf9225a10fe452c6990432e99d5772bf50": ["v1.20.6-1"]
+      "sha256:1ed242312b47da847d96d2504965eb24b59187db296e9995bbb48808b935dbe3": ["v1.20.6-2"]
   - name: velero-plugin-for-aws
     purpose: "Velero's object-store and snapshot plugin for AWS S3 and EBS, rebuilt from source on Red Hat UBI, for an init container to copy"
     source: factory
     repository: ghcr.io/stakater/ubi/velero-plugin-for-aws
     dmap:
       "sha256:8a772cc1d0b130bec35e20bda2b24c13bf8a364e00559a200689cd5ffc83be57": ["v1.15.0-1"]
+      "sha256:d18a0b3576882c18e59400dbf29b7ab0e1af9a550eb9f0ea13dccfb0046c5009": ["v1.15.0-2"]
   - name: velero-plugin-for-gcp
     purpose: "Velero's object-store and snapshot plugin for Google Cloud Storage and Compute Engine disks, rebuilt from source on Red Hat UBI, for an init container to copy"
     source: factory
     repository: ghcr.io/stakater/ubi/velero-plugin-for-gcp
     dmap:
       "sha256:f6fc7c4603d521dbd5c25cae07228277d3b876da2a6568738b479148f8645bf8": ["v1.15.0-1"]
+      "sha256:6712b4452d3cd04a3169e8d00d3a39db44e7d862f3723762ca37be012af3d1a5": ["v1.15.0-2"]
   - name: csi-snapshot-controller
     purpose: "Kubernetes CSI snapshot controller rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/csi-snapshot-controller
     dmap:
       "sha256:8415a91bc0c4bb6095494aad335e99e7f9c0d68ae567af9dd313bfbc9d8954a3": ["v8.7.1-1"]
+      "sha256:9bd44e9e088a0424d728a38b214f0f935df86d84ff4cd601730a7c9f279a2b26": ["v8.7.1-2"]
   - name: csi-snapshotter
     purpose: "Kubernetes CSI external-snapshotter sidecar rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/csi-snapshotter
     dmap:
       "sha256:bf4d1877e175ccad0d98a0eb17d9fcf40634d6162ebd0e672787acc429608ef8": ["v8.7.1-1"]
+      "sha256:7a198547f9c578fb1af7b325e73e5e870c99da637949ec273c63b6bd9fe7241c": ["v8.7.1-2"]
   - name: redis-7-2
     purpose: "Redis 7.2, the server, rebuilt from source on UBI"
     source: factory
@@ -1017,12 +1078,14 @@ images:
     repository: ghcr.io/stakater/ubi/redis-exporter
     dmap:
       "sha256:17d5975a12ea594d2a505cc8c3ee82ae34b542d0a100fc3a0597d19837d838db": ["v1.100.0-1"]
+      "sha256:3384d2bc874fb81ae5747676e640f311ca2cfe4400231826593bf2733f128805": ["v1.100.0-2"]
   - name: mysqld-exporter
     purpose: "Prometheus MySQL server exporter rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/mysqld-exporter
     dmap:
       "sha256:fb0792b79942999400deb4b1d62f64db6d5d2b522a0d374b801e61d7ce9890dd": ["v0.21.0-1"]
+      "sha256:583e07c86f0191be28d16d18fbecccd112689e88763ad9d576ae6b481d1c0d8a": ["v0.21.0-2"]
   - name: mariadb-11-8
     purpose: "MariaDB server 11.8, the relational database, built from source on UBI"
     source: factory
@@ -1035,6 +1098,7 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-ec2
     dmap:
       "sha256:c6d567ac6f7c8427ef135dd49fb3b41bd28d25a17ec457aa6d171adafdfa1d02": ["v2.10.0-1"]
+      "sha256:294df221cedf8cc96c94af792afbaf01fe490ffc6ec60eac990945aa37fef541": ["v2.10.0-2"]
   - name: mariadb-10-11
     purpose: "MariaDB server 10.11, the relational database, built from source on UBI"
     source: factory
@@ -1047,24 +1111,28 @@ images:
     repository: ghcr.io/stakater/ubi/provider-aws-kms
     dmap:
       "sha256:773df9ba24cb18088ad0a9bb0edd436bdfb2a56cba4a5a818fe9814e73065827": ["v2.10.0-1"]
+      "sha256:0ce5799566a96709650173401c2b2e1d8cc68ab2cd15bd5d8c9bcd5e5e801054": ["v2.10.0-2"]
   - name: provider-aws-iam
     purpose: "Crossplane provider-aws-iam rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-aws-iam
     dmap:
       "sha256:bae5c2dc6a614a3ddc9461f6bd85b82e63217e6cc0a41719ecf8f11bc36ebfb8": ["v2.10.0-1"]
+      "sha256:cadc335da5db8cb87064b6fff85993392b9553854bdce112216487576a6af779": ["v2.10.0-2"]
   - name: pvc-autoresizer
     purpose: "pvc-autoresizer, which raises a PersistentVolumeClaim's storage request when its volume fills, rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/pvc-autoresizer
     dmap:
       "sha256:8961897092343c7f1a374ba5cac085cda64e35e41726d827e2a5cb49ba89568a": ["v0.23.0-1"]
+      "sha256:8b423314b68e140d0810f9b6c177c834e7f3871534db32a9dd3321367173aef1": ["v0.23.0-2"]
   - name: provider-aws-organizations
     purpose: "Crossplane provider-aws-organizations rebuilt from source on Red Hat UBI"
     source: factory
     repository: ghcr.io/stakater/ubi/provider-aws-organizations
     dmap:
       "sha256:9295390dda90bdf99d2ab04041b570cdcc21c91fdd2d01c41f1b3409f3dc2638": ["v2.10.0-1"]
+      "sha256:d48342fcacff1262835577f429cd436bed1ccd545587c31972125d2ba8da3e7c": ["v2.10.0-2"]
   - name: grafana
     purpose: "Grafana, the dashboards and visualisation server for metrics, logs and traces, rebuilt from source on Red Hat UBI"
     source: factory
@@ -1233,6 +1301,24 @@ images:
     repository: ghcr.io/stakater/ubi/haproxy
     dmap:
       "sha256:29d464e2c4e61f6c1ed9af3b7788c6af6a73d2779d86686bdd5adba2073c81b6": ["v3.4.11-1"]
+  - name: erlang
+    purpose: "Erlang/OTP 29, rebuilt from source on Red Hat UBI, trimmed like Docker's official image"
+    source: factory
+    repository: ghcr.io/stakater/ubi/erlang
+    dmap:
+      "sha256:0069a61566b72b3ab161035593a9bca1ae0466a3660392aabb2f1a1cc0e21db7": ["29.2.1-1"]
+  - name: openbao-snapshot-agent
+    purpose: "OpenBao raft snapshot agent, with bao and rclone built from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/openbao-snapshot-agent
+    dmap:
+      "sha256:50495ed80bc4bf04f0d39b965cbaa837f6ffb64769d437e8cb52dba59551b25d": ["v0.5.0-1"]
+  - name: nginx
+    purpose: "NGINX web server and reverse proxy, unprivileged on port 8080, built from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/nginx
+    dmap:
+      "sha256:5d96612b933019524feab982e7b5966b2a5960142e145a41de94c0e9b199d514": ["1.31.11-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
