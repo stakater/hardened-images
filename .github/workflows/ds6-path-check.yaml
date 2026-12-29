@@ -1,0 +1,71 @@
+# Manual, OUTWARD-FACING: story DS.6 step 1, ADR-013's open check. Copies the
+# newest published release of one image, by digest and with no tag, from
+# ghcr.io/stakater/ubi/<name> to ghcr.io/stakater/hardened/images/<name>, and
+# asserts the new package is private. It answers whether this repository's
+# workflow token may create a package three levels deep (GHCR refused a
+# four-level one on 2026-12-27, SA-10785). The one untagged digest is the only
+# exception to ADR-013 decision 5 (docs/planning/ds6-artifact-addresses.md).
+#   gh workflow run ds6-path-check.yaml -f image=opencost
+# Nothing here writes to the git repository.
+name: ds6-path-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image name (the directory under images/), e.g. opencost
+        required: true
+        default: opencost
+        type: string
+
+permissions:
+  contents: read
+
+# bash, named explicitly, runs with pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To create ghcr.io/stakater/hardened/images/<name>, and nothing else:
+      # it is the only package this job writes.
+      packages: write
+    timeout-minutes: 15
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy one published digest to the new path
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          if ! [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "images/$IMAGE/image.yaml" ]; then
+            echo "::error::No such image: $IMAGE"
+            exit 1
+          fi
+          ref=$(scripts/published-release.sh "images/$IMAGE")
+          [ -n "$ref" ] || { echo "::error::$IMAGE has no published release of its current version"; exit 1; }
+          # shellcheck source=scripts/lib.sh
+          . scripts/lib.sh
+          digest=$(crane digest "$ref")
+          dst=ghcr.io/stakater/hardened/images/$IMAGE
+          copied=$(scripts/copy-image.sh "${ref%:*}@$digest" "$dst")
+          scripts/assert-visibility.sh "$dst" private
+          {
+            echo "### DS.6 step 1: GHCR accepts \`$dst\`"
+            echo
+            echo "Copied \`$ref\` (\`$digest\`) to \`$copied\`, with no tag; the package is private."
+          } >>"$GITHUB_STEP_SUMMARY"

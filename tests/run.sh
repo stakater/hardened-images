@@ -8222,6 +8222,25 @@ expect_fail "check-image: a Gradle image whose Containerfile never runs gradle f
 # its one job.
 GLW=.github/workflows/gradle-lockfile.yaml
 expect_pass "gradle-lockfile.yaml: dispatched by hand only" bash -c "[ -f $GLW ] && awk '/^on:/{f=1;next} f && /^[a-z]/{exit} f' $GLW | grep -qx '  workflow_dispatch:' && [ \"\$(awk '/^on:/{f=1;next} f && /^[a-z]/{exit} f && /^  [a-z_]+:/' $GLW | wc -l | tr -d ' ')\" = 1 ]"
+# ds6-path-check.yaml (story DS.6 step 1, ADR-013): manual only; packages:
+# write in its one job; one digest copied to ghcr.io/stakater/hardened/images/
+# with no tag (copy-image.sh with two arguments), and the package asserted private.
+D6W=.github/workflows/ds6-path-check.yaml
+ds6_path_check() {
+  local b
+  [ -f "$D6W" ] || { echo "no $D6W"; return 1; }
+  if ! grep -qE '^  workflow_dispatch:' "$D6W" || grep -qE '^  (push|pull_request|pull_request_target|schedule):' "$D6W"; then
+    echo "not manual only"
+    return 1
+  fi
+  [ "$(grep -c 'packages: write' "$D6W")" = 1 ] || { echo "packages: write more than once"; return 1; }
+  awk '/^permissions:/{f=1;next} f && /^[a-z]/{exit} f' "$D6W" | grep -qx '  contents: read' || { echo "top permissions not contents: read"; return 1; }
+  b=$(job_block "$D6W" check)
+  # shellcheck disable=SC2016 # the workflow's own text, not expanded here
+  in_order "$b" 'dst=ghcr.io/stakater/hardened/images/$IMAGE' 'scripts/copy-image.sh "${ref%:*}@$digest" "$dst")' \
+    'scripts/assert-visibility.sh "$dst" private'
+}
+expect_pass "ds6-path-check.yaml: manual, packages: write in its one job, one digest copied to hardened/images/ untagged, asserted private (DS.6)" ds6_path_check
 expect_pass "gradle-lockfile.yaml: contents: read at the top, packages: write only in its job" \
   bash -c "awk '/^permissions:/{f=1;next} f && /^[a-z]/{exit} f' $GLW | grep -qx '  contents: read' && [ \"\$(grep -c 'packages: write' $GLW)\" = 1 ]"
 expect_pass "gradle-lockfile.yaml: runs scripts/gradle-lockfile.sh with the push to ghcr.io/stakater/lockfiles/<image>" \
