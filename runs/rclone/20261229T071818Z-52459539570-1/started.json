@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798528698,
+  "image": "rclone",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/rclone@sha256:02e937cd2c5e8ab0d1125c3e53d6d52f9a0b045fb0be81ff8dfbf8ef25b21439",
+  "tag": "v1.76.1-2",
+  "commit": "95f8c9b6dd61f7872f460efda00f59cc1cf4185b",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52459539570"
+}

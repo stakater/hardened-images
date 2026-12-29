@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798526107,
+  "image": "mimir",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/mimir@sha256:00bb47d3be3a408e5d9b05a5d92ff5c14dbaf318fd77aabedf0d9e7c449f9a67",
+  "tag": "3.2.7-3",
+  "commit": "95f8c9b6dd61f7872f460efda00f59cc1cf4185b",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52459539570"
+}
