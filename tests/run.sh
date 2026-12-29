@@ -3596,6 +3596,7 @@ chmod +x "$PA/engine-toolref"
 toolref() { # [VAR=value...] <ref>: tool_ref's answer, and the engine calls in $PA/toolref.log
   local ref=${*: -1}
   : >"$PA/toolref.log"
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
   env ENGINE="$PA/engine-toolref" STUB_LOG="$PA/toolref.log" UPSTREAM_MIRROR=mirror.example/m "${@:1:$#-1}" \
     bash -c '. scripts/lib.sh; tool_ref "$0"' "$ref" 2>"$PA/toolref.err"
 }
