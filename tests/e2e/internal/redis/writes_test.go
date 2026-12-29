@@ -91,3 +91,24 @@ func TestBound(t *testing.T) {
 		t.Errorf("MaxGap %v, want 30s", gap)
 	}
 }
+
+// A partition holds only when the master has no replica and no client but the
+// writer and its own local admin connections (SA-10995: replicas that
+// connected again before the policy applied kept replicating through it).
+func TestPeersOfAPartitionedMaster(t *testing.T) {
+	const writer = "10.244.0.7"
+	held := "role:master\r\nconnected_slaves:0\r\n"
+	alone := "id=3 addr=10.244.0.7:51234 laddr=10.244.1.4:6379 fd=8 name= age=0\n" +
+		"id=4 addr=127.0.0.1:40000 laddr=127.0.0.1:6379 fd=9 name= age=0\n" +
+		"id=5 addr=[::1]:40002 laddr=[::1]:6379 fd=10 name= age=0\n"
+	if p := Peers(held, alone, writer); len(p) != 0 {
+		t.Errorf("only the writer and local clients: want no peer, got %v", p)
+	}
+	if p := Peers("role:master\r\nconnected_slaves:1\r\nslave0:ip=10.244.2.5,port=6379,state=online\r\n", alone, writer); len(p) != 1 || p[0] != "connected_slaves:1" {
+		t.Errorf("a connected replica: want it named, got %v", p)
+	}
+	sentinel := alone + "id=6 addr=10.244.3.9:39000 laddr=10.244.1.4:6379 fd=11 name=sentinel-1-cmd age=1\n"
+	if p := Peers(held, sentinel, writer); len(p) != 1 || p[0] != "addr=10.244.3.9:39000" {
+		t.Errorf("a Sentinel still connected: want it named, got %v", p)
+	}
+}

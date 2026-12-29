@@ -51,11 +51,14 @@ func TestRedisPartition(t *testing.T) {
 			}
 			// Some writes before the fault.
 			time.Sleep(5 * time.Second)
-			at := time.Now()
-			windows = append(windows, redis.FaultWindow(at, rel.MaxLag))
-			if err := rel.Partition(ctx, old); err != nil {
+			// The fault's time is when the partition took effect (Partition),
+			// not when its policy was stored.
+			at, err := rel.Partition(ctx, old)
+			if err != nil {
+				_ = rel.Heal(ctx)
 				t.Fatalf("partitioning %s: %v", old, err)
 			}
+			windows = append(windows, redis.FaultWindow(at, rel.MaxLag))
 			healed := false
 			defer func() {
 				if !healed {

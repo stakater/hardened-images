@@ -388,9 +388,21 @@ func (rel *Release) cordon(ctx context.Context, node string, on bool) error {
 // them in), one that admits only the writer is put on the master, and the
 // master's connections are closed so that every peer must connect again
 // (a policy applies to new connections). Heal undoes it.
-func (rel *Release) Partition(ctx context.Context, master string) error {
+//
+// A policy takes effect when the network plugin has programmed it, not when
+// the API server stores it, and a connection opened before that is never
+// checked again. The first version closed the connections at once: the
+// replicas connected again before the policy applied, replication went on
+// through the "partition", and the old master acknowledged writes until the
+// failover reconfigured its replicas (run 52289513189, SA-10995: the writer
+// that waits for every replica still got answers 12 s after the fault). So
+// the connections are closed again until the master, two seconds later, has
+// no replica and no client but the writer and its own local ones; it fails
+// if that does not hold within a minute. It returns when the partition took
+// effect, the time of the last close: the fault's time for the bound.
+func (rel *Release) Partition(ctx context.Context, master string) (time.Time, error) {
 	if err := rel.R.Delete(ctx, &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: Name, Namespace: rel.NS}}); err != nil && !apierrors.IsNotFound(err) {
-		return err
+		return time.Time{}, err
 	}
 	np := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "e2e-partition", Namespace: rel.NS},
@@ -403,14 +415,66 @@ func (rel *Release) Partition(ctx context.Context, master string) error {
 		},
 	}
 	if err := rel.R.Create(ctx, np); err != nil {
-		return err
+		return time.Time{}, err
 	}
-	for _, t := range []string{"replica", "pubsub", "normal"} {
-		if _, err := rel.Admin(ctx, master, "CLIENT", "KILL", "TYPE", t); err != nil {
-			return fmt.Errorf("closing the master's %s connections: %v", t, err)
+	writer := &corev1.Pod{}
+	if err := rel.R.Get(ctx, WriterPod, rel.NS, writer); err != nil {
+		return time.Time{}, fmt.Errorf("reading the writer pod: %v", err)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for round := 1; ; round++ {
+		at := time.Now()
+		for _, t := range []string{"replica", "pubsub", "normal"} {
+			if _, err := rel.Admin(ctx, master, "CLIENT", "KILL", "TYPE", t); err != nil {
+				return time.Time{}, fmt.Errorf("closing the master's %s connections: %v", t, err)
+			}
+		}
+		time.Sleep(2 * time.Second)
+		info, err1 := rel.Admin(ctx, master, "INFO", "replication")
+		clients, err2 := rel.Admin(ctx, master, "CLIENT", "LIST")
+		if err1 == nil && err2 == nil {
+			peers := Peers(info, clients, writer.Status.PodIP)
+			if len(peers) == 0 {
+				fmt.Printf("partition of %s took effect in round %d\n", master, round)
+				return at, nil
+			}
+			if time.Now().After(deadline) {
+				return time.Time{}, fmt.Errorf("the partition of %s did not take effect within a minute: still connected %v", master, peers)
+			}
+		} else if time.Now().After(deadline) {
+			return time.Time{}, fmt.Errorf("reading the master's connections: %v %v", err1, err2)
 		}
 	}
-	return nil
+}
+
+// Peers is what still reaches a partitioned master: its connected replicas
+// (INFO replication) and every client (CLIENT LIST) whose address is not the
+// writer's pod or the master itself (127.0.0.1, ::1: the admin commands run
+// in its pod). Empty when the partition holds.
+func Peers(info, clients, writerIP string) []string {
+	var peers []string
+	for _, l := range strings.Split(info, "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "connected_slaves:") && l != "connected_slaves:0" {
+			peers = append(peers, l)
+		}
+	}
+	for _, l := range strings.Split(clients, "\n") {
+		for _, f := range strings.Fields(l) {
+			if !strings.HasPrefix(f, "addr=") {
+				continue
+			}
+			a := strings.TrimPrefix(f, "addr=")
+			if i := strings.LastIndex(a, ":"); i > 0 {
+				a = a[:i]
+			}
+			a = strings.Trim(a, "[]")
+			if a != writerIP && a != "127.0.0.1" && a != "::1" {
+				peers = append(peers, f)
+			}
+		}
+	}
+	return peers
 }
 
 // Heal removes the partition and puts the chart's NetworkPolicy back, as the
