@@ -196,6 +196,11 @@ jobs:
       IMAGE_DIR: ${{ matrix.dir }}
       SMOKE_NAMESPACE: ${{ inputs.openshift-namespace }}
       RETEST_TIMEOUT: "1200"
+      # kubectl exec through WebSocket (kubectl's default since 1.31) answered
+      # "unexpected EOF", nothing at all, or hung, in five images' tests on
+      # this runner (re-test 52603624170, SA-11007): exec goes through SPDY
+      # here, kubectl's own fallback, until that is understood.
+      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"
     steps:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:

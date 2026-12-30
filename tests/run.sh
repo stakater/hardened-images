@@ -1372,6 +1372,11 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
     'chmod 0644 "$RUNNER_TEMP/docker-config/config.json"' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
     'registry: ghcr.io' 'password: ${{ secrets.GITHUB_TOKEN }}' "$3"
 }
+# SA-11007: kubectl exec through WebSocket broke in five images' tests on the
+# OpenShift runner (re-test 52603624170): "unexpected EOF", an empty answer,
+# or a hang. The OpenShift re-test runs exec through SPDY.
+os_exec_spdy() { job_block .github/workflows/retest.yaml openshift | grep -qE '^      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"$'; }
+expect_pass "retest-openshift: kubectl exec goes through SPDY, not WebSocket, on the OpenShift runner (SA-11007)" os_exec_spdy
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
@@ -6459,6 +6464,56 @@ cleanups_only_own() {
   return $bad
 }
 expect_pass "rule 1: no image's cleanup deletes a cluster-scoped object this run did not create" cleanups_only_own
+# Kyverno's cleanup (SA-11086): its controllers register their webhook
+# configurations again as soon as they are deleted, so on OpenShift two
+# stayed after the run and failed the next four Kyverno images (re-test
+# 52603624170). The namespace's Kyverno workloads are stopped, and gone,
+# before any webhook configuration is deleted.
+ky_cleanup_order() {
+  local log="$FN/ky.log" first_wh stop gone
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" TEST_NAMESPACE=smoke-ky-1 TEST_RUN_ID=smoke-ky-1 \
+    images/kyverno/smoke/cleanup.sh >/dev/null 2>&1
+  stop=$(grep -n -- '-n smoke-ky-1 delete deployments -l app.kubernetes.io/part-of=kyverno' "$log" | head -1 | cut -d: -f1)
+  gone=$(grep -n -- '-n smoke-ky-1 wait --for=delete pod -l app.kubernetes.io/part-of=kyverno' "$log" | head -1 | cut -d: -f1)
+  first_wh=$(grep -n 'get validatingwebhookconfigurations,mutatingwebhookconfigurations' "$log" | head -1 | cut -d: -f1)
+  if [ -z "$stop" ] || [ -z "$gone" ] || [ -z "$first_wh" ] || [ "$stop" -gt "$gone" ] || [ "$gone" -gt "$first_wh" ]; then
+    cat "$log"
+    return 1
+  fi
+}
+expect_pass "kyverno cleanup: Kyverno's workloads are stopped and gone before its webhook configurations are deleted (SA-11086)" ky_cleanup_order
+# CloudNativePG as another image's fixture (SA-10879): on a saturated runner
+# its startup probe (upstream's 6 x 5 s) was refused once, the kubelet
+# restarted it, and the fixture's no-restart check failed the image under
+# test. As a fixture (CNPG_AS_FIXTURE=1, set by plugin-barman-cloud's deploy)
+# it gets 24 x 5 s to start; its own image's test keeps upstream's probe, and
+# the no-restart check is the same for both. A stub kubectl hands the deploy
+# upstream's Deployment and keeps what it applies.
+CNF="$TMP/cnpg-fixture"
+mkdir -p "$CNF/bin" "$CNF/src/pkg/versions" "$CNF/src/releases"
+printf '\tVersion = "1.0.0"\n' >"$CNF/src/pkg/versions/versions.go"
+printf 'kind: Deployment\n' >"$CNF/src/releases/cnpg-1.0.0.yaml"
+cat >"$CNF/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'create --dry-run=client -o json -f '*)
+    printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cnpg-controller-manager","namespace":"cnpg-system"},"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"manager","image":"x","env":[{"name":"OPERATOR_IMAGE_NAME","value":"x"}],"startupProbe":{"failureThreshold":6,"periodSeconds":5,"httpGet":{"path":"/readyz","port":9443}}}]}}}}' ;;
+  'apply --server-side'*) cat >"$CNF_APPLIED"; exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$CNF/bin/kubectl"
+cnpg_startup() { # [VAR=value...]: the operator's startupProbe failureThreshold the deploy applies
+  : >"$CNF/applied.json"
+  env PATH="$CNF/bin:$PATH" CNF_APPLIED="$CNF/applied.json" TEST_NAMESPACE=smoke-c-1 TEST_IMAGE=reg.example/cnpg@sha256:abc \
+    TEST_SOURCE="$CNF/src" "$@" images/cloudnative-pg/smoke/deploy.sh >/dev/null 2>&1
+  jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].startupProbe.failureThreshold' "$CNF/applied.json"
+}
+cnpg_fixture_startup() { [ "$(cnpg_startup CNPG_AS_FIXTURE=1)" = 24 ] && [ "$(cnpg_startup)" = 6 ]; }
+expect_pass "cloudnative-pg deploy: as a fixture the operator gets 120 s to start, as the image under test upstream's 30 s (SA-10879)" cnpg_fixture_startup
+barman_sets_fixture() { grep -q 'CNPG_AS_FIXTURE=1' images/plugin-barman-cloud/smoke/deploy.sh; }
+expect_pass "plugin-barman-cloud deploy: CloudNativePG runs as a fixture (SA-10879)" barman_sets_fixture
 # external-secrets' cleanup does not stop at one delete: a CRD of the run's
 # that is still there (2026-12-21 on OpenShift, issue #591: one of the
 # chart's 25 CRDs stayed, and failed the run) is deleted again until it is
@@ -10299,6 +10354,26 @@ ar_refused() {
 expect_pass "approved-pr: a refused push is fetched and retried, and no digest is lost" ar_refused
 expect_pass "approved-pr: a run that published nothing does nothing" \
   bash -c "AR_LOG='$AR/none.log' PATH='$AR/bin:$PATH' REMOTE_URL='$AR/nowhere.git' scripts/approved-pr.sh '$AR/none' | grep -q 'nothing was published' && [ ! -f '$AR/none.log' ]"
+
+# ------------------------------------------------------ netbird-network.sh
+# The NetBird network the signal and relay servers' functional tests run in
+# (SA-11079). Its argument checks come before any cluster call.
+expect_fail "netbird-network: a peer cut off from anything but signal or relay is refused" "signal or relay, not 'management'" \
+  env TEST_NAMESPACE=x scripts/netbird-network.sh peer p1 cut-off-from management
+expect_fail "netbird-network: an unknown peer option is refused" "unknown peer option 'direct'" \
+  env TEST_NAMESPACE=x scripts/netbird-network.sh peer p1 direct
+expect_fail "netbird-network: no subcommand prints its usage" "usage: netbird-network.sh up" \
+  env TEST_NAMESPACE=x scripts/netbird-network.sh
+# Both servers' tests have a control, and the relay's forces its peers
+# through the relay (NB_FORCE_RELAY), so a direct connection cannot pass for one.
+netbird_tests_have_controls() {
+  # shellcheck disable=SC2016 # the test file's own text, not expanded here
+  grep -q '^@test "control: ' images/netbird-signal/functional/test.bats &&
+    grep -q '^@test "control: ' images/netbird-relay/functional/test.bats &&
+    grep -q 'peer "$A" relay' images/netbird-relay/functional/test.bats &&
+    grep -q 'NB_FORCE_RELAY' scripts/netbird-network.sh
+}
+expect_pass "netbird: the signal and relay servers' functional tests each have a control, and the relay's peers are forced through it (SA-11079)" netbird_tests_have_controls
 
 # ------------------------------------------------------ functional-lib.sh
 # client_pod waits until a client of the same name from an earlier run is gone

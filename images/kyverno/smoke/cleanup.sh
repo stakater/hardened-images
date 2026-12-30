@@ -12,6 +12,15 @@ set -uo pipefail
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/../../../scripts/lib.sh"
 
+# Kyverno's controllers register their webhook configurations again as soon
+# as they are deleted: on OpenShift two stayed after the run, and failed the
+# next four Kyverno images (re-test 52603624170, SA-11086). So the
+# namespace's Kyverno workloads are stopped, and their pods gone, first.
+ns=${TEST_NAMESPACE:-}
+if [ -n "$ns" ]; then
+  kubectl -n "$ns" delete deployments -l app.kubernetes.io/part-of=kyverno --ignore-not-found --wait=true --timeout=120s >/dev/null 2>&1 || true
+  kubectl -n "$ns" wait --for=delete pod -l app.kubernetes.io/part-of=kyverno --timeout=120s >/dev/null 2>&1 || true
+fi
 delete_run_objects validatingwebhookconfigurations,mutatingwebhookconfigurations '/kyverno-'
 delete_run_objects clusterroles,clusterrolebindings '/kyverno:'
 delete_run_objects customresourcedefinitions '\.kyverno\.io$|\.wgpolicyk8s\.io$'

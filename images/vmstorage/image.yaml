@@ -1,0 +1,111 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-30 (Jira SA-10933):
+#   (a) Red Hat ships no VictoriaMetrics cluster image:
+#       registry.access.redhat.com hi/vmstorage, hi/vminsert, hi/vmselect,
+#       hi/victoriametrics and hi/victoria-metrics-cluster answer 404
+#       (tags/list, 2026-12-30), and the Ecosystem Catalog has no repository
+#       named vmstorage, vminsert or vmselect (catalog API, 2026-12-30); its
+#       only VictoriaMetrics entry is the vendor's own certified operator
+#       (registry.connect.redhat.com/victoriametrics/operator, a partner
+#       image, not Red Hat's);
+#   (b) Apache-2.0 (LICENSE at v1.159.0-cluster, read 2026-12-30; the same
+#       file as at v1.159.0). What the binary compiles in (go list -deps
+#       ./app/vmstorage, CGO off, tags netgo and osusergo, at the tag) is
+#       under Apache-2.0, MIT and BSD. vmstorage is open source: the
+#       Enterprise components (vmgateway, vmbackupmanager) are only READMEs at
+#       this tag, and are never built here;
+#   (c) maintained: v1.159.0-cluster released 2026-12-21 with v1.159.0,
+#       upstream's latest;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it
+#       (approved/in-use/*.yaml, 2026-12-30).
+# Upstream commits go.sum and a vendor/ directory (ADR-003).
+#
+# One of the five images of SA-10933, each its own image named as upstream
+# names its image: vmstorage, vminsert and vmselect, built from upstream's
+# -cluster tag (a branch of its own in the same repository), and vmagent and
+# vmalert, from the same tag as images/victoria-metrics. The three cluster
+# components only work together: stacks/victoriametrics-cluster runs ours
+# with each other.
+kind: container
+name: vmstorage
+displayName: Stakater build of VictoriaMetrics vmstorage
+summary: "VictoriaMetrics cluster storage node (vmstorage) rebuilt from source on Red Hat UBI"
+description: >-
+  vmstorage is the storage node of a VictoriaMetrics cluster. It stores the samples it receives from vminsert on local disk and returns the data vmselect asks for. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image. It keeps its data under /vmstorage-data: on a read-only root filesystem, give it a writable volume there.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [victoriametrics, vmstorage, victoria-metrics-cluster, tsdb, time-series, prometheus, monitoring, metrics]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's decision, in Jira
+  # SA-10933 as written: "Admission: catalogue, owner 2026-12-26".
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26, Jira SA-10933); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/VictoriaMetrics/VictoriaMetrics
+  # The cluster components are released under upstream's -cluster tags.
+  # renovate.json keeps this image on them.
+  # renovate: datasource=github-tags depName=VictoriaMetrics/VictoriaMetrics
+  version: v1.159.0-cluster
+  commit: a2919fa18dce6302e479fffb2c4021ca6fbbc7b5   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one upstream's victoria-metrics-cluster chart deploys by default.
+  image: docker.io/victoriametrics/vmstorage:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream's
+  # vendor/ is kept: Hermeto checks it against go.mod and go.sum.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose (none that check-parity.sh
+# needs recorded): UBI minimal in place of upstream's Alpine base, and USER
+# 1001 in place of root. The binary's path, /vmstorage-prod, the entrypoint,
+# the empty command, the working directory / (so the default data directory,
+# /vmstorage-data) and the ports 8482, 8400 and 8401 are the same. The binary
+# is built without cgo, as upstream's "-pure" build: upstream's image links
+# gozstd, a cgo binding to a libzstd.a that upstream ships prebuilt in the Go
+# module, which is not built from source here; without cgo the same zstd
+# format is read and written by klauspost/compress. The build date is not
+# compiled into the version string, so the same source gives the same binary.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["-version"]
+  # "vmstorage-tags-v1.159.0-cluster-0-ga2919fa18d" (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+
+# Smoke test: vmstorage only works with vminsert and vmselect, so
+# smoke/deploy.sh deploys a cluster of the three, with this image as its
+# storage node and upstream's vminsert and vmselect, by digest
+# (test-pins.env), under restricted pod security, every pod with no route to
+# the internet. functional/test.bats then writes samples through vminsert and
+# reads them back through vmselect from this image. The same deploy script
+# serves vminsert, vmselect, vmagent and vmalert; stacks/victoriametrics-cluster
+# runs our five images together.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream's chart (victoria-metrics-cluster, in
+# VictoriaMetrics/helm-charts) is declared in its own pull request.
+chartsWaiver:
+  reason: "Upstream's victoria-metrics-cluster chart (VictoriaMetrics/helm-charts) is to be declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md (follow-up of SA-10933)."
+  until: 2027-01-28
+
+# Staged to ghcr.io/stakater/ubi/vmstorage, private. Never public: customers
+# get it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  The storage node of the VictoriaMetrics cluster (upstream's -cluster tag).
+  Tested in a cluster with upstream's vminsert and vmselect: samples written
+  through vminsert by the Prometheus text and JSON import APIs are read back
+  through vmselect by PromQL with the values written, and this vmstorage
+  counts the rows it received from vminsert; (control) a series never
+  written is not found. Its data is not tested across a restart. SA-10933.

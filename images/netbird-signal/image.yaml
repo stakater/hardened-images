@@ -67,17 +67,10 @@ test:
   version:
     entrypoint: /go/bin/netbird-signal
     command: ["--version"]
-  # No functional test yet (ADR-010 rule: every image has one, or a waiver
-  # that runs out). Step 2 of story T.1.
-  functionalWaiver:
-    reason: >-
-      The signal server only introduces two NetBird peers to each other, so a test of what it does needs two peers, the management server and this image together: the NetBird stack test. The peers must be allowed to make a network interface, which restricted pod security forbids, so that test needs its own design. Not written yet.
-    until: 2026-12-29
 
-# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod security and require its metrics endpoint. It has no functional test: what it does needs two NetBird peers and a management server.
-smoke:
-  port: 9090
-  path: /metrics
+# Smoke and functional tests: smoke/deploy.sh starts a NetBird network around
+# it (scripts/netbird-network.sh), and functional/test.bats connects two peers
+# through it, with a control (SA-11079).
 
 redhat:
   # Partner Connect container component, created by the owner (ID given

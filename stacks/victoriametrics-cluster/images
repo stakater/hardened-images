@@ -1,0 +1,9 @@
+# The VictoriaMetrics cluster: its storage, ingestion and query nodes, built
+# from upstream's -cluster tag, and vmagent and vmalert, built from the release
+# tag of the same version, writing to and reading from it. The cluster's
+# three only work together (SA-10933).
+vmstorage
+vminsert
+vmselect
+vmagent
+vmalert
