@@ -1334,6 +1334,30 @@ images:
     repository: ghcr.io/stakater/ubi/victoria-metrics-operator
     dmap:
       "sha256:4e514b2efbecab7b800d8df36622d9c46367a833e4f662f32239d51890ffbc28": ["v0.76.0-1"]
+  - name: vmagent
+    purpose: "VictoriaMetrics vmagent metrics collection agent rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/vmagent
+    dmap:
+      "sha256:455cc948c1c522eb4e969a9a0e7440f5543d4045dc9057cac75d09b69a6fc32d": ["v1.159.0-1"]
+  - name: vmalert
+    purpose: "VictoriaMetrics vmalert rule evaluator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/vmalert
+    dmap:
+      "sha256:d28966defe53a438ee8e7e65067b2a9634344deda6617b069ecf4f6a7bd6d4ff": ["v1.159.0-1"]
+  - name: vminsert
+    purpose: "VictoriaMetrics cluster ingestion node (vminsert) rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/vminsert
+    dmap:
+      "sha256:bdd71530c15839d6d5b59a563fbce787901845d3cdd584bff8fbe4535cbf4d0c": ["v1.159.0-cluster-1"]
+  - name: vmstorage
+    purpose: "VictoriaMetrics cluster storage node (vmstorage) rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/vmstorage
+    dmap:
+      "sha256:c29db47c715e751d60cd2be9368e58a85fae4200113fdef0a0e87f6084e5ca8b": ["v1.159.0-cluster-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
