@@ -10269,6 +10269,7 @@ expect_fail "netbird-network: no subcommand prints its usage" "usage: netbird-ne
 # Both servers' tests have a control, and the relay's forces its peers
 # through the relay (NB_FORCE_RELAY), so a direct connection cannot pass for one.
 netbird_tests_have_controls() {
+  # shellcheck disable=SC2016 # the test file's own text, not expanded here
   grep -q '^@test "control: ' images/netbird-signal/functional/test.bats &&
     grep -q '^@test "control: ' images/netbird-relay/functional/test.bats &&
     grep -q 'peer "$A" relay' images/netbird-relay/functional/test.bats &&
