@@ -6471,6 +6471,15 @@ cnpg_fixture_startup() { [ "$(cnpg_startup CNPG_AS_FIXTURE=1)" = 24 ] && [ "$(cn
 expect_pass "cloudnative-pg deploy: as a fixture the operator gets 120 s to start, as the image under test upstream's 30 s (SA-10879)" cnpg_fixture_startup
 barman_sets_fixture() { grep -q 'CNPG_AS_FIXTURE=1' images/plugin-barman-cloud/smoke/deploy.sh; }
 expect_pass "plugin-barman-cloud deploy: CloudNativePG runs as a fixture (SA-10879)" barman_sets_fixture
+# provider-aws-route53 (SA-11062): its second Moto, moto-open, was Ready
+# (its port open in the pod) but not yet answering through its Service, and
+# the first control failed. The test waits until it answers there.
+route53_waits_for_moto() {
+  local f=images/provider-aws-route53/functional/test.bats
+  # shellcheck disable=SC2016 # the test's own text, not expanded here
+  awk '/^open_moto_start\(\)/,/^}/' "$f" | grep -q 'eventually "$((TIMEOUT \* 2))" open_aws route53 list-hosted-zones'
+}
+expect_pass "provider-aws-route53: moto-open answers through its Service before any case asks it (SA-11062)" route53_waits_for_moto
 # external-secrets' cleanup does not stop at one delete: a CRD of the run's
 # that is still there (2026-12-21 on OpenShift, issue #591: one of the
 # chart's 25 CRDs stayed, and failed the run) is deleted again until it is

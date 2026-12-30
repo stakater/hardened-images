@@ -151,6 +151,13 @@ open_moto_start() {
     return 1
   }
   export OPEN_MOTO_URL="http://moto-open.${NS}.svc:${MOTO_PORT}"
+  # Ready is its port open in the pod, not its Service answering yet: the
+  # first control once found nothing at the Service (SA-11062). Wait until
+  # it answers through the Service, as every case asks it.
+  eventually "$((TIMEOUT * 2))" open_aws route53 list-hosted-zones >/dev/null 2>&1 || {
+    echo "the Moto with authentication off did not answer through its Service within $((TIMEOUT * 2))s" >&2
+    return 1
+  }
 }
 # open_aws <aws CLI arguments...>: the AWS CLI against moto-open, from the
 # client pod moto.bash starts, the same way moto_aws asks the other one.
