@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798597886,
+  "image": "mariadb-12-3",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/mariadb-12-3@sha256:cf3dd4aae20cc02769fe0be13eb7f965618730bb06d1a7bb7db6507a10e0e6f8",
+  "tag": "12.3.4-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798588422,
+  "image": "harbor-portal",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/harbor-portal@sha256:f8f76b82ef3f4b7c2b764fa95106b8d08ea2a45b4f75fcacc16669367e39e146",
+  "tag": "v2.16.0-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

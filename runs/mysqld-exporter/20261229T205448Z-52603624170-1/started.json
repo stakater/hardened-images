@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798577688,
+  "image": "mysqld-exporter",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/mysqld-exporter@sha256:583e07c86f0191be28d16d18fbecccd112689e88763ad9d576ae6b481d1c0d8a",
+  "tag": "v0.21.0-2",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

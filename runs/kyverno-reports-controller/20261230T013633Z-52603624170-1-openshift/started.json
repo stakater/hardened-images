@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798594593,
+  "image": "kyverno-reports-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kyverno-reports-controller@sha256:926f1393e170b0bed2428d73713720ccf4812efc18e790da72562d0a56b6b337",
+  "tag": "v1.20.0-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

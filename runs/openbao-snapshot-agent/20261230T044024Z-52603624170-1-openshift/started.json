@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798605624,
+  "image": "openbao-snapshot-agent",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/openbao-snapshot-agent@sha256:50495ed80bc4bf04f0d39b965cbaa837f6ffb64769d437e8cb52dba59551b25d",
+  "tag": "v0.5.0-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798581607,
+  "image": "falcosidekick",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/falcosidekick@sha256:7b2e9993ab29b80e4689a58757d43542b5b9e501e1c77244db55854aef7241b7",
+  "tag": "2.35.1-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

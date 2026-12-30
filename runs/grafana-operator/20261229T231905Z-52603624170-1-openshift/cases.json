@@ -1,0 +1,18 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1295 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "failed",
+    "name": "smoke: an earlier run of ours left a CRD that is still being deleted after the sweep: grafanadashboards.grafana.integreatly.org (finalizers: customresourcecleanup.apiextensions.k8s.io). grafana-operator's test installs CRDs of its group (smoke/crd-groups.txt), and a test never installs over a CRD that is going away: a finalizer holds it, and a person must clear it (scripts/cluster-hygiene.sh lists it; docs/testing.md, \"When a leftover is stuck deleting\")"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

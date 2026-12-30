@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798576945,
+  "image": "kyverno-background-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kyverno-background-controller@sha256:df1d3bd561823d9bb6ef85fdcc515688b9e4786f7f2420faba72b315a2631092",
+  "tag": "v1.20.0-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}

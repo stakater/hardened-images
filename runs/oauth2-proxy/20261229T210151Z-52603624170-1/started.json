@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798578111,
+  "image": "oauth2-proxy",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/oauth2-proxy@sha256:b7016e1c3fc1568e77153df26cd59bae173106ee3d963adf057f5dd5bcdbff61",
+  "tag": "v7.15.6-1",
+  "commit": "94a713bab6bc9f8b4d6f409b5a42afc231bf47f6",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52603624170"
+}
