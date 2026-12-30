@@ -1,0 +1,150 @@
+[
+  {
+    "result": "passed",
+    "name": "test-image: labels follow ADR-009 (what built it, what is inside, what it is based on)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: architecture"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: runs as non-root (USER 1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: /licenses holds files"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: the user is a number and not root (1001)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: it says what to run (an entrypoint or a command)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: PATH has only absolute entries"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no password hash and no empty root password"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: no setuid or setgid file beyond the base image's"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: nothing left behind by the build (.git, /tmp, /var/tmp)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: entrypoint differs from upstream's (upstream [\"docker-entrypoint.sh\"], ours []), recorded: None: upstream's docker-entrypoint.sh is a script of another repository (nodejs/docker-node) that only puts node in front of arguments that start with '-' or ar"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: cmd as upstream's ([\"node\"])"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: user 1001, the factory's rule (upstream 0)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: parity: /usr/local/bin/docker-entrypoint.sh differs from upstream's (upstream has it, ours has no such file), recorded: See entrypoint."
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as its own user (node --version)"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: starts as an arbitrary UID in group 0, as on OpenShift"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: reports the pinned version (26.15.1) for '--version'"
+  },
+  {
+    "result": "passed",
+    "name": "test-image: given a configuration that cannot work, it exits non-zero and says why ('node /no/such/script.js')"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-nodejs-26-1798625655 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod is Ready (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: GET /healthz on port 8080 succeeds"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: still running, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the server answers a page that uses OpenSSL, zlib, full ICU and Temporal"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the server reads a request body and answers it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the server answers 404 for a page it does not have"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: node says the version the image says it is, and npm says its own"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: npm packs a local package and installs it offline, and node loads it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a script that throws exits non-zero and says what it threw"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a script with a syntax error exits non-zero and says so"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: asked to stop, it stopped within 15s (1s)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
