@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/stakater/hardened-images/images/keycloak/vex",
   "author": "Stakater hardened-images maintainers",
-  "timestamp": "2026-12-16T00:00:00Z",
-  "version": 1,
+  "timestamp": "2026-12-30T00:00:00Z",
+  "version": 2,
   "statements": [
     {
       "vulnerability": {
@@ -29,6 +29,40 @@
       ],
       "status": "fixed",
       "status_notes": "The advisory (GHSA-m494-w24q-6f7w) names 13.2.1.jre11 as the fixed version, and the image ships mssql-jdbc-13.2.1.jre11.jar. Its manifest says 13.2.1, which trivy sorts before 13.2.1.jre11. Checked 2026-12-16. grype does not report it.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-9563"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/keycloak?tag=26.6.9-redhat2"
+        },
+        {
+          "@id": "pkg:maven/org.eclipse.parsson/parsson@1.1.7.redhat-00003"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "parsson 1.1.7.redhat-00003 comes from Red Hat's Quarkus platform BOM (com.redhat.quarkus.platform:quarkus-bom 3.33.4.SP3-redhat-00001), which this image's alignment (org.keycloak:keycloak-parent:26.6.9.redhat-00002) imports; Red Hat's newest BOM (SP4-redhat-00002) still pins it, so no aligned fix exists, and a pom.xml patch may not add a managed dependency Red Hat's POM does not have (fetch-source.sh, ADR-003 decision 18). Red Hat's security data for CVE-2026-9563 (read 2026-12-30) states 'Red Hat Build of Keycloak: Not affected', for parsson and for its keycloak images. In upstream 26.6.9-redhat2's main code (services, not tests) the only jakarta.json user is org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite, reached through LDCredentialSigner only when the OID4VC_VCI feature is on; Profile.java declares it Type.EXPERIMENTAL, off unless an administrator enables it. Even then it parses, through titanium-json-ld, the JSON that Keycloak itself serialised from the credential it is signing, not a document an attacker sends. Applies to upstream 26.6.9-redhat2 only; re-validate on every upstream bump (ADR-008 §6), and remove it when Red Hat's BOM moves parsson to 1.1.8 or later (SA-11061).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-q86x-4w7f-8hrm"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/keycloak?tag=26.6.9-redhat2"
+        },
+        {
+          "@id": "pkg:maven/org.eclipse.parsson/parsson@1.1.7.redhat-00003"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "parsson 1.1.7.redhat-00003 comes from Red Hat's Quarkus platform BOM (com.redhat.quarkus.platform:quarkus-bom 3.33.4.SP3-redhat-00001), which this image's alignment (org.keycloak:keycloak-parent:26.6.9.redhat-00002) imports; Red Hat's newest BOM (SP4-redhat-00002) still pins it, so no aligned fix exists, and a pom.xml patch may not add a managed dependency Red Hat's POM does not have (fetch-source.sh, ADR-003 decision 18). Red Hat's security data for CVE-2026-9563 (read 2026-12-30) states 'Red Hat Build of Keycloak: Not affected', for parsson and for its keycloak images. In upstream 26.6.9-redhat2's main code (services, not tests) the only jakarta.json user is org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite, reached through LDCredentialSigner only when the OID4VC_VCI feature is on; Profile.java declares it Type.EXPERIMENTAL, off unless an administrator enables it. Even then it parses, through titanium-json-ld, the JSON that Keycloak itself serialised from the credential it is signing, not a document an attacker sends. Applies to upstream 26.6.9-redhat2 only; re-validate on every upstream bump (ADR-008 §6), and remove it when Red Hat's BOM moves parsson to 1.1.8 or later (SA-11061).",
       "x-stakater-owner": "rasheed@stakater.com"
     }
   ]

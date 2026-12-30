@@ -55,6 +55,9 @@ One pull request per step, in order.
    then shown for images only; the first chart push (C.3 step 11) is the
    charts path's own proof. If GHCR refuses: stop, revise ADR-013 to its
    fallback (`hardened-images/`, `hardened-charts/`), and replan.
+   *Done 2026-12-29:* run 52634892965 created
+   `ghcr.io/stakater/hardened/images/opencost`, private, with the one
+   untagged digest `sha256:a240128f…`. GHCR accepts the path; step 2 next.
 2. **Readers of releases read both addresses** (nothing published moves):
    `scripts/list-tags.sh` callers, `next-release.sh` (decision 6: one more than
    the newest at either), `published-release.sh`, `latest-release.sh` users,
