@@ -8637,6 +8637,19 @@ harbor_waits_for_core() {
     grep -q -- '--previous' "$f"
 }
 expect_pass "smoke deploy: Harbor's job service waits for the core's ping before it starts, and a restart shows its log (SA-11041)" harbor_waits_for_core
+# kyvernopre's test restarts Kyverno's admission controller, and the stack's
+# next test (background-controller) created its policy while the API server
+# could not yet reach the webhook: "failed calling webhook
+# validate-policy.kyverno.svc" (PR #939, stack kyverno, 2026-12-30). The
+# Deployment being Available is not the webhook answering, so the test ends
+# when a policy is admitted through it, as kyverno's own deploy waits.
+kyvernopre_leaves_webhook_serving() {
+  local f=images/kyvernopre/functional/test.sh
+  grep -q 'rollout status deployment kyverno-admission-controller' "$f" &&
+    grep -q 'create --dry-run=server' "$f" &&
+    grep -q "Kyverno's policy webhook is not serving again" "$f"
+}
+expect_pass "kyvernopre functional test: it ends only when Kyverno's policy webhook admits a policy again" kyvernopre_leaves_webhook_serving
 expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
   go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
 expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
