@@ -1328,6 +1328,12 @@ images:
     repository: ghcr.io/stakater/ubi/nodejs-26
     dmap:
       "sha256:0ba348287dacdff076db5abc36704cf3566c2eeddc2d9a7dd22fd2a3adbc342d": ["v26.15.1-1"]
+  - name: victoria-metrics-operator
+    purpose: "VictoriaMetrics operator, which runs and configures VictoriaMetrics from Kubernetes resources, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/victoria-metrics-operator
+    dmap:
+      "sha256:4e514b2efbecab7b800d8df36622d9c46367a833e4f662f32239d51890ffbc28": ["v0.76.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
