@@ -1,0 +1,625 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/stakater/hardened-images/images/nodejs-26/vex",
+  "author": "Stakater hardened-images maintainers",
+  "timestamp": "2026-12-28T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140118"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140119"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140229"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140230"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140231"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140234"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140235"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140236"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140238"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140239"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140240"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140241"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140242"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140244"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140245"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140246"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140247"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140248"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140249"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140250"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140251"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140252"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-25mm-r35j-6hgm"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-343g-5v7x-x325"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-3wwj-8j6r-q339"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-4pf9-5fpx-xmr6"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-5qxq-cgm8-6j7r"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-6wwr-g865-f46r"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-72fp-85cc-g945"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-7c32-79xj-j3jp"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-9239-v992-p74f"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-98v3-7xjr-fg83"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-9hmx-4f52-v64x"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-ffhw-4r4q-5cwv"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-gvrf-jx37-rjv5"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-hqgx-p3r3-2cfg"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jmj2-9c5q-vw73"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-mhqm-9wj8-w7r4"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-mpg7-vg3p-wc3m"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-ph3c-p786-j4rp"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-qv2w-fc3h-pm27"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-rgjp-p5j7-w36x"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-wpwg-r92p-fjjh"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-xm6h-2993-3ch9"
+      },
+      "products": [
+        {
+          "@id": "pkg:npm/tar@7.5.22"
+        }
+      ],
+      "status": "affected",
+      "action_statement": "Affected: node-tar 7.5.22, bundled in the npm 11.21.3 that Node.js v26.15.1 ships (/usr/local/lib/node_modules/npm/node_modules/tar). npm unpacks package tarballs with it, so the image is affected whenever npm or npx runs; node itself does not use it. Most of these advisories are fixed only in tar 8.0.0 or later, which has a new API. Not fixable today: v26.15.1 is the newest Node.js 26 release, and every released npm (11.21.3, 12.2.3) still requires tar ^7.5.22; putting tar 8 into a released npm breaks npm pack, install and ci (npm/cli#10404), and npm's move to tar 8 (npm/pacote#549 and an npm/cli change) is not released. Accepted by the owner on 2026-12-28 (SA-10606). A temporary exception: the image ships this vulnerability until the date below, and the gate sets it aside itself (ADR-008 §6). When npm releases with tar 8 and a Node.js 26 release bundles that npm (track https://github.com/npm/cli/issues/10404): bump to it and remove this statement. Until then, run npm only on packages from trusted sources.",
+      "x-stakater-expires": "2027-01-27T00:00:00Z",
+      "x-stakater-owner": "rasheed@stakater.com"
+    }
+  ]
+}
