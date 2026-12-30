@@ -10,7 +10,12 @@
 #     (OPERATOR_IMAGE_NAME), because it also runs that image as the init
 #     container of every PostgreSQL pod it creates;
 #   - its pod runs under restricted pod security as an arbitrary UID in group
-#     0, with no route to the internet.
+#     0, with no route to the internet;
+#   - as another image's fixture (CNPG_AS_FIXTURE=1), its startup probe allows
+#     24 x 5 s instead of upstream's 6 x 5 s: on a saturated runner it was
+#     refused once, the kubelet restarted it, and the no-restart check below
+#     failed the image under test, not this one (SA-10879). As the image under
+#     test it keeps upstream's probe; the no-restart check is the same for both.
 # Passes when the operator's deployment is available, has not restarted, and
 # has written the CA of its webhooks into their configurations (it makes its
 # own certificates). smoke/cleanup.sh removes what this creates outside the
@@ -50,9 +55,10 @@ container_security=$(jq -cn --arg uid "$uid" '
     seccompProfile: { type: "RuntimeDefault" } }
   + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0 } end)')
 
+fixture=$([ "${CNPG_AS_FIXTURE:-}" = 1 ] && echo true || echo false)
 kubectl create --dry-run=client -o json -f "$manifest" |
   jq -s --arg ns "$NS" --arg image "$IMAGE" --argjson pod "$pod_security" --argjson sc "$container_security" \
-    --argjson init "$init_list" '
+    --argjson init "$init_list" --argjson fixture "$fixture" '
     [ .[] | (.items // [.])[] ]
     | map(select(.kind != "Namespace"))
     | walk(if . == "cnpg-system" then $ns else . end)
@@ -62,7 +68,8 @@ kubectl create --dry-run=client -o json -f "$manifest" |
         | .spec.template.spec.securityContext = $pod
         | .spec.template.spec.containers |= map(
             .image = $image | .imagePullPolicy = "IfNotPresent" | .securityContext = $sc
-            | .env |= map(if .name == "OPERATOR_IMAGE_NAME" then .value = $image else . end))
+            | .env |= map(if .name == "OPERATOR_IMAGE_NAME" then .value = $image else . end)
+            | if $fixture and .startupProbe != null then .startupProbe.failureThreshold = 24 else . end)
       else . end)
     | { apiVersion: "v1", kind: "List", items: . }' |
   kubectl apply --server-side --force-conflicts -f - >/dev/null

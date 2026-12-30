@@ -87,7 +87,7 @@ else
     exit 1
   fi
 fi
-TEST_IMAGE="$cnpg_image" TEST_SOURCE="$cnpg_src" "$ROOT/images/cloudnative-pg/smoke/deploy.sh" | sed 's/$/ (CloudNativePG, fixture)/'
+CNPG_AS_FIXTURE=1 TEST_IMAGE="$cnpg_image" TEST_SOURCE="$cnpg_src" "$ROOT/images/cloudnative-pg/smoke/deploy.sh" | sed 's/$/ (CloudNativePG, fixture)/'
 echo "ok   - CloudNativePG is up (fixture: $cnpg_image)"
 
 # 3. The S3 store (a fixture): one RustFS pod, data on an emptyDir. Its own
