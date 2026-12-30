@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798647554,
+  "image": "trivy",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/trivy@sha256:c753806420b6ad97ec0eca68a46a787ca7ad9c8142560f1fdab46a4e864c5e89",
+  "tag": "v0.77.0-1",
+  "commit": "5c0d34bee90f5b4b5dece24705de0e8018833e85",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52784956681"
+}
