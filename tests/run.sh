@@ -6421,6 +6421,25 @@ cleanups_only_own() {
   return $bad
 }
 expect_pass "rule 1: no image's cleanup deletes a cluster-scoped object this run did not create" cleanups_only_own
+# Kyverno's cleanup (SA-11086): its controllers register their webhook
+# configurations again as soon as they are deleted, so on OpenShift two
+# stayed after the run and failed the next four Kyverno images (re-test
+# 52603624170). The namespace's Kyverno workloads are stopped, and gone,
+# before any webhook configuration is deleted.
+ky_cleanup_order() {
+  local log="$FN/ky.log" first_wh stop gone
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" TEST_NAMESPACE=smoke-ky-1 TEST_RUN_ID=smoke-ky-1 \
+    images/kyverno/smoke/cleanup.sh >/dev/null 2>&1
+  stop=$(grep -n -- '-n smoke-ky-1 delete deployments -l app.kubernetes.io/part-of=kyverno' "$log" | head -1 | cut -d: -f1)
+  gone=$(grep -n -- '-n smoke-ky-1 wait --for=delete pod -l app.kubernetes.io/part-of=kyverno' "$log" | head -1 | cut -d: -f1)
+  first_wh=$(grep -n 'get validatingwebhookconfigurations,mutatingwebhookconfigurations' "$log" | head -1 | cut -d: -f1)
+  if [ -z "$stop" ] || [ -z "$gone" ] || [ -z "$first_wh" ] || [ "$stop" -gt "$gone" ] || [ "$gone" -gt "$first_wh" ]; then
+    cat "$log"
+    return 1
+  fi
+}
+expect_pass "kyverno cleanup: Kyverno's workloads are stopped and gone before its webhook configurations are deleted (SA-11086)" ky_cleanup_order
 # external-secrets' cleanup does not stop at one delete: a CRD of the run's
 # that is still there (2026-12-21 on OpenShift, issue #591: one of the
 # chart's 25 CRDs stayed, and failed the run) is deleted again until it is
