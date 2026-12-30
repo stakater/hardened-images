@@ -1372,6 +1372,11 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
     'chmod 0644 "$RUNNER_TEMP/docker-config/config.json"' 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' \
     'registry: ghcr.io' 'password: ${{ secrets.GITHUB_TOKEN }}' "$3"
 }
+# SA-11007: kubectl exec through WebSocket broke in five images' tests on the
+# OpenShift runner (re-test 52603624170): "unexpected EOF", an empty answer,
+# or a hang. The OpenShift re-test runs exec through SPDY.
+os_exec_spdy() { job_block .github/workflows/retest.yaml openshift | grep -qE '^      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"$'; }
+expect_pass "retest-openshift: kubectl exec goes through SPDY, not WebSocket, on the OpenShift runner (SA-11007)" os_exec_spdy
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
