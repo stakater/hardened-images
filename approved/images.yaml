@@ -203,6 +203,7 @@ images:
       "sha256:2a336431de2e843e3827e2a11b4329d697996b80b104ad755a6b2ffa54ef75bb": ["v0.84.0-13"]
       "sha256:0b0295a7e4aaa754da5868004bc7a32afb8a16e24481b06436df3582534250b5": ["v0.84.0-14"]
       "sha256:50fbe2524827a12271a34b2db9d4d53d00e375c15bd574ef9da958e765c563c9": ["v0.84.0-15"]
+      "sha256:b1ea4bf39f5d732b24cd1edc886614b229d3bb4247804453c9a70520f381d3ef": ["v0.84.0-16"]
   - name: netbird-relay
     purpose: NetBird relay, which carries traffic between peers that cannot reach each other directly.
     source: factory
@@ -217,6 +218,7 @@ images:
       "sha256:8fa578b34a959020a804dc245cf8fdd49196b1ff6778fa52a82cfdd3c61e28b8": ["v0.84.0-14"]
       "sha256:ed40f52a7f19abbb86ea81a35eb5c8794e7e555645b98b5e5c47f4527be54f9d": ["v0.84.0-15"]
       "sha256:732bb1524ccf6e51529c71924d103bfe09f57cc236fe12ab3853fd54960cabf3": ["v0.84.0-16"]
+      "sha256:2633341ebccc2333f5b1a7296fe94acf937d235f0aeb408da257b67db35e8d81": ["v0.84.0-17"]
   - name: pushgateway
     purpose: Accepts metrics pushed by short-lived jobs.
     source: factory
@@ -800,6 +802,7 @@ images:
       "sha256:ba6fa9c9cfb719c7744de5fd4dc9a346d5b81dfa2e4951db66e815f0b392861c": ["26.6.9-redhat2-1"]
       "sha256:6e27f5bbf81e7a369d776cbc04c63f779f38c93b227983562d312e93de00919d": ["26.6.9-redhat2-2"]
       "sha256:7a95145ff0931d01b525e607fab1a6e6a9c3294d2fab1ca83f553ae45547242e": ["26.6.9-redhat2-3"]
+      "sha256:f1a72453d000148d966e4c928428751283b0600610643119234beacf3f072278": ["26.6.9-redhat2-4"]
   - name: grafana-operator
     purpose: "Grafana Operator, which runs Grafana and keeps its dashboards and data sources in Kubernetes resources, rebuilt from source on Red Hat UBI"
     source: factory
@@ -1319,6 +1322,12 @@ images:
     repository: ghcr.io/stakater/ubi/nginx
     dmap:
       "sha256:5d96612b933019524feab982e7b5966b2a5960142e145a41de94c0e9b199d514": ["1.31.11-1"]
+  - name: nodejs-26
+    purpose: "Node.js 26 LTS and npm, rebuilt from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/nodejs-26
+    dmap:
+      "sha256:0ba348287dacdff076db5abc36704cf3566c2eeddc2d9a7dd22fd2a3adbc342d": ["v26.15.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
