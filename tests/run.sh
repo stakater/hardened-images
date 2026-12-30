@@ -6440,6 +6440,37 @@ ky_cleanup_order() {
   fi
 }
 expect_pass "kyverno cleanup: Kyverno's workloads are stopped and gone before its webhook configurations are deleted (SA-11086)" ky_cleanup_order
+# CloudNativePG as another image's fixture (SA-10879): on a saturated runner
+# its startup probe (upstream's 6 x 5 s) was refused once, the kubelet
+# restarted it, and the fixture's no-restart check failed the image under
+# test. As a fixture (CNPG_AS_FIXTURE=1, set by plugin-barman-cloud's deploy)
+# it gets 24 x 5 s to start; its own image's test keeps upstream's probe, and
+# the no-restart check is the same for both. A stub kubectl hands the deploy
+# upstream's Deployment and keeps what it applies.
+CNF="$TMP/cnpg-fixture"
+mkdir -p "$CNF/bin" "$CNF/src/pkg/versions" "$CNF/src/releases"
+printf '\tVersion = "1.0.0"\n' >"$CNF/src/pkg/versions/versions.go"
+printf 'kind: Deployment\n' >"$CNF/src/releases/cnpg-1.0.0.yaml"
+cat >"$CNF/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'create --dry-run=client -o json -f '*)
+    printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cnpg-controller-manager","namespace":"cnpg-system"},"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"manager","image":"x","env":[{"name":"OPERATOR_IMAGE_NAME","value":"x"}],"startupProbe":{"failureThreshold":6,"periodSeconds":5,"httpGet":{"path":"/readyz","port":9443}}}]}}}}' ;;
+  'apply --server-side'*) cat >"$CNF_APPLIED"; exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$CNF/bin/kubectl"
+cnpg_startup() { # [VAR=value...]: the operator's startupProbe failureThreshold the deploy applies
+  : >"$CNF/applied.json"
+  env PATH="$CNF/bin:$PATH" CNF_APPLIED="$CNF/applied.json" TEST_NAMESPACE=smoke-c-1 TEST_IMAGE=reg.example/cnpg@sha256:abc \
+    TEST_SOURCE="$CNF/src" "$@" images/cloudnative-pg/smoke/deploy.sh >/dev/null 2>&1
+  jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].startupProbe.failureThreshold' "$CNF/applied.json"
+}
+cnpg_fixture_startup() { [ "$(cnpg_startup CNPG_AS_FIXTURE=1)" = 24 ] && [ "$(cnpg_startup)" = 6 ]; }
+expect_pass "cloudnative-pg deploy: as a fixture the operator gets 120 s to start, as the image under test upstream's 30 s (SA-10879)" cnpg_fixture_startup
+barman_sets_fixture() { grep -q 'CNPG_AS_FIXTURE=1' images/plugin-barman-cloud/smoke/deploy.sh; }
+expect_pass "plugin-barman-cloud deploy: CloudNativePG runs as a fixture (SA-10879)" barman_sets_fixture
 # external-secrets' cleanup does not stop at one delete: a CRD of the run's
 # that is still there (2026-12-21 on OpenShift, issue #591: one of the
 # chart's 25 CRDs stayed, and failed the run) is deleted again until it is
