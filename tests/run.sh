@@ -10257,6 +10257,25 @@ expect_pass "approved-pr: a refused push is fetched and retried, and no digest i
 expect_pass "approved-pr: a run that published nothing does nothing" \
   bash -c "AR_LOG='$AR/none.log' PATH='$AR/bin:$PATH' REMOTE_URL='$AR/nowhere.git' scripts/approved-pr.sh '$AR/none' | grep -q 'nothing was published' && [ ! -f '$AR/none.log' ]"
 
+# ------------------------------------------------------ netbird-network.sh
+# The NetBird network the signal and relay servers' functional tests run in
+# (SA-11079). Its argument checks come before any cluster call.
+expect_fail "netbird-network: a peer cut off from anything but signal or relay is refused" "signal or relay, not 'management'" \
+  env TEST_NAMESPACE=x scripts/netbird-network.sh peer p1 cut-off-from management
+expect_fail "netbird-network: an unknown peer option is refused" "unknown peer option 'direct'" \
+  env TEST_NAMESPACE=x scripts/netbird-network.sh peer p1 direct
+expect_fail "netbird-network: no subcommand prints its usage" "usage: netbird-network.sh up" \
+  env TEST_NAMESPACE=x scripts/netbird-network.sh
+# Both servers' tests have a control, and the relay's forces its peers
+# through the relay (NB_FORCE_RELAY), so a direct connection cannot pass for one.
+netbird_tests_have_controls() {
+  grep -q '^@test "control: ' images/netbird-signal/functional/test.bats &&
+    grep -q '^@test "control: ' images/netbird-relay/functional/test.bats &&
+    grep -q 'peer "$A" relay' images/netbird-relay/functional/test.bats &&
+    grep -q 'NB_FORCE_RELAY' scripts/netbird-network.sh
+}
+expect_pass "netbird: the signal and relay servers' functional tests each have a control, and the relay's peers are forced through it (SA-11079)" netbird_tests_have_controls
+
 # ------------------------------------------------------ functional-lib.sh
 # client_pod waits until a client of the same name from an earlier run is gone
 # before making its own: applying over a terminating pod changes nothing, and
