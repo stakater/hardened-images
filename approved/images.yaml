@@ -1320,6 +1320,12 @@ images:
     repository: ghcr.io/stakater/ubi/nginx
     dmap:
       "sha256:5d96612b933019524feab982e7b5966b2a5960142e145a41de94c0e9b199d514": ["1.31.11-1"]
+  - name: nodejs-26
+    purpose: "Node.js 26 LTS and npm, rebuilt from source on UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/nodejs-26
+    dmap:
+      "sha256:0ba348287dacdff076db5abc36704cf3566c2eeddc2d9a7dd22fd2a3adbc342d": ["v26.15.1-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
