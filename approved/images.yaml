@@ -1358,6 +1358,12 @@ images:
     repository: ghcr.io/stakater/ubi/vmstorage
     dmap:
       "sha256:c29db47c715e751d60cd2be9368e58a85fae4200113fdef0a0e87f6084e5ca8b": ["v1.159.0-cluster-1"]
+  - name: trivy
+    purpose: "Trivy, the security scanner that finds vulnerabilities, exposed secrets and misconfigurations and lists software as an SBOM, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/trivy
+    dmap:
+      "sha256:c753806420b6ad97ec0eca68a46a787ca7ad9c8142560f1fdab46a4e864c5e89": ["v0.77.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
