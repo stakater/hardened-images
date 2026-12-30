@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798647433,
+  "image": "vmstorage",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/vmstorage@sha256:c29db47c715e751d60cd2be9368e58a85fae4200113fdef0a0e87f6084e5ca8b",
+  "tag": "v1.159.0-cluster-1",
+  "commit": "94826258922bec087b2766ccd47bc6de46e96a90",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52784926743"
+}
