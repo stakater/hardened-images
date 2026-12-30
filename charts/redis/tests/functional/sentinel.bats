@@ -113,9 +113,24 @@ can_fail_over() {
   for n in $(seq 0 $((NSEN - 1))); do
     flags=$(sentinel "$n" admin SENTINEL MASTER "$SET" | sed -n '/^flags$/{n;p;}')
     case "$flags" in "" | *failover_in_progress* | *s_down* | *o_down*) echo "sentinel $n: master flags '$flags'"; return 1 ;; esac
-    good=$(sentinel "$n" admin SENTINEL REPLICAS "$SET" | sed -n '/^flags$/{n;p;}' | grep -cvE 's_down|o_down|disconnected' || true)
-    [ "$good" -ge 1 ] || { echo "sentinel $n: no replica it could promote"; return 1; }
+    good=$(sentinel "$n" admin SENTINEL REPLICAS "$SET" | promotable)
+    [ "$good" -ge 1 ] || { echo "sentinel $n: no replica it could promote (none up with its link to the master up)"; return 1; }
   done
+}
+# promotable: how many replicas, in SENTINEL REPLICAS on stdin (a key line,
+# then its value), Sentinel could promote now: not s_down, o_down or
+# disconnected, and with their link to the master up (master-link-status ok).
+# Right after a failover both replicas resync; Sentinel then refuses the
+# preStop hook's FAILOVER until one has synced, which on a busy runner took
+# 27 s, past the grace period (PR #927, 2026-12-30, SA-11063). It is the same
+# condition the chart's readiness probe puts on a replica.
+promotable() {
+  awk 'function good() { return f !~ /s_down|o_down|disconnected/ && st == "ok" }
+       NR % 2 == 1 { k = $0; next }
+       k == "name" { if (seen) c += good(); seen = 1; f = ""; st = "" }
+       k == "flags" { f = $0 }
+       k == "master-link-status" { st = $0 }
+       END { if (seen) c += good(); print c + 0 }'
 }
 # ready_to_hand_over <seconds>: can_fail_over, waited for; fails naming why.
 ready_to_hand_over() {

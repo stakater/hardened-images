@@ -3851,6 +3851,26 @@ redis_handover_ready() {
     [ "$(grep -c 'ready_to_hand_over \$((TIMEOUT \* 2)) || fail' "$f")" = 2 ]
 }
 expect_pass "redis chart test: the hand-over cases wait until the set can fail over (SA-11063)" redis_handover_ready
+# A replica Sentinel can promote is one whose link to the master is up, not
+# only one that is not down: after a failover both replicas resync, and
+# Sentinel took the preStop hook's FAILOVER 27 s after the delete, past the
+# grace period (PR #927, redis-8-12, 2026-12-30, SA-11063). promotable reads
+# SENTINEL REPLICAS as redis-cli prints it (a key line, then its value).
+RPF="$TMP/redis-promotable"
+mkdir -p "$RPF"
+printf '%s\n' name r1 flags slave master-link-status err name r2 flags slave master-link-status ok name r3 flags slave,s_down master-link-status ok >"$RPF/mixed.txt"
+printf '%s\n' name r1 flags slave master-link-status err name r2 flags slave,disconnected master-link-status ok >"$RPF/none.txt"
+redis_promotable() { # <fixture> <expected count>
+  local f=charts/redis/tests/functional/sentinel.bats got
+  eval "$(sed -n '/^promotable() {/,/^}/p' "$f")"
+  command -v promotable >/dev/null || { echo "no promotable() in $f"; return 1; }
+  got=$(promotable <"$RPF/$1")
+  [ "$got" = "$2" ] || { echo "promotable on $1: $got, want $2"; return 1; }
+}
+expect_pass "redis chart test: a replica still resyncing (master-link-status err) is not one Sentinel can promote (SA-11063)" redis_promotable mixed.txt 1
+expect_pass "redis chart test: ... and with none synced and up, there is none" redis_promotable none.txt 0
+redis_can_fail_over_uses_promotable() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| promotable)'; }
+expect_pass "redis chart test: can_fail_over counts only promotable replicas (SA-11063)" redis_can_fail_over_uses_promotable
 
 # ------------------------------------------------------- check-chart.sh
 # ADR-012 revision 6 (rules 36 to 42), story C.3 step 2: the static rules of a
