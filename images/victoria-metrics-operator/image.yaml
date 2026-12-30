@@ -1,0 +1,137 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-10934, a follow-up of SA-10927. Admission (ADR-002 rule 1), checked
+# 2026-12-30:
+#   (a) Red Hat ships no image of this project: registry.access.redhat.com
+#       hi/victoriametrics-operator, hi/victoria-metrics-operator,
+#       hi/vm-operator, hi/victoriametrics and hi/victoria-metrics answer 404
+#       (tags/list, 2026-12-30). The Red Hat Ecosystem Catalog (API,
+#       repository ~ victoria) lists the vendor's own certified operator,
+#       registry.connect.redhat.com/victoriametrics/operator (vendor label
+#       victoriametrics: a partner's image, not Red Hat's), and an unrelated
+#       VictoriaLogs build. As the ticket says, (a) concerns Red Hat's own
+#       images, so the vendor's partner image does not block it;
+#   (b) Apache-2.0: LICENSE at v0.76.0 (commit 459199b6, read 2026-12-30),
+#       the repository's only licence file. The binary (go list -deps ./cmd,
+#       CGO off, linux/amd64, at the tag) compiles in Go modules under their
+#       own licences, listed in the image's SBOM, among them hashicorp's
+#       MPL-2.0 libraries (memberlist, golang-lru, go-immutable-radix,
+#       go-sockaddr, errwrap, go-multierror) that Alertmanager's packages pull
+#       in. The owner signed off every ask-first licence of the
+#       VictoriaMetrics batch on 2026-12-26 (SA-10927);
+#   (c) maintained: v0.76.0 released 2026-11-27, upstream's latest;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it
+#       (approved/in-use/*.yaml, 2026-12-30).
+# Upstream commits go.sum (and api/go.sum, for the api module its go.mod
+# replaces with ./api); no vendor/ directory (ADR-003).
+kind: container
+name: victoria-metrics-operator
+displayName: Stakater build of the VictoriaMetrics operator
+summary: "VictoriaMetrics operator, which runs and configures VictoriaMetrics from Kubernetes resources, rebuilt from source on Red Hat UBI"
+description: >-
+  The VictoriaMetrics operator runs VictoriaMetrics on Kubernetes declaratively: single-node and cluster databases, vmagent, vmalert, Alertmanager, vmauth and VictoriaLogs and VictoriaTraces, with their scrape targets, rules and users kept in Kubernetes resources, and it can convert Prometheus Operator resources. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [victoriametrics, victoria-metrics, vm-operator, operator, monitoring, metrics, prometheus, tsdb]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's decision of 2026-12-26,
+  # recorded in Jira SA-10927 ("admitted as a catalogue product of its own by
+  # the owner's decision of 2026-12-26 (admission.catalogue) ... Single-node
+  # and cluster components, and the operator
+  # (github.com/VictoriaMetrics/operator)"), of which SA-10934 is the
+  # follow-up for the operator.
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26, SA-10927: single-node and cluster components, and the operator); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/VictoriaMetrics/operator
+  # renovate: datasource=github-tags depName=VictoriaMetrics/operator
+  version: v0.76.0
+  commit: 459199b62bd78c30a8bda6d826ca98a07b4cc25a   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one upstream's victoria-metrics-operator chart deploys by default.
+  image: docker.io/victoriametrics/operator:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One main module at
+  # the root (github.com/VictoriaMetrics/operator); its api module is a
+  # directory of the same source (replace => ./api).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in two Go modules the operator compiles
+      in, found by querying OSV for every module of go list -deps ./cmd at
+      v0.76.0 (2026-12-30), the newest release: klauspost/compress v1.20.1
+      (zstd panic on two-block frames, fixed in v1.20.2) and golang.org/x/net
+      v0.62.0 (excessive CPU in IDNA processing and in ReverseProxy, fixed
+      in v0.64.0), the same advisories the factory fixed in mariadb-operator.
+      Made with "go get" of exactly those two modules (no "go mod tidy");
+      x/net v0.64.0 requires x/crypto v0.60.0. The operator builds with it
+      (go build ./cmd, linux/amd64, 2026-12-30).
+    fixes: [CVE-2026-116591, GHSA-fpmh-frq8-7rj8, CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - github.com/klauspost/compress v1.20.1 -> v1.20.2
+      - golang.org/x/net v0.62.0 -> v0.64.0
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+    upstreamPR: none yet   # opening one upstream is a human step
+
+# Differences from upstream's image (built from its Dockerfile on scratch), on
+# purpose: UBI minimal, and USER 1001 in place of 65532:65532. The binary is
+# at upstream's path, /app, and is the entrypoint, as upstream's; the working
+# directory is /, as upstream's. The version compiled into
+# lib/buildinfo.Version has upstream's shape, "operator-<date>-tags-<tag>-0-g<commit>",
+# less the build date, so the same source gives the same binary.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["-version"]
+  # "operator-tags-v0.76.0-0-g459199b62b" (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+
+# Smoke test: smoke/deploy.sh installs the operator from the pinned source
+# (config/crd/overlay/crd.yaml, config/rbac/role.yaml, config/manager), with
+# this image, watching the test namespace only (WATCH_NAMESPACE): its
+# ClusterRole's rules become a Role there, with no leader election and no
+# webhook, so the CRDs are its only cluster-scoped objects (smoke/cleanup.sh
+# removes them). functional/test.bats then has it run a VMSingle on the
+# factory's VictoriaMetrics (VICTORIA_METRICS_IMAGE, test-pins.env).
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36. Upstream's victoria-metrics-operator chart
+# (VictoriaMetrics/helm-charts, 0.69.0 deploys v0.76.0) renders its CRDs with
+# "helm.sh/resource-policy: keep", so helm uninstall leaves them on the
+# cluster and the chart test's leftovers check fails; by default it also
+# installs the operator cluster-wide, with aggregated ClusterRoles and a
+# validating webhook with failurePolicy Fail on the shared test cluster.
+# Declaring it needs the values that avoid both, decided and tested in its own
+# pull request; the smoke test installs the operator from the pinned source
+# meanwhile.
+chartsWaiver:
+  reason: "Upstream's victoria-metrics-operator chart keeps its CRDs on helm uninstall (helm.sh/resource-policy: keep) and installs the operator cluster-wide with a failurePolicy Fail webhook, so the chart test would leave objects on the shared cluster; the values that avoid it are to be declared in their own pull request (follow-up of SA-10934). The smoke test installs the operator from the pinned source meanwhile."
+  until: 2027-01-28
+
+# Staged to ghcr.io/stakater/ubi/victoria-metrics-operator, private. Never
+# public: customers get it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  The operator only (cmd); upstream's config-reloader, a second image built
+  from cmd/config-reloader that the operator runs beside vmagent, vmalert and
+  a scraping VMSingle, is not in this image. Tested namespaced
+  (WATCH_NAMESPACE), with no webhook: a VMSingle becomes operational on the
+  factory's VictoriaMetrics, samples written through its Service are read
+  back by PromQL, a change to its spec reaches the Deployment, and a deleted
+  Deployment is made again; (control) the API server refuses a malformed
+  retentionPeriod, a paused VMSingle is left alone, and one whose server
+  cannot start never becomes operational. SA-10934.
