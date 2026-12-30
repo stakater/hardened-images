@@ -61,7 +61,7 @@ Why decide it now: 138 images and 9 stacks, consumers that pin digests (the appr
 
 9. **Every address a customer sees keeps the same path.** The factory's part of an address is `hardened/images/<name>` or `hardened/charts/<name>`, wherever the artifact is served from:
    - in the distribution channel of DS.2 (`stakater/registry`, whose own images are `ghcr.io/stakater/registry/images/<name>`), the factory's artifacts are published under the channel's namespace as `hardened/images/<name>` and `hardened/charts/<name>`, not as `ubi/<name>` as the DS.2 plan proposed before this ADR (the plan is changed with it). That keeps them apart from the channel's own images of the same name, which was the reason for `ubi/` there;
-   - at `registry.stakater.com` (DS.1): `registry.stakater.com/hardened/images/<name>` and `registry.stakater.com/hardened/charts/<name>`.
+   - at `registry.stakater.io` (DS.1): `registry.stakater.io/hardened/images/<name>` and `registry.stakater.io/hardened/charts/<name>` (the host named by the owner; written `.com` in this ADR until 2026-12-30).
 
    A customer has one layout to learn, and a change of host (channel, then DS.1) changes nothing after the host. DS.1 and DS.2 decide hosts and credentials; this ADR decides the path.
 
@@ -75,7 +75,7 @@ Why decide it now: 138 images and 9 stacks, consumers that pin digests (the appr
 | **A path per base**: `ubi/<name>`, `hi/<name>` | The base is a property of a build, recorded in its labels (ADR-009) and its SBOM. Moving an image to another base would move its address, and every consumer with it. |
 | **A third path for Crossplane packages**, `hardened/packages/<name>` | See decision 4: no consumer needs it, and `kind` in `image.yaml` already records it. |
 | **Copy every old release to the new path** | Doubles every release and its signatures for no reader. A product moves at its next bump anyway. Decision 5 keeps the old ones where they are, by digest. |
-| **Leave GHCR as it is and fix the name only on `registry.stakater.com`** (DS.1) | GHCR addresses are what the approved list, MTO, SCO, the catalogue site and the docs use today, and DS.1 has no date. Choosing the path once, here, gives DS.1 the same path to put behind its host (decision 9). |
+| **Leave GHCR as it is and fix the name only on `registry.stakater.io`** (DS.1) | GHCR addresses are what the approved list, MTO, SCO, the catalogue site and the docs use today, and DS.1 has no date. Choosing the path once, here, gives DS.1 the same path to put behind its host (decision 9). |
 
 ## Consequences
 
