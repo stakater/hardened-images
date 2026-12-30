@@ -1,0 +1,106 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-30 (Jira SA-10933):
+#   (a) Red Hat ships no vmalert image: registry.access.redhat.com hi/vmalert,
+#       hi/victoriametrics and hi/victoria-metrics answer 404 (tags/list,
+#       2026-12-30), and the Ecosystem Catalog has no Red Hat repository
+#       named vmalert (catalog API, 2026-12-30); its only VictoriaMetrics entry
+#       is the vendor's own certified operator
+#       (registry.connect.redhat.com/victoriametrics/operator, a partner
+#       image, not Red Hat's);
+#   (b) Apache-2.0 (LICENSE at v1.159.0, read 2026-12-30). What the binary
+#       compiles in (go list -deps ./app/vmalert, CGO off, tags netgo and
+#       osusergo, at the tag) is under Apache-2.0, MIT and BSD. This is the
+#       open-source vmalert; upstream's Enterprise build (the -enterprise tags)
+#       is not in this repository's source and is never built here;
+#   (c) maintained: v1.159.0 released 2026-12-21, upstream's latest;
+#   (d) by the owner's decision (ADR-002 revision 22), below: admitted to the
+#       catalogue as a product of its own; no Stakater product deploys it
+#       (approved/in-use/*.yaml, 2026-12-30).
+# Upstream commits go.sum and a vendor/ directory (ADR-003).
+#
+# One of the five images of SA-10933 (see images/vmstorage/image.yaml), from
+# the same tag and commit as images/victoria-metrics.
+kind: container
+name: vmalert
+displayName: Stakater build of VictoriaMetrics vmalert
+summary: "VictoriaMetrics vmalert rule evaluator rebuilt from source on Red Hat UBI"
+description: >-
+  vmalert evaluates Prometheus-compatible alerting and recording rules against VictoriaMetrics or another Prometheus-compatible data source, sends the alerts that fire to Alertmanager, and can write recording rule results and alert state by Prometheus remote write. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [victoriametrics, vmalert, alerting, recording-rules, prometheus, promql, metricsql, monitoring]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's decision, in Jira
+  # SA-10933 as written: "Admission: catalogue, owner 2026-12-26".
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-26, Jira SA-10933); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+upstream:
+  repo: https://github.com/VictoriaMetrics/VictoriaMetrics
+  # renovate: datasource=github-tags depName=VictoriaMetrics/VictoriaMetrics
+  version: v1.159.0
+  commit: 23dfa5664490cbd3ae2d62af917f91a74a06c75f   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one upstream's victoria-metrics-alert chart deploys by default.
+  image: docker.io/victoriametrics/vmalert:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. Upstream's
+  # vendor/ is kept: Hermeto checks it against go.mod and go.sum.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image, on purpose (none that check-parity.sh
+# needs recorded): UBI minimal in place of upstream's Alpine base, and USER
+# 1001 in place of root. The binary's path, /vmalert-prod, the entrypoint, the
+# empty command, the working directory / and the port 8880 are the same.
+# The binary is built without cgo, as upstream's "-pure" build (see
+# images/vmstorage/image.yaml). The build date is not compiled into the
+# version string, so the same source gives the same binary.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["-version"]
+  # "vmalert-tags-v1.159.0-0-g23dfa56644" (ADR-010, rule 22).
+  version:
+    command: ["-version"]
+  # A rules file that does not exist, checked and not run (-dryRun): it
+  # exits 1 and says so (app/vmalert/main.go at v1.159.0).
+  badConfig:
+    command: ["-dryRun", "-rule=/no/such/rules.yml"]
+    message: "failed to (parse|read)|No rules for validation"
+
+# Smoke test: vmalert evaluates rules against a data source, so
+# smoke/deploy.sh (images/vmstorage/smoke/deploy.sh) deploys a
+# VictoriaMetrics cluster of upstream's vmstorage, vminsert and vmselect, by
+# digest (test-pins.env), and this image next to it, with vmselect as its
+# data source, two alerting rules and no Alertmanager (-notifier.blackhole),
+# under restricted pod security, every pod with no route to the internet.
+# functional/test.bats then writes the samples a rule fires on through
+# vminsert and reads the alerts from this image. stacks/victoriametrics-cluster
+# runs our five images together.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Story T.3, rule 36: upstream's chart (victoria-metrics-alert, in
+# VictoriaMetrics/helm-charts) is declared in its own pull request.
+chartsWaiver:
+  reason: "Upstream's victoria-metrics-alert chart (VictoriaMetrics/helm-charts) is to be declared in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md (follow-up of SA-10933)."
+  until: 2027-01-28
+
+# Staged to ghcr.io/stakater/ubi/vmalert, private. Never public: customers get it
+# from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  Tested next to a VictoriaMetrics cluster of upstream's vmstorage, vminsert
+  and vmselect, with vmselect as its data source: a rule whose condition
+  holds on samples written through vminsert fires, per series, with the value
+  written; (controls) no alert exists for a series before it is written, and
+  a rule whose condition is false over the same samples is evaluated, healthy
+  and never fires. Sending to Alertmanager and remote write are not tested.
+  SA-10933.
