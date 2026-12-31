@@ -404,6 +404,34 @@ renovate_reads_test_pins() {
   ! printf 'images/x/tools.env\n' | grep -qE "$(sed 's#^/##; s#/$##' <<<"$pats" | paste -sd'|' -)" || { echo "it reads images/x/tools.env"; return 1; }
 }
 expect_pass "renovate: the tool-pin manager reads tools.env and every test-pins.env" renovate_reads_test_pins
+# A factory release is tagged <upstream-version>-<release> (ADR-014). Renovate's
+# default docker versioning reads -<release> as a variant and offers only a tag
+# with the same suffix (9.2.1-2 was offered 9.2.2-2, not 9.2.2-4). Every factory
+# image pinned here, and every image the consumer preset covers, is versioned
+# with one regex: the release number as the build part (story R.3).
+release_versioning() { # <config> <package pattern>...: a docker rule for each pattern, with the release regex
+  local cfg=$1 pkg want re ere
+  shift
+  want='regex:^v?(?<major>\d+)\.(?<minor>\d+)(?:\.(?<patch>\d+))?-(?<build>\d+)$'
+  for pkg in "$@"; do
+    re=$(jq -r --arg p "$pkg" '[.packageRules[] | select((.matchDatasources // []) == ["docker"] and ((.matchPackageNames // []) | index($p)) and .matchCurrentValue == null) | .versioning] | last // ""' "$cfg")
+    [ "$re" = "$want" ] || { echo "$cfg: $pkg is versioned '${re:-docker}', not $want"; return 1; }
+  done
+  # The regex, as an ERE: the counter is the last group, and nothing else parses.
+  ere=$(sed -E 's/^regex://; s/\(\?<[a-z]+>/(/g; s/\(\?:/(/g; s/\\d/[0-9]/g; s/\\\./[.]/g' <<<"$want")
+  for t in v0.84.0-16:16 9.2.2-4:4 4.57-5:5 0.64.0-1:1 v3.16.0-10:10; do
+    [[ "${t%:*}" =~ $ere ]] && [ "${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}" = "${t#*:}" ] || { echo "$want does not read ${t%:*} with release ${t#*:}"; return 1; }
+  done
+  for t in sha256-726ccb6023ac06bf02942e63db748cf4332ff4b66b2bdddecc4a6fbe77174b28 sha256-726ccb6023ac.sig latest 9.2.2 v1.2.3-r2 v1.4.0_git20261215.1a27121-1; do
+    ! [[ "$t" =~ $ere ]] || { echo "$want reads $t as a release"; return 1; }
+  done
+}
+expect_pass "renovate: the factory's own images and tools are versioned as <upstream-version>-<release> (ADR-014)" \
+  release_versioning renovate.json 'ghcr.io/stakater/ubi/**' 'ghcr.io/stakater/tools/**' 'ghcr.io/stakater/hardened/images/**'
+expect_pass "renovate: the consumer preset versions the same way (ADR-014)" \
+  release_versioning renovate-presets/hardened-artifacts.json 'ghcr.io/stakater/ubi/**' 'ghcr.io/stakater/hardened/images/**' 'registry.stakater.io/**'
+printf '{"packageRules":[{"matchDatasources":["docker"],"matchPackageNames":["ghcr.io/stakater/ubi/**"]}]}\n' >"$TMP/renovate-docker.json"
+expect_fail "renovate: a factory image left on docker versioning fails" "" release_versioning "$TMP/renovate-docker.json" 'ghcr.io/stakater/ubi/**'
 # The RPM lock generator (story U.1) is pinned here like every tool: the image
 # it runs in by digest, the tool by tag and commit.
 generator_pinned() {
