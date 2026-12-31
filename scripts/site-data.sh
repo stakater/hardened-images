@@ -40,9 +40,11 @@
 #
 # Every image is listed, public or private (ADR-002 rev 24): the site is the
 # product catalogue, browsable and searchable, with each image's evidence.
-# Each carries its visibility (staging.visibility; private unless declared
-# public). Only a public image carries its registry address ("repository"):
-# a private one carries null, and the pages say it is available to customers
+# Each carries its visibility, and since 2026-12-31 that is private for every
+# image (the owner made every GHCR package private; story S.2): an image.yaml
+# that still declares staging.visibility public, until DS.3 removes the line,
+# is private here too. A private image carries no registry address
+# ("repository" null), and the pages say it is available to customers
 # through Stakater, so nothing on the site pulls a private image without
 # credentials. Its releases, scans and signatures are still read, with the
 # workflow's registry login. A site with no image at all fails.
@@ -264,7 +266,7 @@ changes() {
     jq -c --argjson i "$i" --arg status "$status" --arg why "$why" --argjson diff "$diff" --slurpfile runs "$runs" '
       .[$i] as $r | .[$i + 1] as $p
       | { tag: $r.tag, digest: $r.digest, previous: ($p.tag // null), provenance: $r.provenance, labels: $r.labels,
-          publishRun: ([ $runs[0][] | select(.trigger == "publish" and ((.ref // "") | endswith("@" + $r.digest))) | .url // empty ][0] // null),
+          publishRun: ([ $runs[0][] | select(.trigger == "publish" and ((.ref // "") | . == $r.digest or endswith("@" + $r.digest))) | .url // empty ][0] // null),
           status: $status, why: (if $why == "" then null else $why end),
           diff: (if $diff == null then null else $diff
             + { upstream: (if ($p.labels.upstreamVersion != $r.labels.upstreamVersion) or ($p.labels.upstreamCommit != $r.labels.upstreamCommit)
@@ -623,7 +625,8 @@ one_image() {
     die "could not read $dir/image.yaml; fix it, the image is not skipped"
   printf '%s' "$json" | jq -e 'type == "object" and (.name | type == "string")' >/dev/null 2>&1 ||
     die "$dir/image.yaml is not an image manifest; fix it, the image is not skipped"
-  visibility=$(printf '%s' "$json" | jq -r 'if .staging.visibility == "public" then "public" else "private" end')
+  # Every package is private (owner, 2026-12-31, S.2), whatever image.yaml still declares.
+  visibility=private
   printf '%s' "$json" | jq -c '{name, waiver: (.test.openshiftWaiver.reason // null)}' >>"$work/daily-images.jsonl"
   # The charts of this repository the image's chart test installs (ADR-012 rule 23).
   printf '%s' "$json" | jq -c '.name as $image | (.charts // [])[] | select(.local != null)
@@ -655,7 +658,7 @@ one_image() {
   # name an address too, its own or another image's (xpkg-smoke.sh: "installed
   # as <address>:<tag>", "its dependency <address>:<tag>@<digest>"; SA-10840):
   # in every image's history, a private image's address becomes its bare name,
-  # with its tag and digest. A public image's address stays.
+  # with its tag and digest. (No image is public since 2026-12-31.) The publish run of a release is found by its digest either way.
   if [ "$visibility" = private ]; then
     hist=$(printf '%s' "$hist" | jq -c --arg r "$repo" \
       'walk(if type == "string" and (startswith($r + "@") or startswith($r + ":")) then .[($r | length) + 1:] else . end)')
@@ -717,12 +720,12 @@ dirs=()
 for dir in "$IMAGES"/*/; do
   [ ! -f "${dir}image.yaml" ] || dirs+=("${dir%/}")
 done
-# The names of the private images (staging.visibility not public), read in one
-# run of yq: their addresses are taken out of every image's test history.
+# The names of the private images, read in one run of yq: every image since
+# 2026-12-31 (S.2). Their addresses are taken out of every image's test history.
 PRIVATE_NAMES='[]'
 if [ "${#dirs[@]}" -gt 0 ]; then
   PRIVATE_NAMES=$(for dir in "${dirs[@]}"; do cat "$dir/image.yaml"; printf '\n---\n'; done |
-    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(.name != null and .staging.visibility != "public") | .name' |
+    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(.name != null) | .name' |
     jq -cs 'map(strings)') || die "could not read which images are private"
 fi
 worker() { # <number, from 0>

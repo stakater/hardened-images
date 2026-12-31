@@ -9437,8 +9437,11 @@ expect_pass "site-data: several images at a time give what one at a time gives" 
 expect_fail "site-data: a number of workers that is not one fails" "SITE_WORKERS" env SITE_WORKERS=0 SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-w0"
 expect_pass "site-data: a private image is listed, with visibility private and no anonymous pull address" \
   sdq '.images[] | select(.name=="priv") | .visibility == "private" and .repository == null'
-expect_pass "site-data: a public image carries visibility public" \
-  sdq '[.images[] | select(.name!="priv") | .visibility] == ["public","public"]'
+# Every GHCR package is private since 2026-12-31 (the owner): an image whose
+# image.yaml still declares public (DS.3 removes the line image by image) is
+# private on the site, with no address (story S.2).
+expect_pass "site-data: an image still declared public is private on the site, with no address (owner 2026-12-31, S.2)" \
+  sdq '[.images[] | .visibility] == ["private","private","private"] and ([.images[].repository] | all(. == null))'
 # No ghcr.io/stakater/ubi reference for a private image anywhere the page reads.
 sd_no_private_ref() {
   [ -f "$SD/out/details/priv.json" ] &&
@@ -9453,8 +9456,8 @@ expect_pass "site-data: deviations are carried over; the products that use an im
 expect_pass "site-data: a declared security profile is carried over, and none is null" \
   sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
     and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'
-expect_pass "site-data: the address is the GHCR repository of the image" \
-  sdq '.images[] | select(.name=="pub") | .repository == "ghcr.io/stakater/ubi/pub"'
+sd_no_ref_at_all() { ! grep -rq 'ghcr\.io/stakater/ubi/\(pub\|priv\|listed\)' "$SD/out"; }
+expect_pass "site-data: no generated file names any image's GHCR address (S.2)" sd_no_ref_at_all
 expect_pass "site-data: the base image and its digest come from the Containerfile" \
   sdq '.images[] | select(.name=="pub") | (.base.image | test("ubi")) and (.base.digest | test("^sha256:[a-f0-9]{64}$"))'
 expect_pass "site-data: a placeholder component ID means not submitted to Red Hat" \
@@ -9609,11 +9612,11 @@ expect_pass "site-data: a history naming a private address inside a case's text 
 sd_private_in_text() {
   jq -e '[.history[0].cases[].name] == ["smoke: serves", "smoke: installed as priv:v1.2.3"]' "$SD/out-h2/details/priv.json" >/dev/null &&
     jq -e '[.history[0].cases[].name] == ["smoke: its dependency priv:v1.2.3-1@sha256:aa is in the registry",
-      "smoke: up (ghcr.io/stakater/ubi/pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1"]
-      and .history[0].ref == "ghcr.io/stakater/ubi/listed@sha256:cc"' "$SD/out-h2/details/listed.json" >/dev/null &&
-    ! grep -rqE 'ghcr\.io/stakater/ubi/priv[:@"]' "$SD/out-h2"
+      "smoke: up (pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1"]
+      and .history[0].ref == "sha256:cc"' "$SD/out-h2/details/listed.json" >/dev/null &&
+    ! grep -rqE 'ghcr\.io/stakater/ubi/(priv|pub|listed)[:@"]' "$SD/out-h2"
 }
-expect_pass "site-data: a private address inside a case's text goes, from every image's history; a public one stays" sd_private_in_text
+expect_pass "site-data: an image's address inside a case's text goes, from every image's history; a longer name stays" sd_private_in_text
 sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
@@ -9962,6 +9965,22 @@ site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or ins
 expect_pass "site: the charts page gives no pull or install command (charts are private, owner 2026-12-23)" site_charts_no_pull
 printf 'function renderCharts(data) {\n  PRIVATE_NOTE;\n  "helm install x oci://ghcr.io/stakater/charts/x";\n}\n' >"$SX/charts-pull.js"
 expect_fail "site: a charts page with an install command is caught" "helm install" site_charts_no_pull "$SX/charts-pull.js"
+# Every artifact is private (owner, 2026-12-31, S.2): no pill per row, one
+# access line on the catalogue and the charts page, an invitation linking
+# Stakater's contact page; the image page keeps the practical line by the digest.
+site_access_line() { # [<app.js>]
+  local f=${1:-site/app.js} fn body
+  ! grep -n 'Customers only' "$f" || { echo "$f: a per-row Customers only pill"; return 1; }
+  grep -q 'const ACCESS_URL = "https://www.stakater.com/contact/"' "$f" || { echo "$f: no ACCESS_URL"; return 1; }
+  for fn in renderCatalog renderCharts; do
+    body=$(sed -n "/^function $fn/,/^}/p" "$f")
+    grep -q 'accessLine()' <<<"$body" || { echo "$f: $fn has no access line"; return 1; }
+  done
+  grep -q 'Request access' "$f" && grep -q 'Pull with your Stakater credentials' "$f" || { echo "$f: wording"; return 1; }
+}
+expect_pass "site: one access line linking Stakater's contact page, no Customers only pill (S.2)" site_access_line
+printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCatalog() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
+expect_fail "site: a Customers only pill is caught" "pill" site_access_line "$SX/pill.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
