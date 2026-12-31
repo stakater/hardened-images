@@ -73,8 +73,10 @@ VULN='application/vnd.security.vulnerability.report; version=1.1'
 }
 
 @test "control: a report for a scan that was never requested is 404" {
-  run curl_ -o /dev/null -w '%{http_code}' -H "Accept: $VULN" "$BASE/api/v1/scan/never-requested-$RANDOM$RANDOM/report"
-  assert_output 404
+  run curl_ -w '\n%{http_code}' -H "Accept: $VULN" "$BASE/api/v1/scan/never-requested-$RANDOM$RANDOM/report"
+  # The adapter's own message, if the code is not 404, says why (a Redis error
+  # is a 500 with "getting scan job: <the error>").
+  [ "$(tail -n 1 <<<"$output")" = 404 ] || fail "expected 404, got: $output"
 }
 
 job_done() { # <id>: the report is no longer pending (302)
