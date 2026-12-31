@@ -101,7 +101,8 @@ object without our mark.
   clusterroles` says yes for the tester (the enforcement must hold).
 - **Scoped runs.** `SMOKE_SCOPE=scoped`: the snapshot keeps only objects
   attributable to the run (ADR-007 rule 6's list); mark_new labels only
-  those; a new object attributable to no running test is reported.
+  those; what no run's marks explain is left to the janitor and
+  `cluster-hygiene.sh`.
 - **Locks.** `scripts/cluster-lock.sh run [--shared] [--group <g>]... --
   <cmd>`. Without options: the P.2h contract, unchanged (exclusive).
   `--shared`: joins the session on the same Lease (holder
