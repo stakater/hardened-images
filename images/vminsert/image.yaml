@@ -87,9 +87,6 @@ test:
 # back through vmselect. stacks/victoriametrics-cluster runs our five images
 # together.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's chart (victoria-metrics-cluster, in
 # VictoriaMetrics/helm-charts) is declared in its own pull request.
 chartsWaiver:

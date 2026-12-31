@@ -83,9 +83,6 @@ test:
 # vminsert and reads the alerts from this image. stacks/victoriametrics-cluster
 # runs our five images together.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's chart (victoria-metrics-alert, in
 # VictoriaMetrics/helm-charts) is declared in its own pull request.
 chartsWaiver:
