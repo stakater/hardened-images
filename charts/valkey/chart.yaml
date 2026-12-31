@@ -143,38 +143,26 @@ overrides:
 
 images:
   - name: valkey
-    job: the datastore
-    start: render
-    reference: ghcr.io/stakater/ubi/valkey@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc
-    valuePath: image
-    approved: true
-  - name: haproxy
-    job: routes clients to whichever node sentinel promoted
-    start: render
-    reference: null
-    valuePath: haproxy.image
-    approved: false
-    offByDefault: haproxy.enabled
-    note: Not built; no approved digest (SA-10549). Reachable only with haproxy.enabled.
-  - name: redis-exporter
-    job: Prometheus metrics
-    start: render
-    reference: null
-    valuePath: metrics.exporter.image
-    approved: false
-    offByDefault: metrics.enabled
-    note: Published 2026-12-25 as our redis-exporter image, v1.100.0-1 (PR #840); no approved digest yet (SA-10549, SA-10786). Reachable only with metrics.enabled.
+    image: ghcr.io/stakater/ubi/valkey@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc
 
-# ⚠️ The helm.sh/images annotation lists ONLY the image in the default render,
-# not all three. Rule 7 says the list names every image the chart "can cause to
-# run", and read literally that is three. But the annotation is what mirroring
-# tools read, and naming an unbuilt image by tag there would tell oc-mirror to
-# mirror something that has no approved digest - the opposite of what rule 6 is
-# for. The ledger above is the complete list and records why two are absent.
-# Which of the two the annotation should hold is for SA-10550, the ticket that
-# writes the rule-8 checker, to settle; it is recorded here rather than decided
-# quietly.
-#
+# Parts of upstream's chart that our defaults turn off, and the image each would
+# run. They are deliberately NOT in images: or in helm.sh/images. The annotation
+# is what oc-mirror, Zarf and Hauler read, and neither image is built or has an
+# approved digest, so listing it would ask a mirroring tool to fetch an
+# unapproved image by tag - the opposite of what rule 6 is for. Rule 6 allows no
+# silent fourth option: the part is off in the defaults, and this is the record.
+# SA-10550 settled this; the earlier note that the annotation and the ledger
+# disagreed is answered by the two lists now being the same list.
+off:
+  - part: haproxy.enabled
+    job: routes clients to whichever node sentinel promoted
+    upstreamImage: docker.io/haproxy:3.4.7-alpine
+    why: Not built, no approved digest (SA-10549). Red Hat may ship a usable one, in which case ADR-002 rule 1(a) says we do not rebuild it.
+  - part: metrics.enabled
+    job: Prometheus metrics
+    upstreamImage: ghcr.io/oliver006/redis_exporter:v1.88.0
+    why: Not built, no approved digest (SA-10549). Also brings upstream's own ServiceMonitor, PodMonitor and PrometheusRule, which overlap an observability chart Stakater already publishes for this exporter.
+
 # No hook, argument or runtime image: every image this chart can start is in the
 # render. So it is a good first case for the rule-8 checker and a poor exercise
 # of its runtime path (which is where CloudNativePG's PostgreSQL and PgBouncer

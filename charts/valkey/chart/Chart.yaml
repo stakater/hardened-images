@@ -29,10 +29,13 @@ maintainers:
     url: https://github.com/stakater
 annotations:
   # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
-  # Digests only (Carvel's ImagesLock). Generated from charts/valkey/chart.yaml;
-  # the two may not disagree (rule 7). Only the image in the default render is
-  # listed: haproxy and redis-exporter have no approved digest and the parts
-  # that start them are off in these defaults (see the ledger).
+  # Digests only (Carvel's ImagesLock). This list and the ledger's images: are
+  # ONE list and may not differ - scripts/check-chart.sh fails if they do, and
+  # fails if the default render holds an image this does not, or this holds one
+  # the default render does not (rule 7, both ways).
+  # The two components whose images are not built are off in our defaults and
+  # recorded under off: in the ledger, not here: the annotation is what
+  # mirroring tools read, and neither image has an approved digest.
   helm.sh/images: |
     - name: valkey
       image: ghcr.io/stakater/ubi/valkey@sha256:6f25be6f0782985237213d302bc8e54bc6cbfffc99987ffc9046c9248e2821fc

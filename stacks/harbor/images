@@ -1,4 +1,5 @@
-# Harbor: its core, job service, registry, registry controller and portal,
+# Harbor: its core, job service, registry, registry controller, portal and
+# exporter,
 # each built from goharbor/harbor at the same tag. They only work together
 # (SA-10325).
 harbor-core
@@ -6,3 +7,4 @@ harbor-jobservice
 harbor-registry
 harbor-registryctl
 harbor-portal
+harbor-exporter

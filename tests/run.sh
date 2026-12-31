@@ -3892,10 +3892,53 @@ d=$(cc_copy no-source) && cc_sed '/^source: stakater$/d' "$d/chart.yaml"
 expect_fail "check-chart: a ledger with neither source: stakater nor an upstream pin fails" "neither" cc "$d"
 d=$(cc_copy both) && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n' >>"$d/chart.yaml"
 expect_fail "check-chart: a ledger with both source: stakater and an upstream pin fails" "both" cc "$d"
-d=$(cc_copy wrapper) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
-# shellcheck disable=SC2016 # expanded by the bash it starts
-expect_pass "check-chart: a wrapper's ledger passes the form check, and says which rules it leaves to SA-10550" \
-  bash -c 'APPROVED_LIST="$1" scripts/check-chart.sh "$2" | grep -q "SA-10550"' _ "$FIX/approved/images.yaml" "$d"
+# A wrapper (rule 21), since SA-10550: the same image list and the same pod
+# rules as a chart we write, on a render with its pinned upstream vendored in.
+# What differs is what is upstream's to own. These fixtures leave upstream.url
+# out, so the fetch fails at once and no case here touches the network; the
+# fetch and its checksum are proven by scripts/chart-upstream.sh's own cases
+# below and by charts/valkey in make verify.
+cc_wrapper() { # <name> [extra ledger lines]: the fixture as a wrapper
+  local d
+  d=$(cc_copy "$1") && cc_sed '/^source: stakater$/d' "$d/chart.yaml"
+  printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  license: Apache-2.0\n  sha256: "%064d"\n%b' 0 "${2:-}" >>"$d/chart.yaml"
+  echo "$d"
+}
+cc_dep() { # <file> <dependency lines>: give the chart a dependency
+  printf 'dependencies:\n%b' "$2" >>"$1"
+}
+d=$(cc_wrapper no-dep)
+expect_fail "check-chart: a wrapper with no dependency fails: it must wrap upstream's chart" "exactly one dependency" cc "$d"
+d=$(cc_wrapper dep-name) && cc_dep "$d/chart/Chart.yaml" '  - name: other\n    version: "1.0.0"\n    repository: https://example.com/charts\n'
+expect_fail "check-chart: a wrapper whose dependency is not the chart the ledger pins fails" "the ledger pins example" cc "$d"
+d=$(cc_wrapper dep-version) && cc_dep "$d/chart/Chart.yaml" '  - name: example\n    version: "9.9.9"\n    repository: https://example.com/charts\n'
+expect_fail "check-chart: a wrapper whose dependency is at another version than the pin fails" "the ledger pins 1.0.0" cc "$d"
+d=$(cc_wrapper dep-alias) && cc_dep "$d/chart/Chart.yaml" '  - name: example\n    version: "1.0.0"\n    alias: upstream\n    repository: https://example.com/charts\n'
+expect_fail "check-chart: a wrapper whose dependency has an alias fails: an alias renames every object (rule 2)" "alias" cc "$d"
+d=$(cc_copy wrapper-no-licence) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
+expect_fail "check-chart: a wrapper whose ledger records no upstream licence fails" "upstream.license" cc "$d"
+
+# scripts/chart-upstream.sh: the one networked step, and the checksum that makes
+# it safe (rule 5). Every case here fails before curl runs, so none needs the
+# network; the fetch itself and a wrong pin were both exercised by hand against
+# charts/valkey on 2026-12-30, and run in make verify on every pull request.
+cu() { scripts/chart-upstream.sh "$@"; }
+cu_led() { # <name> <upstream block>: a bare directory with only a ledger
+  local d="$CC/up-$1"
+  rm -rf "$d" && mkdir -p "$d"
+  printf 'kind: chart\nname: up\n%b' "$2" >"$d/chart.yaml"
+  echo "$d"
+}
+d=$(cu_led nosha 'upstream:\n  chart: example\n  version: "1.0.0"\n  url: https://example.com/example-1.0.0.tgz\n')
+expect_fail "chart-upstream: an upstream with no sha256 is refused before anything is fetched" "upstream.sha256 must be 64 hex" cu "$d" "$CC/up-nosha-out"
+d=$(cu_led shortsha 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "abc"\n  url: https://example.com/example-1.0.0.tgz\n')
+expect_fail "chart-upstream: a sha256 that is not 64 hex characters is refused" "64 hex" cu "$d" "$CC/up-shortsha-out"
+d=$(cu_led nourl "upstream:\n  chart: example\n  version: \"1.0.0\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n")
+expect_fail "chart-upstream: an upstream with no url is refused" "no upstream.url" cu "$d" "$CC/up-nourl-out"
+d=$(cu_led plainhttp "upstream:\n  chart: example\n  version: \"1.0.0\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n  url: http://example.com/example-1.0.0.tgz\n")
+expect_fail "chart-upstream: a url that is not https is refused" "must be https" cu "$d" "$CC/up-plainhttp-out"
+d=$(cu_led noversion "upstream:\n  chart: example\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n  url: https://example.com/example-1.0.0.tgz\n")
+expect_fail "chart-upstream: an upstream with no version is refused" "no upstream.version" cu "$d" "$CC/up-noversion-out"
 d=$(cc_copy not-listed) && cc_sed 's/^      containers:$/      initContainers:\n        - name: extra\n          image: ghcr.io\/stakater\/ubi\/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [ALL]\n      containers:/' "$d/chart/templates/deployment.yaml"
 expect_fail "check-chart: an image in the render that helm.sh/images does not list fails" "3333 is rendered but not in helm.sh/images" cc "$d"
 d=$(cc_copy not-rendered) && printf '    - name: other\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml" &&
