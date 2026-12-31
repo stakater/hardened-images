@@ -134,6 +134,12 @@ tests:
       - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user default .*(\\+@all|\\+sentinel\\|failover|\\+sentinel\\|set|\\+sentinel\\|remove|\\+sentinel\\|monitor|\\+sentinel\\|reset|allchannels)" }
       - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user default off" }
       - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user app on resetchannels -@all .*\\+sentinel\\|get-master-addr-by-name" }
+  - it: the Sentinel's configuration is told of anonymous discovery (files/sentinel.sh turns protected mode off for it)
+    template: templates/sentinel-statefulset.yaml
+    set:
+      sentinel.anonymousDiscovery: true
+    asserts:
+      - contains: { path: 'spec.template.spec.initContainers[?(@.name == "sentinel-config")].env', content: { name: ANONYMOUS_DISCOVERY, value: "true" } }
   - it: with anonymousDiscovery and authentication on, Redis itself still refuses a client with no user
     template: templates/configmap.yaml
     documentIndex: 0

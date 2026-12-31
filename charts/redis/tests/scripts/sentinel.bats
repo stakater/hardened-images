@@ -149,3 +149,20 @@ sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   run grep '^sentinel monitor' "$CONF"
   assert_output "sentinel monitor mymaster r-2.$H 6379 3"
 }
+
+@test "with anonymous discovery, protected mode is off: its default user has no password on purpose, and protected mode would refuse every other pod (C.4 step 4)" {
+  printf 'user default on nopass resetchannels -@all +sentinel|get-master-addr-by-name\nuser admin on allchannels +@all\nuser sentinel on allchannels +@all\nuser app on -@all +ping\nuser probe on -@all +ping\n' >"$D/rules"
+  ANONYMOUS_DISCOVERY=true run sh "$S"
+  assert_success
+  run grep -c '^protected-mode no$' "$CONF"
+  assert_output 1
+  run grep -c '^sentinel sentinel-user sentinel$' "$CONF"
+  assert_output 1
+}
+
+@test "with authentication on and no anonymous discovery, protected mode stays on" {
+  ANONYMOUS_DISCOVERY=false run sh "$S"
+  assert_success
+  run grep -c '^protected-mode yes$' "$CONF"
+  assert_output 1
+}

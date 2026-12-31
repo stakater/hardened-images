@@ -153,6 +153,8 @@ ships no redis-* names, images/valkey parity). Call with (list . "server").
   value: {{ .Values.sentinel.port | quote }}
 - name: AUTH_ENABLED
   value: {{ .Values.auth.enabled | quote }}
+- name: ANONYMOUS_DISCOVERY
+  value: {{ .Values.sentinel.anonymousDiscovery | quote }}
 - name: USERS_DIR
   value: /etc/redis/users
 {{- end -}}
