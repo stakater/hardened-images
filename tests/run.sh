@@ -3890,6 +3890,22 @@ expect_pass "redis chart test: ... and with none synced and up, there is none" r
 # period. Such a replica is not one Sentinel can promote now.
 printf '%s\n' name r1 flags slave role-reported master master-link-status ok name r2 flags slave role-reported slave master-link-status ok >"$RPF/stale.txt"
 expect_pass "redis chart test: a replica a Sentinel still sees reporting master (role-reported) is not promotable (SA-11063)" redis_promotable stale.txt 1
+# And none may be one a Sentinel still sees as reporting master, even with
+# another replica it could promote: the leader may choose that one, and the
+# Sentinel that sees it as master demotes it at once (PR #997's run
+# 52985420541, 2026-12-31: Sentinel 2 had converted pod 1 at 15:05:12.9, the
+# hand-over chose pod 1 at 15:05:22.5, Sentinel 2 demoted it at 15:05:22.9).
+redis_reporting_master() { # <fixture> <expected count>
+  local f=charts/redis/tests/functional/sentinel.bats got
+  eval "$(sed -n '/^reporting_master() {/,/^}/p' "$f")"
+  command -v reporting_master >/dev/null || { echo "no reporting_master() in $f"; return 1; }
+  got=$(reporting_master <"$RPF/$1")
+  [ "$got" = "$2" ] || { echo "reporting_master on $1: $got, want $2"; return 1; }
+}
+expect_pass "redis chart test: a replica a Sentinel still sees reporting master is counted, beside a promotable one (SA-11063)" redis_reporting_master stale.txt 1
+expect_pass "redis chart test: ... and none when every replica reports slave" redis_reporting_master mixed.txt 0
+redis_can_fail_over_waits_for_stale() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| reporting_master)'; }
+expect_pass "redis chart test: can_fail_over waits while a Sentinel sees a replica reporting master (SA-11063)" redis_can_fail_over_waits_for_stale
 redis_can_fail_over_uses_promotable() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| promotable)'; }
 expect_pass "redis chart test: can_fail_over counts only promotable replicas (SA-11063)" redis_can_fail_over_uses_promotable
 

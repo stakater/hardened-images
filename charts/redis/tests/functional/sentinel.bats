@@ -109,12 +109,15 @@ settled() {
 # whatever the chart does (SA-11063: the preStop case failed on the second
 # run of the suite, with a replica still starting).
 can_fail_over() {
-  local n flags good
+  local n flags good replicas stale
   for n in $(seq 0 $((NSEN - 1))); do
     flags=$(sentinel "$n" admin SENTINEL MASTER "$SET" | sed -n '/^flags$/{n;p;}')
     case "$flags" in "" | *failover_in_progress* | *s_down* | *o_down*) echo "sentinel $n: master flags '$flags'"; return 1 ;; esac
-    good=$(sentinel "$n" admin SENTINEL REPLICAS "$SET" | promotable)
+    replicas=$(sentinel "$n" admin SENTINEL REPLICAS "$SET")
+    good=$(printf '%s\n' "$replicas" | promotable)
     [ "$good" -ge 1 ] || { echo "sentinel $n: no replica it could promote (none up with its link to the master up)"; return 1; }
+    stale=$(printf '%s\n' "$replicas" | reporting_master)
+    [ "$stale" -eq 0 ] || { echo "sentinel $n: still sees $stale replica(s) reporting master"; return 1; }
   done
 }
 # promotable: how many replicas, in SENTINEL REPLICAS on stdin (a key line,
@@ -139,6 +142,18 @@ promotable() {
        k == "role-reported" { r = $0 }
        k == "master-link-status" { st = $0 }
        END { if (seen) c += good(); print c + 0 }'
+}
+# reporting_master: how many replicas, in SENTINEL REPLICAS on stdin, this
+# Sentinel still sees reporting master (role-reported). One is enough to
+# break a hand-over even beside a replica it could promote: the leader may
+# choose it, and this Sentinel demotes it the moment it is promoted (PR #997's
+# run 52985420541, 2026-12-31: Sentinel 2 converted the paused case's old
+# master at 15:05:12.9; the hand-over chose it at 15:05:22.5; Sentinel 2
+# demoted it at 15:05:22.9, before its next INFO had seen it as a replica).
+reporting_master() {
+  awk 'NR % 2 == 1 { k = $0; next }
+       k == "role-reported" && $0 == "master" { c++ }
+       END { print c + 0 }'
 }
 # ready_to_hand_over <seconds>: can_fail_over, waited for; fails naming why.
 ready_to_hand_over() {
