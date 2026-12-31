@@ -84,6 +84,38 @@ build:
 # and bin/scanner-trivy, /usr/local/bin/trivy, and the user (10000). One change
 # to entrypoint.sh, as in harbor-jobservice: given arguments, it runs them;
 # with none, as charts run it, it does what upstream's does.
+# Security deviations (ADR-002 rule 2, ADR-003 decision 6): a dependency bump
+# that fixes a vulnerability, offered upstream.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable HIGH vulnerabilities in Go modules of both sources at the
+      versions Harbor v2.16.0's Makefile pins, found by the CVE gate on pull
+      request 992 (run 52943630209, 2026-12-31): in the adapter (v0.40.0)
+      github.com/klauspost/compress v1.17.4 and golang.org/x/net v0.60.0; in
+      Trivy (v0.76.1) github.com/containerd/containerd/v2 v2.4.1,
+      github.com/go-jose/go-jose/v4 v4.1.5, github.com/klauspost/compress
+      v1.20.1 and golang.org/x/net v0.60.0. No release fixes all of them:
+      Trivy v0.77.0 and the adapter v0.40.1 still have golang.org/x/net
+      v0.62.0 (GO-2026-7051 is fixed in v0.64.0). Made with go get of exactly
+      these modules in the image's Go toolchain (golang.org/x siblings follow
+      x/net), go.mod and go.sum only. Drop when Harbor's Makefile names
+      releases that carry the fixes.
+    fixes:
+      - CVE-2026-116591
+      - CVE-2026-78661
+      - GO-2026-7051
+      - CVE-2026-95839
+      - CVE-2026-116587
+    bumps:
+      - "adapter: github.com/klauspost/compress v1.17.4 -> v1.20.2"
+      - "adapter: golang.org/x/net v0.60.0 -> v0.64.0"
+      - "trivy: github.com/containerd/containerd/v2 v2.4.1 -> v2.4.2"
+      - "trivy: github.com/go-jose/go-jose/v4 v4.1.5 -> v4.1.6"
+      - "trivy: github.com/klauspost/compress v1.20.1 -> v1.20.2"
+      - "trivy: golang.org/x/net v0.60.0 -> v0.64.0"
+    upstreamPR: none yet
+
 test:
   # Start-up test: through the entrypoint, Trivy reports its version, offline.
   command: ["/usr/local/bin/trivy", "--version"]
