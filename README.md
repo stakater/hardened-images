@@ -47,6 +47,8 @@ gh attestation verify "oci://$REF" --repo stakater/hardened-images \
   --signer-workflow stakater/hardened-images/.github/workflows/build-certify.yaml
 ```
 
+Keep a pinned image current: a release is tagged `<upstream-version>-<release>` (`v0.84.0-16`, [ADR-014](docs/adr/ADR-014-release-tags.md)), which Renovate's default misreads; extend `github>stakater/hardened-images//renovate-presets/hardened-artifacts`, or see [docs/consuming-releases.md](docs/consuming-releases.md) for Dependabot, Flux and Argo CD Image Updater.
+
 Is a digest approved for a Stakater product? `scripts/approved.sh check <registry/repository:tag@sha256:...>` ([ADR-011](docs/adr/ADR-011-approved-image-list.md)).
 
 ## Contribute
@@ -65,6 +67,7 @@ Is a digest approved for a Stakater product? `scripts/approved.sh check <registr
 | The pipeline, step by step, with diagrams | [docs/how-it-works.md](docs/how-it-works.md) |
 | What works today, and what is still unverified | [docs/status.md](docs/status.md) |
 | Decisions (ADRs) | [docs/adr/](docs/adr/README.md) |
+| Keeping a pinned image current: the release tags, and the setting for Renovate, Dependabot, Flux and Argo CD Image Updater | [docs/consuming-releases.md](docs/consuming-releases.md) |
 | Stories and their state | [docs/roadmap.md](docs/roadmap.md) |
 | How an image is tested | [docs/testing.md](docs/testing.md) |
 | Licences: what each allows | [docs/licences-tldr.md](docs/licences-tldr.md), [docs/licences.md](docs/licences.md) |

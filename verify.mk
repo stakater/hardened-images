@@ -11,6 +11,7 @@ CONTAINERFILES  ?= $(wildcard images/*/Containerfile tools/*/Containerfile)
 SHELL_SCRIPTS   ?= $(wildcard scripts/*.sh tests/*.sh images/*/functional/*.sh images/*/smoke/*.sh stacks/*/test.sh charts/*/chart/files/*.sh)
 WORKFLOWS       ?= $(wildcard .github/workflows/*.yaml .github/workflows/*.yml)
 RENOVATE_CONFIG ?= renovate.json
+RENOVATE_PRESETS ?= $(wildcard renovate-presets/*.json)
 IMAGE_DIRS      ?= $(patsubst %/,%,$(wildcard images/*/))
 TOOL_DIRS       ?= $(patsubst %/,%,$(wildcard tools/*/))
 CHART_DIRS      ?= $(patsubst %/chart.yaml,%,$(wildcard charts/*/chart.yaml))
@@ -48,8 +49,8 @@ lint-workflows-security: ## zizmor security audit of GitHub workflows
 	@test -n "$(WORKFLOWS)" || { echo "lint-workflows-security: no workflows found" >&2; exit 1; }
 	$(RUN) $(ZIZMOR_IMAGE) --offline --no-progress --color never $(WORKFLOWS)
 
-check-renovate: ## renovate-config-validator, strict (fails on config that needs migrating)
-	$(RUN) --entrypoint renovate-config-validator $(RENOVATE_IMAGE) --strict $(RENOVATE_CONFIG)
+check-renovate: ## renovate-config-validator, strict (fails on config that needs migrating), over renovate.json and the consumer presets (ADR-014)
+	$(RUN) --entrypoint renovate-config-validator $(RENOVATE_IMAGE) --strict $(RENOVATE_CONFIG) $(RENOVATE_PRESETS)
 
 GO_DIR ?= tests/e2e
 GOFMT ?= 1
