@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798710175,
+  "image": "harbor-exporter",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/harbor-exporter@sha256:42e34c33abaf489a5c7125f8b322517d6c07477bf5dfc234e48ef8d4bd395c36",
+  "tag": "v2.16.0-1",
+  "commit": "96d1f83b030725aae534189ce45ed3ca49e119be",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52941705196"
+}
