@@ -6491,6 +6491,15 @@ cnpg_fixture_startup() { [ "$(cnpg_startup CNPG_AS_FIXTURE=1)" = 24 ] && [ "$(cn
 expect_pass "cloudnative-pg deploy: as a fixture the operator gets 120 s to start, as the image under test upstream's 30 s (SA-10879)" cnpg_fixture_startup
 barman_sets_fixture() { grep -q 'CNPG_AS_FIXTURE=1' images/plugin-barman-cloud/smoke/deploy.sh; }
 expect_pass "plugin-barman-cloud deploy: CloudNativePG runs as a fixture (SA-10879)" barman_sets_fixture
+# provider-aws-route53 (SA-11062): its second Moto, moto-open, was Ready
+# (its port open in the pod) but not yet answering through its Service, and
+# the first control failed. The test waits until it answers there.
+route53_waits_for_moto() {
+  local f=images/provider-aws-route53/functional/test.bats
+  # shellcheck disable=SC2016 # the test's own text, not expanded here
+  awk '/^open_moto_start\(\)/,/^}/' "$f" | grep -q 'eventually "$((TIMEOUT \* 2))" open_aws route53 list-hosted-zones'
+}
+expect_pass "provider-aws-route53: moto-open answers through its Service before any case asks it (SA-11062)" route53_waits_for_moto
 # external-secrets' cleanup does not stop at one delete: a CRD of the run's
 # that is still there (2026-12-21 on OpenShift, issue #591: one of the
 # chart's 25 CRDs stayed, and failed the run) is deleted again until it is
@@ -8657,6 +8666,19 @@ harbor_waits_for_core() {
     grep -q -- '--previous' "$f"
 }
 expect_pass "smoke deploy: Harbor's job service waits for the core's ping before it starts, and a restart shows its log (SA-11041)" harbor_waits_for_core
+# kyvernopre's test restarts Kyverno's admission controller, and the stack's
+# next test (background-controller) created its policy while the API server
+# could not yet reach the webhook: "failed calling webhook
+# validate-policy.kyverno.svc" (PR #939, stack kyverno, 2026-12-30). The
+# Deployment being Available is not the webhook answering, so the test ends
+# when a policy is admitted through it, as kyverno's own deploy waits.
+kyvernopre_leaves_webhook_serving() {
+  local f=images/kyvernopre/functional/test.sh
+  grep -q 'rollout status deployment kyverno-admission-controller' "$f" &&
+    grep -q 'create --dry-run=server' "$f" &&
+    grep -q "Kyverno's policy webhook is not serving again" "$f"
+}
+expect_pass "kyvernopre functional test: it ends only when Kyverno's policy webhook admits a policy again" kyvernopre_leaves_webhook_serving
 expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
   go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
 expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \
