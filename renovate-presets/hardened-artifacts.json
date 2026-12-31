@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Stakater Hardened Artifacts: a release is tagged <upstream-version>-<release>, v0.84.0-16 (ADR-014). Order by the upstream version, then by the release number, both as numbers, and pin the digest. Extend with github>stakater/hardened-images//renovate-presets/hardened-artifacts (docs/consuming-releases.md)",
+  "packageRules": [
+    {
+      "description": "A release tag (v0.84.0-16, 9.2.2-4, 4.57-5): the upstream version, then the release number as the build part. Without this, Renovate's docker versioning reads -16 as a variant, like -alpine, and offers only a tag with the same suffix: 9.2.1-2 is offered 9.2.2-2, not 9.2.2-4, and v3.16.0-8 nothing (ADR-014, limitation 2)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/stakater/hardened/images/**", "ghcr.io/stakater/ubi/**", "registry.stakater.io/**"],
+      "versioning": "regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?-(?<build>\\d+)$",
+      "pinDigests": true
+    },
+    {
+      "description": "A four-part upstream version (25.0.5.1-3): the fourth part is the build, the release number the revision. A snapshot name (v1.4.0_git20261215.1a27121-1) matches neither rule and is moved by a person",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/stakater/hardened/images/**", "ghcr.io/stakater/ubi/**", "registry.stakater.io/**"],
+      "matchCurrentValue": "/^v?\\d+\\.\\d+\\.\\d+\\.\\d+-\\d+$/",
+      "versioning": "regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-(?<revision>\\d+)$"
+    }
+  ]
+}

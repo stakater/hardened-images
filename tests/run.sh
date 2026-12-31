@@ -5629,6 +5629,8 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   # The checks the sweep runs over published releases, which every image job
   # also runs on the image it builds (SA-10782).
   echo x >scripts/check-labels.sh && echo x >scripts/check-parity.sh && git add . && git commit -qm "the swept checks" && git tag swept
+  # A Renovate preset for consumers to extend (story R.3, ADR-014): no build or test reads it.
+  mkdir -p renovate-presets && echo '{}' >renovate-presets/p.json && git add . && git commit -qm "a consumer preset" && git tag presets
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -5751,6 +5753,7 @@ expect_pass "pr-images: a test script and an image: that image and its stacks bu
   pr_images test-script test-and-image "{\"dirs\":[\"images/b\"],\"stacks\":[\"stacks/s\"],\"retest\":[${PR_RT/\"images\/b\",/}],\"retestStacks\":[]}"
 expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg; SA-10771, DX.4)" \
   pr_images xpkg-img xpkg-scripts '{"dirs":[],"stacks":[],"retest":["images/x"],"retestStacks":[]}'
+expect_pass "pr-images: a Renovate preset for consumers (renovate-presets/) lists nothing" pr_images swept presets '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a change to an image's notes only lists nothing" with_yq pr_images n notes '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: notes and another field changed list the image" with_yq pr_images notes notes-more '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: notes only, when yq cannot run, list the image" with_yq no_engine pr_images n notes '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'

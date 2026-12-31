@@ -24,6 +24,8 @@
 #     into the image; SA-10730, DX.6), compared parsed with yq: nothing. If yq
 #     cannot run, the image, as for any other change;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
+#   - renovate-presets/, the Renovate presets consumers extend (story R.3,
+#     ADR-014): nothing. No build or test reads them; make verify validates them;
 #   - what cannot change a built image or what its tests run: nothing. The rules
 #     (check-image.sh), tests/, renovate.json, the other workflows, verify.mk
 #     (the Makefile reads it only for goals no image or stack job runs;
@@ -195,7 +197,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
       :

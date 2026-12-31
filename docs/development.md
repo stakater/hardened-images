@@ -33,6 +33,7 @@ tests/                          # tests for the scripts and the checks
 .github/workflows/retest.yaml         # daily: test the newest published release of every image again, one job per image on kind and on OpenShift; an issue per image that fails
 .github/workflows/tools.yaml          # builds tools/hermeto on pull requests; on merge, OUTWARD-FACING: pushes and signs ghcr.io/stakater/tools/hermeto
 renovate.json                   # upstream tag+commit, UBI digest, toolchain digest, tool images
+renovate-presets/               # the Renovate preset consumers extend for the release tags (ADR-014)
 docs/                           # vision, method, roadmap, planning docs, ADRs, references
 ```
 
