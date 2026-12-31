@@ -17,6 +17,9 @@ on:
     paths:
       - images/**
       - stacks/**
+      # A chart the factory builds: scripts/pr-images.sh re-tests only the
+      # images and stacks that name it (owner, 2026-12-31; #968 merged untested).
+      - charts/**
       - scripts/**
       - Makefile
       - tools.env

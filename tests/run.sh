@@ -5755,6 +5755,12 @@ expect_pass "pr-images: the chart test's scripts re-test only the images that de
   pr_images charts-img chart-scripts '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
 expect_pass "pr-images: a chart the factory builds re-tests the images that deploy it (DX.4)" \
   pr_images chart-scripts chart-dir '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
+# ... and the image workflow starts for it: without charts/** in its paths a
+# chart change merged with no chart test (#968; owner, 2026-12-31).
+images_workflow_on_charts() {
+  sed -n '/^  pull_request:/,/^[a-z]/p' .github/workflows/images.yaml | grep -qx '      - charts/\*\*'
+}
+expect_pass "images.yaml: a pull request that changes a chart under charts/ starts the image jobs (its chart test)" images_workflow_on_charts
 expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
   pr_images stack-pins deploy '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg, DX.4)" \
