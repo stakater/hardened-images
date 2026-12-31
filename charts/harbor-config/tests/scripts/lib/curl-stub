@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# A stand-in for curl in the script tests of chart/files/bootstrap.sh: a fake
+# Harbor API. $STUB_DIR/routes holds one reply per line,
+#   [once] <METHOD> <path after /api/v2.0> <HTTP status> [<body file>]
+# the first line that matches the call answers it; a "once" line is used up.
+# No match: status 404, empty body. Every call is logged to $STUB_DIR/log as
+# "<METHOD> <path> <body>", and $STUB_DIR/argv gets the command line, so a test
+# can check that no password is ever on it.
+set -u
+method=GET out=/dev/null data="" url="" fmt=""
+echo "$*" >>"$STUB_DIR/argv"
+while [ $# -gt 0 ]; do
+  case $1 in
+    -X) method=$2; shift 2 ;;
+    -I) method=HEAD; shift ;;
+    -o) out=$2; shift 2 ;;
+    -w) fmt=$2; shift 2 ;;
+    -K | -H | --max-time) shift 2 ;;
+    --data-binary) data=$(cat "${2#@}"); shift 2 ;;
+    -*) shift ;;
+    *) url=$1; shift ;;
+  esac
+done
+path=${url#*/api/v2.0}
+echo "$method $path $data" >>"$STUB_DIR/log"
+code=404 bodyf="" n=0 hit=""
+touch "$STUB_DIR/routes"
+while IFS= read -r line; do
+  n=$((n + 1))
+  set -- $line
+  once=""
+  if [ "${1:-}" = once ]; then once=1; shift; fi
+  if [ "${1:-}" = "$method" ] && [ "${2:-}" = "$path" ]; then
+    code=$3 bodyf=${4:-} hit=$n
+    [ -z "$once" ] || sed -i.bak "${n}d" "$STUB_DIR/routes"
+    break
+  fi
+done <"$STUB_DIR/routes"
+if [ -n "$bodyf" ]; then cat "$STUB_DIR/$bodyf" >"$out"; else : >"$out"; fi
+[ "$code" != 000 ] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
+[ -z "$fmt" ] || printf '%s' "$code"

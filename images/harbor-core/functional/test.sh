@@ -23,7 +23,9 @@
 # In the chart test of charts/harbor (story C.4; CHART_NAME set), against our
 # chart's install, besides: 3a. the pushed blobs are in the S3 bucket; 3b.
 # with a core pod and a registry pod deleted the image still pulls; 4a. the
-# job logs are in the database.
+# job logs are in the database. In its harbor-ha scenario (charts/harbor
+# installed after harbor-config, C.4 step 4), besides:
+# charts/harbor-config/tests/chart-test/ha-checks.sh.
 # Exits 0 only if every case passes. Every name it makes is in the namespace
 # and fixed, so a second run passes too.
 set -Eeuo pipefail
@@ -323,12 +325,27 @@ fi
 # 4a. charts/harbor only: the job logs are in the database (jobLoggers
 # database, the chart's default), which every job-service replica reads.
 if [ -n "$RELEASE" ]; then
-  logs=$(kubectl -n "$NS" exec harbor-database -c main -- psql -X -h /tmp -U postgres -d registry -tAc 'select count(*) from job_log' 2>&1) || true
+  # The fixture's PostgreSQL pod, or harbor-config's CloudNativePG primary
+  # (the harbor-ha scenario).
+  if kubectl -n "$NS" get pod harbor-database >/dev/null 2>&1; then
+    psql_=(kubectl -n "$NS" exec harbor-database -c main -- psql -X -h /tmp -U postgres -d registry)
+  else
+    primary=$(kubectl -n "$NS" get pods -l "cnpg.io/instanceRole=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    psql_=(kubectl -n "$NS" exec "${primary:-no-primary}" -c postgres -- psql -X -h /controller/run -U postgres -d registry)
+  fi
+  logs=$("${psql_[@]}" -tAc 'select count(*) from job_log' 2>&1) || true
   case "$logs" in
     '' | *[!0-9]*) fail "could not count the job logs in the database: $logs" ;;
     0) fail "no job log in the database: the job service did not log there" ;;
     *) ok "the job service's logs are in the database ($logs)" ;;
   esac
+fi
+
+# charts/harbor installed after harbor-config (C.4 step 4, the harbor-ha
+# scenario): what harbor-config made, and Harbor on it.
+if [ "${CHART_NAME:-}" = harbor-ha ]; then
+  # shellcheck source=charts/harbor-config/tests/chart-test/ha-checks.sh
+  . "$ROOT/charts/harbor-config/tests/chart-test/ha-checks.sh"
 fi
 
 # 5. The portal.

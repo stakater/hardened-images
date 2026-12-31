@@ -1,0 +1,24 @@
+{{- include "hc.validate" . -}}
+{{- if and (eq .Values.tls.source "certManager") (ne .Values.expose.type "none") }}
+{{- $c := .Values.tls.certManager }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "hc.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "hc.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "hc.tlsSecret" . | quote }}
+  dnsNames: [{{ .Values.host | quote }}]
+  duration: {{ $c.duration | quote }}
+  renewBefore: {{ $c.renewBefore | quote }}
+  privateKey:
+    algorithm: {{ $c.privateKey.algorithm }}
+    size: {{ $c.privateKey.size }}
+    rotationPolicy: Always
+  issuerRef:
+    name: {{ $c.issuerRef.name | quote }}
+    kind: {{ $c.issuerRef.kind | quote }}
+    group: {{ $c.issuerRef.group | quote }}
+{{- end }}

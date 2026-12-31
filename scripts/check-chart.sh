@@ -66,6 +66,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DIR=${1:?usage: check-chart.sh charts/<name>}
 DIR=${DIR%/}
 KUBECONFORM_SCHEMA_COMMIT=${KUBECONFORM_SCHEMA_COMMIT:-d1c4696e4196b30341bd6831f1eaead0585ce936}
+# The custom resources' schemas (datreeio/CRDs-catalog main, 2026-12-30).
+CRDS_CATALOG_COMMIT=${CRDS_CATALOG_COMMIT:-30883252474b5f2f5eba6a187d7bdc40da0678da}
 # The oldest Kubernetes the chart supports, and the newest schemas there are.
 KUBE_VERSIONS=${KUBE_VERSIONS:-1.34.12 master}
 
@@ -215,14 +217,23 @@ for s in $scenarios; do
 done
 
 # --- kubeconform, strict, every scenario and version
+# Kubernetes' own kinds from kubernetes-json-schema; a custom resource's
+# (cert-manager, CloudNativePG, its Barman Cloud plugin, C.4 step 4) from
+# datreeio/CRDs-catalog at CRDS_CATALOG_COMMIT; and what neither has, from
+# scripts/chart-schemas/ (each file says the CRD and checksum it came from,
+# scripts/chart-schema.sh): the OpenShift 4.19 Route. A kind none of them has
+# fails: a check that cannot run must fail.
 mkdir -p "$ROOT/.ctx/kubeconform-cache"
 schemas="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$KUBECONFORM_SCHEMA_COMMIT/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json"
+crd_schemas="https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRDS_CATALOG_COMMIT/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+local_schemas="/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
 for s in $scenarios; do
   name=${s%-values.yaml}
   [ -s "$work/render-$name.yaml" ] || continue
   for v in $KUBE_VERSIONS; do
-    "$ENGINE" run --rm -i -v "$ROOT/.ctx/kubeconform-cache:/cache" "$KUBECONFORM_IMAGE" \
-      -strict -summary -cache /cache -kubernetes-version "$v" -schema-location "$schemas" - \
+    "$ENGINE" run --rm -i -v "$ROOT/.ctx/kubeconform-cache:/cache" -v "$ROOT/scripts/chart-schemas:/schemas:ro" "$KUBECONFORM_IMAGE" \
+      -strict -summary -cache /cache -kubernetes-version "$v" -schema-location "$schemas" \
+      -schema-location "$crd_schemas" -schema-location "$local_schemas" - \
       <"$work/render-$name.yaml" >"$work/kc.log" 2>&1 ||
       err "kubeconform (Kubernetes $v), scenario $name: $(grep -v '^Summary' "$work/kc.log" | head -n 5)"
   done
@@ -244,8 +255,11 @@ list=$(jq -r '.annotations["helm.sh/images"] // ""' <<<"$C" | yq_json | jq -r '.
 [ -n "$list" ] || err "Chart.yaml has no helm.sh/images annotation listing the chart's images (rule 7)"
 ledger_list=$(jq -r '.images // [] | .[].image' <<<"$L" | sort -u)
 [ "$list" = "$ledger_list" ] || err "the ledger's images and Chart.yaml's helm.sh/images differ (rule 7: one list): ledger [$(tr "\n" " " <<<"$ledger_list")], helm.sh/images [$(tr "\n" " " <<<"$list")]"
-pod_images='.[] | (if .kind == "Pod" then .spec elif .kind == "CronJob" then .spec.jobTemplate.spec.template.spec elif (.spec.template.spec // null) != null then .spec.template.spec else empty end)
-  | ((.initContainers // []) + (.containers // []) + (.ephemeralContainers // []))[] | .image'
+# A CloudNativePG Cluster's imageName is an image the chart runs, as a pod's
+# is (charts/harbor-config, C.4 step 4): the operator starts its pods from it.
+pod_images='.[] | ((if .kind == "Pod" then .spec elif .kind == "CronJob" then .spec.jobTemplate.spec.template.spec elif (.spec.template.spec // null) != null then .spec.template.spec else empty end)
+  | ((.initContainers // []) + (.containers // []) + (.ephemeralContainers // []))[] | .image),
+  (if .kind == "Cluster" and ((.apiVersion // "") | startswith("postgresql.cnpg.io/")) then (.spec.imageName // empty) else empty end)'
 for i in $list; do
   [[ "$i" =~ $digest_only ]] || err "helm.sh/images lists $i, which is not by digest only (repository@sha256:<64 hex>, rule 7)"
 done

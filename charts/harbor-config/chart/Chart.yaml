@@ -1,0 +1,33 @@
+# A chart the factory writes (ADR-012 revision 6, its third case): Harbor's
+# config chart (the internal handbook's ADR-0087: what exists because Harbor
+# exists), beside the product chart charts/harbor. Story C.4 step 4; the
+# ledger beside this directory (../chart.yaml) records each design choice and
+# why. No dependencies (rule 37): the cache is its own release of charts/redis.
+apiVersion: v2
+name: harbor-config
+description: What Stakater's Harbor chart needs, on the factory's images by approved digest - TLS at a Route or Ingress, a CloudNativePG PostgreSQL with backups to object storage, and the bootstrap of projects and robot accounts
+type: application
+# SemVer of the chart's own (rule 40); appVersion is the Harbor it configures.
+version: 0.1.0
+appVersion: "2.16.0"
+home: https://github.com/stakater/hardened-images
+sources:
+  - https://github.com/stakater/hardened-images/tree/main/charts/harbor-config
+keywords:
+  - harbor
+  - registry
+  - cloudnative-pg
+  - hardened
+maintainers:
+  - name: Stakater
+    url: https://github.com/stakater
+annotations:
+  # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
+  # Digests only (rule 7); the same list as ../chart.yaml's images, and exactly
+  # the images the defaults render (scripts/check-chart.sh checks both; the
+  # PostgreSQL image is the CloudNativePG Cluster's imageName).
+  helm.sh/images: |
+    - name: postgresql-17
+      image: ghcr.io/stakater/ubi/postgresql-17@sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e
+    - name: ubi-minimal
+      image: registry.access.redhat.com/ubi9/ubi-minimal@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411

@@ -210,8 +210,8 @@ the config chart, so each chart has one kind (ADR-0087).
 
 ### Steps (one pull request each, in order)
 
-State, 2026-12-31: step 2 is done (#992, #993). Step 3a is pull request
-#997. Step 3 is `charts/harbor`: the five Harbor images, the exporter and the
+State, 2026-12-31: steps 2, 3a and 3 are done (#992, #993, #997, #1005).
+Step 4 is below ("Step 4, as built"). Step 3 is `charts/harbor`: the five Harbor images, the exporter and the
 Trivy adapter, by approved digest, all on by default. Its chart test's default scenario runs PostgreSQL,
 Valkey and SeaweedFS's S3 as fixtures in the namespace
 (`charts/harbor/tests/chart-test/fixtures.sh`). They stand in for
@@ -266,6 +266,45 @@ Valkey and SeaweedFS's S3 as fixtures in the namespace
    cluster (level 2).
 1. **First publish**, private, of both charts at `hardened/charts/` (ADR-013,
    after DS.6's cutover).
+
+### Step 4, as built (2026-12-31, SA-11105)
+
+`charts/harbor-config` 0.1.0, `source: stakater`, its ledger beside it. What
+differs from the design above, and why:
+
+- **The cache is not a dependency.** Rule 37: a chart the factory writes has
+  no dependencies (`scripts/check-chart.sh` refuses one). The cache is its own
+  release of `charts/redis` (`image.flavor: valkey`, Sentinel,
+  `sentinel.anonymousDiscovery: true`), installed beside `harbor-config`; the
+  chart's README gives its values. It is the same chart C.3 and step 3a test.
+- **TLS terminates at the edge**, not `reencrypt` to the core: `charts/harbor`'s
+  core serves HTTP inside the cluster. A Route takes the certificate by
+  `spec.tls.externalCertificate` (GA in OpenShift 4.19, its release notes,
+  read 2026-12-31), and the router gets a Role on that one Secret, as
+  OpenShift's docs say; an Ingress names it in `tls`. ⚠️ Internal TLS
+  (reencrypt) is a follow-up of both charts.
+- **Route paths.** Without nginx, the Route or Ingress routes `/api/`,
+  `/service/`, `/v2/` and `/c/` to the core and the rest to the portal (one
+  Route per path on the same host), with a 30-minute request timeout for a
+  large layer.
+- **The bootstrap sets each robot's secret from a Secret the customer owns**
+  (Harbor's `PATCH /robots/{id}` with a secret), so nothing Harbor generates
+  has to be read back, and a second run changes nothing.
+- **kubeconform for custom resources.** `check-chart.sh` validates
+  cert-manager's and CloudNativePG's kinds from datreeio/CRDs-catalog at a
+  pinned commit, and the OpenShift 4.19 Route from `scripts/chart-schemas/`
+  (written by `scripts/chart-schema.sh` from openshift/api's CRD, by sha256),
+  since the catalogue's newest Route (4.15) has no `externalCertificate`. A
+  CloudNativePG `Cluster`'s `imageName` counts as an image the chart runs
+  (rule 7).
+- **The chart test's scenario is `harbor-ha`, on the core's image only**
+  (`images/harbor-core/image.yaml`): `harbor-config` with the operators it
+  needs (cert-manager, our CloudNativePG and Barman Cloud plugin), the cache,
+  then `charts/harbor` on them; a new charts-entry field `cleanup` (rule 36)
+  removes the operators after. kind has no router, so `tls-route` runs on
+  OpenShift (step 6); `sentinel-cache` and `external-s3` are part of
+  `harbor-ha` (the cache through Sentinel; S3 for both images and backups),
+  not scenarios of their own, to keep the chart test's time.
 
 ## Checks (red first)
 

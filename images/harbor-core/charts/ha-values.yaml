@@ -1,0 +1,34 @@
+# The chart test's harbor-ha scenario of charts/harbor (story C.4 step 4):
+# Harbor on what harbor-config makes (charts/harbor-config/tests/chart-test/
+# ha.sh, this entry's preInstall): the CloudNativePG database over TLS, its
+# password from the operator's own Secret, the Valkey cache through its three
+# Sentinels with the app user's password from the cache's users Secret, and
+# the test's S3. The chart's defaults otherwise (two of each part, soft spread:
+# kind has one node), but garbage collection of what was deleted just now (the
+# functional test runs it), and this image under test by tag (a kind run loads
+# the build by tag only; scripts/chart-deploy.sh sets it).
+externalURL: http://ct-harbor-ha-core
+database:
+  host: ct-harbor-ha-config-db-rw
+  sslmode: require
+  existingSecret: ct-harbor-ha-config-db-app
+redis:
+  addr: "ct-harbor-ha-cache-sentinel-0.ct-harbor-ha-cache-sentinel-headless:26379,ct-harbor-ha-cache-sentinel-1.ct-harbor-ha-cache-sentinel-headless:26379,ct-harbor-ha-cache-sentinel-2.ct-harbor-ha-cache-sentinel-headless:26379"
+  sentinelMasterSet: mymaster
+  username: app
+  existingSecret: ct-harbor-ha-cache-users
+  existingSecretKey: app
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: http://harbor-s3:8333
+    secure: false
+    existingSecret: harbor-s3
+networkPolicy:
+  metricsFrom:
+    - podSelector: {}
+core:
+  gcTimeWindowHours: 0
+  image:
+    digest: ""
+    allowTagOnly: true

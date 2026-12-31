@@ -1,0 +1,125 @@
+# Harbor's PostgreSQL: a CloudNativePG Cluster of three on the factory's
+# postgresql-17, backed up by the Barman Cloud plugin (story C.4 step 4).
+suite: Database
+templates:
+  - templates/database.yaml
+release:
+  name: hc
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: an ObjectStore, a Cluster and a ScheduledBackup
+    asserts:
+      - hasDocuments: { count: 3 }
+      - isKind: { of: ObjectStore }
+        documentIndex: 0
+      - isKind: { of: Cluster }
+        documentIndex: 1
+      - isKind: { of: ScheduledBackup }
+        documentIndex: 2
+  - it: three instances of the factory's PostgreSQL 17, by tag and digest
+    documentIndex: 1
+    asserts:
+      - equal: { path: metadata.name, value: hc-db }
+      - equal: { path: spec.instances, value: 3 }
+      - equal: { path: spec.imageName, value: "ghcr.io/stakater/ubi/postgresql-17:17.12-5@sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e" }
+  - it: Harbor's database and owner, made by initdb; no password in the chart
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.bootstrap, value: { initdb: { database: registry, owner: harbor } } }
+      - notExists: { path: spec.bootstrap.initdb.secret }
+      - notExists: { path: spec.superuserSecret }
+  - it: one instance per node, required, and spread over zones
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.affinity, value: { enablePodAntiAffinity: true, podAntiAffinityType: required, topologyKey: kubernetes.io/hostname } }
+      - equal:
+          path: spec.topologySpreadConstraints
+          value: [ { maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { cnpg.io/cluster: hc-db } } } ]
+  - it: a cluster over three zones spreads hard
+    documentIndex: 1
+    set:
+      database.zoneSpread: DoNotSchedule
+    asserts:
+      - equal: { path: 'spec.topologySpreadConstraints[0].whenUnsatisfiable', value: DoNotSchedule }
+  - it: an update switches the primary over to an updated replica, without a person
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.primaryUpdateStrategy, value: unsupervised }
+      - equal: { path: spec.primaryUpdateMethod, value: switchover }
+  - it: enough connections for Harbor, the storage size, no WAL volume unless asked
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.postgresql.parameters.max_connections, value: "500" }
+      - equal: { path: spec.storage, value: { size: 20Gi } }
+      - notExists: { path: spec.walStorage }
+  - it: a storage class and a WAL volume when asked
+    documentIndex: 1
+    set:
+      database.storage.storageClass: ocs-storagecluster-ceph-rbd
+      database.walStorage: { enabled: true, size: 5Gi }
+    asserts:
+      - equal: { path: spec.storage, value: { size: 20Gi, storageClass: ocs-storagecluster-ceph-rbd } }
+      - equal: { path: spec.walStorage, value: { size: 5Gi } }
+  - it: no inherited metadata unless given, and then on every pod
+    documentIndex: 1
+    asserts:
+      - notExists: { path: spec.inheritedMetadata }
+  - it: labels and annotations for every PostgreSQL pod when given
+    documentIndex: 1
+    set:
+      database.inheritedMetadata: { labels: { team: registry }, annotations: { a: b } }
+    asserts:
+      - equal: { path: spec.inheritedMetadata, value: { labels: { team: registry }, annotations: { a: b } } }
+  - it: WAL archived by the Barman Cloud plugin to the ObjectStore
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.plugins
+          value: [ { name: barman-cloud.cloudnative-pg.io, isWALArchiver: true, parameters: { barmanObjectName: hc-db-backup } } ]
+  - it: the ObjectStore takes its keys and CA from Secrets by reference, compresses, keeps 30 days
+    documentIndex: 0
+    asserts:
+      - equal: { path: metadata.name, value: hc-db-backup }
+      - equal: { path: spec.retentionPolicy, value: 30d }
+      - equal:
+          path: spec.configuration
+          value:
+            destinationPath: s3://harbor-backups/db
+            endpointURL: https://s3.openshift-storage.svc
+            endpointCA: { name: service-ca, key: service-ca.crt }
+            s3Credentials:
+              accessKeyId: { name: harbor-backups, key: AWS_ACCESS_KEY_ID }
+              secretAccessKey: { name: harbor-backups, key: AWS_SECRET_ACCESS_KEY }
+            wal: { compression: gzip }
+            data: { compression: gzip }
+  - it: no endpoint or CA unless given (AWS itself)
+    documentIndex: 0
+    set:
+      database.backup: { endpointURL: "", endpointCA: { name: "" } }
+    asserts:
+      - notExists: { path: spec.configuration.endpointURL }
+      - notExists: { path: spec.configuration.endpointCA }
+  - it: a base backup daily and one at once, through the plugin, owned by the ScheduledBackup
+    documentIndex: 2
+    asserts:
+      - equal: { path: metadata.name, value: hc-db }
+      - equal: { path: spec.schedule, value: "0 0 2 * * *" }
+      - equal: { path: spec.immediate, value: true }
+      - equal: { path: spec.method, value: plugin }
+      - equal: { path: spec.pluginConfiguration, value: { name: barman-cloud.cloudnative-pg.io } }
+      - equal: { path: spec.backupOwnerReference, value: self }
+      - equal: { path: spec.cluster.name, value: hc-db }
+  - it: with backups off, only the Cluster, archiving nothing
+    set:
+      database.backup.enabled: false
+    asserts:
+      - hasDocuments: { count: 1 }
+      - isKind: { of: Cluster }
+      - notExists: { path: spec.plugins }
+  - it: with the database off, nothing
+    set:
+      database.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
