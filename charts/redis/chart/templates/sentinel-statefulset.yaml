@@ -61,6 +61,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [sh, /etc/redis/scripts/sentinel.sh]
           env:
+            {{- include "redis.cliEnv" . | nindent 12 }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -108,12 +109,13 @@ spec:
         - name: sentinel
           image: {{ $image }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [redis-sentinel, /data/sentinel.conf]
+          command: [{{ include "redis.program" (list . "sentinel") }}, /data/sentinel.conf]
           ports:
             - name: sentinel
               containerPort: {{ .Values.sentinel.port }}
               protocol: TCP
           env:
+            {{- include "redis.cliEnv" . | nindent 12 }}
             - name: REDISCLI_HISTFILE
               value: /dev/null
             - name: REDIS_PORT

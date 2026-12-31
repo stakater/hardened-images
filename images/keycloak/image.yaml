@@ -13,13 +13,15 @@ tags: [keycloak, identity, sso, oidc, saml]
 upstream:
   repo: https://github.com/keycloak/keycloak
   # Red Hat's 26.6 stream (owner, 2026-12-13): upstream's own tag for the
-  # source of Red Hat's build 26.6.9.redhat-00002 (the 26.6.9 release plus a
-  # SAML fix; the planning doc has the comparison).
+  # source of Red Hat's build 26.6.10.redhat-00001. Checked 2026-12-31: 1,514
+  # of the 1,515 .java files of Red Hat's keycloak-services sources jar are
+  # byte-identical to this tag (the other, ServicesLogger_$logger.java, is
+  # generated), as for 26.6.9-redhat2 (the planning doc has the method).
   # renovate: datasource=github-tags depName=keycloak/keycloak
-  version: 26.6.9-redhat2
-  commit: e5e003e1192ca08681ebbdfc33324e5d3a56ec89   # lightweight tag; tag must point at this (ADR-003)
+  version: 26.6.10
+  commit: aafe9ec0a208bebc78fd2a52d3ffdc6a83f3b246   # lightweight tag; tag must point at this (ADR-003)
   # Upstream's published image of this version (scripts/check-parity.sh).
-  noImage: upstream publishes no image of 26.6.9; this is the source of Red Hat's build of it, whose image needs a Red Hat login
+  noImage: upstream publishes no image of 26.6.10 (quay.io/keycloak/keycloak, checked 2026-12-31); this is the source of Red Hat's build of it, whose image needs a Red Hat login
   license: Apache-2.0
 
 build:
@@ -55,15 +57,15 @@ build:
   maven:
     # Every file one build of this image downloaded, with its sha256, as one
     # OCI image (ADR-003 decision 18 c): recorded by the workflow
-    # maven-lockfile, run 49851665105, 2026-12-16. A new version, patch,
+    # maven-lockfile, run 53016119513, 2026-12-31 (26.6.10). A new version, patch,
     # toolchain or argument below needs a new recording.
-    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:481c77b99939402adb0ebe91bdaa5b8f3079cf722bef0b761e0302a037475462
+    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:1727ca01076e27ae66d8a5e15b3dc5bd3c2431e77ce3712b15fe8e768f302b92
     args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTestsuite", "-DskipExamples", "-DskipTests", "-Dmaven.test.skip=false", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
 
 deviations:
   - patch: patches/0001-align-to-red-hat-builds.patch
     kind: alignment
-    alignedTo: org.keycloak:keycloak-parent:26.6.9.redhat-00002
+    alignedTo: org.keycloak:keycloak-parent:26.6.10.redhat-00001
     reason: >-
       Dependencies aligned to Red Hat's from-source builds (owner, 2026-12-13;
       ADR-003 decision 18): the versions Red Hat's published POMs for its build
@@ -103,7 +105,7 @@ test:
   command: ["--version"]
   version:
     command: ["--version"]
-    expect: 26.6.9   # Keycloak's own version; the tag adds -redhat2
+    expect: 26.6.10   # Keycloak's own version
 
 # Smoke test: smoke/deploy.sh (PostgreSQL, then Keycloak in production mode).
 
@@ -124,6 +126,6 @@ chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
 notes: >-
-  The source of Red Hat's 26.6 stream (story L.3, SA-10081). Tested against
+  The source of Red Hat's 26.6 stream (story L.3, SA-10081); 26.6.10 fixes CVE-2026-127227. Tested against
   PostgreSQL: realm, client and user, tokens, refused passwords, a restart,
   the admin console.

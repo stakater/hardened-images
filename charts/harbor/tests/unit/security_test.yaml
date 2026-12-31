@@ -1,0 +1,91 @@
+# Rule 10 on every workload (ADR-012): no fixed UID, GID or fsGroup; read-only
+# root; no capabilities; no token. Table-driven over the four Deployments.
+suite: Pod security
+templates:
+  - templates/core-configmap.yaml
+  - templates/core-deployment.yaml
+  - templates/jobservice-configmap.yaml
+  - templates/jobservice-deployment.yaml
+  - templates/portal.yaml
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: core-deployment runs as the namespace's UID, never a fixed one
+    template: templates/core-deployment.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.runAsGroup }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL] }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: tmp, mountPath: /tmp } }
+  - it: jobservice-deployment runs as the namespace's UID, never a fixed one
+    template: templates/jobservice-deployment.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.runAsGroup }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL] }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: tmp, mountPath: /tmp } }
+  - it: registry-deployment runs as the namespace's UID, never a fixed one
+    template: templates/registry-deployment.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.runAsGroup }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL] }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: tmp, mountPath: /tmp } }
+  - it: portal runs as the namespace's UID, never a fixed one
+    template: templates/portal.yaml
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.runAsGroup }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL] }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: tmp, mountPath: /tmp } }
+  - it: the registry controller is as locked down as the registry
+    template: templates/registry-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[1].name', value: registryctl }
+      - equal: { path: 'spec.template.spec.containers[1].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[1].securityContext.capabilities.drop', value: [ALL] }
+  - it: the job service's init container is too
+    template: templates/jobservice-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.initContainers[0].securityContext.allowPrivilegeEscalation', value: false }
+  - it: podSecurityContext is added to the pod's, for a cluster that needs it
+    template: templates/core-deployment.yaml
+    set:
+      podSecurityContext: { fsGroupChangePolicy: OnRootMismatch }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.fsGroupChangePolicy, value: OnRootMismatch }
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }

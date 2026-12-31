@@ -17,7 +17,8 @@
 #     (pinned in tools.env) is not listed: a source change does not change what
 #     its test runs, and a tools.env bump tests everything;
 #   - a file under images/<name>/ that changes only its tests (functional/,
-#     smoke/, the test fields of image.yaml): the same images and stacks,
+#     smoke/, charts/: the chart test's values and preInstall, the test
+#     fields of image.yaml): the same images and stacks,
 #     re-tested (DX.4);
 #   - a file under stacks/<name>/: that stack and the images it lists;
 #   - images/<name>/image.yaml changed only in notes (free text, never built
@@ -84,15 +85,15 @@ assert_fresh pr-images.sh
 SLUG='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
 # tests/run.sh checks that nothing the image and stack jobs run calls one, but
 # for check-image.sh (the build runs it first; make verify runs it for every
-# image), this script and ci-base.sh (they only choose; tests/run.sh tests the
-# choice). test-gate.sh is the CVE gate's self-test: it builds only its own
+# image), this script, change-kind-lib.sh and ci-base.sh (they only choose;
+# tests/run.sh tests the choice). test-gate.sh is the CVE gate's self-test: it builds only its own
 # fixture, in images.yaml's gate-selftest job, which runs on every pull request
 # that workflow starts for, whatever this script lists (SA-10710).
 # test-hermetic.sh and test-smoke.sh are the same for the network and smoke
 # self-tests (jobs hermetic and smoke-selftest): they build only their
 # fixtures under tests/fixtures/ (SA-10836). What they call that the image
 # jobs also run (prefetch.sh, smoke-kind.sh) is not listed here.
-STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|changed-images|check-chart|check-image|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|ci-base|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|test-hermetic|test-smoke|timed|update-deviations|verify-hook'
+STATIC_SCRIPTS='advisory-review|approved-add|approved-pr|auto-fix|base-fix-pr|build-tool|bump-base|change-kind-lib|changed-images|check-chart|check-image|check-pages|check-public|check-regression-test|check-secret-reads|check-sweep|check-tool|ci-base|daily-report|e2e|fix-go-deps|fix-kind|fix-targets|fix-unchanged|history-push|new-image|pr-images|pyxis-probe|report-findings|report-test|rescan-image|retest-openshift|rpm-lock|rpm-lock-guard|scan-findings|scanner-db|site-data|test-gate|test-hermetic|test-smoke|timed|update-deviations|verify-hook'
 BY_USER='approved|functional-helper-function|functional-lib|netbird-network'
 CHART_SCRIPTS='chart-cleanup|chart-deploy|chart-postrender|chart-test'
 XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'

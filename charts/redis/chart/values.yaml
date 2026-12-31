@@ -56,6 +56,13 @@ sentinel:
   bootstrap:
     sentinelWaitSeconds: 30
     peerWaitSeconds: 120
+  # With authentication on, a client that sends no user may still ask a
+  # Sentinel where the master is (the same commands as the app user, never
+  # FAILOVER, no data: Sentinel holds none). For clients that authenticate to
+  # Redis but not to Sentinel, as Harbor (its redis+sentinel URL sets no
+  # Sentinel password, goharbor/harbor src/lib/cache/redis/util.go at v2.16.0).
+  # Off by default: the Sentinel default user is off.
+  anonymousDiscovery: false
   persistence:
     # sentinel.conf: the master, epochs and peers Sentinel learnt. Off, a
     # Sentinel that restarts learns them again from the others.
@@ -87,6 +94,11 @@ image:
   digest: sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
   tag: "8.12.2-1"
   pullPolicy: IfNotPresent
+  # Whose programs the image has: redis (redis-server, redis-sentinel,
+  # redis-cli) or valkey (the factory's Valkey image, ghcr.io/stakater/ubi/
+  # valkey: valkey-server, valkey-sentinel, valkey-cli). Set it with the
+  # repository and digest; ci/valkey-values.yaml is the Valkey scenario.
+  flavor: redis
   # Only for an image under test that has no digest yet (a locally loaded
   # build): with digest "" the reference is registry/repository:tag. Never in
   # production: a tag can be moved under you.

@@ -100,13 +100,22 @@ redhat:
 # get it from the distribution channel (ADR-002 rev 23).
 consumers: []
 
-# Rule 36 (story T.3): the chart that deploys it is upstream's harbor-helm;
-# the smoke test already installs it (above). Declaring it under charts, for
-# the chart test, is its own pull request, in the rollout order of
-# docs/planning/t3-images-in-their-charts.md.
-chartsWaiver:
-  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. Its smoke test already installs upstream's harbor-helm chart."
-  until: 2027-01-25
+# The chart that deploys this image (rule 36, story T.3): charts/harbor, the
+# factory's own Harbor chart (story C.4 step 3), in this commit. Its fixtures
+# (PostgreSQL, Valkey, an S3 store) come first (charts/pre-install.sh); the
+# functional test is the five Harbor images' shared one, against the chart.
+charts:
+  - name: harbor
+    local: charts/harbor/chart
+    version: "0.1.0"
+    values: charts/default-values.yaml
+    preInstall: charts/pre-install.sh
+    image:
+      registry: core.image.registry
+      repository: core.image.repository
+      tag: core.image.tag
+    helmTest: true
+    testPod: app.kubernetes.io/instance={release},app.kubernetes.io/component=core
 notes: >-
   A catalogue product (owner, 2026-12-26, SA-10325); Stakater means to run it
   as registry.stakater.com (SA-10502). Tested in upstream's chart with our

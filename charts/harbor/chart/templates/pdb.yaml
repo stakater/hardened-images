@@ -1,0 +1,19 @@
+{{- include "harbor.validate" . -}}
+{{- range $part := list "core" "jobservice" "portal" "registry" }}
+{{- $v := index $.Values $part }}
+{{- if gt (int $v.replicas) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "harbor.part" (list $ $part) }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list $ $part) | nindent 4 }}
+spec:
+  minAvailable: {{ $v.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list $ $part) | nindent 6 }}
+---
+{{- end }}
+{{- end }}

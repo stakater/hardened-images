@@ -68,3 +68,10 @@ STUB
   assert_failure
   assert_output --partial "no master"
 }
+
+@test "on the Valkey image (valkey-cli, no redis-cli) it writes and reads as app" {
+  load lib/valkey-image
+  valkey_image "$B"
+  REDIS_USER=app REDISCLI_AUTH=x run sh "$T"
+  assert_success
+}

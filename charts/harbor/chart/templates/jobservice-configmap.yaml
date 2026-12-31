@@ -1,0 +1,65 @@
+{{- include "harbor.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "harbor.part" (list . "jobservice") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "jobservice") | nindent 4 }}
+data:
+  config.yml: |+
+    protocol: "http"
+    port: 8080
+    worker_pool:
+      workers: {{ .Values.jobservice.maxJobWorkers }}
+      backend: "redis"
+      redis_pool:
+        # The address only: the URL with its password is the pod's
+        # JOB_SERVICE_POOL_REDIS_URL, which overrides this one.
+        redis_url: {{ include "harbor.redisURL" (list . .Values.redis.jobserviceDatabaseIndex "" false) | quote }}
+        namespace: "harbor_job_service_namespace"
+        idle_timeout_second: 3600
+    job_loggers:
+      {{- if has "file" .Values.jobservice.jobLoggers }}
+      - name: "FILE"
+        level: {{ .Values.logLevel | upper }}
+        settings:
+          base_dir: "/var/log/jobs"
+        sweeper:
+          duration: {{ .Values.jobservice.loggerSweeperDuration }}
+          settings:
+            work_dir: "/var/log/jobs"
+      {{- end }}
+      {{- if has "database" .Values.jobservice.jobLoggers }}
+      - name: "DB"
+        level: {{ .Values.logLevel | upper }}
+        sweeper:
+          duration: {{ .Values.jobservice.loggerSweeperDuration }}
+      {{- end }}
+      {{- if has "stdout" .Values.jobservice.jobLoggers }}
+      - name: "STD_OUTPUT"
+        level: {{ .Values.logLevel | upper }}
+      {{- end }}
+    metric:
+      enabled: {{ .Values.metrics.enabled }}
+      path: /metrics
+      port: 8001
+    loggers:
+      - name: "STD_OUTPUT"
+        level: {{ .Values.logLevel | upper }}
+    reaper:
+      max_update_hours: {{ .Values.jobservice.reaper.maxUpdateHours }}
+      max_dangling_hours: {{ .Values.jobservice.reaper.maxDanglingHours }}
+  CORE_URL: {{ include "harbor.coreURL" . | quote }}
+  TOKEN_SERVICE_URL: {{ include "harbor.tokenServiceURL" . | quote }}
+  REGISTRY_URL: {{ include "harbor.registryURL" . | quote }}
+  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryControllerURL" . | quote }}
+  REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
+  REGISTRY_HTTP_CLIENT_TIMEOUT: "15"
+  JOBSERVICE_WEBHOOK_JOB_MAX_RETRY: "3"
+  JOBSERVICE_WEBHOOK_JOB_HTTP_CLIENT_TIMEOUT: "3"
+  LOG_LEVEL: {{ .Values.logLevel | quote }}
+  {{- if .Values.metrics.enabled }}
+  METRIC_NAMESPACE: harbor
+  METRIC_SUBSYSTEM: jobservice
+  {{- end }}

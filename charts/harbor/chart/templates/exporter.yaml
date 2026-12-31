@@ -1,0 +1,160 @@
+{{- if and .Values.metrics.enabled .Values.exporter.enabled }}
+{{- include "harbor.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "harbor.part" (list . "exporter") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "exporter") | nindent 4 }}
+data:
+  LOG_LEVEL: {{ .Values.logLevel | quote }}
+  HARBOR_EXPORTER_PORT: "8001"
+  HARBOR_EXPORTER_METRICS_PATH: /metrics
+  HARBOR_EXPORTER_METRICS_ENABLED: "true"
+  HARBOR_EXPORTER_CACHE_TIME: {{ .Values.exporter.cacheDuration | quote }}
+  HARBOR_EXPORTER_CACHE_CLEAN_INTERVAL: {{ .Values.exporter.cacheCleanInterval | quote }}
+  HARBOR_METRIC_NAMESPACE: harbor
+  HARBOR_METRIC_SUBSYSTEM: exporter
+  HARBOR_REDIS_NAMESPACE: harbor_job_service_namespace
+  HARBOR_REDIS_TIMEOUT: "3600"
+  HARBOR_SERVICE_SCHEME: http
+  HARBOR_SERVICE_HOST: {{ include "harbor.part" (list . "core") }}
+  HARBOR_SERVICE_PORT: "80"
+  HARBOR_DATABASE_HOST: {{ .Values.database.host | quote }}
+  HARBOR_DATABASE_PORT: {{ .Values.database.port | quote }}
+  HARBOR_DATABASE_USERNAME: {{ .Values.database.username | quote }}
+  HARBOR_DATABASE_DBNAME: {{ .Values.database.coreDatabase | quote }}
+  HARBOR_DATABASE_SSLMODE: {{ .Values.database.sslmode | quote }}
+  HARBOR_DATABASE_MAX_IDLE_CONNS: "10"
+  HARBOR_DATABASE_MAX_OPEN_CONNS: "30"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "harbor.part" (list . "exporter") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "exporter") | nindent 4 }}
+spec:
+  replicas: {{ .Values.exporter.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "exporter") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "harbor.partLabels" (list . "exporter") | nindent 8 }}
+      annotations:
+        checksum/configmap: {{ printf "%s%s%s" (toJson .Values.database) .Values.exporter.cacheDuration .Values.logLevel | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "harbor.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "harbor.placement" (list . "exporter" .Values.exporter) | nindent 6 }}
+      containers:
+        - name: exporter
+          image: {{ include "harbor.image" (list . .Values.exporter.image) }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: metrics
+              containerPort: 8001
+              protocol: TCP
+          livenessProbe:
+            httpGet: { path: /, port: metrics }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /, port: metrics }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          envFrom:
+            - configMapRef:
+                name: {{ include "harbor.part" (list . "exporter") }}
+          env:
+            {{- include "harbor.redisPasswordEnv" . | nindent 12 }}
+            - name: HARBOR_REDIS_URL
+              value: {{ include "harbor.redisURL" (list . .Values.redis.jobserviceDatabaseIndex "") | quote }}
+            - name: HARBOR_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.existingSecretKey }} } }
+            - name: HARBOR_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "harbor.adminSecret" . }}, key: {{ .Values.admin.existingSecretKey }} } }
+            {{- include "harbor.trustEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "harbor.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.exporter.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "harbor.trustMount" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- include "harbor.trustVolume" . | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "harbor.part" (list . "exporter") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "exporter") | nindent 4 }}
+spec:
+  selector:
+    {{- include "harbor.partSelector" (list . "exporter") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 8001
+      targetPort: metrics
+      protocol: TCP
+---
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "harbor.part" (list . "exporter") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "exporter") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "exporter") | nindent 6 }}
+  policyTypes: [Ingress]
+  # Only what networkPolicy.metricsFrom names (none: nobody).
+  ingress:
+    {{- with .Values.networkPolicy.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - { port: metrics, protocol: TCP }
+    {{- end }}
+{{- end }}
+{{- if .Values.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "harbor.part" (list . "exporter") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "exporter") | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "exporter") | nindent 6 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+{{- end }}
+{{- end }}

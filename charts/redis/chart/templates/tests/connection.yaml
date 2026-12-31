@@ -29,6 +29,7 @@ spec:
       imagePullPolicy: {{ .Values.image.pullPolicy }}
       command: [sh, /etc/redis/scripts/helm-test.sh]
       env:
+        {{- include "redis.cliEnv" . | nindent 8 }}
         {{- if eq .Values.architecture "sentinel" }}
         - name: SENTINEL_HOST
           value: {{ $fullname }}-sentinel

@@ -1,0 +1,78 @@
+# What the chart refuses (rule 42: every combination the chart refuses has a
+# test). Each case renders only the one template that must fail, so the
+# failure is that template's own (every workload template checks
+# harbor.validate; the schema refuses an unknown or malformed value first).
+suite: Refusals
+templates:
+  - templates/core-configmap.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: refuses no external URL
+    set:
+      externalURL: ""
+    asserts:
+      - failedTemplate: {}
+  - it: refuses an external URL with a path or no scheme (schema)
+    set:
+      externalURL: registry.example.com
+    asserts:
+      - failedTemplate: {}
+  - it: refuses file job logs with more than one job service (another replica cannot read them)
+    set:
+      jobservice.jobLoggers: [file]
+    asserts:
+      - failedTemplate: { errorPattern: "jobLoggers file" }
+  - it: refuses an unknown value (strict schema)
+    set:
+      core.replica: 3
+    asserts:
+      - failedTemplate: {}
+  - it: refuses no cache address
+    set:
+      redis.addr: ""
+    asserts:
+      - failedTemplate: { errorPattern: "redis.addr is required" }
+  - it: refuses several addresses without Sentinel
+    set:
+      redis.addr: "a:6379,b:6379"
+    asserts:
+      - failedTemplate: { errorPattern: "only Sentinel" }
+  - it: refuses a user without a password
+    set:
+      redis.username: app
+    asserts:
+      - failedTemplate: { errorPattern: "redis.username needs its password" }
+  - it: refuses an address with a URL scheme (schema)
+    set:
+      redis.addr: "redis://a:6379"
+    asserts:
+      - failedTemplate: {}
+  - it: refuses no database Secret (the chart takes no password in values)
+    set:
+      database.existingSecret: ""
+    asserts:
+      - failedTemplate: { errorPattern: "database.existingSecret is required" }
+  - it: refuses no database host
+    set:
+      database.host: ""
+    asserts:
+      - failedTemplate: { errorPattern: "database.host is required" }
+  - it: refuses S3 with no bucket
+    set:
+      storage.s3.bucket: ""
+    asserts:
+      - failedTemplate: { errorPattern: "storage.s3.bucket is required" }
+  - it: refuses S3 with no Secret for its keys
+    set:
+      storage.s3.existingSecret: ""
+    asserts:
+      - failedTemplate: { errorPattern: "storage.s3.existingSecret is required" }
+  - it: refuses filesystem storage without a claim (a ReadWriteOnce volume would pin the registry to one node)
+    set:
+      storage.type: filesystem
+    asserts:
+      - failedTemplate: { errorPattern: "ReadWriteMany" }

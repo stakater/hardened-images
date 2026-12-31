@@ -1,0 +1,33 @@
+# The ha scenario (scripts/check-chart.sh): the defaults for a cluster over
+# three zones (plan open question 2): three of each part, each spread hard
+# over zones and softly over nodes. Its install, with harbor-config, is step 4.
+externalURL: https://registry.example.com
+database:
+  host: harbor-rw
+  existingSecret: harbor-app
+redis:
+  addr: "harbor-cache-sentinel-0.harbor-cache-sentinel-headless:26379,harbor-cache-sentinel-1.harbor-cache-sentinel-headless:26379,harbor-cache-sentinel-2.harbor-cache-sentinel-headless:26379"
+  sentinelMasterSet: mymaster
+  username: app
+  existingSecret: harbor-cache
+  existingSecretKey: app
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: https://s3.openshift-storage.svc
+    existingSecret: harbor-bucket
+caBundleSecret: service-ca
+placement:
+  spread:
+    - topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: DoNotSchedule
+    - topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+core:
+  replicas: 3
+jobservice:
+  replicas: 3
+portal:
+  replicas: 3
+registry:
+  replicas: 3

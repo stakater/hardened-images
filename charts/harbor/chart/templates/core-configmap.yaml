@@ -1,0 +1,50 @@
+{{- include "harbor.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "harbor.part" (list . "core") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "core") | nindent 4 }}
+data:
+  app.conf: |+
+    appname = Harbor
+    runmode = prod
+    enablegzip = true
+
+    [prod]
+    httpport = 8080
+  PORT: "8080"
+  DATABASE_TYPE: postgresql
+  POSTGRESQL_HOST: {{ .Values.database.host | quote }}
+  POSTGRESQL_PORT: {{ .Values.database.port | quote }}
+  POSTGRESQL_USERNAME: {{ .Values.database.username | quote }}
+  POSTGRESQL_DATABASE: {{ .Values.database.coreDatabase | quote }}
+  POSTGRESQL_SSLMODE: {{ .Values.database.sslmode | quote }}
+  POSTGRESQL_MAX_IDLE_CONNS: {{ .Values.database.maxIdleConns | quote }}
+  POSTGRESQL_MAX_OPEN_CONNS: {{ .Values.database.maxOpenConns | quote }}
+  EXT_ENDPOINT: {{ .Values.externalURL | quote }}
+  CORE_URL: {{ include "harbor.coreURL" . | quote }}
+  JOBSERVICE_URL: {{ include "harbor.jobserviceURL" . | quote }}
+  REGISTRY_URL: {{ include "harbor.registryURL" . | quote }}
+  TOKEN_SERVICE_URL: {{ include "harbor.tokenServiceURL" . | quote }}
+  CORE_LOCAL_URL: "http://127.0.0.1:8080"
+  WITH_TRIVY: {{ .Values.trivy.enabled | quote }}
+  TRIVY_ADAPTER_URL: {{ include "harbor.trivyAdapterURL" . | quote }}
+  REGISTRY_STORAGE_PROVIDER_NAME: {{ .Values.storage.type | quote }}
+  LOG_LEVEL: {{ .Values.logLevel | quote }}
+  CONFIG_PATH: /etc/core/app.conf
+  CHART_CACHE_DRIVER: redis
+  PORTAL_URL: {{ include "harbor.portalURL" . | quote }}
+  REGISTRY_CONTROLLER_URL: {{ include "harbor.registryControllerURL" . | quote }}
+  REGISTRY_CREDENTIAL_USERNAME: harbor_registry_user
+  PERMITTED_REGISTRY_TYPES_FOR_PROXY_CACHE: "docker-hub,harbor,azure-acr,ali-acr,aws-ecr,google-gcr,docker-registry,github-ghcr,jfrog-artifactory"
+  REPLICATION_ADAPTER_WHITELIST: "ali-acr,aws-ecr,azure-acr,docker-hub,docker-registry,github-ghcr,google-gcr,harbor,huawei-SWR,jfrog-artifactory,tencent-tcr,volcengine-cr"
+  GC_TIME_WINDOW_HOURS: {{ .Values.core.gcTimeWindowHours | quote }}
+  {{- if .Values.metrics.enabled }}
+  METRIC_ENABLE: "true"
+  METRIC_PATH: /metrics
+  METRIC_PORT: "8001"
+  METRIC_NAMESPACE: harbor
+  METRIC_SUBSYSTEM: core
+  {{- end }}
