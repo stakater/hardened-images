@@ -1,0 +1,133 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Harbor's Trivy adapter: the scanner Harbor calls to scan the images it
+# stores, and Trivy itself, which the adapter runs. The sixth Harbor image,
+# built like the other five from goharbor/harbor at the same tag (story C.4,
+# step 2, Jira SA-11102; the Harbor images: SA-10325). Harbor's own image,
+# goharbor/trivy-adapter-photon, is built by Harbor's Makefile at this tag:
+# the adapter at TRIVYADAPTERVERSION=v0.40.0 and Trivy at TRIVYVERSION=v0.76.1.
+# Upstream downloads Trivy's released binary; this image compiles both from
+# source, at those tags (build.extraSources). The build fails if Harbor's
+# Makefile names other versions.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-31:
+#   (a) no Red Hat image of it: registry.access.redhat.com/hi/harbor-scanner-trivy
+#       has no tags (tags/list refused, 2026-12-31), as for the other Harbor
+#       images (hi/harbor* answer 404, 2026-12-26);
+#   (b) Apache-2.0: goharbor/harbor's LICENSE at v2.16.0, and the LICENSE of
+#       goharbor/harbor-scanner-trivy at v0.40.0 and of aquasecurity/trivy at
+#       v0.76.1 (read 2026-12-31);
+#   (c) maintained: Harbor v2.16.0 released 2026-11-10; the adapter's v0.40.1
+#       2026-11-11 (Harbor's tag pins v0.40.0);
+#   (d) by the owner's decision, below.
+# Each Go module commits go.sum (ADR-003).
+kind: container
+name: harbor-trivy-adapter
+displayName: Stakater build of Harbor's Trivy adapter
+summary: "Harbor's Trivy adapter, the vulnerability and SBOM scanner of the Harbor registry, with Trivy, rebuilt from source on Red Hat UBI"
+description: >-
+  Harbor is a cloud native registry that stores, signs and scans container images and other OCI artifacts. This is its Trivy adapter: the scanner Harbor calls through its pluggable scanner API to scan the images it stores for vulnerabilities and to generate their SBOMs, and Trivy, which the adapter runs. Rebuilt by Stakater from the upstream sources on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [harbor, trivy, scanner, vulnerability-scanner, sbom, registry]
+
+admission:
+  # ADR-002 revision 22, (d) by decision: story C.4, approved by the owner on
+  # 2026-12-30 ("won't we create hardened helm chart for harbor? ... we are
+  # going to use this harbor as our registry"), whose plan admits this image
+  # (docs/planning/c4-harbor-chart.md, step 2).
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as part of Harbor, a product of its own (owner, 2026-12-26, story C.4 2026-12-30); no Stakater product deploys it yet. Stakater means to run Harbor as registry.stakater.io (SA-10502)"
+    owner: rasheedamir
+    decided: 2026-12-30
+
+upstream:
+  repo: https://github.com/goharbor/harbor
+  # renovate: datasource=github-tags depName=goharbor/harbor
+  version: v2.16.0
+  commit: e69b1bfab9c945cdbddf74d04d19200011108af0   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh); the
+  # one upstream's chart (goharbor/harbor-helm 1.20.0) deploys for trivy.
+  image: docker.io/goharbor/trivy-adapter-photon:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: the two Go modules
+  # below; nothing of Harbor's own module is built.
+  prefetch: '[{"type": "gomod", "path": "_sources/harbor-scanner-trivy"}, {"type": "gomod", "path": "_sources/trivy"}]'
+  # The main source gives the entrypoint, install_cert.sh and the Makefile that
+  # names both versions (ADR-003 decision 10).
+  extraSources:
+    # The adapter, at the tag Harbor's Makefile builds (TRIVYADAPTERVERSION).
+    # Its own go.mod and go.sum (module github.com/aquasecurity/harbor-scanner-trivy).
+    # Apache-2.0 (LICENSE at the tag, read 2026-12-31). No renovate comment: it
+    # follows Harbor's Makefile; the build fails if that moves.
+    - path: _sources/harbor-scanner-trivy
+      repo: https://github.com/goharbor/harbor-scanner-trivy
+      version: v0.40.0
+      commit: 1f00c0830094dcebefee2804457ec26f2a6d901c
+      compiledIn: true
+      purl: pkg:golang/github.com/aquasecurity/harbor-scanner-trivy@v0.40.0
+    # Trivy, at the tag Harbor's Makefile downloads (TRIVYVERSION). Apache-2.0
+    # (LICENSE at the tag, read 2026-12-31). Its own go.mod and go.sum.
+    - path: _sources/trivy
+      repo: https://github.com/aquasecurity/trivy
+      version: v0.76.1
+      commit: e713f67f7d54decdcd9b3132c9751833dcced698
+      compiledIn: true
+      purl: pkg:golang/github.com/aquasecurity/trivy@v0.76.1
+
+# Differences from upstream's image (docker.io/goharbor/trivy-adapter-photon),
+# on purpose: UBI 9 minimal in place of Photon OS 5, and Trivy compiled from
+# source rather than downloaded. The rest is upstream's: /home/scanner with
+# entrypoint.sh, install_cert.sh (which on anything but Photon does nothing)
+# and bin/scanner-trivy, /usr/local/bin/trivy, and the user (10000). One change
+# to entrypoint.sh, as in harbor-jobservice: given arguments, it runs them;
+# with none, as charts run it, it does what upstream's does.
+test:
+  # Start-up test: through the entrypoint, Trivy reports its version, offline.
+  command: ["/usr/local/bin/trivy", "--version"]
+  version:
+    none: >-
+      The adapter has no version flag: it logs its version (0.40.0, the
+      adapter's, not Harbor's 2.16.0) as the first line when it starts, and
+      reports it as org.label-schema.version in /api/v1/metadata. The build
+      fails unless that first line names 0.40.0 and Trivy reports 0.76.1; the
+      functional test reads both from the running adapter.
+  badConfig:
+    entrypoint: /bin/sh
+    command: ["-c", "SCANNER_TRIVY_TIMEOUT=forever exec /home/scanner/bin/scanner-trivy"]
+    message: getting config
+
+# Smoke test: one pod, under restricted pod security, its two working
+# directories on emptyDirs (the root filesystem is read-only). The adapter
+# answers /probe/healthy without Redis; the functional test starts the Redis
+# it queues scan jobs in (our Valkey, VALKEY_IMAGE in tools.env) as the
+# Service redis, which the adapter is given here.
+smoke:
+  port: 8080
+  path: /probe/healthy
+  writable: ["/home/scanner/.cache"]
+  env:
+    SCANNER_REDIS_URL: redis://redis:6379
+    SCANNER_TRIVY_CACHE_DIR: /home/scanner/.cache/trivy
+    SCANNER_TRIVY_REPORTS_DIR: /home/scanner/.cache/reports
+    SCANNER_TRIVY_SKIP_UPDATE: "true"
+    SCANNER_TRIVY_SKIP_JAVA_DB_UPDATE: "true"
+    SCANNER_TRIVY_OFFLINE_SCAN: "true"
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/harbor-trivy-adapter, private. Never public:
+# customers get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Rule 36 (story T.3): the chart that deploys it is upstream's harbor-helm
+# (trivy.enabled); the factory's wrapper of it is story C.4 step 3 (SA-11104),
+# which declares it under charts.
+chartsWaiver:
+  reason: "Story C.4 step 3 (SA-11104) writes charts/harbor, the wrapper of upstream's harbor-helm that deploys this image as trivy; the chart test declares it there."
+  until: 2027-01-29
+notes: >-
+  The scanner of Harbor. Its functional test proves, from a client pod: the metadata API reports the adapter's pinned version and its two capabilities (vulnerability report and SBOM, each for OCI and Docker image manifests); a scan request is accepted, queued in Redis and picked up by the worker, which runs Trivy (the job's error names Trivy's attempt to reach the registry, which the test does not provide); control: a report for a scan that was never requested is 404. Not tested here: a vulnerability scan with a database and an SBOM of a real artifact, which need Harbor itself; that is the Harbor chart's suite (story C.4, SA-11106).

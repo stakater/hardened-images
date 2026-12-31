@@ -1,0 +1,94 @@
+#!/usr/bin/env bats
+# Functional test for Harbor's Trivy adapter (ADR-010, story C.4 step 2,
+# Jira SA-11102). Run by scripts/smoke-test.sh, through functional/test.sh and
+# scripts/bats.sh, once the image is up as pod "smoke", started with the
+# Redis address redis://redis:6379 and its working directories on an emptyDir
+# (image.yaml smoke.env).
+#
+# Starts, in the namespace, the Redis the adapter queues its scan jobs in:
+# the factory's Valkey (VALKEY_IMAGE, tools.env), a test fixture, never
+# shipped, behind the Service redis. Proves, from a client pod (curl):
+#   - the scanner API's metadata: the scanner is Trivy, the adapter reports
+#     its pinned version (0.40.0), and it offers its two capabilities, a
+#     vulnerability report and an SBOM, each for OCI and Docker manifests;
+#   - a scan request is accepted (202, with an id), queued in Redis and picked
+#     up by the worker, which runs Trivy: the registry it names does not
+#     exist, so the job fails with Trivy's own error, and the report says so;
+# Control: a report for a scan that was never requested is 404.
+# Not here: a scan with a vulnerability database and an SBOM of a real
+# artifact, which need Harbor itself (the Harbor chart's suite, SA-11106).
+# A second run in the same namespace finds Valkey and its Service there and
+# asks for a new scan, with a new id.
+
+setup_file() {
+  export NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
+  export POD=${TEST_POD:-smoke}
+  local valkey=${VALKEY_IMAGE:?VALKEY_IMAGE must be set (tools.env)}
+  # shellcheck source=scripts/functional-lib.sh
+  . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
+  if ! kubectl -n "$NS" get pod trivy-redis >/dev/null 2>&1; then
+    valkey_pod "$NS" trivy-redis trivy-adapter-redis "$valkey" --save "" --appendonly no
+  fi
+  jq -n '{ apiVersion: "v1", kind: "Service", metadata: { name: "redis" },
+    spec: { selector: { "stakater.com/functional": "trivy-adapter-redis" },
+            ports: [ { port: 6379, targetPort: 6379 } ] } }' | kubectl -n "$NS" apply -f - >/dev/null
+  client_pod "$NS" trivy-client "${TEST_RUN_AS_USER:-}"
+  BASE="http://$(kubectl -n "$NS" get pod "$POD" -o jsonpath='{.status.podIP}'):8080"
+  export BASE
+}
+
+teardown_file() {
+  kubectl -n "$NS" delete pod trivy-client --ignore-not-found --wait=false >/dev/null 2>&1 || true
+}
+
+setup() {
+  bats_load_library bats-support
+  bats_load_library bats-assert
+  # shellcheck source=scripts/functional-lib.sh
+  . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
+}
+
+curl_() { kubectl -n "$NS" exec trivy-client -- curl -s -m 15 "$@"; }
+
+VULN='application/vnd.security.vulnerability.report; version=1.1'
+
+@test "the metadata names Trivy, the adapter's pinned version 0.40.0, and its two capabilities" {
+  run curl_ "$BASE/api/v1/metadata"
+  assert_success
+  run jq -e '.scanner.name == "Trivy"
+    and .properties["org.label-schema.version"] == "0.40.0"
+    and ([.capabilities[].type] | sort) == ["sbom", "vulnerability"]
+    and ([.capabilities[].consumes_mime_types[]] | unique) == ["application/vnd.docker.distribution.manifest.v2+json", "application/vnd.oci.image.manifest.v1+json"]' <<<"$output"
+  assert_success
+}
+
+@test "control: a report for a scan that was never requested is 404" {
+  run curl_ -o /dev/null -w '%{http_code}' -H "Accept: $VULN" "$BASE/api/v1/scan/never-requested-$RANDOM$RANDOM/report"
+  assert_output 404
+}
+
+job_done() { # <id>: the report is no longer pending (302)
+  [ "$(curl_ -o /dev/null -w '%{http_code}' -H "Accept: $VULN" "$BASE/api/v1/scan/$1/report")" != 302 ]
+}
+
+@test "a scan request is queued in Redis and the worker runs Trivy on it" {
+  local body id
+  body=$(jq -nc --arg d "sha256:$(printf '0%.0s' $(seq 64))" '{
+    registry: { url: "http://registry.invalid", authorization: "" },
+    artifact: { repository: "library/functional-test", digest: $d, mime_type: "application/vnd.oci.image.manifest.v1+json" },
+    enabled_capabilities: [ { type: "vulnerability", produces_mime_types: ["application/vnd.security.vulnerability.report; version=1.1"] } ] }')
+  run curl_ -w '\n%{http_code}' -X POST \
+    -H 'Content-Type: application/vnd.scanner.adapter.scan.request+json; version=1.0' \
+    -H 'Accept: application/vnd.scanner.adapter.scan.response+json; version=1.0' \
+    --data "$body" "$BASE/api/v1/scan"
+  assert_success
+  assert_line --index 1 202
+  id=$(head -n 1 <<<"$output" | jq -r '.id')
+  [ -n "$id" ] && [ "$id" != null ] || fail "no scan id in: $output"
+  eventually "$((${TEST_TIMEOUT:-90} * 2))" job_done "$id" || fail "the scan job $id was never picked up from Redis"
+  run curl_ -w '\n%{http_code}' -H "Accept: $VULN" "$BASE/api/v1/scan/$id/report"
+  assert_line --index 1 500
+  # The job failed in Trivy (the registry it names does not exist), and the
+  # report carries the error Trivy gave.
+  head -n 1 <<<"$output" | grep -qi 'trivy' || fail "the failed job's error does not come from Trivy: $output"
+}
