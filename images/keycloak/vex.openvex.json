@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/stakater/hardened-images/images/keycloak/vex",
   "author": "Stakater hardened-images maintainers",
-  "timestamp": "2026-12-30T00:00:00Z",
-  "version": 2,
+  "timestamp": "2026-12-31T00:00:00Z",
+  "version": 3,
   "statements": [
     {
       "vulnerability": {
@@ -37,7 +37,7 @@
       },
       "products": [
         {
-          "@id": "pkg:oci/keycloak?tag=26.6.9-redhat2"
+          "@id": "pkg:oci/keycloak?tag=26.6.10"
         },
         {
           "@id": "pkg:maven/org.eclipse.parsson/parsson@1.1.7.redhat-00003"
@@ -45,7 +45,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "parsson 1.1.7.redhat-00003 comes from Red Hat's Quarkus platform BOM (com.redhat.quarkus.platform:quarkus-bom 3.33.4.SP3-redhat-00001), which this image's alignment (org.keycloak:keycloak-parent:26.6.9.redhat-00002) imports; Red Hat's newest BOM (SP4-redhat-00002) still pins it, so no aligned fix exists, and a pom.xml patch may not add a managed dependency Red Hat's POM does not have (fetch-source.sh, ADR-003 decision 18). Red Hat's security data for CVE-2026-9563 (read 2026-12-30) states 'Red Hat Build of Keycloak: Not affected', for parsson and for its keycloak images. In upstream 26.6.9-redhat2's main code (services, not tests) the only jakarta.json user is org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite, reached through LDCredentialSigner only when the OID4VC_VCI feature is on; Profile.java declares it Type.EXPERIMENTAL, off unless an administrator enables it. Even then it parses, through titanium-json-ld, the JSON that Keycloak itself serialised from the credential it is signing, not a document an attacker sends. Applies to upstream 26.6.9-redhat2 only; re-validate on every upstream bump (ADR-008 §6), and remove it when Red Hat's BOM moves parsson to 1.1.8 or later (SA-11061).",
+      "impact_statement": "parsson 1.1.7.redhat-00003 comes from Red Hat's Quarkus platform BOM (com.redhat.quarkus.platform:quarkus-bom 3.33.4.SP3-redhat-00001), which this image's alignment (org.keycloak:keycloak-parent:26.6.10.redhat-00001, as 26.6.9.redhat-00002 before it) imports; Red Hat's newest BOM (SP4-redhat-00002) still pins it, so no aligned fix exists, and a pom.xml patch may not add a managed dependency Red Hat's POM does not have (fetch-source.sh, ADR-003 decision 18). Red Hat's security data for CVE-2026-9563 (read 2026-12-30) states 'Red Hat Build of Keycloak: Not affected', for parsson and for its keycloak images. In upstream 26.6.10's main code (re-validated 2026-12-31 on the bump from 26.6.9-redhat2: unchanged) (services, not tests) the only jakarta.json user is org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite, reached through LDCredentialSigner only when the OID4VC_VCI feature is on; Profile.java declares it Type.EXPERIMENTAL, off unless an administrator enables it. Even then it parses, through titanium-json-ld, the JSON that Keycloak itself serialised from the credential it is signing, not a document an attacker sends. Applies to upstream 26.6.10 only; re-validate on every upstream bump (ADR-008 \u00a76), and remove it when Red Hat's BOM moves parsson to 1.1.8 or later (SA-11061).",
       "x-stakater-owner": "rasheed@stakater.com"
     },
     {
@@ -54,7 +54,7 @@
       },
       "products": [
         {
-          "@id": "pkg:oci/keycloak?tag=26.6.9-redhat2"
+          "@id": "pkg:oci/keycloak?tag=26.6.10"
         },
         {
           "@id": "pkg:maven/org.eclipse.parsson/parsson@1.1.7.redhat-00003"
@@ -62,7 +62,39 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "parsson 1.1.7.redhat-00003 comes from Red Hat's Quarkus platform BOM (com.redhat.quarkus.platform:quarkus-bom 3.33.4.SP3-redhat-00001), which this image's alignment (org.keycloak:keycloak-parent:26.6.9.redhat-00002) imports; Red Hat's newest BOM (SP4-redhat-00002) still pins it, so no aligned fix exists, and a pom.xml patch may not add a managed dependency Red Hat's POM does not have (fetch-source.sh, ADR-003 decision 18). Red Hat's security data for CVE-2026-9563 (read 2026-12-30) states 'Red Hat Build of Keycloak: Not affected', for parsson and for its keycloak images. In upstream 26.6.9-redhat2's main code (services, not tests) the only jakarta.json user is org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite, reached through LDCredentialSigner only when the OID4VC_VCI feature is on; Profile.java declares it Type.EXPERIMENTAL, off unless an administrator enables it. Even then it parses, through titanium-json-ld, the JSON that Keycloak itself serialised from the credential it is signing, not a document an attacker sends. Applies to upstream 26.6.9-redhat2 only; re-validate on every upstream bump (ADR-008 §6), and remove it when Red Hat's BOM moves parsson to 1.1.8 or later (SA-11061).",
+      "impact_statement": "parsson 1.1.7.redhat-00003 comes from Red Hat's Quarkus platform BOM (com.redhat.quarkus.platform:quarkus-bom 3.33.4.SP3-redhat-00001), which this image's alignment (org.keycloak:keycloak-parent:26.6.10.redhat-00001, as 26.6.9.redhat-00002 before it) imports; Red Hat's newest BOM (SP4-redhat-00002) still pins it, so no aligned fix exists, and a pom.xml patch may not add a managed dependency Red Hat's POM does not have (fetch-source.sh, ADR-003 decision 18). Red Hat's security data for CVE-2026-9563 (read 2026-12-30) states 'Red Hat Build of Keycloak: Not affected', for parsson and for its keycloak images. In upstream 26.6.10's main code (re-validated 2026-12-31 on the bump from 26.6.9-redhat2: unchanged) (services, not tests) the only jakarta.json user is org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite, reached through LDCredentialSigner only when the OID4VC_VCI feature is on; Profile.java declares it Type.EXPERIMENTAL, off unless an administrator enables it. Even then it parses, through titanium-json-ld, the JSON that Keycloak itself serialised from the credential it is signing, not a document an attacker sends. Applies to upstream 26.6.10 only; re-validate on every upstream bump (ADR-008 \u00a76), and remove it when Red Hat's BOM moves parsson to 1.1.8 or later (SA-11061).",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-127227"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/keycloak?tag=26.6.10"
+        },
+        {
+          "@id": "pkg:maven/org.keycloak/keycloak-services@26.6.10"
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "Keycloak 26.6.10 has the fix, backported to the 26.6 branch: upstream commit 8a351fa429 \"Immutable user identity through the authentication flow\" (the 26.6 backport of af9472e700, which closes CVE-2026-127227) is an ancestor of tag 26.6.10 (aafe9ec0), and the file it adds, model/storage-private/.../AuthenticationSessionUtils.java, is in this image's source. Red Hat lists its build of the same source, Red Hat build of Keycloak 26.6.10 (keycloak-services, RHSA-2026:115628; image rhbk/keycloak-rhel9:26.6-28, RHSA-2026:115627), as fixed (Red Hat security data, read 2026-12-31). The advisory (GHSA-rhfc-r2wr-85hh) names only one range, < 26.8.3, so the scanners do not know the backport. Checked 2026-12-31. Remove this statement when the advisory lists the 26.6 backport, or when the image leaves 26.6.10.",
+      "x-stakater-owner": "rasheed@stakater.com"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-rhfc-r2wr-85hh"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/keycloak?tag=26.6.10"
+        },
+        {
+          "@id": "pkg:maven/org.keycloak/keycloak-services@26.6.10"
+        }
+      ],
+      "status": "fixed",
+      "status_notes": "Keycloak 26.6.10 has the fix, backported to the 26.6 branch: upstream commit 8a351fa429 \"Immutable user identity through the authentication flow\" (the 26.6 backport of af9472e700, which closes CVE-2026-127227) is an ancestor of tag 26.6.10 (aafe9ec0), and the file it adds, model/storage-private/.../AuthenticationSessionUtils.java, is in this image's source. Red Hat lists its build of the same source, Red Hat build of Keycloak 26.6.10 (keycloak-services, RHSA-2026:115628; image rhbk/keycloak-rhel9:26.6-28, RHSA-2026:115627), as fixed (Red Hat security data, read 2026-12-31). The advisory (GHSA-rhfc-r2wr-85hh) names only one range, < 26.8.3, so the scanners do not know the backport. Checked 2026-12-31. Remove this statement when the advisory lists the 26.6 backport, or when the image leaves 26.6.10.",
       "x-stakater-owner": "rasheed@stakater.com"
     }
   ]
