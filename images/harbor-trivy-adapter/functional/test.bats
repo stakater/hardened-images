@@ -35,9 +35,16 @@ setup_file() {
   jq -n '{ apiVersion: "v1", kind: "Service", metadata: { name: "redis" },
     spec: { selector: { "stakater.com/functional": "trivy-adapter-redis" },
             ports: [ { port: 6379, targetPort: 6379 } ] } }' | kubectl -n "$NS" apply -f - >/dev/null
+  # Redis must answer before any case asks the adapter (PR #992's run: the
+  # first case ran while Valkey was still starting, and every report was 500).
+  kubectl -n "$NS" wait --for=condition=Ready pod/trivy-redis --timeout="$((${TEST_TIMEOUT:-90} * 2))s" >/dev/null ||
+    { echo "the test's Valkey (trivy-redis) did not become Ready" >&2; return 1; }
   client_pod "$NS" trivy-client "${TEST_RUN_AS_USER:-}"
   BASE="http://$(kubectl -n "$NS" get pod "$POD" -o jsonpath='{.status.podIP}'):8080"
   export BASE
+  # The adapter reports ready once it reaches Redis.
+  ready() { [ "$(kubectl -n "$NS" exec trivy-client -- curl -s -m 10 -o /dev/null -w '%{http_code}' "$BASE/probe/ready")" = 200 ]; }
+  eventually "$((${TEST_TIMEOUT:-90} * 2))" ready || { echo "the adapter did not report ready (it does not reach Redis)" >&2; return 1; }
 }
 
 teardown_file() {
