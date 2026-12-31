@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798646562,
+  "image": "thanos",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/thanos@sha256:325f7231d5219fbc9c7d81ee0636c2a38ff44719013b05dd1b073dcfdf62f17a",
+  "tag": "v0.42.5-1",
+  "commit": "8700d05f783b8895f028c9d368c5a47e8cdddf32",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52689762261"
+}

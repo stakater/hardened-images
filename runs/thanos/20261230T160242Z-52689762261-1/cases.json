@@ -1,0 +1,66 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-thanos-1798646614 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Prometheus with thanos sidecar, thanos store and thanos query run next to a local SeaweedFS over S3 (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the sidecar uploads Prometheus's block to the S3 bucket"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: thanos query knows the sidecar and the store as its endpoints"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: thanos store reads the uploaded block: the known series through the store alone"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: thanos sidecar serves what Prometheus scrapes now: up through the sidecar alone"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: through both endpoints, query merges the two copies of the known series into one"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a series that does not exist is empty, through each endpoint and both"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the store has no live data, so its answer came from the bucket"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

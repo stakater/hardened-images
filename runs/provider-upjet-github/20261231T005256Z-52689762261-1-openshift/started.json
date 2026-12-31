@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798678376,
+  "image": "provider-upjet-github",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-upjet-github@sha256:b489e812ed81a646840823bb457813ed6a747abda7ef3595f2dfd316045d1987",
+  "tag": "v0.24.0-3",
+  "commit": "8700d05f783b8895f028c9d368c5a47e8cdddf32",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52689762261"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798640724,
+  "image": "lego",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/lego@sha256:5707a2a652d6d08ebad62cc07f5fa399505535f43e6d4c4786064aa81b895613",
+  "tag": "v5.10.3-4",
+  "commit": "8700d05f783b8895f028c9d368c5a47e8cdddf32",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52689762261"
+}

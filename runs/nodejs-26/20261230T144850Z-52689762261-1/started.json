@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798642130,
+  "image": "nodejs-26",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/nodejs-26@sha256:0ba348287dacdff076db5abc36704cf3566c2eeddc2d9a7dd22fd2a3adbc342d",
+  "tag": "v26.15.1-1",
+  "commit": "8700d05f783b8895f028c9d368c5a47e8cdddf32",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52689762261"
+}

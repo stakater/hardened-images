@@ -1,0 +1,134 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1305 cluster-scoped objects of 116 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-java-jdk-1798652314 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod admitted under restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: pod is Ready (UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: GET / on port 8000 succeeds"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: still running, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the programs are in smoke:/tmp/jdk-1798652457909"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: javac compiles a program"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: java runs the compiled classes"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: java runs the program from its source (the source launcher)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: jar makes an executable jar, which java -jar runs"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: jlink makes a runtime of java.base, which runs the program"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the jlinked runtime holds java.base alone"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: javac exits 1 on a program that does not compile"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: javac names the compile error"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: java exits 1 when the program throws"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: java reports the exception the program threw"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: a pod of the image serves https with a certificate from a test CA it made with keytool"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the test CA's certificate is in smoke"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image's cacerts is the system's trust store"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image's cacerts holds the public CAs (100 or more)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: keytool adds the test CA to a copy of cacerts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: java's HTTP client fetches https from the server, trusting the test CA"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: without the test CA the fetch fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: it fails on the certificate (PKIX path building failed)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: asked to stop, it stopped within 15s (1s)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

@@ -1,0 +1,70 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-haproxy-1798639422 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: HAProxy 3.4.11 started with its default entrypoint and command and serves its monitor page (UID 1000680000, read-only root filesystem, no capabilities, no route to the internet)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: HTTP: a request through HAProxy returns the backend's response, with X-Forwarded-For"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: HTTP: round robin sends requests to both backends"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: TCP: a TCP frontend reaches both backends"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: its Prometheus exporter reports both servers up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a backend whose server is down answers 503"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a configuration with an error fails HAProxy's check; the one it runs passes"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: health checks: once b is gone, every request goes to a, over HTTP and TCP"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: health checks: once a is gone as well, the HTTP frontend answers 503"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]

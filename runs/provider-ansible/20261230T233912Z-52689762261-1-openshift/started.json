@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798673952,
+  "image": "provider-ansible",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-ansible@sha256:8f59ec0d5c4a3cc4c0ae374058415ce81fd4a3583952ddea485af33aa496f487",
+  "tag": "v0.8.0-1",
+  "commit": "8700d05f783b8895f028c9d368c5a47e8cdddf32",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52689762261"
+}
