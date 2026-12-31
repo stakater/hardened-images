@@ -15,7 +15,7 @@
 #   - its database our PostgreSQL 17 (HARBOR_POSTGRESQL_IMAGE) and its cache
 #     our Valkey (VALKEY_IMAGE, tools.env), each a pod in the namespace: never
 #     upstream's harbor-db or Redis;
-#   - no Trivy, no exporter, no nginx: the chart's "ingress" exposure, with its
+#   - no Trivy and no nginx: the chart's "ingress" exposure, with its
 #     Ingress left out, so clients talk to the core's Service, harbor-core,
 #     which serves the API, the token service and the registry API, and the
 #     portal's Service, harbor-portal. externalURL is http://harbor-core;
@@ -46,7 +46,7 @@ NS=${TEST_NAMESPACE:?TEST_NAMESPACE must be set}
 IMAGE=${TEST_IMAGE:?TEST_IMAGE must be set}
 TIMEOUT=${TEST_TIMEOUT:-90}
 COMPONENT=${HARBOR_COMPONENT:-${TEST_NAME#harbor-}}
-PARTS="core jobservice registry registryctl portal"
+PARTS="core jobservice registry registryctl portal exporter"
 POSTGRES=${HARBOR_POSTGRESQL_IMAGE:?HARBOR_POSTGRESQL_IMAGE must be set (images/harbor-core/test-pins.env)}
 VALKEY=${VALKEY_IMAGE:?VALKEY_IMAGE must be set (tools.env)}
 
@@ -175,8 +175,10 @@ redis:
     addr: harbor-valkey:6379
 trivy:
   enabled: false
+# The exporter, Harbor's Prometheus metrics (harbor-exporter), on: it reads
+# the database and the core, so it is proven here, with Harbor running.
 metrics:
-  enabled: false
+  enabled: true
 core:
   extraEnvVars:
     - name: GC_TIME_WINDOW_HOURS
@@ -205,7 +207,8 @@ rendered=$(jq --arg ns "$NS" --arg uid "$uid" --argjson init "$init_list" --argj
     core: ["/harbor/harbor_core"],
     jobservice: ["/harbor/harbor_jobservice", "-c", "/etc/jobservice/config.yml"],
     registry: ["/usr/bin/registry_DO_NOT_USE_GC", "serve", "/etc/registry/config.yml"],
-    registryctl: ["/home/harbor/harbor_registryctl", "-c", "/etc/registryctl/config.yml"] };
+    registryctl: ["/home/harbor/harbor_registryctl", "-c", "/etc/registryctl/config.yml"],
+    exporter: ["/harbor/harbor_exporter"] };
   { apiVersion: "v1", kind: "List", items: [ .[]
     | select(.kind != "Ingress")
     | .metadata.namespace = $ns
@@ -229,8 +232,8 @@ rendered=$(jq --arg ns "$NS" --arg uid "$uid" --argjson init "$init_list" --argj
       elif .kind == "Pod" or .kind == "Job" or .kind == "StatefulSet" or .kind == "DaemonSet" or .kind == "CronJob" then
         error("upstream'"'"'s chart now renders a " + .kind + " (" + .metadata.name + "), which this test does not secure")
       else . end ] }' <<<"$manifests") || die "could not adapt upstream's chart"
-[ "$(jq '[.items[] | select(.kind == "Deployment")] | length' <<<"$rendered")" = 4 ] ||
-  die "expected four deployments from upstream's chart (core, job service, registry with the registry controller, portal)"
+[ "$(jq '[.items[] | select(.kind == "Deployment")] | length' <<<"$rendered")" = 5 ] ||
+  die "expected five deployments from upstream's chart (core, job service, registry with the registry controller, portal, exporter)"
 # The job service reads its configuration from the core when it starts, and
 # exits if the core is not up yet: the core first, then the rest, so that a
 # restart below means something.
