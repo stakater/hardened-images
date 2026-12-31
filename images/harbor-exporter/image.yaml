@@ -1,0 +1,111 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Harbor's exporter: the Prometheus metrics of the Harbor registry. The
+# seventh Harbor image, built like the others from goharbor/harbor at the same
+# tag (story C.4 step 2, Jira SA-11103; the Harbor images: SA-10325), from
+# Harbor's own Go module (src/cmd/exporter), as make/photon/exporter/Dockerfile
+# builds it.
+#
+# Admission (ADR-002 rule 1), checked 2026-12-31:
+#   (a) no Red Hat image of Harbor (hi/harbor* answer 404, 2026-12-26);
+#   (b) Apache-2.0: LICENSE at v2.16.0, read 2026-12-26 (harbor-core);
+#   (c) maintained: v2.16.0 released 2026-11-10;
+#   (d) by the owner's decision, below.
+# Upstream commits go.sum (src/go.sum; ADR-003).
+kind: container
+name: harbor-exporter
+displayName: Stakater build of Harbor exporter
+summary: "Harbor exporter, the Prometheus metrics of the Harbor registry, rebuilt from source on Red Hat UBI"
+description: >-
+  Harbor is a cloud native registry that stores, signs and scans container images and other OCI artifacts. This is its exporter: it reads Harbor's database and core and serves Harbor's health, projects, repositories, quotas and job queues as Prometheus metrics. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [harbor, registry, container-registry, exporter, prometheus, metrics]
+
+admission:
+  # ADR-002 revision 22, (d) by decision: story C.4, approved by the owner on
+  # 2026-12-30, whose plan admits this image (docs/planning/c4-harbor-chart.md,
+  # step 2).
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as part of Harbor, a product of its own (owner, 2026-12-26, story C.4 2026-12-30); no Stakater product deploys it yet. Stakater means to run Harbor as registry.stakater.io (SA-10502)"
+    owner: rasheedamir
+    decided: 2026-12-30
+
+upstream:
+  repo: https://github.com/goharbor/harbor
+  # renovate: datasource=github-tags depName=goharbor/harbor
+  version: v2.16.0
+  commit: e69b1bfab9c945cdbddf74d04d19200011108af0   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh); the
+  # one upstream's chart (goharbor/harbor-helm 1.20.0) deploys for its exporter.
+  image: docker.io/goharbor/harbor-exporter:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only: Harbor's Go module (src/).
+  prefetch: '{"type": "gomod", "path": "src"}'
+
+# Differences from upstream's image (docker.io/goharbor/harbor-exporter), on
+# purpose: UBI 9 minimal in place of Photon OS 5. The rest is upstream's:
+# /harbor with harbor_exporter, entrypoint.sh and install_cert.sh (which on
+# anything but Photon does nothing), and the user (10000). One change to
+# entrypoint.sh: given a first argument that is not a flag, it runs the
+# arguments as the command (the start-up test); with none, or flags, as
+# upstream's chart passes (-log-level), it does what upstream's does, which
+# drops them: harbor_exporter takes no flags.
+test:
+  # Start-up test, as harbor-jobservice's: harbor_exporter has no flag that
+  # exits, and with no database it stops at once (src/cmd/exporter/main.go at
+  # the pinned commit: dao.InitDatabase, then log.Fatalf). So the binary is
+  # run through bash, and the test passes when it reaches its database, which
+  # is not there.
+  command: ["/bin/bash", "-c", "/harbor/harbor_exporter 2>&1 | grep -F 'failed to initialize database'"]
+  version:
+    none: >-
+      harbor_exporter has no version flag; upstream's build stamps Harbor's
+      version and commit into src/pkg/version (make/photon/exporter/Dockerfile),
+      as this one does, and the build fails unless the binary's build settings
+      carry ReleaseVersion=v2.16.0.
+
+# Smoke test: Harbor's parts only work together. smoke/deploy.sh (shared by the
+# Harbor images, in harbor-core) installs upstream's chart with this image as
+# the exporter and upstream's images, by digest, for the other parts, with
+# our PostgreSQL 17 and our Valkey, under restricted pod security and with no
+# route to the internet. functional/test.sh (shared too) then proves Harbor
+# works, and that the exporter reports what it holds. stacks/harbor runs our
+# images together.
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/harbor-exporter, private. Never public: customers
+# get it from the distribution channel (ADR-002 rev 23).
+consumers: []
+
+# Rule 36 (story T.3): the chart that deploys it is upstream's harbor-helm
+# (metrics.enabled); the factory's wrapper of it is story C.4 step 3
+# (SA-11104), which declares it under charts. The smoke test already installs
+# upstream's chart with it.
+chartsWaiver:
+  reason: "Story C.4 step 3 (SA-11104) writes charts/harbor, the wrapper of upstream's harbor-helm that deploys this image as its exporter; the chart test declares it there. Its smoke test already installs upstream's harbor-helm chart."
+  until: 2027-01-29
+notes: >-
+  Harbor's Prometheus metrics. Tested in upstream's chart with our PostgreSQL 17 and Valkey (functional test of harbor-core, shared by the Harbor images). Its part: after an image is pushed to a private project, its metrics report that project's repository and the core up; control: no series for a project that was never made.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules of Harbor's src/ module, not yet fixed in the pinned upstream release (the CVE gate on pull request 911, 2026-12-27). Generated by scripts/fix-go-deps.sh on 2026-12-27; the same patch in harbor-core, harbor-jobservice, harbor-registryctl and harbor-exporter, which build the same module. Drop when an upstream release carries the fixes.
+    fixes:
+      - GO-2026-7051
+      - CVE-2026-78661
+      - GHSA-2v4p-qf9q-27wj
+      - CVE-2026-84445
+      - GHSA-fpmh-frq8-7rj8
+      - CVE-2026-116591
+      - GHSA-6gx8-r37x-4vw8
+      - CVE-2026-37236
+    bumps:
+      - github.com/grpc-ecosystem/grpc-gateway/v2 v2.26.3 -> v2.29.0
+      - github.com/klauspost/compress v1.18.7 -> v1.20.2
+      - golang.org/x/net v0.60.0 -> v0.64.0
+      - google.golang.org/grpc v1.83.1 -> v1.83.2
+    upstreamPR: none yet
