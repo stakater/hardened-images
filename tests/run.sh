@@ -3915,10 +3915,53 @@ d=$(cc_copy no-source) && cc_sed '/^source: stakater$/d' "$d/chart.yaml"
 expect_fail "check-chart: a ledger with neither source: stakater nor an upstream pin fails" "neither" cc "$d"
 d=$(cc_copy both) && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n' >>"$d/chart.yaml"
 expect_fail "check-chart: a ledger with both source: stakater and an upstream pin fails" "both" cc "$d"
-d=$(cc_copy wrapper) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
-# shellcheck disable=SC2016 # expanded by the bash it starts
-expect_pass "check-chart: a wrapper's ledger passes the form check, and says which rules it leaves to SA-10550" \
-  bash -c 'APPROVED_LIST="$1" scripts/check-chart.sh "$2" | grep -q "SA-10550"' _ "$FIX/approved/images.yaml" "$d"
+# A wrapper (rule 21), since SA-10550: the same image list and the same pod
+# rules as a chart we write, on a render with its pinned upstream vendored in.
+# What differs is what is upstream's to own. These fixtures leave upstream.url
+# out, so the fetch fails at once and no case here touches the network; the
+# fetch and its checksum are proven by scripts/chart-upstream.sh's own cases
+# below and by charts/valkey in make verify.
+cc_wrapper() { # <name> [extra ledger lines]: the fixture as a wrapper
+  local d
+  d=$(cc_copy "$1") && cc_sed '/^source: stakater$/d' "$d/chart.yaml"
+  printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  license: Apache-2.0\n  sha256: "%064d"\n%b' 0 "${2:-}" >>"$d/chart.yaml"
+  echo "$d"
+}
+cc_dep() { # <file> <dependency lines>: give the chart a dependency
+  printf 'dependencies:\n%b' "$2" >>"$1"
+}
+d=$(cc_wrapper no-dep)
+expect_fail "check-chart: a wrapper with no dependency fails: it must wrap upstream's chart" "exactly one dependency" cc "$d"
+d=$(cc_wrapper dep-name) && cc_dep "$d/chart/Chart.yaml" '  - name: other\n    version: "1.0.0"\n    repository: https://example.com/charts\n'
+expect_fail "check-chart: a wrapper whose dependency is not the chart the ledger pins fails" "the ledger pins example" cc "$d"
+d=$(cc_wrapper dep-version) && cc_dep "$d/chart/Chart.yaml" '  - name: example\n    version: "9.9.9"\n    repository: https://example.com/charts\n'
+expect_fail "check-chart: a wrapper whose dependency is at another version than the pin fails" "the ledger pins 1.0.0" cc "$d"
+d=$(cc_wrapper dep-alias) && cc_dep "$d/chart/Chart.yaml" '  - name: example\n    version: "1.0.0"\n    alias: upstream\n    repository: https://example.com/charts\n'
+expect_fail "check-chart: a wrapper whose dependency has an alias fails: an alias renames every object (rule 2)" "alias" cc "$d"
+d=$(cc_copy wrapper-no-licence) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
+expect_fail "check-chart: a wrapper whose ledger records no upstream licence fails" "upstream.license" cc "$d"
+
+# scripts/chart-upstream.sh: the one networked step, and the checksum that makes
+# it safe (rule 5). Every case here fails before curl runs, so none needs the
+# network; the fetch itself and a wrong pin were both exercised by hand against
+# charts/valkey on 2026-12-30, and run in make verify on every pull request.
+cu() { scripts/chart-upstream.sh "$@"; }
+cu_led() { # <name> <upstream block>: a bare directory with only a ledger
+  local d="$CC/up-$1"
+  rm -rf "$d" && mkdir -p "$d"
+  printf 'kind: chart\nname: up\n%b' "$2" >"$d/chart.yaml"
+  echo "$d"
+}
+d=$(cu_led nosha 'upstream:\n  chart: example\n  version: "1.0.0"\n  url: https://example.com/example-1.0.0.tgz\n')
+expect_fail "chart-upstream: an upstream with no sha256 is refused before anything is fetched" "upstream.sha256 must be 64 hex" cu "$d" "$CC/up-nosha-out"
+d=$(cu_led shortsha 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "abc"\n  url: https://example.com/example-1.0.0.tgz\n')
+expect_fail "chart-upstream: a sha256 that is not 64 hex characters is refused" "64 hex" cu "$d" "$CC/up-shortsha-out"
+d=$(cu_led nourl "upstream:\n  chart: example\n  version: \"1.0.0\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n")
+expect_fail "chart-upstream: an upstream with no url is refused" "no upstream.url" cu "$d" "$CC/up-nourl-out"
+d=$(cu_led plainhttp "upstream:\n  chart: example\n  version: \"1.0.0\"\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n  url: http://example.com/example-1.0.0.tgz\n")
+expect_fail "chart-upstream: a url that is not https is refused" "must be https" cu "$d" "$CC/up-plainhttp-out"
+d=$(cu_led noversion "upstream:\n  chart: example\n  sha256: \"$(printf '0%.0s' $(seq 64))\"\n  url: https://example.com/example-1.0.0.tgz\n")
+expect_fail "chart-upstream: an upstream with no version is refused" "no upstream.version" cu "$d" "$CC/up-noversion-out"
 d=$(cc_copy not-listed) && cc_sed 's/^      containers:$/      initContainers:\n        - name: extra\n          image: ghcr.io\/stakater\/ubi\/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [ALL]\n      containers:/' "$d/chart/templates/deployment.yaml"
 expect_fail "check-chart: an image in the render that helm.sh/images does not list fails" "3333 is rendered but not in helm.sh/images" cc "$d"
 d=$(cc_copy not-rendered) && printf '    - name: other\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml" &&
@@ -6483,6 +6526,46 @@ ky_cleanup_order() {
   fi
 }
 expect_pass "kyverno cleanup: Kyverno's workloads are stopped and gone before its webhook configurations are deleted (SA-11086)" ky_cleanup_order
+# CloudNativePG as another image's fixture (SA-10879): on a saturated runner
+# its startup probe (upstream's 6 x 5 s) was refused once, the kubelet
+# restarted it, and the fixture's no-restart check failed the image under
+# test. As a fixture (CNPG_AS_FIXTURE=1, set by plugin-barman-cloud's deploy)
+# it gets 24 x 5 s to start; its own image's test keeps upstream's probe, and
+# the no-restart check is the same for both. A stub kubectl hands the deploy
+# upstream's Deployment and keeps what it applies.
+CNF="$TMP/cnpg-fixture"
+mkdir -p "$CNF/bin" "$CNF/src/pkg/versions" "$CNF/src/releases"
+printf '\tVersion = "1.0.0"\n' >"$CNF/src/pkg/versions/versions.go"
+printf 'kind: Deployment\n' >"$CNF/src/releases/cnpg-1.0.0.yaml"
+cat >"$CNF/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'create --dry-run=client -o json -f '*)
+    printf '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cnpg-controller-manager","namespace":"cnpg-system"},"spec":{"template":{"metadata":{"labels":{}},"spec":{"containers":[{"name":"manager","image":"x","env":[{"name":"OPERATOR_IMAGE_NAME","value":"x"}],"startupProbe":{"failureThreshold":6,"periodSeconds":5,"httpGet":{"path":"/readyz","port":9443}}}]}}}}' ;;
+  'apply --server-side'*) cat >"$CNF_APPLIED"; exit 1 ;;
+esac
+exit 0
+STUB
+chmod +x "$CNF/bin/kubectl"
+cnpg_startup() { # [VAR=value...]: the operator's startupProbe failureThreshold the deploy applies
+  : >"$CNF/applied.json"
+  env PATH="$CNF/bin:$PATH" CNF_APPLIED="$CNF/applied.json" TEST_NAMESPACE=smoke-c-1 TEST_IMAGE=reg.example/cnpg@sha256:abc \
+    TEST_SOURCE="$CNF/src" "$@" images/cloudnative-pg/smoke/deploy.sh >/dev/null 2>&1
+  jq -r '.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].startupProbe.failureThreshold' "$CNF/applied.json"
+}
+cnpg_fixture_startup() { [ "$(cnpg_startup CNPG_AS_FIXTURE=1)" = 24 ] && [ "$(cnpg_startup)" = 6 ]; }
+expect_pass "cloudnative-pg deploy: as a fixture the operator gets 120 s to start, as the image under test upstream's 30 s (SA-10879)" cnpg_fixture_startup
+barman_sets_fixture() { grep -q 'CNPG_AS_FIXTURE=1' images/plugin-barman-cloud/smoke/deploy.sh; }
+expect_pass "plugin-barman-cloud deploy: CloudNativePG runs as a fixture (SA-10879)" barman_sets_fixture
+# provider-aws-route53 (SA-11062): its second Moto, moto-open, was Ready
+# (its port open in the pod) but not yet answering through its Service, and
+# the first control failed. The test waits until it answers there.
+route53_waits_for_moto() {
+  local f=images/provider-aws-route53/functional/test.bats
+  # shellcheck disable=SC2016 # the test's own text, not expanded here
+  awk '/^open_moto_start\(\)/,/^}/' "$f" | grep -q 'eventually "$((TIMEOUT \* 2))" open_aws route53 list-hosted-zones'
+}
+expect_pass "provider-aws-route53: moto-open answers through its Service before any case asks it (SA-11062)" route53_waits_for_moto
 # external-secrets' cleanup does not stop at one delete: a CRD of the run's
 # that is still there (2026-12-21 on OpenShift, issue #591: one of the
 # chart's 25 CRDs stayed, and failed the run) is deleted again until it is
@@ -8649,6 +8732,19 @@ harbor_waits_for_core() {
     grep -q -- '--previous' "$f"
 }
 expect_pass "smoke deploy: Harbor's job service waits for the core's ping before it starts, and a restart shows its log (SA-11041)" harbor_waits_for_core
+# kyvernopre's test restarts Kyverno's admission controller, and the stack's
+# next test (background-controller) created its policy while the API server
+# could not yet reach the webhook: "failed calling webhook
+# validate-policy.kyverno.svc" (PR #939, stack kyverno, 2026-12-30). The
+# Deployment being Available is not the webhook answering, so the test ends
+# when a policy is admitted through it, as kyverno's own deploy waits.
+kyvernopre_leaves_webhook_serving() {
+  local f=images/kyvernopre/functional/test.sh
+  grep -q 'rollout status deployment kyverno-admission-controller' "$f" &&
+    grep -q 'create --dry-run=server' "$f" &&
+    grep -q "Kyverno's policy webhook is not serving again" "$f"
+}
+expect_pass "kyvernopre functional test: it ends only when Kyverno's policy webhook admits a policy again" kyvernopre_leaves_webhook_serving
 expect_pass "smoke deploy: grafana-operator's deployment runs a digest-only reference exactly (issue #500)" \
   go_deploy ghcr.io/stakater/ubi/grafana-operator@sha256:abc
 expect_pass "smoke deploy: grafana-operator's deployment runs a tagged reference exactly" \

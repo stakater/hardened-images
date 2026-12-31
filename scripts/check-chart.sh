@@ -5,8 +5,25 @@
 #
 # Every chart: the ledger charts/<name>/chart.yaml says kind: chart and is
 # exactly one of the two forms: an upstream pin (a wrapper, rule 21) or
-# source: stakater (a chart the factory writes, rule 36). A wrapper's render and
-# image-list rules are SA-10550's, not this script's; it says so.
+# source: stakater (a chart the factory writes, rule 36).
+#
+# BOTH forms get the image list (rules 7 and 8) and the pod rules (rule 10), on
+# an offline render - that is what SA-10550 added. A wrapper differs only in what
+# is upstream's to own:
+#   - its pinned upstream chart is fetched and its archive checked against the
+#     ledger's sha256 (rule 5, scripts/chart-upstream.sh) and vendored into the
+#     work copy before anything renders. That fetch is the one networked step;
+#     everything after it is offline.
+#   - it has exactly one dependency, upstream's chart at the pinned version, with
+#     no alias (rule 2: an alias renames every object the chart makes);
+#   - its licence is upstream's, recorded in the ledger, so rule 41 does not
+#     apply; and its tests are upstream's, so rule 42 does not either;
+#   - ci/*-values.yaml scenarios are optional for it: its DEFAULTS are the
+#     scenario that matters, being what oc-mirror, Zarf and Hauler read.
+#
+# One image, two spellings: a chart whose image helper prints
+# "registry/repository:tag" cannot emit a bare repository@digest, so the lists
+# are compared as repository@digest. The annotation must still be digest only.
 #
 # A chart the factory writes (charts/<name>/chart/), every rule failing with
 # its reason:
@@ -83,10 +100,13 @@ if [ "$stakater" = true ] && [ "$pinned" = true ]; then
   err "the ledger has both an upstream pin and source: stakater: a chart is a wrapper or ours, never both (rule 36)"
   done_
 fi
-if [ "$pinned" = true ]; then
-  echo "note - $(basename "$DIR"): a wrapper (upstream pin); its render and image-list rules are SA-10550's, not checked here"
-  done_
-fi
+# A wrapper (rule 21) is checked too, since SA-10550: the same image list and
+# the same pod rules, on a render made with its pinned upstream chart vendored
+# in. What differs is only what is upstream's to own: it has one dependency
+# rather than none, its licence and its tests are upstream's, and its scenarios
+# are optional.
+WRAP=false
+[ "$pinned" = false ] || WRAP=true
 
 CHART="$DIR/chart"
 [ -f "$CHART/Chart.yaml" ] || {
@@ -113,11 +133,32 @@ C=$("$ROOT/scripts/yaml-to-json.sh" "$CHART/Chart.yaml") || {
 jq -e '(.version // "" | tostring) | test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$")' <<<"$C" >/dev/null ||
   err "Chart.yaml: version must be SemVer (rule 40), got '$(jq -r '.version // ""' <<<"$C")'"
 [ -n "$(jq -r '.appVersion // "" | tostring' <<<"$C")" ] || err "Chart.yaml: appVersion, the version of the software in the default image, is required (rule 40)"
-[ "$(jq '.dependencies // [] | length' <<<"$C")" = 0 ] ||
-  err "Chart.yaml declares dependencies: a chart we write has none (rule 37)"
+if [ "$WRAP" = false ]; then
+  [ "$(jq '.dependencies // [] | length' <<<"$C")" = 0 ] ||
+    err "Chart.yaml declares dependencies: a chart we write has none (rule 37)"
+else
+  # Exactly one dependency, upstream's chart at the pinned version, and no
+  # alias: an alias puts the chart's name into every object's name and label, so
+  # moving from upstream's chart to ours would be a migration (rule 2).
+  up_name=$(jq -r '.upstream.chart // ""' <<<"$L")
+  up_ver=$(jq -r '.upstream.version // "" | tostring' <<<"$L")
+  [ "$(jq '.dependencies // [] | length' <<<"$C")" = 1 ] ||
+    err "a wrapper has exactly one dependency, upstream's chart (rule 21), got $(jq '.dependencies // [] | length' <<<"$C")"
+  [ "$(jq -r '.dependencies[0].name // ""' <<<"$C")" = "$up_name" ] ||
+    err "the dependency is $(jq -r '.dependencies[0].name // ""' <<<"$C"), the ledger pins $up_name (rule 21: one list, one pin)"
+  [ "$(jq -r '.dependencies[0].version // "" | tostring' <<<"$C")" = "$up_ver" ] ||
+    err "the dependency is at version $(jq -r '.dependencies[0].version // "" | tostring' <<<"$C"), the ledger pins $up_ver (rule 5)"
+  [ "$(jq -r '.dependencies[0].alias // ""' <<<"$C")" = "" ] ||
+    err "the dependency has an alias: our values must sit under upstream's own name, or every object is renamed (rule 2)"
+fi
 
-# --- LICENSE, in the package (rule 41)
-if [ ! -f "$CHART/LICENSE" ]; then
+# --- LICENSE, in the package (rule 41). A wrapper redistributes upstream's
+# chart under upstream's own licence, recorded in the ledger, so rule 41 is not
+# its rule.
+if [ "$WRAP" = true ]; then
+  [ -n "$(jq -r '.upstream.license // ""' <<<"$L")" ] ||
+    err "the ledger records no upstream.license: a wrapper redistributes upstream's chart under upstream's licence (docs/licences.md)"
+elif [ ! -f "$CHART/LICENSE" ]; then
   err "chart/LICENSE is missing: the packaged chart carries its licence, Apache-2.0 (rule 41)"
 elif ! grep -q 'Apache License' "$CHART/LICENSE" || ! grep -q 'Version 2\.0' "$CHART/LICENSE"; then
   err "chart/LICENSE is not the Apache License, Version 2.0 (rule 41)"
@@ -130,17 +171,40 @@ else
   tar -tzf "$tgz" | grep -E '^[^/]+/LICENSE$' >/dev/null || err "the package leaves out LICENSE (.helmignore?): the packaged chart must carry it (rule 41)"
 fi
 
+# --- a wrapper's pinned upstream, fetched and checked (rule 5)
+# The one step here that uses the network; everything after it is offline. It
+# goes into the work copy, never into git (revision 1 rule 3).
+if [ "$WRAP" = true ]; then
+  rm -rf "$work/c/chart/charts" "$work/c/chart/Chart.lock"
+  if ! "$ROOT/scripts/chart-upstream.sh" "$DIR" "$work/c/chart/charts" >"$work/upstream.path" 2>"$work/upstream.err"; then
+    err "the pinned upstream chart: $(tail -n 2 "$work/upstream.err")"
+    done_
+  fi
+  echo "ok   - $(basename "$DIR"): $(grep '^ok' "$work/upstream.err" | head -n1 | sed 's/^ok *- *//')"
+fi
+
 # --- scenarios: lint and render
-[ -f "$CHART/ci/default-values.yaml" ] || {
+# ci/<name>-values.yaml is a scenario. A chart we write must have the default
+# one (rule 42: the tests are ours, so the scenarios are too). A wrapper need
+# not: its defaults are the scenario that matters, because they are what
+# oc-mirror and the rest read, and upstream's own values cover the others.
+if [ -d "$CHART/ci" ]; then
+  scenarios=$(cd "$CHART/ci" && ls -- *-values.yaml)
+else
+  scenarios=""
+fi
+if [ "$WRAP" = false ] && [ ! -f "$CHART/ci/default-values.yaml" ]; then
   err "no ci/default-values.yaml: the default scenario every rule renders"
   done_
-}
-scenarios=$(cd "$CHART/ci" && ls -- *-values.yaml)
+fi
+[ -n "$scenarios" ] || scenarios=default-values.yaml
 for s in $scenarios; do
   name=${s%-values.yaml}
-  helm_ lint --strict chart --values "chart/ci/$s" >"$work/lint-$name.log" 2>&1 ||
+  vals=()
+  [ -f "$CHART/ci/$s" ] && vals=(--values "chart/ci/$s")
+  helm_ lint --strict chart ${vals[@]+"${vals[@]}"} >"$work/lint-$name.log" 2>&1 ||
     err "helm lint --strict, scenario $name: $(grep -E 'ERROR|Error|error' "$work/lint-$name.log" | head -n 5)"
-  if helm_ template ct chart --namespace check --values "chart/ci/$s" >"$work/render-$name.yaml" 2>"$work/render-$name.err"; then
+  if helm_ template ct chart --namespace check ${vals[@]+"${vals[@]}"} >"$work/render-$name.yaml" 2>"$work/render-$name.err"; then
     yq_json <"$work/render-$name.yaml" >"$work/render-$name.json" || err "scenario $name: the render is not YAML"
   else
     err "scenario $name does not render: $(tail -n 3 "$work/render-$name.err")"
@@ -163,6 +227,16 @@ for s in $scenarios; do
 done
 
 # --- the image list (rule 7), by digest, approved
+# One image, two spellings: a chart whose image helper prints
+# "registry/repository:tag" cannot emit a bare repository@digest, so its render
+# says repository:tag@sha256:... (valkey-io/valkey-helm does, and upstream means
+# it to: its version label strips "@sha.*" from the tag). Both name the same
+# image and the digest is what resolves, so the lists are compared as
+# repository@digest. The annotation itself must still be digest only, and the
+# render must still carry a digest; only the comparison is normalised.
+norm_refs() { # stdin: one reference per line -> repository@digest, tag dropped
+  sed -E 's/^(.*[^@])(:[^:/@]+)?@sha256:([a-f0-9]{64})$/\1@sha256:\3/; s/:[^:/@]+@sha256:/@sha256:/'
+}
 digest_only='^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$'
 list=$(jq -r '.annotations["helm.sh/images"] // ""' <<<"$C" | yq_json | jq -r '.[0] // [] | .[].image' | sort -u)
 [ -n "$list" ] || err "Chart.yaml has no helm.sh/images annotation listing the chart's images (rule 7)"
@@ -173,18 +247,20 @@ pod_images='.[] | (if .kind == "Pod" then .spec elif .kind == "CronJob" then .sp
 for i in $list; do
   [[ "$i" =~ $digest_only ]] || err "helm.sh/images lists $i, which is not by digest only (repository@sha256:<64 hex>, rule 7)"
 done
+list_n=$(norm_refs <<<"$list" | sort -u)
 rendered=$(jq -r "$pod_images" "$work/render-default.json" | sort -u)
 for i in $rendered; do
   [[ "$i" =~ @sha256:[a-f0-9]{64}$ ]] || err "the default render runs $i, which is not by digest (rule 6)"
-  grep -qxF "$i" <<<"$list" || err "image $i is rendered but not in helm.sh/images (rule 7)"
+  grep -qxF "$(norm_refs <<<"$i")" <<<"$list_n" || err "image $i is rendered but not in helm.sh/images (rule 7)"
 done
-for i in $list; do
-  grep -qxF "$i" <<<"$rendered" || err "image $i is listed in helm.sh/images but not rendered by the defaults (rule 7: a part that is off has no entry)"
+rendered_n=$(norm_refs <<<"$rendered" | sort -u)
+for i in $list_n; do
+  grep -qxF "$i" <<<"$rendered_n" || err "image $i is listed in helm.sh/images but not rendered by the defaults (rule 7: a part that is off has no entry)"
 done
 for s in $scenarios; do
   name=${s%-values.yaml}
   for i in $(jq -r "$pod_images" "$work/render-$name.json" | sort -u); do
-    grep -qxF "$i" <<<"$list" || err "scenario $name renders $i, which helm.sh/images does not list (rule 7)"
+    grep -qxF "$(norm_refs <<<"$i")" <<<"$list_n" || err "scenario $name renders $i, which helm.sh/images does not list (rule 7)"
   done
 done
 for i in $list; do
@@ -223,8 +299,11 @@ for s in $scenarios; do
 done
 while IFS= read -r m; do [ -z "$m" ] || err "$m"; done < <(jq -r "$no_uid" "$work/render-default.json")
 
-# --- template unit tests (rule 42)
-if ! ls "$DIR"/tests/unit/*_test.yaml >/dev/null 2>&1; then
+# --- template unit tests (rule 42). A wrapped chart has upstream's tests
+# behind it; rule 42 is for a chart we write.
+if [ "$WRAP" = true ]; then
+  :
+elif ! ls "$DIR"/tests/unit/*_test.yaml >/dev/null 2>&1; then
   err "no unit tests: charts/<name>/tests/unit/*_test.yaml (helm-unittest, rule 42)"
 elif ! "$ENGINE" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work/c:/c" -w /c "$HELM_UNITTEST_IMAGE" \
   --strict -f '../tests/unit/*_test.yaml' chart >"$work/unit.log" 2>&1; then
@@ -234,7 +313,7 @@ else
 fi
 
 # --- script tests
-if ls "$CHART"/files/*.sh >/dev/null 2>&1; then
+if [ "$WRAP" = false ] && ls "$CHART"/files/*.sh >/dev/null 2>&1; then
   if ! ls "$DIR"/tests/scripts/*.bats >/dev/null 2>&1; then
     err "chart/files/ has scripts but there are no script tests (charts/<name>/tests/scripts/*.bats)"
   else
