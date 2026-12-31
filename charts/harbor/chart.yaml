@@ -1,0 +1,95 @@
+# The ledger of a chart the factory writes (ADR-012 revision 6, rule 36): its
+# design choices and why, not overrides of an upstream. Story C.4, plan
+# docs/planning/c4-harbor-chart.md (its section "Why the factory writes its
+# own Harbor chart" and the owner's decisions of 2026-12-31), Jira SA-11104
+# under SA-11101. scripts/check-chart.sh checks this file against the chart.
+#
+# The case (rule 35, first decision): no Harbor chart is wrapped. The one
+# upstream chart, goharbor/harbor-helm 1.20.0, sets pod-level runAsUser and
+# fsGroup 10000 in every pod template with no value to remove them (e.g.
+# templates/core/core-dpl.yaml at v1.20.0, read 2026-12-31), which rule 10
+# and OpenShift's restricted-v2 refuse; rule 12 allows no post-render fix; its
+# maintainers declined the change (harbor-helm #1819, closed 2024-09-09, "we
+# don't have any plan to expose this as a configuration anymore"); issue
+# #2380 is open. The owner chose our own chart on 2026-12-31 (plan, decision
+# 1). Its templates port upstream's behaviour at v1.20.0 (Apache-2.0,
+# chart/NOTICE).
+#
+# State: step 3 of the plan: the product chart, harbor. harbor-config (the
+# database, cache, TLS and Route) is step 4. Not published (step 7). The name
+# is harbor until the Linux Foundation's trademark policy is read (rule 43):
+# ⚠️ not read yet.
+kind: chart
+name: harbor
+source: stakater
+displayName: Stakater Harbor chart
+summary: "Harbor on the factory's Harbor images by approved digest: two of each part, object storage, no fixed UID, read-only root, NetworkPolicy on"
+license: Apache-2.0
+consumers:
+  - Stakater's own registry, registry.stakater.io (story DS.1), which customers pull Stakater's products from (owner, 2026-12-30)
+  - a customer buying hardened images who wants Harbor itself (SA-10325)
+
+# Rule 7: the same list as chart/Chart.yaml's helm.sh/images, by digest only.
+images:
+  - name: harbor-core
+    image: ghcr.io/stakater/ubi/harbor-core@sha256:b9fa87f2014fd0acbc47df21cb06618c97c140e1ef1740379bd8aa9865220082
+  - name: harbor-jobservice
+    image: ghcr.io/stakater/ubi/harbor-jobservice@sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4
+  - name: harbor-portal
+    image: ghcr.io/stakater/ubi/harbor-portal@sha256:f8f76b82ef3f4b7c2b764fa95106b8d08ea2a45b4f75fcacc16669367e39e146
+  - name: harbor-registry
+    image: ghcr.io/stakater/ubi/harbor-registry@sha256:b5a6215e735034f93d58ebc8843f656ba9e176652fae75e4035ed8084cd2b1cf
+  - name: harbor-registryctl
+    image: ghcr.io/stakater/ubi/harbor-registryctl@sha256:ae79c5038ab068a48a3b796f8c542adaec516a3fc639edb1f8ab61ea14c922f6
+  - name: harbor-exporter
+    image: ghcr.io/stakater/ubi/harbor-exporter@sha256:42e34c33abaf489a5c7125f8b322517d6c07477bf5dfc234e48ef8d4bd395c36
+  - name: harbor-trivy-adapter
+    image: ghcr.io/stakater/ubi/harbor-trivy-adapter@sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578
+
+# Every choice that bears on security, availability or durability, with the
+# shortcoming in upstream's chart (goharbor/harbor-helm v1.20.0) it answers.
+decisions:
+  - what: "Pod: runAsNonRoot, RuntimeDefault seccomp, no runAsUser, runAsGroup or fsGroup; containers: read-only root, no privilege escalation, all capabilities dropped, an emptyDir wherever a part writes (/tmp, /etc/core/token, /var/log/jobs, /storage); no service-account token"
+    why: "Upstream hard-codes runAsUser and fsGroup 10000 in every pod and sets no read-only root (harbor-helm #1819, #2380); restricted-v2 refuses a fixed UID (rule 10)"
+  - what: "Images by digest only, the factory's, registry/repository@digest; global.imageRegistry for a mirror; allowTagOnly per image only for an image under test"
+    why: "Upstream's values take repository and tag only (values.yaml at v1.20.0); oc-mirror and Zarf read the defaults (rule 6)"
+  - what: "No nginx, no internal PostgreSQL or Redis, no Ingress: the Route or Ingress with TLS, the CloudNativePG cluster and the cache are harbor-config's (step 4); database and cache are required values"
+    why: "Upstream's internal database and Redis are single pods (its own docs/High Availability.md: bring HA PostgreSQL and Redis yourself); ADR-0087's kinds: a product chart runs the product's own workloads"
+  - what: "Two replicas of core, job service, portal and registry by default; a PodDisruptionBudget of minAvailable 1 for each part with more than one; rolling updates with maxUnavailable 0"
+    why: "Upstream defaults to one of each and no PDB (values.yaml at v1.20.0); this Harbor is the registry customers pull Stakater's products from (owner, 2026-12-30)"
+  - what: "Spread over nodes and zones (ScheduleAnyway by default, DoNotSchedule in the ha scenario) and a preferred anti-affinity between replicas of a part"
+    why: "Upstream sets no spread or affinity by default; soft by default so a one-node cluster still installs, hard where three zones exist (plan open question 2)"
+  - what: "Image storage on S3 by default (ODF's, by regionendpoint), the keys from an existing Secret by name (an ObjectBucketClaim's AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY by default); filesystem only on a ReadWriteMany claim of yours; the registry has no ReadWriteOnce volume"
+    why: "Upstream defaults to a ReadWriteOnce PVC shared by the registry and its controller, which pins them to one node (docs/High Availability.md); the owner's object store is S3 on ODF (plan, decision 3)"
+  - what: "storage.disableRedirect true by default: blobs go through the registry"
+    why: "ODF's in-cluster S3 endpoint is not reachable by clients outside the cluster; a redirect to it would fail every pull (upstream defaults to false)"
+  - what: "Job logs in the database (jobLoggers [database]); file is refused with more than one job-service replica"
+    why: "Upstream defaults to file on a ReadWriteOnce PVC; its HA guide says to put job logs in the database"
+  - what: "Every secret by reference: the database, cache and S3 credentials from Secrets you name; the internal keys and the admin password generated once and kept (lookup, helm.sh/resource-policy: keep), or from internal.existingSecret and admin.existingSecret"
+    why: "Upstream takes passwords in values and regenerates the token service's key pair and CA at every upgrade (core-secret.yaml, genCA, at v1.20.0; docs/Upgrade.md). ⚠️ lookup finds nothing under helm template and in Argo CD: there use existingSecret (NOTES)"
+  - what: "The cache password never in a ConfigMap: Harbor's redis URLs are built in the pod's environment from $(REDIS_PASSWORD), a secretKeyRef; the registry's from REGISTRY_REDIS_PASSWORD; the job service's from JOB_SERVICE_POOL_REDIS_URL, which overrides its config file"
+    why: "Upstream writes the Redis password into core-cm.yaml's _REDIS_URL_CORE and registry-cm.yaml's config.yml (harbor.redis.cred at v1.20.0)"
+  - what: "Redis with Sentinel by redis.addr as the Sentinels' list and redis.sentinelMasterSet, as upstream; Harbor authenticates to Redis but not to Sentinel"
+    why: "Harbor's redis+sentinel URL sets no Sentinel password (goharbor/harbor src/lib/cache/redis/util.go at v2.16.0); charts/redis offers sentinel.anonymousDiscovery for it (C.4 step 3a)"
+  - what: "A private CA by caBundleSecret, through SSL_CERT_DIR, nothing written into the root filesystem"
+    why: "Upstream's install_cert.sh copies a CA bundle into /etc/pki, which a read-only root refuses; ODF's S3 endpoint is signed by OpenShift's service CA"
+  - what: "The job service waits in an init container for the core's ping through its Service"
+    why: "It reads its configuration from the core at start and exits if the core does not answer (SA-11041)"
+  - what: "NetworkPolicy on by default: the core and the portal from anywhere on their HTTP port (what the Route or Ingress sends to), the job service only from the core, the registry only from the core and the job service, metrics only from networkPolicy.metricsFrom"
+    why: "Upstream ships no NetworkPolicy; the registry's htpasswd and the job service's API are not for clients"
+  - what: "Harbor's exporter on by default with metrics (one replica: it holds no state and serves only metrics), its own NetworkPolicy admitting only networkPolicy.metricsFrom; its passwords by reference"
+    why: "Upstream's exporter takes the database password from a Secret it renders from values; the owner wants this registry's availability watched"
+  - what: "The Trivy adapter on by default, two replicas, each with its own vulnerability database in an emptyDir (no ReadWriteOnce volume); its database repositories a value, for an air-gapped mirror"
+    why: "Upstream runs one adapter as a StatefulSet with a ReadWriteOnce cache volume (templates/trivy/trivy-sts.yaml at v1.20.0), which pins it to a node"
+  - what: "Metrics of the core, job service and registry on port 8001, on by default; a ServiceMonitor optional"
+    why: "Upstream's metrics are off by default; the owner wants this registry's availability watched (plan, design)"
+  - what: "externalURL is required (schema and template), no default host"
+    why: "Upstream defaults to https://core.harbor.domain, which installs a Harbor whose token realm no client can reach"
+  - what: "A helm test that checks Harbor's health API part by part, that admin logs in, and that a wrong password is refused (files/helm-test.sh)"
+    why: "Rule 42: the test checks what the software does; upstream's chart has no helm test"
+
+# Rule 6: parts off in the defaults because their image is not built yet. None.
+off: []
+
+# Rule 10: exceptions to the policy gate. None.
+policyExceptions: []

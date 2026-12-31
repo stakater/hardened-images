@@ -1,0 +1,313 @@
+# Harbor on the factory's Harbor images (charts/harbor, story C.4). Every value
+# is in values.schema.json, which refuses any key it does not know: a typo
+# fails the install instead of being ignored. What this chart needs from
+# elsewhere (the database, the cache, TLS and the Route or Ingress) is
+# harbor-config's (the config chart); see README.md.
+
+global:
+  # A mirror in front of every image's registry (an air-gapped cluster's).
+  imageRegistry: ""
+
+nameOverride: ""
+fullnameOverride: ""
+
+# The address clients use, with its scheme: https://registry.example.com.
+# Required: the chart has no default host. Harbor writes it into the
+# realm of every token challenge, so it must be what clients reach.
+externalURL: ""
+
+imagePullSecrets: []
+imagePullPolicy: IfNotPresent
+
+# debug, info, warning, error or fatal.
+logLevel: info
+
+# The admin user's password. With existingSecret empty it is generated on
+# the first install and kept in <fullname>-internal (lookup; under helm
+# template or Argo CD, where lookup finds nothing, use existingSecret).
+admin:
+  existingSecret: ""
+  existingSecretKey: HARBOR_ADMIN_PASSWORD
+
+# The keys Harbor's parts share: generated on the first install and kept
+# (helm.sh/resource-policy: keep), or all of them from one Secret of yours,
+# with the keys README.md lists (secretKey, CORE_SECRET, JOBSERVICE_SECRET,
+# REGISTRY_HTTP_SECRET, CSRF_KEY, REGISTRY_CREDENTIAL_PASSWORD,
+# REGISTRY_HTPASSWD, tls.key, tls.crt).
+internal:
+  existingSecret: ""
+
+# Harbor's PostgreSQL (harbor-config's CloudNativePG cluster): its database
+# is created and migrated by the core on start. The password by reference only.
+database:
+  host: ""
+  port: 5432
+  username: harbor
+  coreDatabase: registry
+  # disable, require, verify-ca or verify-full.
+  sslmode: require
+  existingSecret: ""
+  existingSecretKey: password
+  maxIdleConns: 100
+  maxOpenConns: 900
+
+# Harbor's cache. addr: host:port, or with sentinelMasterSet the Sentinels,
+# host:port,host:port (charts/redis on Valkey, harbor-config). Harbor sends
+# no password to Sentinel (charts/redis sentinel.anonymousDiscovery). The
+# password by reference only; it must be URL-safe (it is put in Harbor's
+# redis URL inside the pod, never in a ConfigMap).
+redis:
+  addr: ""
+  sentinelMasterSet: ""
+  username: ""
+  existingSecret: ""
+  existingSecretKey: password
+  tls: false
+  coreDatabaseIndex: 0
+  jobserviceDatabaseIndex: 1
+  registryDatabaseIndex: 2
+  trivyAdapterDatabaseIndex: 5
+
+# Where image layers and manifests are kept. s3 (the default): any
+# S3-compatible store (OpenShift Data Foundation's, by regionendpoint), the
+# keys from an existing Secret. filesystem: a ReadWriteMany claim of yours.
+storage:
+  type: s3
+  # Let the registry redirect a client to the store for a blob; off, every
+  # byte goes through the registry (needed when clients cannot reach the store).
+  disableRedirect: true
+  s3:
+    bucket: ""
+    region: us-east-1
+    # https://s3.openshift-storage.svc (ODF's Multicloud Object Gateway), or
+    # the RGW's route; empty for AWS itself.
+    regionendpoint: ""
+    rootdirectory: ""
+    secure: true
+    skipverify: false
+    v4auth: true
+    forcepathstyle: true
+    chunksize: ""
+    storageclass: STANDARD
+    # The Secret with the keys, and their names in it (an
+    # ObjectBucketClaim's Secret's by default).
+    existingSecret: ""
+    accessKeyKey: AWS_ACCESS_KEY_ID
+    secretKeyKey: AWS_SECRET_ACCESS_KEY
+  filesystem:
+    existingClaim: ""
+    rootdirectory: /storage
+
+# A Secret of CA certificates (any keys ending .crt or .pem) every part
+# trusts besides the system's: an S3 endpoint or a replication source signed
+# by a private CA (OpenShift's service CA for ODF).
+caBundleSecret: ""
+
+# Spread of every part: over nodes and zones, soft so a one-node cluster
+# still installs. For a cluster over three zones, set the zone's to
+# DoNotSchedule (ci/ha-values.yaml). A part's own topologySpreadConstraints
+# replace these.
+placement:
+  spread:
+    - topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+    - topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+
+podSecurityContext: {}
+
+core:
+  replicas: 2
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/harbor-core
+    digest: sha256:b9fa87f2014fd0acbc47df21cb06618c97c140e1ef1740379bd8aa9865220082
+    tag: v2.16.0-1
+    allowTagOnly: false
+  # Garbage collection keeps what was deleted less than this long ago; 0
+  # only in tests.
+  gcTimeWindowHours: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  podDisruptionBudget:
+    minAvailable: 1
+  extraEnv: []
+  podAnnotations: {}
+  topologySpreadConstraints: []
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  priorityClassName: ""
+
+jobservice:
+  replicas: 2
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/harbor-jobservice
+    digest: sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4
+    tag: v2.16.0-1
+    allowTagOnly: false
+  maxJobWorkers: 10
+  # database: every replica reads every job's log (Harbor's HA guide). file
+  # keeps it on one replica's own volume, and is refused with replicas.
+  jobLoggers: [database]
+  loggerSweeperDuration: 14
+  reaper:
+    maxUpdateHours: 24
+    maxDanglingHours: 168
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  podDisruptionBudget:
+    minAvailable: 1
+  extraEnv: []
+  podAnnotations: {}
+  topologySpreadConstraints: []
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  priorityClassName: ""
+
+portal:
+  replicas: 2
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/harbor-portal
+    digest: sha256:f8f76b82ef3f4b7c2b764fa95106b8d08ea2a45b4f75fcacc16669367e39e146
+    tag: v2.16.0-1
+    allowTagOnly: false
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+  podDisruptionBudget:
+    minAvailable: 1
+  podAnnotations: {}
+  topologySpreadConstraints: []
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  priorityClassName: ""
+
+registry:
+  replicas: 2
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/harbor-registry
+    digest: sha256:b5a6215e735034f93d58ebc8843f656ba9e176652fae75e4035ed8084cd2b1cf
+    tag: v2.16.0-1
+    allowTagOnly: false
+  controller:
+    image:
+      registry: ghcr.io
+      repository: stakater/ubi/harbor-registryctl
+      digest: sha256:ae79c5038ab068a48a3b796f8c542adaec516a3fc639edb1f8ab61ea14c922f6
+      tag: v2.16.0-1
+      allowTagOnly: false
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+      limits: { memory: 512Mi }
+  relativeurls: false
+  uploadPurging:
+    enabled: true
+    age: 168h
+    interval: 24h
+    dryrun: false
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 2Gi }
+  podDisruptionBudget:
+    minAvailable: 1
+  extraEnv: []
+  podAnnotations: {}
+  topologySpreadConstraints: []
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  priorityClassName: ""
+
+# Harbor's own Prometheus metrics from the core, the job service and the
+# registry, on port 8001 of each (a ServiceMonitor is optional: it needs the
+# Prometheus Operator's CRD).
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+
+# NetworkPolicy, on by default: the core and the portal take traffic from
+# anywhere (they are what the Route or Ingress sends to); the job service
+# only from the core; the registry only from the core and the job service;
+# the metrics port from networkPolicy.metricsFrom.
+networkPolicy:
+  enabled: true
+  metricsFrom: []
+
+# Harbor's exporter: Harbor's own view (projects, repositories, quotas, job
+# queues, the health of each part) as Prometheus metrics on port 8001, read
+# from the database and the core. On with metrics.enabled.
+exporter:
+  enabled: true
+  replicas: 1
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/harbor-exporter
+    digest: sha256:42e34c33abaf489a5c7125f8b322517d6c07477bf5dfc234e48ef8d4bd395c36
+    tag: v2.16.0-1
+    allowTagOnly: false
+  # Seconds a value is cached, and how often the cache is cleaned.
+  cacheDuration: 23
+  cacheCleanInterval: 14400
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 256Mi }
+  topologySpreadConstraints: []
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  priorityClassName: ""
+
+# Harbor's scanner: the Trivy adapter, with Trivy, on by default. Each replica keeps its own
+# vulnerability database in an emptyDir. Without a route to the internet, set
+# dbRepository and javaDBRepository to your mirror of trivy-db, or
+# skipUpdate and offlineScan with a database you provide.
+trivy:
+  enabled: true
+  replicas: 2
+  image:
+    registry: ghcr.io
+    repository: stakater/ubi/harbor-trivy-adapter
+    digest: sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578
+    tag: v2.16.0-1
+    allowTagOnly: false
+  vulnType: "os,library"
+  severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
+  ignoreUnfixed: false
+  securityCheck: vuln
+  timeout: 5m0s
+  skipUpdate: false
+  skipJavaDBUpdate: false
+  offlineScan: false
+  insecure: false
+  dbRepository:
+    - mirror.gcr.io/aquasec/trivy-db
+    - ghcr.io/aquasecurity/trivy-db
+  javaDBRepository:
+    - mirror.gcr.io/aquasec/trivy-java-db
+    - ghcr.io/aquasecurity/trivy-java-db
+  cacheSizeLimit: 5Gi
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  podDisruptionBudget:
+    minAvailable: 1
+  topologySpreadConstraints: []
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  priorityClassName: ""
+
+# helm test: the core reports every part healthy, and as admin a project is
+# made and read back.
+tests:
+  enabled: true

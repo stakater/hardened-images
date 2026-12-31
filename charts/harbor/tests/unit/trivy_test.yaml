@@ -1,0 +1,83 @@
+# The Trivy adapter behind trivy.enabled (off until its digest is approved).
+suite: Trivy adapter
+templates:
+  - templates/trivy.yaml
+  - templates/core-configmap.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: on by default
+    template: templates/trivy.yaml
+    asserts:
+      - hasDocuments: { count: 4 }
+  - it: off, nothing, and the core is told there is no scanner
+    template: templates/core-configmap.yaml
+    set:
+      trivy.enabled: false
+    asserts:
+      - equal: { path: data.WITH_TRIVY, value: "false" }
+  - it: off, no adapter
+    template: templates/trivy.yaml
+    set:
+      trivy.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: on, the core is told where it is
+    template: templates/core-configmap.yaml
+    set:
+      trivy.enabled: true
+    asserts:
+      - equal: { path: data.WITH_TRIVY, value: "true" }
+      - equal: { path: data.TRIVY_ADAPTER_URL, value: "http://ct-harbor-trivy:8080" }
+  - it: on, two replicas by digest, restricted, a Service, a PDB and a NetworkPolicy
+    template: templates/trivy.yaml
+    set:
+      trivy.enabled: true
+    asserts:
+      - hasDocuments: { count: 4 }
+  - it: runs the factory's adapter by digest, with no fixed UID and a read-only root
+    template: templates/trivy.yaml
+    documentIndex: 0
+    set:
+      trivy.enabled: true
+    asserts:
+      - equal: { path: spec.replicas, value: 2 }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-trivy-adapter@sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578" }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - contains: { path: spec.template.spec.volumes, content: { name: cache, emptyDir: { sizeLimit: 5Gi } } }
+  - it: its Redis URLs carry the password only by expansion
+    template: templates/trivy.yaml
+    documentIndex: 0
+    set:
+      trivy.enabled: true
+      redis.existingSecret: cache
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@harbor-valkey:6379/5?idle_timeout_seconds=30" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_JOB_QUEUE_REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@harbor-valkey:6379/5?idle_timeout_seconds=30" } }
+  - it: an air-gapped mirror of the database, and offline scans
+    template: templates/trivy.yaml
+    documentIndex: 0
+    set:
+      trivy: { enabled: true, dbRepository: [mirror.example.com/trivy-db], skipUpdate: true, offlineScan: true }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_DB_REPOSITORY, value: mirror.example.com/trivy-db } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_SKIP_UPDATE, value: "true" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_OFFLINE_SCAN, value: "true" } }
+  - it: only the core, the job service and the helm test may reach it
+    template: templates/trivy.yaml
+    documentIndex: 3
+    set:
+      trivy.enabled: true
+    asserts:
+      - isKind: { of: NetworkPolicy }
+      - lengthEqual: { path: 'spec.ingress[0].from', count: 3 }
+  - it: one replica, no PDB
+    template: templates/trivy.yaml
+    set:
+      trivy: { enabled: true, replicas: 1 }
+    asserts:
+      - hasDocuments: { count: 3 }

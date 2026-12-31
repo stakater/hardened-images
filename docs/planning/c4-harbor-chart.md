@@ -210,6 +210,13 @@ the config chart, so each chart has one kind (ADR-0087).
 
 ### Steps (one pull request each, in order)
 
+State, 2026-12-31: step 2 is done (#992, #993). Step 3a is pull request
+#997. Step 3 is `charts/harbor`: the five Harbor images, the exporter and the
+Trivy adapter, by approved digest, all on by default. Its chart test's default scenario runs PostgreSQL,
+Valkey and SeaweedFS's S3 as fixtures in the namespace
+(`charts/harbor/tests/chart-test/fixtures.sh`). They stand in for
+`harbor-config`, which is step 4.
+
 1. **This plan, the story and §42** (docs only).
 1. **Admit `harbor-scanner-trivy`** (goharbor/harbor-scanner-trivy, Apache-2.0,
    latest v0.40.1) and **`harbor-exporter`** (goharbor/harbor `src/cmd/exporter`,

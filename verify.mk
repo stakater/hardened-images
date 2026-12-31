@@ -8,7 +8,7 @@ export HADOLINT_IMAGE SHELLCHECK_IMAGE ACTIONLINT_IMAGE ZIZMOR_IMAGE RENOVATE_IM
 
 # What each target checks. Tests override these to point at broken fixtures.
 CONTAINERFILES  ?= $(wildcard images/*/Containerfile tools/*/Containerfile)
-SHELL_SCRIPTS   ?= $(wildcard scripts/*.sh tests/*.sh images/*/functional/*.sh images/*/smoke/*.sh stacks/*/test.sh charts/*/chart/files/*.sh)
+SHELL_SCRIPTS   ?= $(wildcard scripts/*.sh tests/*.sh images/*/functional/*.sh images/*/smoke/*.sh stacks/*/test.sh charts/*/chart/files/*.sh images/*/charts/*.sh charts/*/tests/chart-test/*.sh)
 WORKFLOWS       ?= $(wildcard .github/workflows/*.yaml .github/workflows/*.yml)
 RENOVATE_CONFIG ?= renovate.json
 RENOVATE_PRESETS ?= $(wildcard renovate-presets/*.json)

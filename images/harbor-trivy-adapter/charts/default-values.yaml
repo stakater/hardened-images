@@ -1,0 +1,28 @@
+# The chart test's default scenario of charts/harbor (story C.4 step 3): the
+# chart's own ci/default-values.yaml (keep the two the same), garbage
+# collection of what was deleted just now (the functional test runs it), and
+# this image under test by tag (a kind run loads the build by tag only;
+# scripts/chart-deploy.sh sets its registry, repository and tag).
+externalURL: http://ct-harbor-core
+database:
+  host: harbor-database
+  sslmode: disable
+  existingSecret: harbor-database
+redis:
+  addr: harbor-valkey:6379
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: http://harbor-s3:8333
+    secure: false
+    existingSecret: harbor-s3
+# The functional test reads the exporter's metrics from its client pod.
+networkPolicy:
+  metricsFrom:
+    - podSelector: {}
+core:
+  gcTimeWindowHours: 0
+trivy:
+  image:
+    digest: ""
+    allowTagOnly: true
