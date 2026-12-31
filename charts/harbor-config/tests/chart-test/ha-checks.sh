@@ -102,3 +102,13 @@ if [ -n "$primary" ] && [ -n "$target" ] &&
 else
   fail "could not ask for a switchover of $DB (primary '${primary:-?}', replica '${target:-?}')"
 fi
+
+# Leave nothing behind that the next run's garbage collection would need to
+# delete and could not: products/hello shares its blobs and manifest with the
+# functional test's image (the same layer), so while it is there a second
+# run's collection finds nothing to delete (PR #1007's run, its second pass).
+out=$(api DELETE /api/v2.0/projects/products/repositories/hello) || true
+case "$(status_of "$out")" in
+  200 | 404) ok "products/hello deleted, so a second run starts as the first did" ;;
+  *) fail "deleting products/hello answered $(status_of "$out")" ;;
+esac
