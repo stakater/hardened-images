@@ -5237,6 +5237,8 @@ cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh
   git add . && git commit -q -m "tests and the image"
   echo 'FOO_IMAGE=f:1@sha256:11' >images/a/test-pins.env
   git add . && git commit -q -m "a test pin"
+  mkdir -p images/a/charts && echo 'image: {}' >images/a/charts/default-values.yaml && echo 'exit 0' >images/a/charts/pre-install.sh
+  git add . && git commit -q -m "chart test inputs"
 ) >/dev/null 2>&1
 ctested() { # <before> <after> <expected-json>
   local got
@@ -5247,10 +5249,14 @@ ctested() { # <before> <after> <expected-json>
   }
 }
 expect_pass "changed-images: a change to an image's tests only (functional/, smoke/) lists nothing" \
-  ctested "$(git -C "$CT" rev-parse HEAD~3)" "$(git -C "$CT" rev-parse HEAD~2)" '[]'
+  ctested "$(git -C "$CT" rev-parse HEAD~4)" "$(git -C "$CT" rev-parse HEAD~3)" '[]'
 expect_pass "changed-images: a change to the tests and the image lists the image" \
-  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '["images/a"]'
+  ctested "$(git -C "$CT" rev-parse HEAD~3)" "$(git -C "$CT" rev-parse HEAD~2)" '["images/a"]'
 expect_pass "changed-images: a change to an image's test pins only (test-pins.env, DX.6) lists nothing" \
+  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '[]'
+# The chart test's inputs (images/<name>/charts/: a chart's values and its
+# preInstall script, rule 36) are tests too: C.4 step 3a's valkey scenarios.
+expect_pass "changed-images: a change to an image's chart-test inputs only (charts/) lists nothing" \
   ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '[]'
 
 # Nor does adding or renewing a waiver (test.functionalWaiver,
@@ -5805,7 +5811,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|change-kind-lib|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"
