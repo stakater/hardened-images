@@ -171,7 +171,7 @@ spec:
     - namePattern: "my-app"
       images:
         - alias: signal
-          imageName: "ghcr.io/stakater/hardened/images/netbird-signal:>=0.0.0-0"
+          imageName: "ghcr.io/stakater/hardened/images/netbird-signal:>0.0.0-0"
           commonUpdateSettings:
             updateStrategy: semver
             allowTags: 'regexp:^v?[0-9]+\.[0-9]+(\.[0-9]+)?-[0-9]+$'
@@ -182,23 +182,33 @@ The same as Application annotations, for `useAnnotations: true`:
 ```yaml
 metadata:
   annotations:
-    argocd-image-updater.argoproj.io/image-list: signal=ghcr.io/stakater/hardened/images/netbird-signal:>=0.0.0-0
+    argocd-image-updater.argoproj.io/image-list: signal=ghcr.io/stakater/hardened/images/netbird-signal:>0.0.0-0
     argocd-image-updater.argoproj.io/signal.update-strategy: semver
     argocd-image-updater.argoproj.io/signal.allow-tags: regexp:^v?[0-9]+\.[0-9]+(\.[0-9]+)?-[0-9]+$
 ```
 
-Selected (runs D1, D2, `argocd-image-updater test`, v1.5.1, the controller's
-own selection code): `netbird-signal` `v0.84.0-16`, `valkey` `9.2.2-4`,
-`seaweedfs` `4.57-5`, `hermeto` `0.64.0-1`; locally `v1.2.4-1`, and
-`v1.2.3-10` with `>=1.2.3-0 <1.2.4-0` (rebuilds of one version only).
+Selected (runs D1 to D3, `argocd-image-updater test`, v1.5.1, the
+controller's own selection code): `netbird-signal` `v0.84.0-16`, `valkey`
+`9.2.2-4`, `seaweedfs` `4.57-5`, `hermeto` `0.64.0-1`; locally `v1.2.4-1`.
+The `ImageUpdater` resource above was accepted by the v1.5.1 CRD
+(`kubectl apply --dry-run=server`, run D4).
 
 - The `-0` in the constraint is required: without it nothing is selected.
+- Write the constraint as `>0.0.0-0`, not `>=0.0.0-0`: both select the
+  same, but Image Updater reads `=` in an image string as the alias
+  separator (`alias=image`). Given to the `test` command as
+  `ghcr.io/…/netbird-signal:>=0.0.0-0`, it took `ghcr.io/…/netbird-signal:>`
+  as the alias and `0.0.0-0` as the image (run D3).
+- To take only the rebuilds of one upstream version, narrow `allowTags`:
+  `regexp:^v1\.2\.3-[0-9]+$` with `>0.0.0-0` selected `v1.2.3-10`.
 - Never `alphabetical` (selected `v1.2.3-2`). `newest-build` orders by the
   image's creation time; ⚠️ not proven here (the test images had none).
 - Image Updater writes the tag it selects. ⚠️ Whether it also writes the
   digest for the `semver` strategy was not run; Renovate does.
-- ⚠️ Not run: the controller in a cluster with Argo CD, writing back. The
-  `ImageUpdater` resource above was not applied to a cluster.
+- ⚠️ Not run: the controller in a cluster with Argo CD, reading the
+  constraint from `imageName` and writing back. The `test` command takes the
+  constraint as a flag, so the form inside `imageName` (as Image Updater's
+  docs write it, `some/image:2.x-0`) was checked only against the CRD.
 
 ## Anything else
 
@@ -441,4 +451,23 @@ ghcr.io/stakater/ubi/valkey           latest image according to constraint is gh
 ghcr.io/stakater/tools/hermeto        latest image according to constraint is ghcr.io/stakater/tools/hermeto:0.64.0-1
 ghcr.io/stakater/ubi/seaweedfs        latest image according to constraint is ghcr.io/stakater/ubi/seaweedfs:4.57-5
 ghcr.io/stakater/ubi/netbird-signal (no flags)   no tags for image ghcr.io/stakater/ubi/netbird-signal matched constraint ""
+```
+
+**D3, the constraint without `=`**, `--allow-tags` as in D2:
+
+```
+test ghcr.io/stakater/ubi/netbird-signal --semver-constraint '>0.0.0-0'   latest image according to constraint is ghcr.io/stakater/ubi/netbird-signal:v0.84.0-16
+test ghcr.io/stakater/ubi/valkey --semver-constraint '>0.0.0-0'           latest image according to constraint is ghcr.io/stakater/ubi/valkey:9.2.2-4
+test tagsreg:5000/example/app --semver-constraint '>0.0.0-0'              latest image according to constraint is tagsreg:5000/example/app:v1.2.4-1
+test tagsreg:5000/example/app --allow-tags 'regexp:^v1\.2\.3-[0-9]+$' --semver-constraint '>0.0.0-0'   … tagsreg:5000/example/app:v1.2.3-10
+test 'ghcr.io/stakater/ubi/netbird-signal:>=0.0.0-0' …                   image_alias="ghcr.io/stakater/ubi/netbird-signal:>" image_name=0.0.0-0 … could not get tags
+```
+
+**D4, the resource against the CRD**: `config/crd/bases/argocd-image-updater.argoproj.io_imageupdaters.yaml`
+at v1.5.1 (sha256 `8ed9fabe…`) applied to the kind cluster, then the
+`ImageUpdater` of this page:
+
+```
+$ kubectl apply --dry-run=server -f iu.yaml
+imageupdater.argocd-image-updater.argoproj.io/hardened-artifacts created (server dry run)
 ```
