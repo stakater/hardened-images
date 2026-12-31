@@ -48,12 +48,12 @@ status, image names or version numbers here; they go stale.
 
 | Question | Where to look |
 |---|---|
-| What works today, what is not built yet | `README.md`, "Status" |
+| What works today, what is not built yet | `docs/status.md` |
 | Which images there are, and the state of each | `ls images`; the catalogue site (https://stakater.github.io/hardened-images/); `images/<name>/image.yaml`. The README lists no image (story DX.6) |
 | Which stories are approved, in progress, done | `docs/roadmap.md` |
 | What an image is pinned to, and its deviations | `images/<name>/image.yaml` |
-| What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
-| How the pieces fit together (diagrams) | `README.md`, "How it works" |
+| What is still unverified | ⚠️ marks in `docs/`, and `docs/status.md` |
+| How the pieces fit together (diagrams) | `docs/how-it-works.md` (the README has the one-picture version) |
 | Why images are not distributed or certified through Red Hat, and what stays from Red Hat | `docs/red-hat-distribution.md`, ADR-002 revision 27, `docs/planning/ds5-no-redhat-distribution.md` |
 | What the public catalogue site shows, and from what (every image, public or private; a private one with no pull address, ADR-002 rev 24) | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
