@@ -101,6 +101,14 @@ D1=sha256:1111111111111111111111111111111111111111111111111111111111111111
 D2=sha256:2222222222222222222222222222222222222222222222222222222222222222
 # job_block <workflow> <job>: the text of one job of a workflow.
 job_block() { awk -v j="  $2:" '$0 == j { on = 1; next } on && /^  [a-z]/ { exit } on' "$1"; }
+# job_block's output is never piped into grep -q: grep's early exit at its
+# match kills the writer (SIGPIPE), and under pipefail the case fails at
+# random (SA-10862, #426, PR #968). Match a here-string of it instead.
+no_job_block_pipe_to_grep_q() {
+  local hits
+  hits=$(grep -nE 'job_block[^|]*[|] *grep -q' tests/run.sh | grep -vE '^[0-9]+: *#|hits=\$\(grep' || true)
+  [ -z "$hits" ] || { echo "job_block piped into grep -q: $hits"; return 1; }
+}
 # in_order <text> <fixed string>...: each string is in the text, on a later
 # line than the one before it.
 in_order() {
@@ -1375,8 +1383,12 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
 # SA-11007: kubectl exec through WebSocket broke in five images' tests on the
 # OpenShift runner (re-test 52603624170): "unexpected EOF", an empty answer,
 # or a hang. The OpenShift re-test runs exec through SPDY.
-os_exec_spdy() { job_block .github/workflows/retest.yaml openshift | grep -qE '^      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"$'; }
+# A here-string, not job_block | grep -q: under pipefail grep's exit at its
+# match kills job_block's write (SIGPIPE) and fails the case at random (PR
+# #968's verify, twice, 2026-12-31; SA-10862, #426).
+os_exec_spdy() { grep -qE '^      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"$' <<<"$(job_block .github/workflows/retest.yaml openshift)"; }
 expect_pass "retest-openshift: kubectl exec goes through SPDY, not WebSocket, on the OpenShift runner (SA-11007)" os_exec_spdy
+expect_pass "tests: no workflow job block is piped into grep -q (SIGPIPE under pipefail)" no_job_block_pipe_to_grep_q
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
