@@ -195,6 +195,33 @@ its own kind.
    `charts/redis` to accept the Valkey image as a supported variant (a C.3
    change with its own tests). Until decided, the plan uses Redis 8.12.
 
+4. **A wrapper of upstream's chart cannot pass rule 10, and rule 12 leaves
+   only a fork or an upstream change** (found in step 3, 2026-12-31).
+   goharbor/harbor-helm 1.20.0 hardcodes `runAsUser: 10000` and
+   `fsGroup: 10000` in each part's pod template (for example
+   `templates/core/core-dpl.yaml`, read at v1.20.0) and offers no value to
+   remove them; it sets no read-only root filesystem and gives no writable
+   `/tmp`. Rule 10 (on wrappers too since SA-10550) refuses a fixed UID in
+   the default render, and OpenShift's `restricted-v2` refuses UID 10000
+   outside the namespace's range (the smoke test strips these fields after
+   the render, which a published chart cannot). Rule 12: a security setting
+   may never come from a post-render patch, and a wrapper adds no template
+   that changes upstream's. Upstream has declined the change twice
+   (harbor-helm #1818 and #1819, "Refactor YAML to Use Template Values for
+   Security Context", both closed unmerged). So the choices are:
+   - **(recommended) ADR-012's third case:** the factory writes the Harbor
+     chart (`source: stakater`, as `charts/redis`), with rule 44's survey
+     recording why no upstream chart passes. It frees every production
+     design choice above (HA, object storage, TLS) from upstream's template
+     shape, at the cost of owning the chart's upgrades with each Harbor
+     release;
+   - a fork of harbor-helm, only as a dated exception with an upstream pull
+     request a person opens (rule 12);
+   - a person proposes the values change upstream a third time, and the
+     wrapper waits for it.
+   Until decided, steps 2 (the images) and the tests that need no chart go
+   on; steps 3 and 4 wait.
+
 ## Out of scope
 
 - DS.1 itself: the host, the customer credentials, and replication of the
