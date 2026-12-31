@@ -155,7 +155,36 @@ function footer(data) {
 }
 
 // ---------------------------------------------------------------- catalogue
+// The product cards are in index.html itself (scripts/site-pages.sh, story
+// S.2): search and the tabs All / Images / Helm charts only show or hide them.
+function wireFinder() {
+  const q = document.getElementById("q");
+  const cards = Array.from(document.querySelectorAll("#cards .pcard"));
+  const none = document.getElementById("none");
+  const tabs = Array.from(document.querySelectorAll(".ftabs [data-show]"));
+  if (!q || !cards.length) return;
+  const state = { q: "", show: "all" };
+  const count = (show) => cards.filter((c) => show === "all" || c.dataset.kind.split(" ").includes(show)).length;
+  tabs.forEach((t) => { t.textContent = t.textContent.replace(/ \(\d+\)$/, "") + " (" + count(t.dataset.show) + ")"; });
+  function draw() {
+    const words = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const c of cards) {
+      const ok = (state.show === "all" || c.dataset.kind.split(" ").includes(state.show)) && words.every((w) => c.dataset.search.includes(w));
+      c.hidden = !ok;
+      if (ok) shown += 1;
+    }
+    none.hidden = shown > 0;
+    tabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.show === state.show)));
+  }
+  q.addEventListener("input", (e) => { state.q = e.target.value; draw(); });
+  tabs.forEach((t) => t.addEventListener("click", () => { state.show = t.dataset.show; draw(); }));
+  draw();
+}
+
 function renderCatalog(data, root, foot) {
+  wireFinder();
+  root = document.getElementById("more") || root;
   // view: which tile filters the table ("all", "patched", "listed"); also in the URL hash.
   const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0, listed: (i) => i.redhat.status === "listed" };
   const state = { query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
@@ -166,10 +195,12 @@ function renderCatalog(data, root, foot) {
   const stats = el("div", { class: "stats", role: "group", "aria-label": "Show images" });
   const tiles = [["all", "Images built here", data.images.length], ["patched", "Patched ahead of upstream", patched], ["listed", "Listed by Red Hat", listed]];
 
-  const hero = el("section", { class: "hero" },
+  // Every image in one table, as before the product cards (S.1): each image's
+  // newest release, licence, vulnerabilities, patches and evidence.
+  const hero = el("section", { class: "hero", id: "table" },
     el("div", {},
-      el("h1", {}, "Open-source images and Helm charts, hardened and checked before you run them"),
-      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images, and the Helm charts that run them. Each image is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
+      el("h2", {}, "Every image, in a table"),
+      el("p", { class: "soft" }, "Each image is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each image's page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
     stats);
 
   const tbody = el("tbody", {});
@@ -183,7 +214,7 @@ function renderCatalog(data, root, foot) {
         state.view = view;
         history.replaceState(null, "", view === "all" ? location.pathname + location.search : "#" + view);
         draw();
-        document.getElementById("images").scrollIntoView({ behavior: "smooth" });
+        document.getElementById("table").scrollIntoView({ behavior: "smooth" });
       },
     }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-n" }, n))));
     const q = state.query.trim().toLowerCase();
@@ -219,9 +250,9 @@ function renderCatalog(data, root, foot) {
     }));
   }
 
-  const search = el("input", { id: "q", type: "search", placeholder: "Image, upstream project, summary or tag", oninput: (e) => { state.query = e.target.value; draw(); } });
-  const list = el("section", { id: "images", class: "stack" },
-    el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
+  const search = el("input", { id: "tq", type: "search", placeholder: "Image, upstream project, summary or tag", oninput: (e) => { state.query = e.target.value; draw(); } });
+  const list = el("section", { id: "image-table", class: "stack" },
+    el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "tq" }, "Search the table"), search)),
     el("div", { class: "table-box" }, el("table", { class: "wide" },
       el("thead", {}, el("tr", {}, ["Image", "Latest release", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
       tbody)),
@@ -252,7 +283,7 @@ function renderCatalog(data, root, foot) {
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
 
-  root.replaceChildren(hero, accessLine(), list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
+  root.replaceChildren(hero, list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
   foot.replaceChildren(...footer(data));
   draw();
 }
@@ -715,6 +746,12 @@ function renderImage(data, details, name, root, foot, crumb) {
   }
   document.title = image.name + " · Stakater Hardened Artifacts";
   crumb.textContent = image.name;
+  // The product this image is part of (story S.2): its static page, in the breadcrumb.
+  const product = (data.products || []).find((p) => (p.images || []).includes(image.name));
+  if (product && crumb.parentNode) {
+    crumb.parentNode.insertBefore(el("a", { href: "products/" + encodeURIComponent(product.id) + "/" }, product.name), crumb);
+    crumb.parentNode.insertBefore(el("span", { "aria-hidden": "true" }, "/"), crumb);
+  }
   const rel = latest(image);
   // The address to pull, for a public image only. The commands to verify or
   // scan a private one use $IMAGE: the address a customer was given.
