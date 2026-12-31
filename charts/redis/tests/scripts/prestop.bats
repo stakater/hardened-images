@@ -80,3 +80,14 @@ sentinel_takes() {
   run sh "$S"
   refute_output --partial secret
 }
+
+@test "on the Valkey image (valkey-cli, no awk), a master still hands over" {
+  load lib/valkey-image
+  valkey_image "$D/bin"
+  role master
+  sentinel_takes 0
+  run sh "$S"
+  assert_success
+  run grep -c 'SENTINEL FAILOVER mymaster' "$STUB_DIR/log"
+  assert_output 1
+}

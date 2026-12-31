@@ -3918,6 +3918,22 @@ expect_pass "redis chart test: ... and with none synced and up, there is none" r
 # period. Such a replica is not one Sentinel can promote now.
 printf '%s\n' name r1 flags slave role-reported master master-link-status ok name r2 flags slave role-reported slave master-link-status ok >"$RPF/stale.txt"
 expect_pass "redis chart test: a replica a Sentinel still sees reporting master (role-reported) is not promotable (SA-11063)" redis_promotable stale.txt 1
+# And none may be one a Sentinel still sees as reporting master, even with
+# another replica it could promote: the leader may choose that one, and the
+# Sentinel that sees it as master demotes it at once (PR #997's run
+# 52985420541, 2026-12-31: Sentinel 2 had converted pod 1 at 15:05:12.9, the
+# hand-over chose pod 1 at 15:05:22.5, Sentinel 2 demoted it at 15:05:22.9).
+redis_reporting_master() { # <fixture> <expected count>
+  local f=charts/redis/tests/functional/sentinel.bats got
+  eval "$(sed -n '/^reporting_master() {/,/^}/p' "$f")"
+  command -v reporting_master >/dev/null || { echo "no reporting_master() in $f"; return 1; }
+  got=$(reporting_master <"$RPF/$1")
+  [ "$got" = "$2" ] || { echo "reporting_master on $1: $got, want $2"; return 1; }
+}
+expect_pass "redis chart test: a replica a Sentinel still sees reporting master is counted, beside a promotable one (SA-11063)" redis_reporting_master stale.txt 1
+expect_pass "redis chart test: ... and none when every replica reports slave" redis_reporting_master mixed.txt 0
+redis_can_fail_over_waits_for_stale() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| reporting_master)'; }
+expect_pass "redis chart test: can_fail_over waits while a Sentinel sees a replica reporting master (SA-11063)" redis_can_fail_over_waits_for_stale
 redis_can_fail_over_uses_promotable() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| promotable)'; }
 expect_pass "redis chart test: can_fail_over counts only promotable replicas (SA-11063)" redis_can_fail_over_uses_promotable
 
@@ -3993,6 +4009,23 @@ expect_fail "check-chart: an image in the render that helm.sh/images does not li
 d=$(cc_copy not-rendered) && printf '    - name: other\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml" &&
   printf '  - name: other\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart.yaml"
 expect_fail "check-chart: a helm.sh/images entry the default render does not use fails" "3333 is listed in helm.sh/images but not rendered" cc "$d"
+# An image only a named scenario renders (C.4 step 3a: charts/redis on the
+# Valkey image, image.flavor): listed in both lists, the ledger saying
+# scenario: <name>, and checked both ways against that scenario's render.
+cc_variant() { # <name> <scenario file contents>: the fixture with a variant image 3333
+  local d
+  d=$(cc_copy "$1")
+  printf '    - name: variant\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml"
+  printf '  - name: variant\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n    scenario: variant\n' >>"$d/chart.yaml"
+  [ -z "$2" ] || printf '%b' "$2" >"$d/chart/ci/variant-values.yaml"
+  echo "$d"
+}
+d=$(cc_variant variant 'image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n')
+expect_pass "check-chart: an image only its named scenario renders passes (scenario: <name>)" cc "$d"
+d=$(cc_variant variant-unrendered '{}\n')
+expect_fail "check-chart: an image whose named scenario does not render it fails" "3333 is listed for scenario variant, which does not render it" cc "$d"
+d=$(cc_variant variant-no-scenario '')
+expect_fail "check-chart: an image named for a scenario that does not exist fails" "no scenario ci/variant-values.yaml to render it" cc "$d"
 d=$(cc_copy ledger-differs) && cc_sed 's/2222222222222222222222222222222222222222222222222222222222222222$/3333333333333333333333333333333333333333333333333333333333333333/' "$d/chart.yaml"
 expect_fail "check-chart: a ledger image list that differs from helm.sh/images fails" "ledger.*helm.sh/images.*differ" cc "$d"
 d=$(cc_copy tag-only) && for f in chart/Chart.yaml chart.yaml chart/values.yaml; do cc_sed 's#pushgateway@sha256:2\{64\}#pushgateway:v1.11.4-1#' "$d/$f"; done &&
@@ -5232,6 +5265,8 @@ cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh
   git add . && git commit -q -m "tests and the image"
   echo 'FOO_IMAGE=f:1@sha256:11' >images/a/test-pins.env
   git add . && git commit -q -m "a test pin"
+  mkdir -p images/a/charts && echo 'image: {}' >images/a/charts/default-values.yaml && echo 'exit 0' >images/a/charts/pre-install.sh
+  git add . && git commit -q -m "chart test inputs"
 ) >/dev/null 2>&1
 ctested() { # <before> <after> <expected-json>
   local got
@@ -5242,10 +5277,14 @@ ctested() { # <before> <after> <expected-json>
   }
 }
 expect_pass "changed-images: a change to an image's tests only (functional/, smoke/) lists nothing" \
-  ctested "$(git -C "$CT" rev-parse HEAD~3)" "$(git -C "$CT" rev-parse HEAD~2)" '[]'
+  ctested "$(git -C "$CT" rev-parse HEAD~4)" "$(git -C "$CT" rev-parse HEAD~3)" '[]'
 expect_pass "changed-images: a change to the tests and the image lists the image" \
-  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '["images/a"]'
+  ctested "$(git -C "$CT" rev-parse HEAD~3)" "$(git -C "$CT" rev-parse HEAD~2)" '["images/a"]'
 expect_pass "changed-images: a change to an image's test pins only (test-pins.env, DX.6) lists nothing" \
+  ctested "$(git -C "$CT" rev-parse HEAD~2)" "$(git -C "$CT" rev-parse HEAD~1)" '[]'
+# The chart test's inputs (images/<name>/charts/: a chart's values and its
+# preInstall script, rule 36) are tests too: C.4 step 3a's valkey scenarios.
+expect_pass "changed-images: a change to an image's chart-test inputs only (charts/) lists nothing" \
   ctested "$(git -C "$CT" rev-parse HEAD~1)" "$(git -C "$CT" rev-parse HEAD)" '[]'
 
 # Nor does adding or renewing a waiver (test.functionalWaiver,
@@ -5803,7 +5842,7 @@ static_scripts_stay_static() {
   [ -n "$names" ] || return 1
   for f in .github/workflows/images.yaml .github/workflows/build-certify.yaml $(git ls-files scripts images stacks); do
     case "$f" in scripts/*.sh) [[ "$(basename "$f" .sh)" =~ ^($names)$ ]] && continue ;; *.patch | *.md | *image.yaml | */rpms.lock.yaml) continue ;; esac
-    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|ci-base)\.sh' | sort -u | paste -sd' ' -)
+    hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -oE "scripts/($names)\.sh|\\\$\(dirname \"\\\$0\"\)/($names)\.sh" | grep -vE '(check-image|pr-images|change-kind-lib|ci-base)\.sh' | sort -u | paste -sd' ' -)
     [ -z "$hit" ] || { echo "$f runs $hit"; bad=1; }
   done
   return "$bad"

@@ -137,3 +137,15 @@ sha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
   run grep -c '^protected-mode no$' "$CONF"
   assert_output 1
 }
+
+@test "on the Valkey image (valkey-cli, no awk), a restart keeps what Sentinel wrote" {
+  load lib/valkey-image
+  valkey_image "$D/bin"
+  sh "$S"
+  sed 's/^sentinel monitor mymaster .*/sentinel monitor mymaster r-2.'"$H"' 6379 2/' "$CONF" >"$CONF.new" && mv "$CONF.new" "$CONF"
+  QUORUM=3 run sh "$S"
+  assert_success
+  assert_output --partial "r-2.$H is master"
+  run grep '^sentinel monitor' "$CONF"
+  assert_output "sentinel monitor mymaster r-2.$H 6379 3"
+}

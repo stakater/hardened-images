@@ -6,6 +6,14 @@ Not published yet: the full README (install, topologies, clients, upgrades)
 comes with the first release (plan step 11). This page states what the
 chart promises about durability, because the nightly suite measures it.
 
+## On the Valkey image
+
+The same chart runs the factory's Valkey image (`ghcr.io/stakater/ubi/valkey`,
+by its approved digest) with `image.flavor: valkey`, which makes it run
+`valkey-server`, `valkey-sentinel` and `valkey-cli`; `ci/valkey-values.yaml`
+is that scenario. Every topology is tested on it as on Redis (story C.4 step
+3a). Harbor's cache is this chart, Sentinel, on Valkey.
+
 ## Lost writes: the bound
 
 Redis replicates asynchronously. A master acknowledges a write before any

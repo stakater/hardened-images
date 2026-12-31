@@ -1,0 +1,65 @@
+# image.flavor (C.4 step 3a): the same chart on the factory's Valkey image,
+# whose programs are valkey-server, valkey-sentinel and valkey-cli. Every
+# container that runs a script gets REDIS_CLI, the client the scripts call;
+# Redis (the default) keeps redis-*. Table-driven over the workloads.
+suite: Image flavor
+templates:
+  - templates/statefulset.yaml
+  - templates/sentinel-statefulset.yaml
+  - templates/tests/connection.yaml
+release:
+  name: ct-redis
+  namespace: ns
+tests:
+  - it: runs redis-server, redis-sentinel and redis-cli by default
+    template: templates/statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].command', value: [redis-server] }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: REDIS_CLI, value: redis-cli } }
+  - it: on the Valkey image, runs valkey-server
+    template: templates/statefulset.yaml
+    set:
+      image: { flavor: valkey, repository: stakater/ubi/valkey, digest: "sha256:2e5023e10af7bdb38afdcc77f97ae1423af78ac6b73c044dc628d668d22cd981" }
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].command', value: [valkey-server] }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/valkey@sha256:2e5023e10af7bdb38afdcc77f97ae1423af78ac6b73c044dc628d668d22cd981" }
+  - it: on the Valkey image, every container of a Redis pod is told valkey-cli
+    template: templates/statefulset.yaml
+    set:
+      image.flavor: valkey
+    asserts:
+      - contains: { path: 'spec.template.spec.initContainers[0].env', content: { name: REDIS_CLI, value: valkey-cli } }
+      - contains: { path: 'spec.template.spec.initContainers[1].env', content: { name: REDIS_CLI, value: valkey-cli } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: REDIS_CLI, value: valkey-cli } }
+  - it: in replication, the replica's init container is told valkey-cli too
+    template: templates/statefulset.yaml
+    set:
+      architecture: replication
+      image.flavor: valkey
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[1].name', value: replication }
+      - contains: { path: 'spec.template.spec.initContainers[1].env', content: { name: REDIS_CLI, value: valkey-cli } }
+  - it: runs redis-sentinel by default
+    template: templates/sentinel-statefulset.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].command', value: [redis-sentinel, /data/sentinel.conf] }
+  - it: on the Valkey image, runs valkey-sentinel, and its scripts valkey-cli
+    template: templates/sentinel-statefulset.yaml
+    set:
+      image.flavor: valkey
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].command', value: [valkey-sentinel, /data/sentinel.conf] }
+      - contains: { path: 'spec.template.spec.initContainers[0].env', content: { name: REDIS_CLI, value: valkey-cli } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: REDIS_CLI, value: valkey-cli } }
+  - it: on the Valkey image, the helm test runs valkey-cli
+    template: templates/tests/connection.yaml
+    set:
+      image.flavor: valkey
+    asserts:
+      - contains: { path: 'spec.containers[0].env', content: { name: REDIS_CLI, value: valkey-cli } }
+  - it: refuses a flavor it does not know
+    template: templates/statefulset.yaml
+    set:
+      image.flavor: keydb
+    asserts:
+      - failedTemplate: {}

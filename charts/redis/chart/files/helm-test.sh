@@ -5,6 +5,9 @@
 # read back and removed. With authentication on, a client with no user must be
 # refused. Checks what Redis does, not only that it answers.
 set -eu
+# The client: redis-cli, or valkey-cli on the Valkey image (REDIS_CLI, set by
+# the chart from image.flavor).
+CLI=${REDIS_CLI:-redis-cli}
 
 port=${REDIS_PORT:-6379}
 if [ -n "${SENTINEL_HOST:-}" ]; then
@@ -12,9 +15,9 @@ if [ -n "${SENTINEL_HOST:-}" ]; then
   # as a Sentinel-aware client does, and use the master it names.
   set_name=${MASTER_SET:?MASTER_SET must be set with SENTINEL_HOST}
   if [ -n "${REDIS_USER:-}" ]; then
-    host=$(redis-cli -h "$SENTINEL_HOST" -p "${SENTINEL_PORT:-26379}" --no-auth-warning --user "$REDIS_USER" SENTINEL get-master-addr-by-name "$set_name" | head -n 1)
+    host=$("$CLI" -h "$SENTINEL_HOST" -p "${SENTINEL_PORT:-26379}" --no-auth-warning --user "$REDIS_USER" SENTINEL get-master-addr-by-name "$set_name" | head -n 1)
   else
-    host=$(redis-cli -h "$SENTINEL_HOST" -p "${SENTINEL_PORT:-26379}" SENTINEL get-master-addr-by-name "$set_name" | head -n 1)
+    host=$("$CLI" -h "$SENTINEL_HOST" -p "${SENTINEL_PORT:-26379}" SENTINEL get-master-addr-by-name "$set_name" | head -n 1)
   fi
   case $host in '' | *' '*)
     echo "FAIL - Sentinel $SENTINEL_HOST names no master for $set_name: $host" >&2
@@ -32,9 +35,9 @@ fail() {
 }
 cli() {
   if [ -n "${REDIS_USER:-}" ]; then
-    redis-cli -h "$host" -p "$port" --no-auth-warning --user "$REDIS_USER" "$@"
+    "$CLI" -h "$host" -p "$port" --no-auth-warning --user "$REDIS_USER" "$@"
   else
-    redis-cli -h "$host" -p "$port" "$@"
+    "$CLI" -h "$host" -p "$port" "$@"
   fi
 }
 
@@ -42,7 +45,7 @@ cli() {
 [ "$(cli GET "$key")" = written-by-helm-test ] || fail "GET did not return what SET wrote"
 echo "ok   - ${REDIS_USER:-no user}: SET and GET through $host:$port"
 if [ -n "${REDIS_USER:-}" ]; then
-  out=$(env -u REDISCLI_AUTH redis-cli -h "$host" -p "$port" GET "$key" 2>&1) || true
+  out=$(env -u REDISCLI_AUTH "$CLI" -h "$host" -p "$port" GET "$key" 2>&1) || true
   case $out in
     *NOAUTH*) echo "ok   - a client with no user is refused" ;;
     *) fail "a client with no user was not refused: $out" ;;
