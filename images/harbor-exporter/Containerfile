@@ -36,7 +36,8 @@ RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath \
       -ldflags "-w -s -X ${pkg}.ReleaseVersion=${UPSTREAM_VERSION} -X ${pkg}.GitCommit=${UPSTREAM_COMMIT:0:8}" \
       -o /out/harbor/harbor_exporter . && \
-    go version -m /out/harbor/harbor_exporter | grep -qF "ReleaseVersion=${UPSTREAM_VERSION}"
+    info=$(go version -m /out/harbor/harbor_exporter) && \
+    grep -qF "ReleaseVersion=${UPSTREAM_VERSION}" <<<"$info"
 # The start-up scripts upstream's image puts next to the binary
 # (make/photon/exporter/Dockerfile). One change to upstream's entrypoint.sh:
 # given a first argument that is not a flag, it runs the arguments as the
