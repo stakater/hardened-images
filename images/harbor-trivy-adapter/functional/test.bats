@@ -45,6 +45,16 @@ setup_file() {
   # The adapter reports ready once it reaches Redis.
   ready() { [ "$(kubectl -n "$NS" exec trivy-client -- curl -s -m 10 -o /dev/null -w '%{http_code}' "$BASE/probe/ready")" = 200 ]; }
   eventually "$((${TEST_TIMEOUT:-90} * 2))" ready || { echo "the adapter did not report ready (it does not reach Redis)" >&2; return 1; }
+  # The adapter looked the name redis up before this test made its Service,
+  # and the cluster's DNS keeps that answer, "no such host", for a while
+  # (CoreDNS caches a denial for up to 30 s, per replica): PR #992's run
+  # 52941891992 got "dial tcp: lookup redis ...: no such host". Wait until the
+  # adapter's own lookups find the Service; any other answer is the cases'.
+  resolves() {
+    ! kubectl -n "$NS" exec trivy-client -- curl -s -m 15 -H "Accept: application/vnd.security.vulnerability.report; version=1.1" \
+      "$BASE/api/v1/scan/dns-probe/report" | grep -q 'no such host'
+  }
+  eventually "$((${TEST_TIMEOUT:-90} * 2))" resolves || { echo "the adapter still cannot resolve the Service redis" >&2; return 1; }
 }
 
 teardown_file() {
