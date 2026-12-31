@@ -56,7 +56,7 @@ and a second rule for a four-part upstream version (`25.0.5.1-3`), the
 release number as the `revision` part. If you cannot extend a preset from
 GitHub, copy its `packageRules` into your own config.
 
-Selected (runs A1 to A5): `netbird-signal` `v0.84.0-15 → v0.84.0-16`, `valkey`
+Selected (runs A1 to A6; A6 extends the preset from GitHub): `netbird-signal` `v0.84.0-15 → v0.84.0-16`, `valkey`
 `9.2.1-2 → 9.2.2-4`, `prometheus` `v3.16.0-8 → v3.16.0-16`, `seaweedfs`
 `4.57-3 → 4.57-5`, digest with each; locally `v1.2.3-2 → v1.2.4-1`, and
 `v1.2.3-10` when held on `1.2.3` (numeric, not text); `25.0.5.1-2 → 25.0.6.1-1`.
@@ -342,9 +342,18 @@ The first with `tag: v0.84.0-15@sha256:50fbe252…`; the second with
 `tag: 9.2.1-2` and a separate `digest:` key, which Renovate did not read
 (current digest `None`).
 
-⚠️ The preset was run inline (its rules copied into the test repository's
-config). Extending it as `github>stakater/hardened-images//renovate-presets/hardened-artifacts`
-can only be run once it is on `main`; that run is recorded below when made.
+**A6, the preset extended from GitHub**, after it merged (#1002), with
+`"extends": ["github>stakater/hardened-images//renovate-presets/hardened-artifacts"]`
+and the manifest of A4. Anonymous, GitHub's API refused the preset fetch
+("403 (rate limit exceeded)"); with a GitHub token in `GITHUB_COM_TOKEN`:
+
+```
+kubernetes ghcr.io/stakater/ubi/netbird-signal v0.84.0-15 regex:^v?(?<major>\d+)\.(?<minor>\d+)(?:\.(?<patch>\d+))?-(?<build>\d+)$ [('v0.84.0-16', 'patch', 'sha256:b1ea4bf39f5d')]
+kubernetes ghcr.io/stakater/ubi/valkey 9.2.1-2 regex:… [('9.2.2-4', 'patch', 'sha256:2e5023e10af7'), ('9.2.1-2', 'pinDigest', 'sha256:4946eeacb49a')]
+```
+
+A self-hosted Renovate needs a GitHub token to read a `github>` preset
+reliably; the hosted Renovate app has one.
 
 ### B. Dependabot CLI v1.99.0
 
@@ -471,3 +480,30 @@ at v1.5.1 (sha256 `8ed9fabe…`) applied to the kind cluster, then the
 $ kubectl apply --dry-run=server -f iu.yaml
 imageupdater.argocd-image-updater.argoproj.io/hardened-artifacts created (server dry run)
 ```
+
+### E. This repository's own `renovate.json`
+
+The factory pins some of its own images in `tools.env` (and `test-pins.env`)
+and versions them with the preset's regex (story R.3; `tests/run.sh`, "the
+factory's own images and tools are versioned as <upstream-version>-<release>",
+fails on docker versioning). Run A's command over a copy of `renovate.json`
+and `tools.env`, 2026-12-31, the factory's images only:
+
+```
+regex ghcr.io/stakater/tools/hermeto 0.64.0-1 []
+regex ghcr.io/stakater/ubi/crossplane v2.5.0-2 [('v2.5.0-15', 'patch', 'sha256:a7fa919068d3')]
+regex ghcr.io/stakater/ubi/openbao v2.7.3-1 [('v2.7.3-18', 'patch', 'sha256:e2bf841d0908')]
+regex ghcr.io/stakater/ubi/netbird-management v0.84.0-13 [('v0.84.0-16', 'patch', 'sha256:c702cc3192c1')]
+regex ghcr.io/stakater/ubi/netbird-signal v0.84.0-15 [('v0.84.0-16', 'patch', 'sha256:b1ea4bf39f5d')]
+regex ghcr.io/stakater/ubi/netbird v0.84.0-2 []
+regex ghcr.io/stakater/ubi/prometheus v3.16.0-8 [('v3.16.0-16', 'patch', 'sha256:c5b64826464e')]
+regex ghcr.io/stakater/ubi/function-kcl v0.13.3-1 [('v0.13.3-11', 'patch', 'sha256:d6bfcb4986b4')]
+regex ghcr.io/stakater/ubi/provider-family-aws v2.10.0-1 []
+regex ghcr.io/stakater/ubi/kcp v0.33.6-6 [('v0.33.6-15', 'patch', 'sha256:3c43c89cfef9')]
+regex ghcr.io/stakater/ubi/seaweedfs 4.57-3 [('4.57-5', 'patch', 'sha256:5834dcb10a8d')]
+regex ghcr.io/stakater/ubi/valkey 9.2.1-2 [('9.2.2-4', 'patch', 'sha256:2e5023e10af7')]
+```
+
+Before the change (run A0) the same pins were offered nothing, except
+`valkey`, offered `9.2.2-2`. `hermeto`, `netbird` and `provider-family-aws`
+have no newer release (or none Renovate can read anonymously).
