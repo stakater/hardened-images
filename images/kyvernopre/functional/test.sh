@@ -94,6 +94,34 @@ sleep 10
 [ -z "$(events "$since")" ] || fail "with no orphaned webhook configuration, kyvernopre still reported one: $(events "$since")"
 echo "ok   - control: with no orphaned webhook configuration, kyvernopre exited 0 and reported none"
 
-# Leave the admission controller serving for whatever runs next.
+# Leave the admission controller serving for whatever runs next. Available
+# is not the API server reaching the webhook: the stack's next test once
+# created its policy before it could ("failed calling webhook
+# validate-policy.kyverno.svc", PR #939, 2026-12-30). So wait until a policy
+# is admitted through it, a server-side dry run (nothing is stored), as
+# kyverno's own deploy does.
 kubectl -n "$NS" rollout status deployment kyverno-admission-controller --timeout="$((TIMEOUT * 2))s" >/dev/null ||
   fail "the admission controller did not become available again"
+webhook_admits() {
+  kubectl -n "$NS" create --dry-run=server -f - >/dev/null 2>&1 <<YAML
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedValidatingPolicy
+metadata:
+  name: kyvernopre-probe
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [configmaps]
+  validations:
+    - expression: "true"
+YAML
+}
+deadline=$(($(date +%s) + TIMEOUT * 2))
+until webhook_admits; do
+  [ "$(date +%s)" -lt "$deadline" ] || fail "Kyverno's policy webhook is not serving again $((TIMEOUT * 2))s after the restart"
+  sleep 3
+done

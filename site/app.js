@@ -11,6 +11,8 @@ const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NEGLIGIBLE", "UNKNOWN"
 // source and was approved by a person (docs/licences-tldr.md).
 const PERMISSIVE = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "PostgreSQL"];
 const LICENCE_GUIDE = "https://github.com/stakater/hardened-images/blob/main/docs/licences-tldr.md";
+// How to keep a pinned release current with Renovate, Dependabot, Flux or Argo CD Image Updater (ADR-014, story R.3).
+const CONSUMING_GUIDE = "https://github.com/stakater/hardened-images/blob/main/docs/consuming-releases.md";
 const MAX_ROWS = 300;
 
 function el(tag, attrs, ...children) {
@@ -760,11 +762,13 @@ function renderImage(data, details, name, root, foot, crumb) {
     rel && isPrivate(image)
       ? el("div", { class: "pull" },
         el("div", { class: "hint" }, PRIVATE_NOTE + " The digest of the newest release, the same wherever you pull it from:"),
-        el("code", {}, rel.digest), copyButton(rel.digest, "Copy the digest to clipboard"))
+        el("code", {}, rel.digest), copyButton(rel.digest, "Copy the digest to clipboard"),
+        el("div", { class: "hint" }, "Tags are <upstream-version>-<release>: ", el("a", { href: CONSUMING_GUIDE }, "settings for your updater"), "."))
       : ref
         ? el("div", { class: "pull" },
           el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
-          el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"))
+          el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"),
+          el("div", { class: "hint" }, "Tags are <upstream-version>-<release>: ", el("a", { href: CONSUMING_GUIDE }, "settings for your updater"), "."))
         : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."));
 
   root.replaceChildren(head, tablist, panel);

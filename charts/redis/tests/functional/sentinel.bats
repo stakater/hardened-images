@@ -113,9 +113,32 @@ can_fail_over() {
   for n in $(seq 0 $((NSEN - 1))); do
     flags=$(sentinel "$n" admin SENTINEL MASTER "$SET" | sed -n '/^flags$/{n;p;}')
     case "$flags" in "" | *failover_in_progress* | *s_down* | *o_down*) echo "sentinel $n: master flags '$flags'"; return 1 ;; esac
-    good=$(sentinel "$n" admin SENTINEL REPLICAS "$SET" | sed -n '/^flags$/{n;p;}' | grep -cvE 's_down|o_down|disconnected' || true)
-    [ "$good" -ge 1 ] || { echo "sentinel $n: no replica it could promote"; return 1; }
+    good=$(sentinel "$n" admin SENTINEL REPLICAS "$SET" | promotable)
+    [ "$good" -ge 1 ] || { echo "sentinel $n: no replica it could promote (none up with its link to the master up)"; return 1; }
   done
+}
+# promotable: how many replicas, in SENTINEL REPLICAS on stdin (a key line,
+# then its value), Sentinel could promote now: not s_down, o_down or
+# disconnected, and with their link to the master up (master-link-status ok).
+# Right after a failover both replicas resync; Sentinel then refuses the
+# preStop hook's FAILOVER until one has synced, which on a busy runner took
+# 27 s, past the grace period (PR #927, 2026-12-30, SA-11063). It is the same
+# condition the chart's readiness probe puts on a replica.
+# And the Sentinel must see it reporting slave (role-reported): a Sentinel
+# asks a replica for INFO only every 10 s, so right after an old master is
+# turned back into a replica it may still hold "master" for it, and then it
+# demotes that replica again the moment it is promoted; the leader waits for
+# a promotion that never comes until failover-timeout, past the grace period
+# (PR #997's run 52961025599, 2026-12-31: the pause case's old master,
+# converted 10 s before, was the one the preStop hand-over chose).
+promotable() {
+  awk 'function good() { return f !~ /s_down|o_down|disconnected/ && st == "ok" && r == "slave" }
+       NR % 2 == 1 { k = $0; next }
+       k == "name" { if (seen) c += good(); seen = 1; f = ""; st = ""; r = "" }
+       k == "flags" { f = $0 }
+       k == "role-reported" { r = $0 }
+       k == "master-link-status" { st = $0 }
+       END { if (seen) c += good(); print c + 0 }'
 }
 # ready_to_hand_over <seconds>: can_fail_over, waited for; fails naming why.
 ready_to_hand_over() {

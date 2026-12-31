@@ -1,0 +1,118 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2026-12-30 (SA-10938):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/trivy
+#       does not exist (HTTP 404 for its tags and manifest, 2026-12-30). Red
+#       Hat's catalog lists, for "trivy", only
+#       registry.connect.redhat.com/aquasec/trivy, Aqua Security's own partner
+#       build, not Red Hat's (catalog API, 2026-12-30);
+#   (b) Apache-2.0: LICENSE at v0.77.0 (Apache License 2.0, read from the tag
+#       on 2026-12-30), with a NOTICE file; one Go module at the root;
+#   (c) maintained: v0.77.0 released 2026-12-01 (v0.76.2 on 2026-11-05);
+#   (d) no Stakater product deploys it (approved/in-use/, 2026-12-30): it is
+#       the scanner image the scan jobs of trivy-operator (images/trivy-operator,
+#       itself a catalogue product) run. Admitted to the catalogue as a
+#       product of its own (admission.catalogue), as the owner wrote on
+#       SA-10938 on 2026-12-26 ("Admission: same as trivy-operator (catalogue
+#       product, admission.catalogue) unless the owner decides otherwise") and
+#       marked agent-ready on 2026-12-29 without deciding otherwise.
+# Upstream commits go.sum (ADR-003) and no vendor/ directory.
+kind: container
+name: trivy
+displayName: Stakater build of Trivy
+summary: "Trivy, the security scanner that finds vulnerabilities, exposed secrets and misconfigurations and lists software as an SBOM, rebuilt from source on Red Hat UBI"
+description: >-
+  Trivy scans container images, file systems, Git repositories and Kubernetes manifests for known vulnerabilities, exposed secrets and misconfigurations, and lists the software it finds as an SBOM (CycloneDX or SPDX). It is the scanner the Trivy Operator's scan jobs run. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [trivy, security, vulnerability-scanning, secret-scanning, misconfiguration, sbom]
+
+upstream:
+  repo: https://github.com/aquasecurity/trivy
+  # renovate: datasource=github-tags depName=aquasecurity/trivy
+  version: v0.77.0
+  commit: 4443afacf0ed5869ea54462418ba06d9aaecdc0d   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh): the
+  # one trivy-operator's chart (deploy/helm at v0.37.0) names for its scan
+  # jobs, trivy.image registry mirror.gcr.io, repository aquasec/trivy, tag
+  # 0.77.0 (read 2026-12-30).
+  image: mirror.gcr.io/aquasec/trivy:{version}
+  license: Apache-2.0
+
+admission:
+  catalogue:
+    reason: "In the hardened-images catalogue as a product of its own, as trivy-operator is (owner, SA-10938, 2026-12-26); the scanner image trivy-operator's scan jobs run. No Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-26
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/aquasecurity/trivy).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      A fixable HIGH vulnerability in golang.org/x/net v0.62.0 (CVE-2026-97044,
+      GO-2026-7051), found by querying OSV for every module in go.mod before
+      the first build (2026-12-30), not fixed in v0.77.0, the newest release;
+      the same bump trivy-operator carries. Made with go get of x/net only
+      (Go 1.27.5, 2026-12-30); x/net v0.64.0 requires x/crypto v0.60.0, which
+      go moved with it.
+    fixes: [CVE-2026-97044]
+    bumps:
+      - golang.org/x/crypto v0.59.0 -> v0.60.0
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet   # ADR-002 rule 2 says offer it upstream; a person does that
+
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["version"]
+  # "Version: 0.77.0" (ADR-010, rule 22): upstream's ldflags set it.
+  version:
+    command: ["--version"]
+  # A configuration file that does not exist must be refused, with a message
+  # (rule 23).
+  badConfig:
+    command: ["--config", "/no/such/trivy.yaml", "version"]
+    message: "/no/such/trivy.yaml"
+
+# Smoke test: trivy serves nothing without its vulnerability database (trivy
+# server downloads it first), so smoke/deploy.sh runs it as a pod that waits,
+# under restricted pod security with no route to the internet, as a scan job
+# would, and is Ready once trivy answers. functional/test.sh then scans files
+# made in that pod (see notes).
+
+redhat:
+  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
+
+# Staged to ghcr.io/stakater/ubi/trivy, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+
+# Story T.3, rule 36: the Helm charts that deploy this image are declared in
+# its own pull request, in the order docs/planning/t3-images-in-their-charts.md
+# gives. Until then, this waiver (the rule fails after the date).
+chartsWaiver:
+  reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md. Both charts that run it need trivy's vulnerability database, which a test with no route to the internet does not have yet: upstream's own chart (helm/trivy, trivy server) downloads it at start, and trivy-operator's chart (deploy/helm) runs it in scan jobs that download it."
+  until: 2027-01-29
+notes: >-
+  Built at upstream's path (/usr/local/bin/trivy), with upstream's report
+  templates at /contrib, as upstream's image has them. Upstream's image also
+  carries Alpine's git; ours does not, as trivy clones repositories with
+  go-git, not the git program. The scanner image the scan jobs of
+  trivy-operator (images/trivy-operator) run: its chart's trivy.image
+  (registry, repository, tag) can name this image. The functional test runs
+  trivy as such a job would, in a pod with no route to the internet, on files
+  it writes there: a GitHub token in a file is reported as an exposed secret
+  (control: the same file without it reports none); a requirements.txt is
+  listed in a CycloneDX SBOM with its packages (control: an empty directory
+  lists none); a Kubernetes Deployment that may write to its root filesystem
+  fails check KSV-0014 with trivy's built-in checks (control: a hardened one
+  does not); and a vulnerability scan with no database, told not to
+  download one, fails and says so. Vulnerability scanning with a database is
+  not tested: the database comes from the internet or a mirror, and the
+  factory has no offline copy a test may use yet (SA-10938).

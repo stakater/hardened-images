@@ -48,12 +48,12 @@ status, image names or version numbers here; they go stale.
 
 | Question | Where to look |
 |---|---|
-| What works today, what is not built yet | `README.md`, "Status" |
+| What works today, what is not built yet | `docs/status.md` |
 | Which images there are, and the state of each | `ls images`; the catalogue site (https://stakater.github.io/hardened-images/); `images/<name>/image.yaml`. The README lists no image (story DX.6) |
 | Which stories are approved, in progress, done | `docs/roadmap.md` |
 | What an image is pinned to, and its deviations | `images/<name>/image.yaml` |
-| What is still unverified | ⚠️ marks in `docs/`, and `README.md` |
-| How the pieces fit together (diagrams) | `README.md`, "How it works" |
+| What is still unverified | ⚠️ marks in `docs/`, and `docs/status.md` |
+| How the pieces fit together (diagrams) | `docs/how-it-works.md` (the README has the one-picture version) |
 | Why images are not distributed or certified through Red Hat, and what stays from Red Hat | `docs/red-hat-distribution.md`, ADR-002 revision 27, `docs/planning/ds5-no-redhat-distribution.md` |
 | What the public catalogue site shows, and from what (every image, public or private; a private one with no pull address, ADR-002 rev 24) | `docs/planning/s1-catalog-site.md`, `scripts/site-data.sh`, `site/` |
 | What a person must set up, and the secrets | `docs/setup.md` |
@@ -62,6 +62,7 @@ status, image names or version numbers here; they go stale.
 | What a licence lets us do, and which need sign-off | `docs/licences-tldr.md` (one page), `docs/licences.md` (detail), `docs/licences.yaml` (the policy, as data), `docs/licences/images/<name>.yaml` (an image's licence facts and the owner's sign-off, which check-image rule 37 reads; story DX.6) |
 | How an upstream Helm chart is hardened — and which of ADR-012's three cases it is: a chart a product wraps (the product's own wrapper), a chart **no product wraps** (the factory publishes it, `charts/<name>/`, `kind: chart`), or a service for which no upstream chart passes the bar (the factory writes it from scratch, `charts/<name>/`, `source: stakater`: rules 35 to 43) | `docs/adr/ADR-012-hardened-helm-charts.md` (revision 6), `docs/planning/c1-hardened-charts.md`, `docs/planning/c3-redis-chart.md`, `docs/references.md` §32, `docs/roadmap.md` stories C.1, C.2 and C.3 |
 | The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
+| Why a release is tagged `<upstream-version>-<release>`, and the setting each updater needs (Renovate, Dependabot, Flux, Argo CD Image Updater) | `docs/adr/ADR-014-release-tags.md`, `docs/consuming-releases.md`, `renovate-presets/hardened-artifacts.json` |
 | Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
@@ -70,7 +71,7 @@ status, image names or version numbers here; they go stale.
 2. `docs/method.md` — how we work: story → plan → red → green → verify → audit.
 3. `docs/roadmap.md` — the stories and their lifecycle state.
 4. `docs/adr/` — the decisions. ADR-001 is how we record them; ADR-002 is the
-   umbrella; 003–013 are its parts. Check each ADR's status line.
+   umbrella; 003–014 are its parts. Check each ADR's status line.
 5. `docs/references.md` — the prior art each decision copies.
 
 ## Workflow (the short form of `docs/method.md`)
@@ -378,6 +379,7 @@ verify.mk                      make verify's targets, the linters, site and e2e:
 tests/run.sh, tests/fixtures/  tests for the scripts and the checks; each section (`# ----- <name>` to the next) runs as its own process, in parallel (tests/sections.sh, SA-10754): it may use only the prelude and itself; tests/run.sh --list, tests/run.sh <section>
 .github/workflows/             verify.yaml, images.yaml (PR builds), publish.yaml (merges to main), build-certify.yaml (the reusable pipeline both call)
 renovate.json                  keeps upstream versions, base digests and tool images current
+renovate-presets/              the Renovate preset consumers extend for the release tags (ADR-014, docs/consuming-releases.md); make verify validates it, and pr-images.sh lists nothing for it
 .claude/                       the verify hook and the skills above
 docs/                          vision, method, roadmap, planning docs, ADRs, references
 ```

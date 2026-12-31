@@ -24,18 +24,18 @@ until kubectl -n "$NS" get serviceaccount default >/dev/null 2>&1; do sleep 1; d
 
 export HARBOR_CORE_IMAGE=${TEST_IMAGE_HARBOR_CORE:?} HARBOR_JOBSERVICE_IMAGE=${TEST_IMAGE_HARBOR_JOBSERVICE:?}
 export HARBOR_REGISTRY_IMAGE=${TEST_IMAGE_HARBOR_REGISTRY:?} HARBOR_REGISTRYCTL_IMAGE=${TEST_IMAGE_HARBOR_REGISTRYCTL:?}
-export HARBOR_PORTAL_IMAGE=${TEST_IMAGE_HARBOR_PORTAL:?}
+export HARBOR_PORTAL_IMAGE=${TEST_IMAGE_HARBOR_PORTAL:?} HARBOR_EXPORTER_IMAGE=${TEST_IMAGE_HARBOR_EXPORTER:?}
 TEST_NAMESPACE=$NS TEST_IMAGE=$HARBOR_CORE_IMAGE TEST_RUN_AS_USER=1000680000 HARBOR_COMPONENT=core \
   "$ROOT/images/harbor-core/smoke/deploy.sh"
 
 images=$(kubectl -n "$NS" get deployments -l app=harbor -o json |
   jq -r '[.items[] | .spec.template.spec.containers[].image] | sort | join(" ")')
-want=$(printf '%s\n' "$HARBOR_CORE_IMAGE" "$HARBOR_JOBSERVICE_IMAGE" "$HARBOR_REGISTRY_IMAGE" "$HARBOR_REGISTRYCTL_IMAGE" "$HARBOR_PORTAL_IMAGE" | sort | paste -sd' ' -)
+want=$(printf '%s\n' "$HARBOR_CORE_IMAGE" "$HARBOR_JOBSERVICE_IMAGE" "$HARBOR_REGISTRY_IMAGE" "$HARBOR_REGISTRYCTL_IMAGE" "$HARBOR_PORTAL_IMAGE" "$HARBOR_EXPORTER_IMAGE" | sort | paste -sd' ' -)
 [ "$images" = "$want" ] || {
-  echo "FAIL - Harbor runs '$images', expected our five images" >&2
+  echo "FAIL - Harbor runs '$images', expected our six images" >&2
   exit 1
 }
-echo "ok   - Harbor runs our core, job service, registry, registry controller and portal, and nothing else"
+echo "ok   - Harbor runs our core, job service, registry, registry controller, portal and exporter, and nothing else"
 
 echo "--- functional test: harbor"
 TEST_NAMESPACE=$NS TEST_RUN_AS_USER=1000680000 "$ROOT/images/harbor-core/functional/test.sh"

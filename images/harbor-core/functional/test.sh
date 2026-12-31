@@ -15,7 +15,8 @@
 #   4. the artifact is deleted, and a garbage collection the core schedules
 #      runs in the job service to Success, and deletes its manifest and blobs
 #      through the registry controller (its log says how many);
-#   5. the portal serves Harbor's web interface and the API reference page.
+#   5. the portal serves Harbor's web interface and the API reference page;
+#   3b. the exporter reports the pushed repository and the core up.
 # Controls, which must be refused:
 #   a. a push with a wrong password (401 from the token service);
 #   b. an anonymous push to the private project.
@@ -173,6 +174,32 @@ if [ -n "${pushed:-}" ]; then
     ok "Harbor's API lists the artifact in $PROJECT/hello"
   else
     fail "Harbor's API does not list $pushed in $PROJECT/hello: $(body_of "$out" | head -c 300)"
+  fi
+fi
+
+# 3b. The exporter (harbor-exporter) reports what Harbor holds: the pushed
+# image's repository in the project, and every part up. Its values are cached
+# for the chart's cacheDuration (23 s), so this waits for it. Control: no
+# series for a project that was never made.
+metrics() {
+  bounded "$((TIMEOUT + 15))" kubectl -n "$NS" exec harbor-client -- curl -fsS --max-time 20 http://harbor-exporter:8001/metrics 2>/dev/null
+}
+exported() {
+  local m
+  m=$(metrics) || return 1
+  grep -qE '^harbor_project_repo_total\{[^}]*project_name="'"$PROJECT"'"[^}]*\} [1-9]' <<<"$m" &&
+    grep -qE '^harbor_up\{component="core"\} 1$' <<<"$m"
+}
+if [ -n "${pushed:-}" ]; then
+  if eventually "$((TIMEOUT * 2))" exported; then
+    ok "the exporter reports the repository pushed to $PROJECT, and the core up"
+  else
+    fail "the exporter does not report the repository in $PROJECT and the core up: $(metrics | grep -E '^harbor_(project_repo_total|up)' | head -n 8)"
+  fi
+  if metrics | grep -q 'project_name="never-made-'; then
+    fail "control: the exporter reports a project that was never made"
+  else
+    ok "control: the exporter reports no project that was never made"
   fi
 fi
 

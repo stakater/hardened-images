@@ -79,6 +79,13 @@
       "automerge": false
     },
     {
+      "description": "The VictoriaMetrics cluster components (images/vmstorage, vminsert, vmselect) follow upstream's -cluster tags (v1.159.0-cluster), cut from a branch of their own; the release tags of the same repository (v1.159.0) are images/victoria-metrics, vmagent and vmalert. Without this the cluster images would be offered a release tag, whose app/vminsert, app/vmselect and app/vmstorage are the single node's libraries, not the cluster's programs (SA-10933)",
+      "matchDepNames": ["VictoriaMetrics/VictoriaMetrics"],
+      "matchFileNames": ["images/vmstorage/**", "images/vminsert/**", "images/vmselect/**"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-cluster$",
+      "automerge": false
+    },
+    {
       "description": "Pin digests for the regex-managed UBI base",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["docker"],
