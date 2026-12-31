@@ -57,9 +57,9 @@ build:
   maven:
     # Every file one build of this image downloaded, with its sha256, as one
     # OCI image (ADR-003 decision 18 c): recorded by the workflow
-    # maven-lockfile, run 49851665105, 2026-12-16. A new version, patch,
+    # maven-lockfile, run 53016119513, 2026-12-31 (26.6.10). A new version, patch,
     # toolchain or argument below needs a new recording.
-    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:481c77b99939402adb0ebe91bdaa5b8f3079cf722bef0b761e0302a037475462
+    lockfiles: ghcr.io/stakater/lockfiles/keycloak@sha256:1727ca01076e27ae66d8a5e15b3dc5bd3c2431e77ce3712b15fe8e768f302b92
     args: ["-pl", "quarkus/deployment,quarkus/dist", "-am", "-DskipTestsuite", "-DskipExamples", "-DskipTests", "-Dmaven.test.skip=false", "-DskipProtoLock=true", "-Dskip.installnodepnpm=true", "-Dskip.pnpm=true", "-Dmaven.build.cache.enabled=false"]
 
 deviations:
