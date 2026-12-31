@@ -1,5 +1,5 @@
 diff --git a/boms/pom.xml b/boms/pom.xml
-index c15771a..d5acaa3 100644
+index fa8f780..cb09a15 100644
 --- a/boms/pom.xml
 +++ b/boms/pom.xml
 @@ -21,7 +21,7 @@
@@ -12,7 +12,7 @@ index c15771a..d5acaa3 100644
      </parent>
  
 diff --git a/pom.xml b/pom.xml
-index 61afbbc..d99ddfe 100644
+index b83906d..705e359 100644
 --- a/pom.xml
 +++ b/pom.xml
 @@ -22,7 +22,7 @@
@@ -36,13 +36,13 @@ index 61afbbc..d99ddfe 100644
 -        <maven.plugin-tools.version>3.15.1</maven.plugin-tools.version>
 +        <maven.plugin-tools.version>3.15.1.redhat-00001</maven.plugin-tools.version>
  
-         <project.version.npm>26.6.9</project.version.npm>
+         <project.version.npm>26.6.10</project.version.npm>
  
          <asciidoctor.plugin.version>1.5.8</asciidoctor.plugin.version>
  
--        <quarkus.version>3.33.4.1</quarkus.version>
+-        <quarkus.version>3.33.5</quarkus.version>
 +        <quarkus.version>3.33.4.SP3-redhat-00001</quarkus.version>
-         <quarkus.build.version>3.33.4.1</quarkus.build.version>
+         <quarkus.build.version>3.33.5</quarkus.build.version>
          <jboss-logging-annotations.version>3.0.4.Final</jboss-logging-annotations.version> <!-- keep in sync with the version used by quarkus -->
  
 @@ -63,7 +63,7 @@
@@ -67,7 +67,7 @@ index 61afbbc..d99ddfe 100644
          <bouncycastle.bcutilfips.version>2.1.8</bouncycastle.bcutilfips.version>
  
 -        <dom4j.version>2.1.3</dom4j.version>
--        <h2.version>2.4.240</h2.version>
+-        <h2.version>2.5.252</h2.version>
 +        <dom4j.version>2.1.3.redhat-00001</dom4j.version>
 +        <h2.version>2.4.240.redhat-00001</h2.version>
          <hibernate-orm.plugin.version>6.2.13.Final</hibernate-orm.plugin.version>
@@ -116,7 +116,7 @@ index 61afbbc..d99ddfe 100644
          <sun.activation.version>1.2.2</sun.activation.version>
 -        <org.glassfish.jaxb.xsom.version>2.3.3-b02</org.glassfish.jaxb.xsom.version>
 -        <undertow.version>2.3.24.Final</undertow.version>
--        <wildfly-elytron.version>2.8.5.Final</wildfly-elytron.version>
+-        <wildfly-elytron.version>2.8.6.Final</wildfly-elytron.version>
 -        <elytron.undertow-server.version>1.9.0.Final</elytron.undertow-server.version>
 -        <woodstox.version>6.0.3</woodstox.version>
 -        <wildfly.common.quarkus.aligned.version>1.5.4.Final-format-001</wildfly.common.quarkus.aligned.version>
@@ -173,7 +173,7 @@ index 61afbbc..d99ddfe 100644
          <tidb.container>mirror.gcr.io/pingcap/tidb:${tidb.version}</tidb.container>
          <mysql.version>8.4</mysql.version>
          <mysql.container>mirror.gcr.io/mysql:${mysql.version}</mysql.container>
--        <mysql-jdbc.version>9.6.0</mysql-jdbc.version>
+-        <mysql-jdbc.version>26.7.0</mysql-jdbc.version>
 +        <mysql-jdbc.version>9.6.0.redhat-00001</mysql-jdbc.version>
          <postgresql.version>18</postgresql.version>
          <postgresql.container>mirror.gcr.io/postgres:${postgresql.version}</postgresql.container>
@@ -182,24 +182,24 @@ index 61afbbc..d99ddfe 100644
          <cnpg.major-minor-version>1.29</cnpg.major-minor-version>
          <cnpg.patch-version>0</cnpg.patch-version>
          <cnpg.version>${cnpg.major-minor-version}.${cnpg.patch-version}</cnpg.version>
--        <postgresql-jdbc.version>42.7.13</postgresql-jdbc.version>
+-        <postgresql-jdbc.version>42.7.14</postgresql-jdbc.version>
 +        <postgresql-jdbc.version>42.7.13.redhat-00001</postgresql-jdbc.version>
          <mariadb.version>11.8</mariadb.version>
          <mariadb.container>mirror.gcr.io/mariadb:${mariadb.version}</mariadb.container>
--        <mariadb-jdbc.version>3.5.9</mariadb-jdbc.version>
+-        <mariadb-jdbc.version>3.5.11</mariadb-jdbc.version>
 +        <mariadb-jdbc.version>3.5.9.redhat-00001</mariadb-jdbc.version>
          <mssql.version>2022</mssql.version>
          <mssql.container>mcr.microsoft.com/mssql/server:${mssql.version}-latest</mssql.container>
          <mssql.collation>Latin1_General_100_CI_AS_SC_UTF8</mssql.collation>
          <!-- this is the mssql driver version also used in the Quarkus BOM -->
--        <mssql-jdbc.version>13.2.1.jre11</mssql-jdbc.version>
+-        <mssql-jdbc.version>13.6.2.jre11</mssql-jdbc.version>
 +        <mssql-jdbc.version>13.2.1.jre11-redhat-00001</mssql-jdbc.version>
          <oracledb.version>23.5</oracledb.version>
          <oracledb.container>mirror.gcr.io/gvenzl/oracle-free:${oracledb.version}-slim-faststart</oracledb.container>
          <!-- this is the oracle driver version also used in the Quarkus BOM -->
 @@ -182,8 +182,8 @@
          <!-- Test -->
-         <greenmail.version>2.1.3</greenmail.version>
+         <greenmail.version>2.1.15</greenmail.version>
          <jmeter.version>2.10</jmeter.version>
 -        <junit.version>4.13.2</junit.version>
 -        <picketlink.version>2.7.0.Final</picketlink.version>
@@ -208,7 +208,7 @@ index 61afbbc..d99ddfe 100644
          <!-- Needs to be aligned with Quarkus, handled in quarkus/set-quarkus-version.sh script -->
          <version.surefire.plugin>3.5.4</version.surefire.plugin>
          <xml-apis.version>1.4.01</xml-apis.version>
-@@ -231,7 +231,7 @@
+@@ -233,7 +233,7 @@
          </testframework.surefire.args>
  
          <!-- webauthn support -->
@@ -217,7 +217,7 @@ index 61afbbc..d99ddfe 100644
  
          <!-- Used to test SAML Galleon feature-pack layers discovery -->
          <version.org.wildfly.glow>1.0.0.Alpha8</version.org.wildfly.glow>
-@@ -322,6 +322,58 @@
+@@ -324,6 +324,58 @@
      <dependencyManagement>
  
          <dependencies>
@@ -276,7 +276,7 @@ index 61afbbc..d99ddfe 100644
              <dependency>
                  <groupId>org.infinispan</groupId>
                  <artifactId>infinispan-bom</artifactId>
-@@ -330,7 +382,7 @@
+@@ -332,7 +384,7 @@
                  <scope>import</scope>
              </dependency>
              <dependency>
@@ -285,7 +285,7 @@ index 61afbbc..d99ddfe 100644
                  <artifactId>quarkus-bom</artifactId>
                  <version>${quarkus.version}</version>
                  <type>pom</type>
-@@ -713,7 +765,7 @@
+@@ -715,7 +767,7 @@
              <dependency>
                  <groupId>org.apache.mina</groupId>
                  <artifactId>mina-core</artifactId>
@@ -294,7 +294,7 @@ index 61afbbc..d99ddfe 100644
              </dependency>
              <dependency>
                  <groupId>org.apache.jmeter</groupId>
-@@ -1629,8 +1681,8 @@
+@@ -1636,8 +1688,8 @@
                  <!-- relative directory for galleon pack with layer spec files -->
                  <saml.adapter.galleon.pack.metadata.dir>non-metadata</saml.adapter.galleon.pack.metadata.dir>
                  <!-- WildFly Galleon Build related properties -->
@@ -305,7 +305,7 @@ index 61afbbc..d99ddfe 100644
                  <org.wildfly.maven.plugins.licenses-plugin.version>2.3.1.Final</org.wildfly.maven.plugins.licenses-plugin.version>
              </properties>
          </profile>
-@@ -1649,8 +1701,8 @@
+@@ -1656,8 +1708,8 @@
                  <!-- relative directory for galleon pack with layer spec files -->
                  <saml.adapter.galleon.pack.metadata.dir>metadata</saml.adapter.galleon.pack.metadata.dir>
                  <!-- WildFly Galleon Build related properties -->
@@ -317,7 +317,7 @@ index 61afbbc..d99ddfe 100644
              </properties>
  
 diff --git a/quarkus/tests/junit5/pom.xml b/quarkus/tests/junit5/pom.xml
-index 156000b..a0153c7 100644
+index 707ffe8..beb8e6a 100644
 --- a/quarkus/tests/junit5/pom.xml
 +++ b/quarkus/tests/junit5/pom.xml
 @@ -38,7 +38,7 @@
@@ -330,7 +330,7 @@ index 156000b..a0153c7 100644
  
      <dependencies>
 diff --git a/testsuite/integration-arquillian/pom.xml b/testsuite/integration-arquillian/pom.xml
-index f7aa8c5..ce72f96 100644
+index 0f0c855..70b938f 100644
 --- a/testsuite/integration-arquillian/pom.xml
 +++ b/testsuite/integration-arquillian/pom.xml
 @@ -41,7 +41,7 @@
@@ -352,7 +352,7 @@ index f7aa8c5..ce72f96 100644
          <!--migration properties-->
          <migration.70.version>1.9.8.Final</migration.70.version>
 diff --git a/testsuite/integration-arquillian/tests/base/pom.xml b/testsuite/integration-arquillian/tests/base/pom.xml
-index cc8563b..1a1b313 100644
+index 0646b21..34561e7 100644
 --- a/testsuite/integration-arquillian/tests/base/pom.xml
 +++ b/testsuite/integration-arquillian/tests/base/pom.xml
 @@ -42,7 +42,7 @@
@@ -374,7 +374,7 @@ index cc8563b..1a1b313 100644
          <dependency>
              <groupId>commons-io</groupId>
 diff --git a/testsuite/integration-arquillian/util/pom.xml b/testsuite/integration-arquillian/util/pom.xml
-index 5b47fa5..71ff5a7 100644
+index 1dcd85e..cce83ca 100644
 --- a/testsuite/integration-arquillian/util/pom.xml
 +++ b/testsuite/integration-arquillian/util/pom.xml
 @@ -57,7 +57,7 @@
@@ -387,7 +387,7 @@ index 5b47fa5..71ff5a7 100644
          <dependency>
              <groupId>org.apache.commons</groupId>
 diff --git a/testsuite/model/pom.xml b/testsuite/model/pom.xml
-index 6130886..f2e02bb 100644
+index 3c8ee22..2887027 100644
 --- a/testsuite/model/pom.xml
 +++ b/testsuite/model/pom.xml
 @@ -35,7 +35,7 @@
@@ -400,7 +400,7 @@ index 6130886..f2e02bb 100644
          </dependency>
          <dependency>
 diff --git a/util/embedded-ldap/pom.xml b/util/embedded-ldap/pom.xml
-index 7a62984..68bd6dc 100644
+index e95d8e6..7afdef8 100644
 --- a/util/embedded-ldap/pom.xml
 +++ b/util/embedded-ldap/pom.xml
 @@ -54,7 +54,7 @@

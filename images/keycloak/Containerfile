@@ -104,7 +104,7 @@ RUN pnpm licenses list --prod --json --filter ./apps/admin-ui --filter ./apps/ac
 ########## build stage (not shipped) ##########
 FROM ${BASE_REGISTRY}/ubi9/openjdk-21:${JDK_TAG} AS build
 # renovate: datasource=github-tags depName=keycloak/keycloak
-ARG UPSTREAM_VERSION=26.6.9-redhat2
+ARG UPSTREAM_VERSION=26.6.10
 # The image's own user (185) builds: Maven writes target/ and installs into
 # the prefetched local repository, so both belong to it.
 COPY --chown=185:0 src/ /src/
@@ -122,7 +122,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # check is skipped as upstream advises; the build cache extension is off so
 # nothing is restored from a cache. The same flags as build.maven.args in
 # image.yaml, which the lockfile was recorded with. The distribution is
-# named after Keycloak's own version (26.6.9), not the tag.
+# named after Keycloak's own version (the tag less any -redhat suffix).
 # The toolchain image has no gzip, so Python unpacks the distribution.
 # No org.keycloak jar may come from the prefetch. The recorded lockfile names
 # none; should one ever be there, it is deleted first: every Keycloak jar in the image must come from this reactor
@@ -246,8 +246,8 @@ RUN python3 /tmp/notices.py /tmp/keycloak /tmp/hermeto-output/deps/maven /src/LI
 FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
 
 # renovate: datasource=github-tags depName=keycloak/keycloak
-ARG UPSTREAM_VERSION=26.6.9-redhat2
-ARG UPSTREAM_COMMIT=e5e003e1192ca08681ebbdfc33324e5d3a56ec89
+ARG UPSTREAM_VERSION=26.6.10
+ARG UPSTREAM_COMMIT=aafe9ec0a208bebc78fd2a52d3ffdc6a83f3b246
 ARG RELEASE=0
 # Set by scripts/build-image.sh (ADR-009).
 ARG VCS_REF=unknown
