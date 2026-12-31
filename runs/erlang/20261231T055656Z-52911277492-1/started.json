@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798696616,
+  "image": "erlang",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/erlang@sha256:0069a61566b72b3ab161035593a9bca1ae0466a3660392aabb2f1a1cc0e21db7",
+  "tag": "29.2.1-1",
+  "commit": "b4492632be93949200ded8fec2ee9376559d5595",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52911277492"
+}

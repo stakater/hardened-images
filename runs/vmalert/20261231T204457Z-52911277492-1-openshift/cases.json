@@ -1,0 +1,58 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1313 cluster-scoped objects of 118 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-vmalert-1798749927 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: no alert exists for this run before its samples are written"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: samples above the rule's threshold are written through vminsert"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: vmalert evaluates the rule against vmselect and the alert fires, with the value written"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the rule whose condition is false is evaluated, healthy, and does not fire"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798697508,
+  "image": "harbor-jobservice",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/harbor-jobservice@sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4",
+  "tag": "v2.16.0-1",
+  "commit": "b4492632be93949200ded8fec2ee9376559d5595",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52911277492"
+}

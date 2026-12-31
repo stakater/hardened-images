@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798701118,
+  "image": "provider-keycloak",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-keycloak@sha256:cddb6e5ffbf70724c555ed3104742a9dacd9191100f97ea09080bb7cbf7220bf",
+  "tag": "v3.3.0-13",
+  "commit": "b4492632be93949200ded8fec2ee9376559d5595",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52911277492"
+}

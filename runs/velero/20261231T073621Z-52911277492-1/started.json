@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798702581,
+  "image": "velero",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/velero@sha256:e6725d361ba33fc571a5f66f715e9c2eb467a33b9c7da43b7654e8e1a0932012",
+  "tag": "v1.19.0-2",
+  "commit": "b4492632be93949200ded8fec2ee9376559d5595",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/52911277492"
+}
