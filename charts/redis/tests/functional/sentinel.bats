@@ -124,11 +124,19 @@ can_fail_over() {
 # preStop hook's FAILOVER until one has synced, which on a busy runner took
 # 27 s, past the grace period (PR #927, 2026-12-30, SA-11063). It is the same
 # condition the chart's readiness probe puts on a replica.
+# And the Sentinel must see it reporting slave (role-reported): a Sentinel
+# asks a replica for INFO only every 10 s, so right after an old master is
+# turned back into a replica it may still hold "master" for it, and then it
+# demotes that replica again the moment it is promoted; the leader waits for
+# a promotion that never comes until failover-timeout, past the grace period
+# (PR #997's run 52961025599, 2026-12-31: the pause case's old master,
+# converted 10 s before, was the one the preStop hand-over chose).
 promotable() {
-  awk 'function good() { return f !~ /s_down|o_down|disconnected/ && st == "ok" }
+  awk 'function good() { return f !~ /s_down|o_down|disconnected/ && st == "ok" && r == "slave" }
        NR % 2 == 1 { k = $0; next }
-       k == "name" { if (seen) c += good(); seen = 1; f = ""; st = "" }
+       k == "name" { if (seen) c += good(); seen = 1; f = ""; st = ""; r = "" }
        k == "flags" { f = $0 }
+       k == "role-reported" { r = $0 }
        k == "master-link-status" { st = $0 }
        END { if (seen) c += good(); print c + 0 }'
 }
