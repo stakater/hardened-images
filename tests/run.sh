@@ -3611,7 +3611,9 @@ tr_elsewhere() { [ "$(toolref "$HELM_REF")" = "$HELM_REF" ] && [ ! -s "$PA/toolr
 expect_pass "tool_ref: anywhere else the pin itself, with nothing pulled" tr_elsewhere
 tr_not_hub() { [ "$(toolref TOOLS_FROM_MIRROR=1 "registry.k8s.io/kubectl:v1@$D1")" = "registry.k8s.io/kubectl:v1@$D1" ] && [ ! -s "$PA/toolref.log" ]; }
 expect_pass "tool_ref: a tool from another registry is taken from it, the mirror not asked" tr_not_hub
-os_tools_mirror() { job_block ".github/workflows/$1" openshift | grep -qE '^      TOOLS_FROM_MIRROR: "1"$'; }
+# A here-string, not job_block | grep -q: under pipefail grep's early exit
+# at its match would kill job_block (SIGPIPE) and fail the case (SA-10862).
+os_tools_mirror() { local b; b=$(job_block ".github/workflows/$1" openshift); grep -qE '^      TOOLS_FROM_MIRROR: "1"$' <<<"$b"; }
 expect_pass "retest: the OpenShift re-test takes Docker Hub tools from our mirror (SA-11043)" os_tools_mirror retest.yaml
 expect_pass "build-certify: the publish run's OpenShift job does too (SA-11043)" os_tools_mirror build-certify.yaml
 # A registry that rate-limits anonymous reads (SA-10785: public.ecr.aws
