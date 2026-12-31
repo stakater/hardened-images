@@ -27,6 +27,9 @@
 #   gets masteruser/masterauth (the replication user), so that a master
 #   Sentinel demotes can sync with the new one.
 set -eu
+# The client: redis-cli, or valkey-cli on the Valkey image (REDIS_CLI, set by
+# the chart from image.flavor).
+CLI=${REDIS_CLI:-redis-cli}
 
 pod=${POD_NAME:?POD_NAME must be set (the downward API, metadata.name)}
 self=${POD_HOST:?POD_HOST must be the stable DNS name of this pod}
@@ -58,9 +61,9 @@ ask() {
   u=$1 h=$2 p=$3
   shift 3
   if [ "$auth" = true ]; then
-    REDISCLI_AUTH=$(secret "$u") redis-cli --no-auth-warning -t 2 -h "$h" -p "$p" --user "$u" "$@" 2>/dev/null
+    REDISCLI_AUTH=$(secret "$u") "$CLI" --no-auth-warning -t 2 -h "$h" -p "$p" --user "$u" "$@" 2>/dev/null
   else
-    redis-cli -t 2 -h "$h" -p "$p" "$@" 2>/dev/null
+    "$CLI" -t 2 -h "$h" -p "$p" "$@" 2>/dev/null
   fi
 }
 now() { date +%s; }
@@ -81,9 +84,12 @@ done
 if [ -n "$answers" ]; then
   n=$(printf '%s' "$answers" | grep -c .)
   top=$(printf '%s' "$answers" | sort | uniq -c | sort -rn | head -n 1)
-  count=$(echo "$top" | awk '{print $1}')
+  # "<count> <host>" into its two words: no awk, the Valkey image has none.
+  # shellcheck disable=SC2086
+  set -- $top
+  count=$1
   if [ $((count * 2)) -gt "$n" ]; then
-    master=$(echo "$top" | awk '{print $2}')
+    master=$2
     echo "bootstrap: $count of $n Sentinels that answered name $master as master"
   else
     echo "bootstrap: the $n Sentinels that answered do not agree on a master; asking the peers"

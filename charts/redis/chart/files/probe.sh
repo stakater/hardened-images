@@ -9,6 +9,9 @@
 #                    before the master's min-replicas-to-write can be met
 #   probe.sh alive   PONG, or LOADING (the server is reading its data in)
 set -eu
+# The client: redis-cli, or valkey-cli on the Valkey image (REDIS_CLI, set by
+# the chart from image.flavor).
+CLI=${REDIS_CLI:-redis-cli}
 
 mode=${1:-}
 case $mode in ready | alive) ;; *)
@@ -18,9 +21,9 @@ case $mode in ready | alive) ;; *)
 esac
 cli() {
   if [ -n "${REDIS_PROBE_USER:-}" ]; then
-    redis-cli --no-auth-warning --user "$REDIS_PROBE_USER" -p "${REDIS_PORT:-6379}" "$@" 2>&1
+    "$CLI" --no-auth-warning --user "$REDIS_PROBE_USER" -p "${REDIS_PORT:-6379}" "$@" 2>&1
   else
-    redis-cli -p "${REDIS_PORT:-6379}" "$@" 2>&1
+    "$CLI" -p "${REDIS_PORT:-6379}" "$@" 2>&1
   fi
 }
 out=$(cli PING) || true

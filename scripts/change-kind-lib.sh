@@ -16,7 +16,7 @@ publishing_images() { # <before> <after>: one image directory per line
     files=$(git ls-tree -r --name-only "$AFTER" -- images/)
   else
     files=$(git diff --name-only "$BEFORE" "$AFTER" -- images/ |
-      { grep -Ev '^images/[^/]+/((functional|smoke)/|test-pins\.env$)' || true; })
+      { grep -Ev '^images/[^/]+/((functional|smoke|charts)/|test-pins\.env$)' || true; })
   fi
 
   # image.yaml at <before> and at <after>, parsed with one yq run, equal once

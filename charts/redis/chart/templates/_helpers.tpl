@@ -56,6 +56,22 @@ image.allowTagOnly and no digest, for an image under test that has none.
 {{- end -}}
 {{- end -}}
 
+{{/*
+A program of the image (C.4 step 3a): image.flavor redis runs redis-server,
+redis-sentinel and redis-cli; valkey runs the factory's Valkey image, whose
+programs are valkey-server, valkey-sentinel and valkey-cli (Red Hat's Valkey
+ships no redis-* names, images/valkey parity). Call with (list . "server").
+*/}}
+{{- define "redis.program" -}}
+{{- printf "%s-%s" ((index . 0).Values.image.flavor | default "redis") (index . 1) -}}
+{{- end -}}
+
+{{/* REDIS_CLI, the client every script and test runs (files/*.sh). */}}
+{{- define "redis.cliEnv" -}}
+- name: REDIS_CLI
+  value: {{ include "redis.program" (list . "cli") }}
+{{- end -}}
+
 {{/* What the chart refuses, checked by every template that renders a workload. */}}
 {{- define "redis.validate" -}}
 {{- if not .Values.architecture -}}
@@ -144,10 +160,15 @@ image.allowTagOnly and no digest, for an image under test that has none.
 {{/* Sentinel's own users (R9): no password here, files/sentinel.sh adds each hash. */}}
 {{- define "redis.sentinelUsers" -}}
 {{- if .Values.auth.enabled }}
+{{- $discovery := "+auth +client|getname +client|id +client|setname +command +hello +ping +role +sentinel|get-master-addr-by-name +sentinel|master +sentinel|myid +sentinel|replicas +sentinel|sentinels +sentinel|masters" }}
+{{- if .Values.sentinel.anonymousDiscovery }}
+user default on nopass resetchannels -@all {{ $discovery }}
+{{- else }}
 user default off resetpass resetchannels -@all
+{{- end }}
 user admin on allchannels +@all
 user sentinel on allchannels +@all
-user app on resetchannels -@all +auth +client|getname +client|id +client|setname +command +hello +ping +role +sentinel|get-master-addr-by-name +sentinel|master +sentinel|myid +sentinel|replicas +sentinel|sentinels +sentinel|masters
+user app on resetchannels -@all {{ $discovery }}
 user probe on resetchannels -@all +ping +info
 {{- else }}
 user default on nopass allchannels +@all

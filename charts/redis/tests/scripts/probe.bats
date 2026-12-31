@@ -82,3 +82,12 @@ setup() {
   REPLY=PONG run sh "$PROBE" sometimes
   assert_failure 2
 }
+
+@test "on the Valkey image (valkey-cli, no redis-cli) the probe still answers" {
+  load lib/valkey-image
+  valkey_image "$B"
+  REPLY=PONG run sh "$PROBE" ready
+  assert_success
+  REPLY=PONG run sh "$PROBE" alive
+  assert_success
+}

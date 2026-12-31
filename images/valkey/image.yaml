@@ -384,6 +384,41 @@ charts:
     # label selector, resolved after the install. component=valkey excludes the
     # helm test pod, which carries no component label.
     testPod: app.kubernetes.io/instance={release},app.kubernetes.io/component=valkey
+  # charts/redis on this image (C.4 step 3a): image.flavor valkey, the cache
+  # Harbor runs (docs/planning/c4-harbor-chart.md, decision 2). Each scenario's
+  # functional test is charts/redis/tests/functional/<scenario>.bats, as for
+  # the Redis image (functional/test.sh): standalone, replication, and
+  # Sentinel with its failover four ways.
+  - name: redis
+    local: charts/redis/chart
+    version: "0.1.0"
+    values: charts/redis-default-values.yaml
+    image:
+      registry: image.registry
+      repository: image.repository
+      tag: image.tag
+    helmTest: true
+    testPod: "{release}-0"
+  - name: redis-replication
+    local: charts/redis/chart
+    version: "0.1.0"
+    values: charts/redis-replication-values.yaml
+    image:
+      registry: image.registry
+      repository: image.repository
+      tag: image.tag
+    helmTest: true
+    testPod: "{release}-0"
+  - name: redis-sentinel
+    local: charts/redis/chart
+    version: "0.1.0"
+    values: charts/redis-sentinel-values.yaml
+    image:
+      registry: image.registry
+      repository: image.repository
+      tag: image.tag
+    helmTest: true
+    testPod: "{release}-0"
 notes: >-
   Tagged by the server's version (story L.2a); replaces the retired
   `valkey-json` and `valkey-search` module images.

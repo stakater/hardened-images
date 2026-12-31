@@ -1,0 +1,80 @@
+# Object storage (plan decision 3): S3 with the keys from a Secret; filesystem only on a claim of yours.
+suite: Storage
+templates:
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: stores in S3 at the endpoint, path-style, redirects off
+    template: templates/registry-configmap.yaml
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  s3:\n    region: "us-east-1"\n    bucket: "harbor"\n    regionendpoint: "http://harbor-s3:8333"' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    secure: false$' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    forcepathstyle: true$' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  redirect:\n    disable: true$' }
+      - notMatchRegex: { path: 'data["config.yml"]', pattern: '(accesskey|secretkey)' }
+  - it: the S3 keys come from the Secret by reference, into both containers
+    template: templates/registry-deployment.yaml
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: REGISTRY_STORAGE_S3_ACCESSKEY, valueFrom: { secretKeyRef: { name: harbor-s3, key: AWS_ACCESS_KEY_ID } } }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: REGISTRY_STORAGE_S3_SECRETKEY, valueFrom: { secretKeyRef: { name: harbor-s3, key: AWS_SECRET_ACCESS_KEY } } }
+      - contains:
+          path: 'spec.template.spec.containers[1].env'
+          content: { name: REGISTRY_STORAGE_S3_SECRETKEY, valueFrom: { secretKeyRef: { name: harbor-s3, key: AWS_SECRET_ACCESS_KEY } } }
+  - it: the key names in the Secret can be changed
+    template: templates/registry-deployment.yaml
+    set:
+      storage.s3: { accessKeyKey: access, secretKeyKey: secret }
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: REGISTRY_STORAGE_S3_ACCESSKEY, valueFrom: { secretKeyRef: { name: harbor-s3, key: access } } }
+  - it: keeps no volume of its own with S3 (no ReadWriteOnce claim)
+    template: templates/registry-deployment.yaml
+    asserts:
+      - contains: { path: spec.template.spec.volumes, content: { name: storage, emptyDir: {} } }
+  - it: secure S3 can skip verification only when asked, and a root directory and chunk size are passed
+    template: templates/registry-configmap.yaml
+    set:
+      storage.s3: { secure: true, skipverify: true, rootdirectory: /harbor, chunksize: 10485760 }
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    skipverify: true$' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    rootdirectory: "/harbor"$' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    chunksize: 10485760$' }
+  - it: insecure S3 never skips verification
+    template: templates/registry-configmap.yaml
+    set:
+      storage.s3.skipverify: true
+    asserts:
+      - notMatchRegex: { path: 'data["config.yml"]', pattern: 'skipverify' }
+  - it: filesystem storage mounts the claim you name and takes no S3 keys
+    template: templates/registry-deployment.yaml
+    set:
+      storage: { type: filesystem, filesystem: { existingClaim: harbor-rwx } }
+    asserts:
+      - contains: { path: spec.template.spec.volumes, content: { name: storage, persistentVolumeClaim: { claimName: harbor-rwx } } }
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: REGISTRY_STORAGE_S3_ACCESSKEY, valueFrom: { secretKeyRef: { name: harbor-s3, key: AWS_ACCESS_KEY_ID } } }
+  - it: filesystem storage is written under its root
+    template: templates/registry-configmap.yaml
+    set:
+      storage: { type: filesystem, filesystem: { existingClaim: harbor-rwx } }
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  filesystem:\n    rootdirectory: /storage$' }
+  - it: upload purging and redirect follow their values
+    template: templates/registry-configmap.yaml
+    set:
+      storage.disableRedirect: false
+      registry.uploadPurging.enabled: false
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  redirect:\n    disable: false$' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    uploadpurging:\n      enabled: false$' }

@@ -1,0 +1,51 @@
+{{- include "harbor.validate" . -}}
+{{- $parts := list (list "core" 80 "http" "core") (list "jobservice" 80 "http" "jobservice") (list "portal" 80 "http" "portal") }}
+{{- range $parts }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "harbor.part" (list $ (index . 0)) }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list $ (index . 0)) | nindent 4 }}
+spec:
+  selector:
+    {{- include "harbor.partSelector" (list $ (index . 3)) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ index . 1 }}
+      targetPort: {{ index . 2 }}
+      protocol: TCP
+    {{- if and $.Values.metrics.enabled (ne (index . 0) "portal") }}
+    - name: metrics
+      port: 8001
+      targetPort: metrics
+      protocol: TCP
+    {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "harbor.part" (list . "registry") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "registry") | nindent 4 }}
+spec:
+  selector:
+    {{- include "harbor.partSelector" (list . "registry") | nindent 4 }}
+  ports:
+    - name: http-registry
+      port: 5000
+      targetPort: http
+      protocol: TCP
+    - name: http-controller
+      port: 8080
+      targetPort: ctl
+      protocol: TCP
+    {{- if .Values.metrics.enabled }}
+    - name: metrics
+      port: 8001
+      targetPort: metrics
+      protocol: TCP
+    {{- end }}

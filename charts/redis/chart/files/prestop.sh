@@ -11,6 +11,9 @@
 # Sentinels are asked as the sentinel user, this pod as probe, each password
 # by REDISCLI_AUTH only (USERS_DIR).
 set -u
+# The client: redis-cli, or valkey-cli on the Valkey image (REDIS_CLI, set by
+# the chart from image.flavor).
+CLI=${REDIS_CLI:-redis-cli}
 
 users=${USERS_DIR:-/etc/redis/users}
 set_name=${MASTER_SET:?MASTER_SET must be set}
@@ -24,9 +27,9 @@ ask() {
   u=$1 h=$2 p=$3
   shift 3
   if [ "$auth" = true ]; then
-    REDISCLI_AUTH=$(cat "$users/$u" 2>/dev/null) redis-cli --no-auth-warning -t 2 -h "$h" -p "$p" --user "$u" "$@" 2>/dev/null
+    REDISCLI_AUTH=$(cat "$users/$u" 2>/dev/null) "$CLI" --no-auth-warning -t 2 -h "$h" -p "$p" --user "$u" "$@" 2>/dev/null
   else
-    redis-cli -t 2 -h "$h" -p "$p" "$@" 2>/dev/null
+    "$CLI" -t 2 -h "$h" -p "$p" "$@" 2>/dev/null
   fi
 }
 role() { ask probe 127.0.0.1 "$rport" ROLE | head -n 1; }

@@ -1,0 +1,31 @@
+# An image with no digest is refused where it is rendered (rules 6, 7).
+suite: Image refusals
+templates:
+  - templates/core-configmap.yaml
+  - templates/core-deployment.yaml
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: refuses an image with no digest
+    template: templates/core-deployment.yaml
+    set:
+      core.image.digest: ""
+    asserts:
+      - failedTemplate: { errorPattern: "digest is required" }
+  - it: refuses a digest that is not sha256
+    template: templates/core-deployment.yaml
+    set:
+      core.image.digest: "latest"
+    asserts:
+      - failedTemplate: {}
+  - it: refuses a registry controller with no digest
+    template: templates/registry-deployment.yaml
+    set:
+      registry.controller.image.digest: ""
+    asserts:
+      - failedTemplate: { errorPattern: "harbor-registryctl: a digest is required" }

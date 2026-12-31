@@ -1,0 +1,170 @@
+{{- if .Values.trivy.enabled }}
+{{- include "harbor.validate" . -}}
+{{- $t := .Values.trivy }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "harbor.part" (list . "trivy") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "trivy") | nindent 4 }}
+spec:
+  replicas: {{ $t.replicas }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "trivy") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "harbor.partLabels" (list . "trivy") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "harbor.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "harbor.placement" (list . "trivy" $t) | nindent 6 }}
+      containers:
+        - name: trivy
+          image: {{ include "harbor.image" (list . $t.image) }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet: { path: /probe/healthy, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 10
+          readinessProbe:
+            httpGet: { path: /probe/ready, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          env:
+            {{- include "harbor.redisPasswordEnv" . | nindent 12 }}
+            - name: SCANNER_REDIS_URL
+              value: {{ include "harbor.redisURL" (list . .Values.redis.trivyAdapterDatabaseIndex "?idle_timeout_seconds=30") | quote }}
+            - name: SCANNER_STORE_REDIS_URL
+              value: {{ include "harbor.redisURL" (list . .Values.redis.trivyAdapterDatabaseIndex "?idle_timeout_seconds=30") | quote }}
+            - name: SCANNER_JOB_QUEUE_REDIS_URL
+              value: {{ include "harbor.redisURL" (list . .Values.redis.trivyAdapterDatabaseIndex "?idle_timeout_seconds=30") | quote }}
+            - name: SCANNER_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            - name: SCANNER_API_SERVER_ADDR
+              value: ":8080"
+            - name: SCANNER_TRIVY_CACHE_DIR
+              value: /home/scanner/.cache/trivy
+            - name: SCANNER_TRIVY_REPORTS_DIR
+              value: /home/scanner/.cache/reports
+            - name: SCANNER_TRIVY_VULN_TYPE
+              value: {{ $t.vulnType | quote }}
+            - name: SCANNER_TRIVY_SEVERITY
+              value: {{ $t.severity | quote }}
+            - name: SCANNER_TRIVY_IGNORE_UNFIXED
+              value: {{ $t.ignoreUnfixed | quote }}
+            - name: SCANNER_TRIVY_TIMEOUT
+              value: {{ $t.timeout | quote }}
+            - name: SCANNER_TRIVY_SECURITY_CHECKS
+              value: {{ $t.securityCheck | quote }}
+            - name: SCANNER_TRIVY_SKIP_UPDATE
+              value: {{ $t.skipUpdate | quote }}
+            - name: SCANNER_TRIVY_SKIP_JAVA_DB_UPDATE
+              value: {{ $t.skipJavaDBUpdate | quote }}
+            - name: SCANNER_TRIVY_OFFLINE_SCAN
+              value: {{ $t.offlineScan | quote }}
+            - name: SCANNER_TRIVY_DB_REPOSITORY
+              value: {{ $t.dbRepository | join "," | quote }}
+            - name: SCANNER_TRIVY_JAVA_DB_REPOSITORY
+              value: {{ $t.javaDBRepository | join "," | quote }}
+            - name: SCANNER_TRIVY_INSECURE
+              value: {{ $t.insecure | quote }}
+            {{- include "harbor.trustEnv" . | nindent 12 }}
+          securityContext:
+            {{- include "harbor.containerSecurityContext" . | nindent 12 }}
+          {{- with $t.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            # The vulnerability database and the reports: each replica keeps
+            # its own copy, so no ReadWriteOnce volume ties it to a node.
+            - name: cache
+              mountPath: /home/scanner/.cache
+            - name: tmp
+              mountPath: /tmp
+            {{- include "harbor.trustMount" . | nindent 12 }}
+      volumes:
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ $t.cacheSizeLimit }}
+        - name: tmp
+          emptyDir: {}
+        {{- include "harbor.trustVolume" . | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "harbor.part" (list . "trivy") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "trivy") | nindent 4 }}
+spec:
+  selector:
+    {{- include "harbor.partSelector" (list . "trivy") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+{{- if gt (int $t.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "harbor.part" (list . "trivy") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "trivy") | nindent 4 }}
+spec:
+  minAvailable: {{ $t.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "trivy") | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "harbor.part" (list . "trivy") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "trivy") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "trivy") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Harbor's core and job service ask it to scan.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "harbor.partSelector" (list . "core") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "harbor.partSelector" (list . "jobservice") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "harbor.partSelector" (list . "test") | nindent 14 }}
+{{- end }}
+{{- end }}

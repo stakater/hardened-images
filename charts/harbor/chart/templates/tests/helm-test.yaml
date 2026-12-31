@@ -1,0 +1,67 @@
+{{- if .Values.tests.enabled }}
+{{- include "harbor.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "harbor.part" (list . "test") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  helm-test.sh: |
+    {{- .Files.Get "files/helm-test.sh" | nindent 4 }}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "harbor.part" (list . "test") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    {{- include "harbor.podSecurityContext" . | nindent 4 }}
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    # The core's image, which has sh and curl: no image the chart does not list.
+    - name: test
+      image: {{ include "harbor.image" (list . .Values.core.image) }}
+      imagePullPolicy: {{ .Values.imagePullPolicy }}
+      command: [sh, /scripts/helm-test.sh]
+      env:
+        - name: CORE_URL
+          value: {{ include "harbor.coreURL" . | quote }}
+        - name: HARBOR_PARTS
+          value: {{ printf "core database jobservice portal redis registry registryctl%s" (ternary " trivy" "" .Values.trivy.enabled) | quote }}
+        - name: HARBOR_ADMIN_PASSWORD
+          valueFrom: { secretKeyRef: { name: {{ include "harbor.adminSecret" . }}, key: {{ .Values.admin.existingSecretKey }} } }
+      securityContext:
+        {{- include "harbor.containerSecurityContext" . | nindent 8 }}
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: scripts
+      configMap:
+        name: {{ include "harbor.part" (list . "test") }}
+    - name: tmp
+      emptyDir: {}
+{{- end }}

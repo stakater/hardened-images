@@ -1,0 +1,102 @@
+# Availability (plan design 3): two of each part, PDBs, spread, anti-affinity, rolling updates.
+suite: High availability
+templates:
+  - templates/core-configmap.yaml
+  - templates/core-deployment.yaml
+  - templates/jobservice-configmap.yaml
+  - templates/jobservice-deployment.yaml
+  - templates/portal.yaml
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+  - templates/pdb.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: runs two of each part by default, rolling with none unavailable
+    template: templates/core-deployment.yaml
+    asserts:
+      - equal: { path: spec.replicas, value: 2 }
+      - equal: { path: spec.strategy.rollingUpdate.maxUnavailable, value: 0 }
+  - it: two job services and two registries
+    template: templates/registry-deployment.yaml
+    asserts:
+      - equal: { path: spec.replicas, value: 2 }
+  - it: two job services
+    template: templates/jobservice-deployment.yaml
+    asserts:
+      - equal: { path: spec.replicas, value: 2 }
+  - it: two portals
+    template: templates/portal.yaml
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.replicas, value: 2 }
+  - it: spreads over nodes and zones, softly, by the part's own labels
+    template: templates/core-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector: { matchLabels: { app.kubernetes.io/name: harbor, app.kubernetes.io/instance: ct-harbor, app.kubernetes.io/component: core } }
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector: { matchLabels: { app.kubernetes.io/name: harbor, app.kubernetes.io/instance: ct-harbor, app.kubernetes.io/component: core } }
+  - it: keeps replicas of a part off each other's node when it can
+    template: templates/registry-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey', value: kubernetes.io/hostname }
+      - equal: { path: 'spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels["app.kubernetes.io/component"]', value: registry }
+  - it: placement.spread makes the zone hard (three zones)
+    template: templates/jobservice-deployment.yaml
+    set:
+      placement.spread: [ { topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule } ]
+    asserts:
+      - lengthEqual: { path: spec.template.spec.topologySpreadConstraints, count: 1 }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable', value: DoNotSchedule }
+  - it: a part's own spread replaces the chart's, and still selects only that part
+    template: templates/portal.yaml
+    documentIndex: 1
+    set:
+      portal.topologySpreadConstraints: [ { maxSkew: 2, topologyKey: rack, whenUnsatisfiable: DoNotSchedule } ]
+    asserts:
+      - lengthEqual: { path: spec.template.spec.topologySpreadConstraints, count: 1 }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].topologyKey', value: rack }
+      - equal: { path: 'spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]', value: portal }
+  - it: a part's own affinity, node selector, tolerations and priority class are used
+    template: templates/core-deployment.yaml
+    set:
+      core.affinity: { nodeAffinity: { requiredDuringSchedulingIgnoredDuringExecution: { nodeSelectorTerms: [ { matchExpressions: [ { key: role, operator: In, values: [registry] } ] } ] } } }
+      core.nodeSelector: { disk: ssd }
+      core.tolerations: [ { key: dedicated, operator: Exists } ]
+      core.priorityClassName: system-cluster-critical
+    asserts:
+      - exists: { path: spec.template.spec.affinity.nodeAffinity }
+      - notExists: { path: spec.template.spec.affinity.podAntiAffinity }
+      - equal: { path: spec.template.spec.nodeSelector.disk, value: ssd }
+      - equal: { path: 'spec.template.spec.tolerations[0].key', value: dedicated }
+      - equal: { path: spec.template.spec.priorityClassName, value: system-cluster-critical }
+  - it: one PodDisruptionBudget per part, minAvailable 1
+    template: templates/pdb.yaml
+    asserts:
+      - hasDocuments: { count: 4 }
+      - isKind: { of: PodDisruptionBudget }
+      - equal: { path: spec.minAvailable, value: 1 }
+  - it: the core's PDB selects only the core
+    template: templates/pdb.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: metadata.name, value: ct-harbor-core }
+      - equal: { path: 'spec.selector.matchLabels["app.kubernetes.io/component"]', value: core }
+  - it: a part with one replica gets no PDB (it would block every drain)
+    template: templates/pdb.yaml
+    set:
+      core.replicas: 1
+      portal.replicas: 1
+    asserts:
+      - hasDocuments: { count: 2 }

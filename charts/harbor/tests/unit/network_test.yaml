@@ -1,0 +1,104 @@
+# NetworkPolicy on by default; Services; metrics; helm test; ServiceMonitor.
+suite: Network, Services and tests
+templates:
+  - templates/networkpolicy.yaml
+  - templates/services.yaml
+  - templates/servicemonitor.yaml
+  - templates/tests/helm-test.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: one NetworkPolicy per part
+    template: templates/networkpolicy.yaml
+    asserts:
+      - hasDocuments: { count: 4 }
+      - isKind: { of: NetworkPolicy }
+  - it: the core takes traffic from anywhere, on its HTTP port only
+    template: templates/networkpolicy.yaml
+    documentIndex: 0
+    asserts:
+      - equal: { path: metadata.name, value: ct-harbor-core }
+      - equal: { path: spec.ingress, value: [ { ports: [ { port: http, protocol: TCP } ] } ] }
+  - it: the job service only from the core and the helm test
+    template: templates/networkpolicy.yaml
+    documentIndex: 2
+    asserts:
+      - equal: { path: metadata.name, value: ct-harbor-jobservice }
+      - lengthEqual: { path: 'spec.ingress[0].from', count: 2 }
+      - equal: { path: 'spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/component"]', value: core }
+  - it: the registry only from the core, the job service and the helm test
+    template: templates/networkpolicy.yaml
+    documentIndex: 3
+    asserts:
+      - equal: { path: metadata.name, value: ct-harbor-registry }
+      - equal: { path: 'spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/component"]', value: core }
+      - equal: { path: 'spec.ingress[0].from[1].podSelector.matchLabels["app.kubernetes.io/component"]', value: jobservice }
+  - it: metrics only from networkPolicy.metricsFrom
+    template: templates/networkpolicy.yaml
+    documentIndex: 0
+    set:
+      networkPolicy.metricsFrom: [ { namespaceSelector: { matchLabels: { name: monitoring } } } ]
+    asserts:
+      - equal: { path: 'spec.ingress[1].ports', value: [ { port: metrics, protocol: TCP } ] }
+      - equal: { path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels.name', value: monitoring }
+  - it: off, none
+    template: templates/networkpolicy.yaml
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: Services for the core, job service, portal and registry (with its controller)
+    template: templates/services.yaml
+    asserts:
+      - hasDocuments: { count: 4 }
+      - isKind: { of: Service }
+  - it: the registry Service has the registry, the controller and metrics
+    template: templates/services.yaml
+    documentIndex: 3
+    asserts:
+      - equal: { path: 'spec.ports[0].port', value: 5000 }
+      - equal: { path: 'spec.ports[1].port', value: 8080 }
+      - equal: { path: 'spec.ports[2].name', value: metrics }
+  - it: the portal Service has no metrics port
+    template: templates/services.yaml
+    documentIndex: 2
+    asserts:
+      - lengthEqual: { path: spec.ports, count: 1 }
+  - it: no ServiceMonitor unless asked (it needs the Prometheus Operator's CRD)
+    template: templates/servicemonitor.yaml
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: a ServiceMonitor per part that has metrics
+    template: templates/servicemonitor.yaml
+    set:
+      metrics.serviceMonitor.enabled: true
+    asserts:
+      - hasDocuments: { count: 3 }
+      - isKind: { of: ServiceMonitor }
+      - equal: { path: 'spec.endpoints[0].port', value: metrics }
+  - it: the helm test runs the core's image with the admin password by reference
+    template: templates/tests/helm-test.yaml
+    documentIndex: 1
+    asserts:
+      - isKind: { of: Pod }
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: test }
+      - equal: { path: 'spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-core@sha256:b9fa87f2014fd0acbc47df21cb06618c97c140e1ef1740379bd8aa9865220082" }
+      - contains: { path: 'spec.containers[0].env', content: { name: HARBOR_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: ct-harbor-internal, key: HARBOR_ADMIN_PASSWORD } } } }
+      - equal: { path: 'spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: test }
+  - it: the helm test can be turned off
+    template: templates/tests/helm-test.yaml
+    set:
+      tests.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: the helm test checks Trivy's health only when it is on
+    template: templates/tests/helm-test.yaml
+    documentIndex: 1
+    set:
+      trivy.enabled: true
+    asserts:
+      - contains: { path: 'spec.containers[0].env', content: { name: HARBOR_PARTS, value: "core database jobservice portal redis registry registryctl trivy" } }

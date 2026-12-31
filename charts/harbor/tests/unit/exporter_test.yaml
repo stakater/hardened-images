@@ -1,0 +1,67 @@
+# Harbor's exporter: on with metrics, by digest, restricted, passwords by reference.
+suite: Exporter
+templates:
+  - templates/exporter.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: renders a ConfigMap, a Deployment, a Service and a NetworkPolicy by default
+    asserts:
+      - hasDocuments: { count: 4 }
+  - it: runs the factory's exporter by digest, restricted
+    documentIndex: 1
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-exporter@sha256:42e34c33abaf489a5c7125f8b322517d6c07477bf5dfc234e48ef8d4bd395c36" }
+      - notExists: { path: spec.template.spec.securityContext.runAsUser }
+      - notExists: { path: spec.template.spec.securityContext.fsGroup }
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: [ALL] }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+  - it: its passwords come from Secrets by reference; the ConfigMap holds none
+    documentIndex: 1
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: HARBOR_DATABASE_PASSWORD, valueFrom: { secretKeyRef: { name: harbor-database, key: password } } } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: HARBOR_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: ct-harbor-internal, key: HARBOR_ADMIN_PASSWORD } } } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: HARBOR_REDIS_URL, value: "redis://harbor-valkey:6379/1" } }
+  - it: with a cache password, the exporter's redis URL expands it from the Secret
+    documentIndex: 1
+    set:
+      redis.existingSecret: cache
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: HARBOR_REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@harbor-valkey:6379/1" } }
+  - it: reads the core through its Service and the database at its address
+    documentIndex: 0
+    asserts:
+      - equal: { path: data.HARBOR_SERVICE_HOST, value: ct-harbor-core }
+      - equal: { path: data.HARBOR_DATABASE_HOST, value: harbor-database }
+      - notExists: { path: data.HARBOR_DATABASE_PASSWORD }
+  - it: its NetworkPolicy admits nobody unless metricsFrom names them
+    documentIndex: 3
+    asserts:
+      - isKind: { of: NetworkPolicy }
+      - notExists: { path: 'spec.ingress[0]' }
+  - it: metricsFrom admits who it names, on the metrics port
+    documentIndex: 3
+    set:
+      networkPolicy.metricsFrom: [ { namespaceSelector: { matchLabels: { name: monitoring } } } ]
+    asserts:
+      - equal: { path: 'spec.ingress[0].ports', value: [ { port: metrics, protocol: TCP } ] }
+  - it: off with exporter.enabled false
+    set:
+      exporter.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: off with metrics off
+    set:
+      metrics.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
+  - it: a ServiceMonitor with metrics.serviceMonitor
+    set:
+      metrics.serviceMonitor.enabled: true
+    asserts:
+      - hasDocuments: { count: 5 }

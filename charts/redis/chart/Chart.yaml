@@ -29,7 +29,11 @@ maintainers:
 annotations:
   # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
   # Digests only (rule 7); the same list as ../chart.yaml's images, and exactly
-  # the images the defaults render (scripts/check-chart.sh checks both).
+  # the images the defaults render, but for valkey: image.flavor valkey runs it
+  # instead, the scenario ci/valkey-values.yaml, which renders it (the ledger
+  # says scenario: valkey; scripts/check-chart.sh checks all of it).
   helm.sh/images: |
     - name: redis
       image: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+    - name: valkey
+      image: ghcr.io/stakater/ubi/valkey@sha256:2e5023e10af7bdb38afdcc77f97ae1423af78ac6b73c044dc628d668d22cd981

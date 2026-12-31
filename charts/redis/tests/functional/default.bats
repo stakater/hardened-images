@@ -35,10 +35,10 @@ as() {
   shift
   # shellcheck disable=SC2016 # expanded by the pod's shell
   kubectl -n "$NS" exec "$POD" -c redis -- sh -c \
-    'u=$1; shift; REDISCLI_AUTH=$(cat "/etc/redis/users/$u") exec redis-cli --no-auth-warning --user "$u" "$@"' as "$user" "$@"
+    'u=$1; shift; REDISCLI_AUTH=$(cat "/etc/redis/users/$u") exec "${REDIS_CLI:-redis-cli}" --no-auth-warning --user "$u" "$@"' as "$user" "$@"
 }
 # nobody <command...>: redis-cli in the pod with no user at all.
-nobody() { kubectl -n "$NS" exec "$POD" -c redis -- env -u REDISCLI_AUTH redis-cli "$@"; }
+nobody() { kubectl -n "$NS" exec "$POD" -c redis -- sh -c 'unset REDISCLI_AUTH; exec "${REDIS_CLI:-redis-cli}" "$@"' cli "$@"; }
 
 # restart [--grace-period=0 --force]: delete the pod; the StatefulSet makes it
 # again on the same claim. Waits until the new pod is Ready.
@@ -77,7 +77,7 @@ restart() {
 
 @test "control: a wrong password is refused" {
   # shellcheck disable=SC2016 # expanded by the pod's shell
-  run kubectl -n "$NS" exec "$POD" -c redis -- sh -c 'REDISCLI_AUTH=not-the-password exec redis-cli --no-auth-warning --user app GET "$1"' x "greeting:$RUN"
+  run kubectl -n "$NS" exec "$POD" -c redis -- sh -c 'REDISCLI_AUTH=not-the-password exec "${REDIS_CLI:-redis-cli}" --no-auth-warning --user app GET "$1"' x "greeting:$RUN"
   assert_output --partial WRONGPASS
   refute_output --partial "hello from $RUN"
 }

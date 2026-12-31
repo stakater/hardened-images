@@ -1,0 +1,128 @@
+{{- include "harbor.validate" . -}}
+{{- $secret := include "harbor.internalSecret" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "harbor.part" (list . "core") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "core") | nindent 4 }}
+spec:
+  replicas: {{ .Values.core.replicas }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "core") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "harbor.partLabels" (list . "core") | nindent 8 }}
+      annotations:
+        checksum/configmap: {{ include (print $.Template.BasePath "/core-configmap.yaml") . | sha256sum }}
+        {{- with .Values.core.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        {{- include "harbor.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "harbor.placement" (list . "core" .Values.core) | nindent 6 }}
+      containers:
+        - name: core
+          image: {{ include "harbor.image" (list . .Values.core.image) }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: 8001
+              protocol: TCP
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /api/v2.0/ping, port: http }
+            periodSeconds: 5
+            failureThreshold: 72
+          livenessProbe:
+            httpGet: { path: /api/v2.0/ping, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /api/v2.0/ping, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          envFrom:
+            - configMapRef:
+                name: {{ include "harbor.part" (list . "core") }}
+          env:
+            {{- include "harbor.redisPasswordEnv" . | nindent 12 }}
+            - name: _REDIS_URL_CORE
+              value: {{ include "harbor.redisURL" (list . .Values.redis.coreDatabaseIndex "?idle_timeout_seconds=30") | quote }}
+            - name: _REDIS_URL_REG
+              value: {{ include "harbor.redisURL" (list . .Values.redis.registryDatabaseIndex "?idle_timeout_seconds=30") | quote }}
+            - name: CORE_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: CORE_SECRET } }
+            - name: JOBSERVICE_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: JOBSERVICE_SECRET } }
+            - name: CSRF_KEY
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: CSRF_KEY } }
+            - name: REGISTRY_CREDENTIAL_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: REGISTRY_CREDENTIAL_PASSWORD } }
+            - name: HARBOR_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "harbor.adminSecret" . }}, key: {{ .Values.admin.existingSecretKey }} } }
+            - name: POSTGRESQL_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.existingSecretKey }} } }
+            {{- include "harbor.trustEnv" . | nindent 12 }}
+            {{- with .Values.core.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- include "harbor.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.core.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/core/app.conf
+              subPath: app.conf
+            - name: internal
+              mountPath: /etc/core/key
+              subPath: secretKey
+            - name: internal
+              mountPath: /etc/core/private_key.pem
+              subPath: tls.key
+            - name: token
+              mountPath: /etc/core/token
+            - name: tmp
+              mountPath: /tmp
+            {{- include "harbor.trustMount" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "harbor.part" (list . "core") }}
+            items:
+              - { key: app.conf, path: app.conf }
+        - name: internal
+          secret:
+            secretName: {{ $secret }}
+            items:
+              - { key: secretKey, path: secretKey }
+              - { key: tls.key, path: tls.key }
+        - name: token
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- include "harbor.trustVolume" . | nindent 8 }}

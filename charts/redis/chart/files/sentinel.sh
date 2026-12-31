@@ -19,6 +19,9 @@
 # Sentinel), because Sentinel must send it; the file is readable by its
 # owner only.
 set -eu
+# The client: redis-cli, or valkey-cli on the Valkey image (REDIS_CLI, set by
+# the chart from image.flavor).
+CLI=${REDIS_CLI:-redis-cli}
 
 conf=${CONF:?CONF must name sentinel.conf}
 self=${POD_HOST:?POD_HOST must be the stable DNS name of this pod}
@@ -40,9 +43,9 @@ ask() {
   u=$1 h=$2 p=$3
   shift 3
   if [ "$auth" = true ]; then
-    REDISCLI_AUTH=$(secret "$u") redis-cli --no-auth-warning -t 2 -h "$h" -p "$p" --user "$u" "$@" 2>/dev/null
+    REDISCLI_AUTH=$(secret "$u") "$CLI" --no-auth-warning -t 2 -h "$h" -p "$p" --user "$u" "$@" 2>/dev/null
   else
-    redis-cli -t 2 -h "$h" -p "$p" "$@" 2>/dev/null
+    "$CLI" -t 2 -h "$h" -p "$p" "$@" 2>/dev/null
   fi
 }
 
@@ -61,8 +64,11 @@ tmp="$conf.tmp.$$"
 monitor=""
 if [ -f "$conf" ] && grep -q '^sentinel monitor ' "$conf"; then
   # Sentinel's own line, with the quorum the chart sets now.
-  monitor=$(grep '^sentinel monitor ' "$conf" | head -n 1 | awk -v q="$quorum" '{print $1, $2, $3, $4, $5, q}')
-  echo "sentinel-config: keeping the state Sentinel wrote ($(echo "$monitor" | awk '{print $4}') is master)"
+  # Its words, with no awk: the Valkey image has none (C.4 step 3a).
+  # shellcheck disable=SC2046
+  set -- $(grep '^sentinel monitor ' "$conf" | head -n 1)
+  monitor="$1 $2 $3 $4 $5 $quorum"
+  echo "sentinel-config: keeping the state Sentinel wrote ($4 is master)"
 else
   master=""
   for s in ${SENTINEL_HOSTS:-}; do

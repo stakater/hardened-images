@@ -1,0 +1,65 @@
+# The cache (plan decision 2): its password only in the pods' environment, Sentinel as upstream takes it.
+suite: Cache
+templates:
+  - templates/core-configmap.yaml
+  - templates/core-deployment.yaml
+  - templates/jobservice-configmap.yaml
+  - templates/jobservice-deployment.yaml
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: with no password, plain redis URLs per database
+    template: templates/core-deployment.yaml
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: _REDIS_URL_CORE, value: "redis://harbor-valkey:6379/0?idle_timeout_seconds=30" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: _REDIS_URL_REG, value: "redis://harbor-valkey:6379/2?idle_timeout_seconds=30" } }
+  - it: with a password, the URL expands it from the Secret, defined before it
+    template: templates/core-deployment.yaml
+    set:
+      redis: { existingSecret: cache, username: app }
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].env[0]', value: { name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: cache, key: password } } } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: _REDIS_URL_CORE, value: "redis://app:$(REDIS_PASSWORD)@harbor-valkey:6379/0?idle_timeout_seconds=30" } }
+  - it: Sentinel, as Harbor's redis+sentinel URL
+    template: templates/core-deployment.yaml
+    set:
+      redis: { addr: "c-sentinel-0.c:26379,c-sentinel-1.c:26379", sentinelMasterSet: mymaster, existingSecret: cache, username: app }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: _REDIS_URL_CORE, value: "redis+sentinel://app:$(REDIS_PASSWORD)@c-sentinel-0.c:26379,c-sentinel-1.c:26379/mymaster/0?idle_timeout_seconds=30" } }
+  - it: TLS to the cache is rediss
+    template: templates/core-deployment.yaml
+    set:
+      redis.tls: true
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: _REDIS_URL_CORE, value: "rediss://harbor-valkey:6379/0?idle_timeout_seconds=30" } }
+  - it: the job service's URL with its password is in its environment; its file holds only the address
+    template: templates/jobservice-deployment.yaml
+    set:
+      redis: { existingSecret: cache }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: JOB_SERVICE_POOL_REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@harbor-valkey:6379/1" } }
+  - it: the job service's file never holds the password
+    template: templates/jobservice-configmap.yaml
+    set:
+      redis: { existingSecret: cache, username: app }
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: 'redis_url: "redis://harbor-valkey:6379/1"' }
+      - notMatchRegex: { path: 'data["config.yml"]', pattern: 'REDIS_PASSWORD' }
+  - it: the registry's password is REGISTRY_REDIS_PASSWORD from the Secret; its file only the address and set
+    template: templates/registry-deployment.yaml
+    set:
+      redis: { existingSecret: cache }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: REGISTRY_REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: cache, key: password } } } }
+  - it: the registry's file names Sentinel's set and the user
+    template: templates/registry-configmap.yaml
+    set:
+      redis: { addr: "s0:26379,s1:26379", sentinelMasterSet: mymaster, existingSecret: cache, username: app }
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  addr: "s0:26379,s1:26379"\n  sentinelMasterSet: "mymaster"\n  db: 2\n  username: "app"$' }
+      - notMatchRegex: { path: 'data["config.yml"]', pattern: '(?m)^\s*password:' }

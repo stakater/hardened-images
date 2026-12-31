@@ -1,0 +1,18 @@
+# The default scenario (scripts/check-chart.sh, and the chart test through
+# images/harbor-*/charts/default-values.yaml): the chart's defaults (two of
+# each part, S3 storage, job logs in the database), with what has no default:
+# the address, and the database, cache and object store, which in the chart
+# test are pods in the namespace (images/harbor-core/charts/pre-install.sh).
+externalURL: http://ct-harbor-core
+database:
+  host: harbor-database
+  sslmode: disable
+  existingSecret: harbor-database
+redis:
+  addr: harbor-valkey:6379
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: http://harbor-s3:8333
+    secure: false
+    existingSecret: harbor-s3

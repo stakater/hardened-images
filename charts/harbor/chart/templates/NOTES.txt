@@ -1,0 +1,14 @@
+Harbor {{ .Chart.AppVersion }} is installed as {{ include "harbor.fullname" . }}.
+
+Clients reach it at {{ .Values.externalURL }} through the Route or Ingress
+harbor-config makes; inside the cluster the API and the registry are
+{{ include "harbor.coreURL" . }}.
+
+The admin password is the key {{ .Values.admin.existingSecretKey }} of the Secret {{ include "harbor.adminSecret" . }}.
+{{- if not .Values.internal.existingSecret }}
+
+Its internal keys were generated on the first install and are kept in
+{{ include "harbor.internalSecret" . }} (lookup). Under helm template or Argo CD,
+where lookup finds nothing, they would change at every render: set
+internal.existingSecret.
+{{- end }}

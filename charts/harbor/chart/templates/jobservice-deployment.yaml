@@ -1,0 +1,124 @@
+{{- include "harbor.validate" . -}}
+{{- $secret := include "harbor.internalSecret" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "harbor.part" (list . "jobservice") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "jobservice") | nindent 4 }}
+spec:
+  replicas: {{ .Values.jobservice.replicas }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "harbor.partSelector" (list . "jobservice") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "harbor.partLabels" (list . "jobservice") | nindent 8 }}
+      annotations:
+        checksum/configmap: {{ include (print $.Template.BasePath "/jobservice-configmap.yaml") . | sha256sum }}
+        {{- with .Values.jobservice.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        {{- include "harbor.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "harbor.placement" (list . "jobservice" .Values.jobservice) | nindent 6 }}
+      initContainers:
+        # The job service reads its configuration from the core when it
+        # starts, and exits if the core does not answer: it waits for the
+        # core's ping through the Service first (SA-11041).
+        - name: wait-for-core
+          image: {{ include "harbor.image" (list . .Values.jobservice.image) }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command: [sh, -c, 'until curl -fsS -m 3 -o /dev/null "$CORE_URL/api/v2.0/ping"; do echo "waiting for $CORE_URL"; sleep 2; done']
+          env:
+            - name: CORE_URL
+              value: {{ include "harbor.coreURL" . | quote }}
+          securityContext:
+            {{- include "harbor.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+      containers:
+        - name: jobservice
+          image: {{ include "harbor.image" (list . .Values.jobservice.image) }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: 8001
+              protocol: TCP
+            {{- end }}
+          livenessProbe:
+            httpGet: { path: /api/v1/stats, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /api/v1/stats, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          envFrom:
+            - configMapRef:
+                name: {{ include "harbor.part" (list . "jobservice") }}
+          env:
+            {{- include "harbor.redisPasswordEnv" . | nindent 12 }}
+            - name: JOB_SERVICE_POOL_REDIS_URL
+              value: {{ include "harbor.redisURL" (list . .Values.redis.jobserviceDatabaseIndex "") | quote }}
+            - name: CORE_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: CORE_SECRET } }
+            - name: JOBSERVICE_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: JOBSERVICE_SECRET } }
+            - name: REGISTRY_CREDENTIAL_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: REGISTRY_CREDENTIAL_PASSWORD } }
+            {{- include "harbor.trustEnv" . | nindent 12 }}
+            {{- with .Values.jobservice.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- include "harbor.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.jobservice.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/jobservice/config.yml
+              subPath: config.yml
+            - name: job-logs
+              mountPath: /var/log/jobs
+            - name: tmp
+              mountPath: /tmp
+            {{- include "harbor.trustMount" . | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "harbor.part" (list . "jobservice") }}
+            items:
+              - { key: config.yml, path: config.yml }
+        # Job logs are in the database (jobLoggers); this is the image's own
+        # VOLUME, kept writable on a read-only root.
+        - name: job-logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- include "harbor.trustVolume" . | nindent 8 }}
