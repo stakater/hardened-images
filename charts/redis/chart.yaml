@@ -11,7 +11,8 @@
 # valkey-helm running Valkey's commands, the OT operator being an operator
 # (ADR-012 rule 44).
 #
-# State: step 4 of the plan: sentinel (the default), replication and standalone. Not published (step 11; the
+# State: step 4 of the plan: sentinel (the default), replication and standalone;
+# each on the Valkey image too (image.flavor, C.4 step 3a). Not published (step 11; the
 # first release follows step 5, rule 47). The name is redis until Redis Ltd's
 # trademark policy is read (rules 43, 48): ⚠️ not read yet.
 kind: chart
@@ -27,6 +28,12 @@ consumers:
 images:
   - name: redis
     image: ghcr.io/stakater/ubi/redis-8-12@sha256:dfa6f0dd14bc03835b4f5383379717b6f356b7b753ff3e1fa6690296f2bf221d
+  # The Valkey variant (C.4 step 3a, Harbor's cache): image.flavor valkey.
+  # Not in the default render; the scenario that renders it is named, and
+  # scripts/check-chart.sh checks that it does (rule 8, both ways).
+  - name: valkey
+    image: ghcr.io/stakater/ubi/valkey@sha256:2e5023e10af7bdb38afdcc77f97ae1423af78ac6b73c044dc628d668d22cd981
+    scenario: valkey
 
 # Every choice that bears on security, availability or durability, with the
 # shortcoming in another chart it answers.
@@ -35,6 +42,8 @@ decisions:
     why: "Bitnami's free charts default to :latest; redis-ha, valkey-helm and groundhog2k have no digest field (docs/references.md §32)"
   - what: "image.allowTagOnly, off by default: with digest \"\" the reference is registry/repository:tag"
     why: "The chart test runs a pull request's build, which kind loads by tag only; the default render (the one check-chart.sh gates) is by digest"
+  - what: "image.flavor valkey: the same templates and scripts on the factory's Valkey image (valkey-server, valkey-sentinel, valkey-cli, REDIS_CLI in every container); the scripts use no awk, which that image lacks (C.4 step 3a)"
+    why: "Harbor's cache is Valkey with Sentinel (owner, 2026-12-31, docs/planning/c4-harbor-chart.md decision 2), and of our charts only this one has a tested Sentinel topology; charts/valkey's HA waits on an HAProxy image (SA-10549). Red Hat's Valkey ships no redis-* names (images/valkey parity)"
   - what: "No kubectl, busybox, os-shell or root init image; every script runs in the Redis image"
     why: "Bitnami and Chainguard need a kubectl image; Bitnami's volumePermissions init runs as root (R1, ADR-012 rule 45)"
   - what: "architecture defaults to sentinel; replication and standalone are one value away"

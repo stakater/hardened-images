@@ -1,0 +1,13 @@
+# The Valkey scenario (C.4 step 3a): the chart's defaults, architecture
+# sentinel, on the factory's Valkey image by its approved digest; the cache
+# Harbor uses (docs/planning/c4-harbor-chart.md, decision 2). The chart test
+# runs it through images/valkey/charts/redis-sentinel-values.yaml (keep the
+# two the same). scripts/check-chart.sh checks that this scenario renders the
+# image the ledger names for it (scenario: valkey).
+architecture: sentinel
+image:
+  flavor: valkey
+  registry: ghcr.io
+  repository: stakater/ubi/valkey
+  digest: sha256:2e5023e10af7bdb38afdcc77f97ae1423af78ac6b73c044dc628d668d22cd981
+  tag: "9.2.2-4"

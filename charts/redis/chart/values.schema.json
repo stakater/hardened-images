@@ -27,6 +27,7 @@
         "downAfterMilliseconds": { "type": "integer", "minimum": 100 },
         "failoverTimeout": { "type": "integer", "minimum": 1000 },
         "parallelSyncs": { "type": "integer", "minimum": 1 },
+        "anonymousDiscovery": { "type": "boolean", "description": "With authentication on, a client with no user may ask a Sentinel for the master (the app user's commands, never FAILOVER)" },
         "bootstrap": {
           "type": "object",
           "additionalProperties": false,
@@ -78,6 +79,11 @@
           "pattern": "^(sha256:[a-f0-9]{64})?$"
         },
         "tag": { "type": "string", "description": "For people; rendered only with allowTagOnly and no digest" },
+        "flavor": {
+          "description": "Whose programs the image has: redis (redis-server, redis-sentinel, redis-cli) or valkey (valkey-server, valkey-sentinel, valkey-cli)",
+          "type": "string",
+          "enum": ["redis", "valkey"]
+        },
         "pullPolicy": { "type": "string", "enum": ["IfNotPresent", "Always", "Never"] },
         "allowTagOnly": { "type": "boolean", "description": "Render registry/repository:tag when digest is empty. For an image under test only" }
       }

@@ -1,0 +1,10 @@
+# The chart test's default scenario of charts/redis on this image (C.4 step 3a,
+# Harbor's cache): charts/redis's ci/default-values.yaml with image.flavor valkey
+# (the chart runs valkey-server, valkey-sentinel and valkey-cli), and, for the
+# image under test, its reference by tag (a kind run loads the build by tag
+# only; scripts/chart-deploy.sh sets image.registry, repository and tag).
+architecture: standalone
+image:
+  flavor: valkey
+  digest: ""
+  allowTagOnly: true

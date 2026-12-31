@@ -167,3 +167,16 @@ conf() { cat "$OUT_CONF"; }
   assert_failure
   assert_output --partial ordinal
 }
+
+@test "on the Valkey image (valkey-cli, no awk), a majority of Sentinels is still followed" {
+  load lib/valkey-image
+  valkey_image "$D/bin"
+  sentinel 0 "r-2.$H"
+  sentinel 1 "r-2.$H"
+  sentinel 2 "r-1.$H"
+  boot 0
+  assert_success
+  assert_output --partial "2 of 3 Sentinels that answered name r-2.$H as master"
+  run conf
+  assert_line "replicaof r-2.$H 6379"
+}

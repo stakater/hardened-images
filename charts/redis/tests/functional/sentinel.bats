@@ -61,7 +61,7 @@ cli() {
   shift 4
   # shellcheck disable=SC2016 # expanded by the pod's shell
   kubectl -n "$NS" exec "$pod" -c "$c" -- sh -c \
-    'p=$1; u=$2; shift 2; REDISCLI_AUTH=$(cat "/etc/redis/users/$u") exec redis-cli -t 5 --no-auth-warning -p "$p" --user "$u" "$@"' cli "$port" "$user" "$@"
+    'p=$1; u=$2; shift 2; REDISCLI_AUTH=$(cat "/etc/redis/users/$u") exec "${REDIS_CLI:-redis-cli}" -t 5 --no-auth-warning -p "$p" --user "$u" "$@"' cli "$port" "$user" "$@"
 }
 redis() { local pod=$1; shift; cli "$pod" redis 6379 "$@"; }
 sentinel() { local n=$1; shift; cli "$SEN-$n" sentinel 26379 "$@"; }
@@ -192,7 +192,7 @@ everywhere() {
 }
 
 @test "control: Sentinel refuses a client with no user, and app may ask for the master but not fail over" {
-  run kubectl -n "$NS" exec "$SEN-0" -c sentinel -- env -u REDISCLI_AUTH redis-cli -p 26379 SENTINEL get-master-addr-by-name "$SET"
+  run kubectl -n "$NS" exec "$SEN-0" -c sentinel -- sh -c 'unset REDISCLI_AUTH; exec "${REDIS_CLI:-redis-cli}" -p 26379 SENTINEL get-master-addr-by-name "$1"' cli "$SET"
   assert_output --partial NOAUTH
   run sentinel 0 app SENTINEL get-master-addr-by-name "$SET"
   assert_line --index 0 --regexp "^$STS-[0-9]+\\."

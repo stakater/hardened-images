@@ -48,7 +48,7 @@ on() {
   shift 2
   # shellcheck disable=SC2016 # expanded by the pod's shell
   kubectl -n "$NS" exec "$pod" -c redis -- sh -c \
-    'u=$1; shift; REDISCLI_AUTH=$(cat "/etc/redis/users/$u") exec redis-cli --no-auth-warning --user "$u" "$@"' on "$user" "$@"
+    'u=$1; shift; REDISCLI_AUTH=$(cat "/etc/redis/users/$u") exec "${REDIS_CLI:-redis-cli}" --no-auth-warning --user "$u" "$@"' on "$user" "$@"
 }
 # field <pod> <name>: one field of INFO replication, as admin.
 field() { on "$1" admin INFO replication | tr -d '\r' | sed -n "s/^$2://p"; }

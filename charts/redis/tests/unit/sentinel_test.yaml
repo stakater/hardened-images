@@ -124,6 +124,23 @@ tests:
       - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user app on resetchannels -@all .*\\+sentinel\\|get-master-addr-by-name" }
       - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user app .*\\+sentinel\\|failover" }
       - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(>|#[0-9a-f]{64})" }
+  - it: with anonymousDiscovery, a client with no user may find the master and nothing more (Harbor's Sentinel client sends none)
+    template: templates/configmap.yaml
+    documentIndex: 0
+    set:
+      sentinel.anonymousDiscovery: true
+    asserts:
+      - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user default on nopass resetchannels -@all .*\\+sentinel\\|get-master-addr-by-name" }
+      - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user default .*(\\+@all|\\+sentinel\\|failover|\\+sentinel\\|set|\\+sentinel\\|remove|\\+sentinel\\|monitor|\\+sentinel\\|reset|allchannels)" }
+      - notMatchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user default off" }
+      - matchRegex: { path: 'data["sentinel-users.acl.in"]', pattern: "(?m)^user app on resetchannels -@all .*\\+sentinel\\|get-master-addr-by-name" }
+  - it: with anonymousDiscovery and authentication on, Redis itself still refuses a client with no user
+    template: templates/configmap.yaml
+    documentIndex: 0
+    set:
+      sentinel.anonymousDiscovery: true
+    asserts:
+      - matchRegex: { path: 'data["users.acl.in"]', pattern: "(?m)^user default off" }
   - it: has no include line; the bootstrap writes the pod's lines after the chart's
     template: templates/configmap.yaml
     documentIndex: 0

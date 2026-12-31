@@ -3981,6 +3981,23 @@ expect_fail "check-chart: an image in the render that helm.sh/images does not li
 d=$(cc_copy not-rendered) && printf '    - name: other\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml" &&
   printf '  - name: other\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart.yaml"
 expect_fail "check-chart: a helm.sh/images entry the default render does not use fails" "3333 is listed in helm.sh/images but not rendered" cc "$d"
+# An image only a named scenario renders (C.4 step 3a: charts/redis on the
+# Valkey image, image.flavor): listed in both lists, the ledger saying
+# scenario: <name>, and checked both ways against that scenario's render.
+cc_variant() { # <name> <scenario file contents>: the fixture with a variant image 3333
+  local d
+  d=$(cc_copy "$1")
+  printf '    - name: variant\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml"
+  printf '  - name: variant\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n    scenario: variant\n' >>"$d/chart.yaml"
+  [ -z "$2" ] || printf '%b' "$2" >"$d/chart/ci/variant-values.yaml"
+  echo "$d"
+}
+d=$(cc_variant variant 'image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n')
+expect_pass "check-chart: an image only its named scenario renders passes (scenario: <name>)" cc "$d"
+d=$(cc_variant variant-unrendered '{}\n')
+expect_fail "check-chart: an image whose named scenario does not render it fails" "3333 is listed for scenario variant, which does not render it" cc "$d"
+d=$(cc_variant variant-no-scenario '')
+expect_fail "check-chart: an image named for a scenario that does not exist fails" "no scenario ci/variant-values.yaml to render it" cc "$d"
 d=$(cc_copy ledger-differs) && cc_sed 's/2222222222222222222222222222222222222222222222222222222222222222$/3333333333333333333333333333333333333333333333333333333333333333/' "$d/chart.yaml"
 expect_fail "check-chart: a ledger image list that differs from helm.sh/images fails" "ledger.*helm.sh/images.*differ" cc "$d"
 d=$(cc_copy tag-only) && for f in chart/Chart.yaml chart.yaml chart/values.yaml; do cc_sed 's#pushgateway@sha256:2\{64\}#pushgateway:v1.11.4-1#' "$d/$f"; done &&

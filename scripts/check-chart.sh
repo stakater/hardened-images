@@ -37,7 +37,9 @@
 #     below), for the oldest Kubernetes we test and for its newest schemas;
 #   - helm.sh/images (rule 7): every entry by digest only, the same list as the
 #     ledger's images, the default render's images exactly that list (both
-#     ways), every other scenario's images in it, and every one on the approved
+#     ways), but for an image the ledger names for a scenario (scenario:
+#     <name>, a value that switches the image: that scenario must render it),
+#     every other scenario's images in it, and every one on the approved
 #     list (scripts/approved.sh check, ADR-011);
 #   - the pod rules of rule 10, offline, on every scenario: runAsNonRoot and
 #     RuntimeDefault seccomp at pod level, no service-account token, no host
@@ -254,8 +256,19 @@ for i in $rendered; do
   grep -qxF "$(norm_refs <<<"$i")" <<<"$list_n" || err "image $i is rendered but not in helm.sh/images (rule 7)"
 done
 rendered_n=$(norm_refs <<<"$rendered" | sort -u)
+# An image the ledger names for a scenario (scenario: <name>) is one a value
+# switches to instead of the default's, as charts/redis's image.flavor valkey
+# (C.4 step 3a): the chart can run it, so it is listed (rule 7), and it is
+# checked against that scenario's render rather than the default's (rule 8).
 for i in $list_n; do
-  grep -qxF "$i" <<<"$rendered_n" || err "image $i is listed in helm.sh/images but not rendered by the defaults (rule 7: a part that is off has no entry)"
+  sc=$(jq -r --arg i "$i" '.images // [] | .[] | select(.image == $i) | .scenario // ""' <<<"$L" | head -n 1)
+  if [ -z "$sc" ]; then
+    grep -qxF "$i" <<<"$rendered_n" || err "image $i is listed in helm.sh/images but not rendered by the defaults (rule 7: a part that is off has no entry)"
+  elif [ ! -f "$CHART/ci/$sc-values.yaml" ]; then
+    err "image $i is listed for scenario $sc, but there is no scenario ci/$sc-values.yaml to render it (rule 8)"
+  elif ! jq -r "$pod_images" "$work/render-$sc.json" | norm_refs | grep -qxF "$i"; then
+    err "image $i is listed for scenario $sc, which does not render it (rule 8)"
+  fi
 done
 for s in $scenarios; do
   name=${s%-values.yaml}

@@ -62,6 +62,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [sh, /etc/redis/scripts/acl.sh]
           env:
+            {{- include "redis.cliEnv" . | nindent 12 }}
             - name: ACL_RULES
               value: /etc/redis/conf/users.acl.in
             - name: ACL_FILE
@@ -98,6 +99,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [sh, /etc/redis/scripts/bootstrap.sh]
           env:
+            {{- include "redis.cliEnv" . | nindent 12 }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -144,6 +146,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [sh, /etc/redis/scripts/replication.sh]
           env:
+            {{- include "redis.cliEnv" . | nindent 12 }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -182,13 +185,14 @@ spec:
         - name: redis
           image: {{ $image }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [redis-server]
+          command: [{{ include "redis.program" (list . "server") }}]
           args: [{{ ternary "/etc/redis/run/redis.conf" "/etc/redis/conf/redis.conf" (eq .Values.architecture "sentinel") }}]
           ports:
             - name: redis
               containerPort: 6379
               protocol: TCP
           env:
+            {{- include "redis.cliEnv" . | nindent 12 }}
             - name: REDISCLI_HISTFILE
               value: /dev/null
             {{- if .Values.auth.enabled }}
