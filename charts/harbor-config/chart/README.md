@@ -33,6 +33,13 @@ sentinel:
   anonymousDiscovery: true
 auth:
   existingSecret: harbor-cache-users   # keys admin, app, probe, replication, sentinel
+# Its NetworkPolicy admits only its own pods and those labelled
+# harbor-cache-client: let Harbor's parts in (the harbor release's label).
+networkPolicy:
+  extraFrom:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: harbor
 ```
 
 ## Then Harbor

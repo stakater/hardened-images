@@ -12,6 +12,7 @@
 #      buckets harbor (images) and harbor-backups (the database's backups);
 #   3. the cache: a release of charts/redis, <release>-cache, on the factory's
 #      Valkey (image.flavor valkey), Sentinel, anonymous discovery for Harbor,
+#      its NetworkPolicy admitting Harbor's pods (the release's instance label),
 #      its users Secret made here (admin, app, probe, replication, sentinel);
 #   4. harbor-config, <release>-config (values ha-values.yaml beside this):
 #      a CloudNativePG Cluster of three on the factory's PostgreSQL 17, WAL
@@ -69,6 +70,7 @@ valkey=$("$ROOT/scripts/approved.sh" newest valkey) || die "no approved valkey"
   --set image.flavor=valkey --set-string image.registry="${valkey%%/*}" \
   --set-string image.repository="$(sed 's#^[^/]*/##; s#@.*##' <<<"$valkey")" --set-string image.digest="${valkey#*@}" \
   --set-string fullnameOverride="$RELEASE-cache" --set sentinel.anonymousDiscovery=true --set-string auth.existingSecret="$RELEASE-cache-users" \
+  --set-json "networkPolicy.extraFrom=[{\"podSelector\":{\"matchLabels\":{\"app.kubernetes.io/instance\":\"$RELEASE\"}}}]" \
   --post-renderer "$ROOT/scripts/chart-postrender.sh" --wait --timeout "$((TIMEOUT * 4))s" >/dev/null ||
   die "the cache (charts/redis on Valkey, Sentinel) did not come up"
 echo "ok   - the cache is up: charts/redis on $valkey, three Sentinels"
