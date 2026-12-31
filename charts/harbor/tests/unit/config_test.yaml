@@ -1,0 +1,106 @@
+# What the parts are told: addresses, job logs, metrics, the external URL, a private CA.
+suite: Configuration
+templates:
+  - templates/core-configmap.yaml
+  - templates/core-deployment.yaml
+  - templates/jobservice-configmap.yaml
+  - templates/jobservice-deployment.yaml
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: the core knows the external URL and every part by its Service
+    template: templates/core-configmap.yaml
+    asserts:
+      - equal: { path: data.EXT_ENDPOINT, value: http://ct-harbor-core }
+      - equal: { path: data.CORE_URL, value: http://ct-harbor-core:80 }
+      - equal: { path: data.JOBSERVICE_URL, value: http://ct-harbor-jobservice:80 }
+      - equal: { path: data.REGISTRY_URL, value: http://ct-harbor-registry:5000 }
+      - equal: { path: data.REGISTRY_CONTROLLER_URL, value: http://ct-harbor-registry:8080 }
+      - equal: { path: data.TOKEN_SERVICE_URL, value: http://ct-harbor-core:80/service/token }
+      - equal: { path: data.PORTAL_URL, value: http://ct-harbor-portal:80 }
+      - equal: { path: data.REGISTRY_STORAGE_PROVIDER_NAME, value: s3 }
+      - equal: { path: data.WITH_TRIVY, value: "true" }
+  - it: garbage collection keeps two hours of deletions by default
+    template: templates/core-configmap.yaml
+    asserts:
+      - equal: { path: data.GC_TIME_WINDOW_HOURS, value: "2" }
+  - it: job logs are in the database by default
+    template: templates/jobservice-configmap.yaml
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  - name: "DB"$' }
+      - notMatchRegex: { path: 'data["config.yml"]', pattern: '"FILE"' }
+  - it: file job logs with one job service, and stdout besides
+    template: templates/jobservice-configmap.yaml
+    set:
+      jobservice: { replicas: 1, jobLoggers: [file, stdout] }
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '"FILE"' }
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  - name: "STD_OUTPUT"' }
+  - it: the job service waits for the core's ping before it starts
+    template: templates/jobservice-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[0].name', value: wait-for-core }
+      - contains: { path: 'spec.template.spec.initContainers[0].env', content: { name: CORE_URL, value: http://ct-harbor-core:80 } }
+  - it: metrics on port 8001 of the core by default
+    template: templates/core-configmap.yaml
+    asserts:
+      - equal: { path: data.METRIC_ENABLE, value: "true" }
+      - equal: { path: data.METRIC_PORT, value: "8001" }
+  - it: metrics of the job service and the registry by default
+    template: templates/registry-configmap.yaml
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^    addr: :8001\n    prometheus:\n      enabled: true' }
+  - it: metrics off
+    template: templates/core-configmap.yaml
+    set:
+      metrics.enabled: false
+    asserts:
+      - notExists: { path: data.METRIC_ENABLE }
+  - it: metrics off, the registry's debug listener stays local
+    template: templates/registry-configmap.yaml
+    set:
+      metrics.enabled: false
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: 'addr: localhost:5001' }
+  - it: log levels map to the registry's
+    template: templates/registry-configmap.yaml
+    set:
+      logLevel: warning
+    asserts:
+      - matchRegex: { path: 'data["config.yml"]', pattern: '(?m)^  level: warn$' }
+  - it: a private CA is trusted through SSL_CERT_DIR, mounted read-only, in the core
+    template: templates/core-deployment.yaml
+    set:
+      caBundleSecret: service-ca
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SSL_CERT_DIR, value: /etc/harbor/trust } }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: trust, mountPath: /etc/harbor/trust, readOnly: true } }
+      - contains: { path: spec.template.spec.volumes, content: { name: trust, secret: { secretName: service-ca } } }
+  - it: and in the registry, both containers, for an S3 endpoint it signs
+    template: templates/registry-deployment.yaml
+    set:
+      caBundleSecret: service-ca
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SSL_CERT_DIR, value: /etc/harbor/trust } }
+      - contains: { path: 'spec.template.spec.containers[1].env', content: { name: SSL_CERT_DIR, value: /etc/harbor/trust } }
+  - it: and in the job service (replication from a source it signs)
+    template: templates/jobservice-deployment.yaml
+    set:
+      caBundleSecret: service-ca
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SSL_CERT_DIR, value: /etc/harbor/trust } }
+  - it: no private CA, no SSL_CERT_DIR
+    template: templates/core-deployment.yaml
+    asserts:
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: SSL_CERT_DIR, value: /etc/harbor/trust } }
+  - it: extra environment for a part
+    template: templates/core-deployment.yaml
+    set:
+      core.extraEnv: [ { name: GC_TIME_WINDOW_HOURS, value: "0" } ]
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: GC_TIME_WINDOW_HOURS, value: "0" } }

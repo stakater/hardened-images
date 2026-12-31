@@ -1,0 +1,106 @@
+{{- include "harbor.validate" . -}}
+{{- $s := .Values.storage }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "harbor.part" (list . "registry") }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.partLabels" (list . "registry") | nindent 4 }}
+data:
+  config.yml: |+
+    version: 0.1
+    log:
+      level: {{ ternary "warn" (ternary "error" .Values.logLevel (eq .Values.logLevel "fatal")) (eq .Values.logLevel "warning") }}
+      fields:
+        service: registry
+    storage:
+      {{- if eq $s.type "s3" }}
+      # The keys are REGISTRY_STORAGE_S3_ACCESSKEY and _SECRETKEY in the
+      # pod's environment, from storage.s3.existingSecret.
+      s3:
+        region: {{ $s.s3.region | quote }}
+        bucket: {{ $s.s3.bucket | quote }}
+        {{- with $s.s3.regionendpoint }}
+        regionendpoint: {{ . | quote }}
+        {{- end }}
+        {{- with $s.s3.rootdirectory }}
+        rootdirectory: {{ . | quote }}
+        {{- end }}
+        secure: {{ $s.s3.secure }}
+        {{- if and $s.s3.secure $s.s3.skipverify }}
+        skipverify: true
+        {{- end }}
+        v4auth: {{ $s.s3.v4auth }}
+        forcepathstyle: {{ $s.s3.forcepathstyle }}
+        {{- with $s.s3.chunksize }}
+        chunksize: {{ int64 . }}
+        {{- end }}
+        {{- with $s.s3.storageclass }}
+        storageclass: {{ . }}
+        {{- end }}
+      {{- else }}
+      filesystem:
+        rootdirectory: {{ $s.filesystem.rootdirectory }}
+      {{- end }}
+      cache:
+        layerinfo: redis
+      maintenance:
+        uploadpurging:
+          {{- if .Values.registry.uploadPurging.enabled }}
+          enabled: true
+          age: {{ .Values.registry.uploadPurging.age }}
+          interval: {{ .Values.registry.uploadPurging.interval }}
+          dryrun: {{ .Values.registry.uploadPurging.dryrun }}
+          {{- else }}
+          enabled: false
+          {{- end }}
+      delete:
+        enabled: true
+      redirect:
+        disable: {{ $s.disableRedirect }}
+    # The password is REGISTRY_REDIS_PASSWORD in the pod's environment.
+    redis:
+      addr: {{ .Values.redis.addr | quote }}
+      {{- with .Values.redis.sentinelMasterSet }}
+      sentinelMasterSet: {{ . | quote }}
+      {{- end }}
+      db: {{ .Values.redis.registryDatabaseIndex }}
+      {{- with .Values.redis.username }}
+      username: {{ . | quote }}
+      {{- end }}
+      readtimeout: 10s
+      writetimeout: 10s
+      dialtimeout: 10s
+      enableTLS: {{ .Values.redis.tls }}
+      pool:
+        maxidle: 100
+        maxactive: 500
+        idletimeout: 60s
+    http:
+      addr: :5000
+      relativeurls: {{ .Values.registry.relativeurls }}
+      debug:
+      {{- if .Values.metrics.enabled }}
+        addr: :8001
+        prometheus:
+          enabled: true
+          path: /metrics
+      {{- else }}
+        addr: localhost:5001
+      {{- end }}
+    auth:
+      htpasswd:
+        realm: harbor-registry-basic-realm
+        path: /etc/registry/passwd
+    validation:
+      disabled: true
+    compatibility:
+      schema1:
+        enabled: true
+  ctl-config.yml: |+
+    ---
+    protocol: "http"
+    port: 8080
+    log_level: {{ .Values.logLevel }}
+    registry_config: "/etc/registry/config.yml"

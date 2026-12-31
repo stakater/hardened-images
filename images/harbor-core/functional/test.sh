@@ -20,6 +20,10 @@
 # Controls, which must be refused:
 #   a. a push with a wrong password (401 from the token service);
 #   b. an anonymous push to the private project.
+# In the chart test of charts/harbor (story C.4; CHART_NAME set), against our
+# chart's install, besides: 3a. the pushed blobs are in the S3 bucket; 3b.
+# with a core pod and a registry pod deleted the image still pulls; 4a. the
+# job logs are in the database.
 # Exits 0 only if every case passes. Every name it makes is in the namespace
 # and fixed, so a second run passes too.
 set -Eeuo pipefail
@@ -36,10 +40,36 @@ TIMEOUT=${TEST_TIMEOUT:-90}
 UID_=${TEST_RUN_AS_USER:-}
 CRANE=${CRANE_IMAGE:?CRANE_IMAGE must be set (tools.env)}
 UBI=${UBI_MINIMAL_IMAGE:?UBI_MINIMAL_IMAGE must be set (tools.env)}
-# The test-only admin password smoke/deploy.sh gives the chart.
-ADMIN=admin:stack-test-only-admin
-CORE=http://harbor-core
-REG=harbor-core:80
+# Where Harbor is. In the smoke test and stacks/harbor: smoke/deploy.sh's
+# install of upstream's chart, its test-only admin password. In the chart test
+# of charts/harbor (story C.4: scripts/chart-test.sh sets CHART_NAME; the
+# release is ct-<chart name>): our chart's Services, and the admin password it
+# generated, read from its Secret by reference, never printed.
+if [ -n "${CHART_NAME:-}" ]; then
+  RELEASE=ct-$CHART_NAME
+  pw=$(kubectl -n "$NS" get secret "$RELEASE-internal" -o jsonpath='{.data.HARBOR_ADMIN_PASSWORD}' | base64 -d) || {
+    echo "harbor functional test: no admin password in the Secret $RELEASE-internal" >&2
+    exit 1
+  }
+  ADMIN=admin:$pw
+  CORE=http://$RELEASE-core
+  REG=$RELEASE-core:80
+  PORTAL=http://$RELEASE-portal
+  # The chart's Trivy adapter, when it runs one: the core must report it healthy too.
+  EXTRA_PARTS='[]'
+  if kubectl -n "$NS" get service "$RELEASE-trivy" >/dev/null 2>&1; then EXTRA_PARTS='["trivy"]'; fi
+  # The chart's exporter, when it runs one.
+  EXPORTER=
+  if kubectl -n "$NS" get service "$RELEASE-exporter" >/dev/null 2>&1; then EXPORTER=http://$RELEASE-exporter:8001; fi
+else
+  RELEASE=
+  ADMIN=admin:stack-test-only-admin
+  CORE=http://harbor-core
+  REG=harbor-core:80
+  PORTAL=http://harbor-portal
+  EXPORTER=http://harbor-exporter:8001
+  EXTRA_PARTS='[]'
+fi
 PROJECT=functional
 REPO=$REG/$PROJECT/hello
 WANT_VERSION=v2.16.0
@@ -51,7 +81,7 @@ fail() {
   failures=$((failures + 1))
 }
 finish() {
-  kubectl -n "$NS" delete pod harbor-client harbor-push harbor-bad-password harbor-anonymous \
+  kubectl -n "$NS" delete pod harbor-client harbor-push harbor-bad-password harbor-anonymous harbor-pull-ha harbor-s3-check \
     --ignore-not-found --wait=false >/dev/null 2>&1 || true
   if [ "$failures" -gt 0 ]; then
     echo "harbor functional test: $failures case(s) failed" >&2
@@ -84,7 +114,7 @@ healthy() {
   body_of "$out" | jq -e '
     .status == "healthy"
     and ([.components[] | select(.status == "healthy") | .name] as $h
-      | ["core", "database", "jobservice", "portal", "redis", "registry", "registryctl"] - $h | length == 0)' >/dev/null
+      | ["core", "database", "jobservice", "portal", "redis", "registry", "registryctl"] + $extra - $h | length == 0)' --argjson extra "$EXTRA_PARTS" >/dev/null
 }
 if eventually "$TIMEOUT" healthy; then
   ok "the core reports every part healthy: core, database, job service, portal, Redis, registry, registry controller"
@@ -182,7 +212,7 @@ fi
 # for the chart's cacheDuration (23 s), so this waits for it. Control: no
 # series for a project that was never made.
 metrics() {
-  bounded "$((TIMEOUT + 15))" kubectl -n "$NS" exec harbor-client -- curl -fsS --max-time 20 http://harbor-exporter:8001/metrics 2>/dev/null
+  bounded "$((TIMEOUT + 15))" kubectl -n "$NS" exec harbor-client -- curl -fsS --max-time 20 "$EXPORTER/metrics" 2>/dev/null
 }
 exported() {
   local m
@@ -190,7 +220,9 @@ exported() {
   grep -qE '^harbor_project_repo_total\{[^}]*project_name="'"$PROJECT"'"[^}]*\} [1-9]' <<<"$m" &&
     grep -qE '^harbor_up\{component="core"\} 1$' <<<"$m"
 }
-if [ -n "${pushed:-}" ]; then
+if [ -z "$EXPORTER" ]; then
+  echo "skip - the exporter: charts/harbor runs none (exporter.enabled is off until harbor-exporter is on the approved list; its ledger's off list)"
+elif [ -n "${pushed:-}" ]; then
   if eventually "$((TIMEOUT * 2))" exported; then
     ok "the exporter reports the repository pushed to $PROJECT, and the core up"
   else
@@ -201,6 +233,43 @@ if [ -n "${pushed:-}" ]; then
   else
     ok "control: the exporter reports no project that was never made"
   fi
+fi
+
+# charts/harbor only (the chart test): where the image went, and that it is
+# still served with a core pod and a registry pod gone.
+if [ -n "$RELEASE" ] && [ -n "${pushed:-}" ]; then
+  # 3c. Its blobs are in the object store (the S3 bucket of the test's
+  # SeaweedFS, charts/harbor/tests/chart-test/fixtures.sh), not on a volume.
+  key=$(kubectl -n "$NS" get secret harbor-s3 -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d)
+  sk=$(kubectl -n "$NS" get secret harbor-s3 -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d)
+  if client_pod "$NS" harbor-s3-check "$UID_" "${AWS_CLI_IMAGE:?AWS_CLI_IMAGE must be set (tools.env)}"; then
+    blobs=$(kubectl -n "$NS" exec harbor-s3-check -- env AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$sk" \
+      AWS_DEFAULT_REGION=us-east-1 AWS_PAGER= HOME=/tmp aws --endpoint-url http://harbor-s3:8333 \
+      s3api list-objects-v2 --bucket harbor --prefix docker/registry/v2/blobs/sha256/ --query 'length(Contents)' --output text 2>&1) || true
+    case "$blobs" in
+      '' | *[!0-9]*) fail "could not list the bucket harbor: $blobs" ;;
+      0) fail "the bucket harbor holds no blob: the registry did not store in S3" ;;
+      *) ok "the image's blobs are in the S3 bucket harbor ($blobs objects under blobs/sha256)" ;;
+    esac
+  else
+    fail "the S3 client pod did not start"
+  fi
+  kubectl -n "$NS" delete pod harbor-s3-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  # 3d. A core pod and a registry pod are deleted: the image still pulls,
+  # every blob checked, through the replicas left (two of each by default).
+  for part in core registry; do
+    victim=$(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=$part" \
+      -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+    [ -z "$victim" ] || kubectl -n "$NS" delete pod "$victim" --wait=false >/dev/null 2>&1 || true
+  done
+  if crane_pod harbor-pull-ha harbor-admin-login "$(jq -cn --arg tag "$REPO:1" '[["pull", "validate", "--remote", $tag]]')"; then
+    ok "with a core pod and a registry pod deleted, the image still pulls and every blob matches"
+  else
+    fail "with a core pod and a registry pod deleted, the pull failed: $(step_log harbor-pull-ha pull | tail -n 3)"
+  fi
+  kubectl -n "$NS" delete pod harbor-pull-ha --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NS" wait deployment -l "app.kubernetes.io/instance=$RELEASE" --for=condition=Available --timeout="$((TIMEOUT * 3))s" >/dev/null 2>&1 ||
+    fail "Harbor's deployments did not come back after the deletions"
 fi
 
 # Controls: a wrong password, and no login at all, may not push.
@@ -251,9 +320,20 @@ if [ -n "${pushed:-}" ]; then
   fi
 fi
 
+# 4a. charts/harbor only: the job logs are in the database (jobLoggers
+# database, the chart's default), which every job-service replica reads.
+if [ -n "$RELEASE" ]; then
+  logs=$(kubectl -n "$NS" exec harbor-database -c main -- psql -X -h /tmp -U postgres -d registry -tAc 'select count(*) from job_log' 2>&1) || true
+  case "$logs" in
+    '' | *[!0-9]*) fail "could not count the job logs in the database: $logs" ;;
+    0) fail "no job log in the database: the job service did not log there" ;;
+    *) ok "the job service's logs are in the database ($logs)" ;;
+  esac
+fi
+
 # 5. The portal.
 page() { # <path> <text the page must contain>
-  bounded "$((TIMEOUT + 15))" kubectl -n "$NS" exec harbor-client -- curl -fsS --max-time 20 "http://harbor-portal$1" 2>/dev/null | grep -q "$2"
+  bounded "$((TIMEOUT + 15))" kubectl -n "$NS" exec harbor-client -- curl -fsS --max-time 20 "$PORTAL$1" 2>/dev/null | grep -q "$2"
 }
 if page / '<harbor-app>' && page /swagger-ui-index.html 'swagger'; then
   ok "the portal serves Harbor's web interface and the API reference page"

@@ -1,0 +1,44 @@
+# A chart the factory writes (ADR-012 revision 6, its third case): no upstream
+# Harbor chart can pass rule 10 (goharbor/harbor-helm hard-codes the pod's
+# user, docs/planning/c4-harbor-chart.md, "Why the factory writes its own
+# Harbor chart"). Story C.4; the ledger beside this directory (../chart.yaml)
+# records each design choice and why. Its templates port the behaviour of
+# goharbor/harbor-helm v1.20.0 (Apache-2.0), credited in NOTICE.
+apiVersion: v2
+name: harbor
+description: Harbor on Stakater's hardened Harbor images, by approved digest, highly available, with no fixed UID and a read-only root filesystem
+type: application
+# SemVer of the chart's own (rule 40); appVersion is the Harbor of the default images.
+version: 0.1.0
+appVersion: "2.16.0"
+home: https://github.com/stakater/hardened-images
+sources:
+  - https://github.com/stakater/hardened-images/tree/main/charts/harbor
+  - https://github.com/goharbor/harbor-helm/tree/v1.20.0
+keywords:
+  - harbor
+  - registry
+  - oci
+  - hardened
+maintainers:
+  - name: Stakater
+    url: https://github.com/stakater
+annotations:
+  # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
+  # Digests only (rule 7); the same list as ../chart.yaml's images, and exactly
+  # the images the defaults render (scripts/check-chart.sh checks both).
+  helm.sh/images: |
+    - name: harbor-core
+      image: ghcr.io/stakater/ubi/harbor-core@sha256:b9fa87f2014fd0acbc47df21cb06618c97c140e1ef1740379bd8aa9865220082
+    - name: harbor-jobservice
+      image: ghcr.io/stakater/ubi/harbor-jobservice@sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4
+    - name: harbor-portal
+      image: ghcr.io/stakater/ubi/harbor-portal@sha256:f8f76b82ef3f4b7c2b764fa95106b8d08ea2a45b4f75fcacc16669367e39e146
+    - name: harbor-registry
+      image: ghcr.io/stakater/ubi/harbor-registry@sha256:b5a6215e735034f93d58ebc8843f656ba9e176652fae75e4035ed8084cd2b1cf
+    - name: harbor-registryctl
+      image: ghcr.io/stakater/ubi/harbor-registryctl@sha256:ae79c5038ab068a48a3b796f8c542adaec516a3fc639edb1f8ab61ea14c922f6
+    - name: harbor-exporter
+      image: ghcr.io/stakater/ubi/harbor-exporter@sha256:42e34c33abaf489a5c7125f8b322517d6c07477bf5dfc234e48ef8d4bd395c36
+    - name: harbor-trivy-adapter
+      image: ghcr.io/stakater/ubi/harbor-trivy-adapter@sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578

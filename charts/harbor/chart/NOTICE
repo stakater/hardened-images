@@ -1,0 +1,10 @@
+Stakater Harbor chart
+Copyright 2026 Stakater AB
+
+The behaviour of this chart's templates is ported from the Harbor Helm chart,
+goharbor/harbor-helm at tag v1.20.0 (https://github.com/goharbor/harbor-helm),
+Copyright Project Harbor Authors, licensed under the Apache License, Version
+2.0. The templates here are rewritten, and changed: no fixed user, group or
+fsGroup, a read-only root filesystem, no nginx, database or Redis of their own,
+the secrets generated once and kept, and the high-availability defaults the
+ledger (charts/harbor/chart.yaml in stakater/hardened-images) records.

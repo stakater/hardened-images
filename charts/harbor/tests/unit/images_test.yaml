@@ -1,0 +1,47 @@
+# Images by approved digest only (rules 6, 7); a mirror; a tag only for an image under test.
+suite: Images
+templates:
+  - templates/core-configmap.yaml
+  - templates/core-deployment.yaml
+  - templates/jobservice-configmap.yaml
+  - templates/jobservice-deployment.yaml
+  - templates/portal.yaml
+  - templates/registry-configmap.yaml
+  - templates/registry-deployment.yaml
+release:
+  name: ct-harbor
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: runs the factory's core by digest
+    template: templates/core-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-core@sha256:b9fa87f2014fd0acbc47df21cb06618c97c140e1ef1740379bd8aa9865220082" }
+  - it: runs the factory's job service by digest, its init container too
+    template: templates/jobservice-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-jobservice@sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4" }
+      - equal: { path: 'spec.template.spec.initContainers[0].image', value: "ghcr.io/stakater/ubi/harbor-jobservice@sha256:ce2da8930d62eeb38d071005572be4a3500155302cc53d86ae1ae3b77ba1a5d4" }
+  - it: runs the factory's portal by digest
+    template: templates/portal.yaml
+    documentIndex: 1
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-portal@sha256:f8f76b82ef3f4b7c2b764fa95106b8d08ea2a45b4f75fcacc16669367e39e146" }
+  - it: runs the factory's registry and registry controller by digest
+    template: templates/registry-deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-registry@sha256:b5a6215e735034f93d58ebc8843f656ba9e176652fae75e4035ed8084cd2b1cf" }
+      - equal: { path: 'spec.template.spec.containers[1].image', value: "ghcr.io/stakater/ubi/harbor-registryctl@sha256:ae79c5038ab068a48a3b796f8c542adaec516a3fc639edb1f8ab61ea14c922f6" }
+  - it: global.imageRegistry replaces every registry (an air-gapped mirror)
+    template: templates/core-deployment.yaml
+    set:
+      global.imageRegistry: mirror.example.com
+    asserts:
+      - matchRegex: { path: 'spec.template.spec.containers[0].image', pattern: "^mirror.example.com/stakater/ubi/harbor-core@sha256:" }
+  - it: with allowTagOnly and no digest, renders the tag (an image under test)
+    template: templates/core-deployment.yaml
+    set:
+      core.image: { digest: "", tag: pr-1, allowTagOnly: true }
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/stakater/ubi/harbor-core:pr-1" }
