@@ -620,6 +620,22 @@ read its image tags. Bitnami and Chainguard publish floating tags beside the
 immutable ones and point users at those; the factory publishes none, so the
 guide and the preset are ours (listed under Gaps).
 
+## 44. A product page per artifact, for people, crawlers and AI assistants (read 2026-12-31, story S.2)
+
+✅ read at the source on 2026-12-31 unless marked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Chainguard, [image directory, postgres](https://images.chainguard.dev/directory/image/postgres/overview) ✅ | One page per product, title "postgres Secure-by-Default Container Image"; tabs Tags, Overview, Comparison, Provenance, Specifications, SBOM, Vulnerabilities, Advisories; on the overview "Download this Container Image", "Compatibility Notes" (against the Docker Hub image), "Migrating to the Chainguard postgresql container image", "Licenses", "Compliance", "Related images", a category | A product page with a pull section, compatibility and migration notes against upstream's image, the licence and related products |
+| Docker Hardened Images, [Docker Hub's catalogue](https://docs.docker.com/dhi/tools/hub/) ✅ | Repository tabs Overview, Guides (including migrating an application) and Images (Tags for a Helm chart); a variant table with image version, support lifecycle, compliance, user, last pushed, vulnerabilities by severity; a variant page with Packages, Specifications (source, commit, entrypoint, user, platform), Vulnerabilities, Attestations. ⚠️ the catalogue page itself is rendered by JavaScript and was read only through this documentation | The versions table (version, user, last built, vulnerabilities) and the attestations section; images and charts in one catalogue |
+| Bitnami Secure Images, [product page](https://bitnami.com/stack/postgresql) ✅ | Redirects to one marketing page: "350+ Container Images and 140+ Helm Charts", "Air-Gap Ready", a FAQ on update cadence; no per-product versions on it | Images and Helm charts side by side; air-gapped installs as a stated property. Not copied: a product page without per-version facts |
+| [llmstxt.org](https://llmstxt.org/) ✅ | `/llms.txt`: an H1 (the only required part), a blockquote summary, then H2 sections of `[name](url): notes` links; "a clean markdown version of each page", `index.md` for a directory, discoverable by `rel="alternate" type="text/markdown"` | `llms.txt` and `products/<id>/index.md`, linked from each page |
+| [sitemaps.org protocol](https://www.sitemaps.org/protocol.html), [schema.org SoftwareApplication](https://schema.org/SoftwareApplication) ⚠️ (from their published specifications, not re-read on 2026-12-31) | A `urlset` of `url`/`loc`/`lastmod`; a `SoftwareApplication` with `name`, `applicationCategory`, `operatingSystem`, `softwareVersion`, `license`, `publisher`, `isBasedOn` | `sitemap.xml`, and JSON-LD per product page with only fields we can back (no `offers`, no rating) |
+
+**What we add:** the platform section comes only from recorded test runs
+("passed on OpenShift <version> on <date>"), never a support claim; every
+section that has no data says "not yet available" instead of being left out.
+
 ## Gaps: decisions with no reference (flagged as risk)
 - A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
 - A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§36), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
