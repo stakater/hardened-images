@@ -70,7 +70,7 @@ status, image names or version numbers here; they go stale.
 2. `docs/method.md` — how we work: story → plan → red → green → verify → audit.
 3. `docs/roadmap.md` — the stories and their lifecycle state.
 4. `docs/adr/` — the decisions. ADR-001 is how we record them; ADR-002 is the
-   umbrella; 003–013 are its parts. Check each ADR's status line.
+   umbrella; 003–014 are its parts. Check each ADR's status line.
 5. `docs/references.md` — the prior art each decision copies.
 
 ## Workflow (the short form of `docs/method.md`)
