@@ -96,7 +96,7 @@ not finished.
 The claims this repo makes are checkable from outside, so the audit checks them
 from outside, per published image:
 
-1. **Signature and attestations verify** with the commands in the README, from a
+1. **Signature and attestations verify** with the commands in the README ("Use an image"), from a
    machine that is not the CI runner.
 2. **Red Hat's view:** certification status and the catalog health grade.
 3. **Patch SLA** (ADR-002 rule 4): for each fixable CRITICAL or HIGH CVE, the
