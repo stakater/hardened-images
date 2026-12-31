@@ -21,6 +21,97 @@ Stakater product from, so its availability is the product's. This story makes
 the chart a customer, or Stakater, installs, with production defaults, and
 proves it under failure, over time and across an upgrade.
 
+## Why the factory writes its own Harbor chart
+
+ADR-012 revision 6, rule 35: wrapping comes first, and a chart is written here
+only when upstream's fails on something its values cannot change, the reason
+recorded with a link per finding (`docs/references.md` §42). For Harbor:
+
+- **Upstream hard-codes the pod's user.** `goharbor/harbor-helm` 1.20.0 sets
+  pod-level `runAsUser` and `fsGroup` in every pod template, with no value to
+  change or remove them (read at the tag, 2026-12-31): `runAsUser: 10000` and
+  `fsGroup: 10000` in `templates/core/core-dpl.yaml`,
+  `templates/jobservice/jobservice-dpl.yaml`, `templates/registry/registry-dpl.yaml`,
+  `templates/portal/deployment.yaml`, `templates/trivy/trivy-sts.yaml`,
+  `templates/exporter/exporter-dpl.yaml` and `templates/nginx/deployment.yaml`;
+  `999` in `templates/database/database-ss.yaml` and
+  `templates/redis/statefulset.yaml`. Its containers get no read-only root
+  filesystem and no writable `/tmp` by default.
+- **OpenShift refuses it.** `restricted-v2` assigns each pod a UID from the
+  namespace's range and refuses a fixed one outside it.
+- **Our rules forbid both the fixed UID and fixing it after rendering.**
+  ADR-012 rule 10: no fixed `runAsUser`, `runAsGroup` or `fsGroup` in the
+  default render, a read-only root filesystem, checked on wrappers too since
+  SA-10550 (`scripts/check-chart.sh`). Rule 12: a post-render patch may never
+  carry a security setting, and the checks must pass without it. The smoke
+  test strips these fields after the render, which is allowed in a test and
+  never in a published chart.
+- **Upstream declined twice, and the issue is open.** goharbor/harbor-helm
+  #1818 (pod-level security contexts as values) was closed on 2024-08-28 for a
+  missing DCO sign-off; #1819, the same change, was closed on 2024-09-09 by
+  maintainer MinerYang: "this pod-level security contexts do not needs anymore
+  actually, and we don't have any plan to expose this as a configuration
+  anymore. Please kindly use the container-level security contexts." The
+  pod-level values are still hard-coded at 1.20.0. Issue #2380 ("OpenShift
+  restricted SCC: hardcoded UID/GID 10000 and Harbor images do not support
+  arbitrary UIDs") is open since 2026-06-18, unresolved.
+
+The options:
+
+| Option | Why not, or why |
+|---|---|
+| (a) Wrap upstream's chart and patch after rendering | Forbidden: rule 12 (no post-render security setting); rule 10 must pass without it |
+| (b) Fork upstream's chart | Allowed only as a dated exception with an upstream pull request a person opens (rule 12), and it keeps upstream's layout, which we would fight for HA, S3 on ODF and Route TLS |
+| (c) Wait for upstream | Upstream has said it has no plan to change it (#1819) |
+| **(d) Our own chart** (chosen) | Our templates, copying upstream's behaviour at v1.20.0 (Apache-2.0), with no fixed UID, a read-only root and `restricted-v2` everywhere. The cost: we track each Harbor release's configuration changes ourselves; the nightly upgrade test (step 5) catches what we miss |
+
+The owner decided (d) on 2026-12-31: "lets write our own chart then and
+maintain it". The same reasoning heads `charts/harbor/chart.yaml` (step 3), as
+`charts/redis/chart.yaml`'s does.
+
+## The owner's decisions (2026-12-31)
+
+1. **The factory writes the Harbor chart** (ADR-012 revision 6's third case,
+   `source: stakater`, as `charts/redis`), and maintains it with each Harbor
+   release. Why: upstream's `goharbor/harbor-helm` hard-codes pod-level
+   `runAsUser: 10000` and `fsGroup: 10000` in every pod template, which
+   OpenShift's `restricted-v2` refuses and rule 10 forbids, and no value
+   removes them. Its maintainer closed the change that would have made them
+   configurable: harbor-helm #1819, closed 2024-09-09 by MinerYang, "we don't
+   have any plan to expose this as a configuration anymore. Please kindly use
+   the container-level security contexts" (read 2026-12-31); #1818, the same
+   change, closed for a missing DCO sign-off; and issue #2380 ("OpenShift
+   restricted SCC: hardcoded UID/GID 10000", open since 2026-06-18) is
+   unresolved. Rule 12 allows no post-render security patch, so a wrapper
+   cannot pass, and a fork would carry the same burden as our own chart
+   without its freedom.
+   - **Names (the internal handbook's ADR-0087):** Harbor is not run by an
+     operator, so the chart that runs Harbor's own workloads is a **product
+     chart**, `harbor` (own templates, no product dependency); `harbor-config`
+     stays the config chart (Route or Ingress with TLS, the CloudNativePG
+     `Cluster`, the bootstrap Job). No instance chart.
+   - **What it copies:** the behaviour of upstream's templates at v1.20.0
+     (Apache-2.0, `LICENSE` at the tag, read 2026-12-31; cited in the chart's
+     `NOTICE`), with no fixed UID, GID or fsGroup, a read-only root
+     filesystem with writable emptyDirs where a part writes, and
+     `restricted-v2` for every pod.
+1. **The cache is Valkey**, as upstream's own chart now bundles
+   (`valkey-photon`, harbor-helm #2367, merged; `make/photon/valkey` in
+   goharbor/harbor at v2.16.0), on our `valkey` image, with Sentinel for HA.
+   Of our two charts only `charts/redis` has a tested Sentinel topology (C.3
+   step 4, and the nightly failover suite, #922); `charts/valkey`'s HA is
+   blocked on an HAProxy image (SA-10549). So the cache is `charts/redis`'s
+   Sentinel topology on the `valkey` image: a supported image variant of
+   `charts/redis` is its own step (3a), with its own tests. The Redis 8.12
+   default is dropped.
+1. **Object storage is Stakater's own S3 on OpenShift Data Foundation** (the
+   Multicloud Object Gateway or Ceph RGW, S3-compatible), not AWS. The
+   registry uses its `s3` driver with `regionendpoint`; the chart takes an
+   existing Secret for the credentials and never a key in values; the chart
+   test uses our `seaweedfs` image's S3 gateway as the stand-in.
+1. **Where `registry.stakater.io` runs** stays the recommendation below (an
+   OpenShift cluster across three zones) until the owner says otherwise.
+
 ## Governing constraints
 
 - ADR-012 revision 6: the wrapper case (rules for `kind: chart`, a ledger that
@@ -71,17 +162,17 @@ proves it under failure, over time and across an upgrade.
 
 ### The two charts
 
-| | `charts/harbor` (wrapper) | `charts/harbor-config` (config chart) |
+| | `charts/harbor` (product chart, ours) | `charts/harbor-config` (config chart) |
 |---|---|---|
-| Product dependency | `goharbor/harbor-helm` 1.20.0, pinned by SHA-256 | none |
-| Own templates | none (`_helpers.tpl`, `NOTES.txt` only) | Route or Ingress, `Certificate`, CloudNativePG `Cluster` and its `ScheduledBackup`, the cache (a dependency on our `charts/redis` in Sentinel mode, a helper), the database bootstrap, the Harbor bootstrap Job |
+| Product dependency | none: our templates, copied in behaviour from `goharbor/harbor-helm` 1.20.0 | none |
+| Own templates | core, jobservice, portal, registry with registryctl, trivy adapter, exporter: Deployments, Services, ConfigMaps, Secrets, PodDisruptionBudgets, NetworkPolicies | Route or Ingress, `Certificate`, CloudNativePG `Cluster` and its `ScheduledBackup`, the cache (a dependency on our `charts/redis` in Sentinel mode, a helper), the database bootstrap, the Harbor bootstrap Job |
 | Installed | after `harbor-config`'s database and cache are up | first |
 
-Splitting this way keeps the wrapper a pure upstream pin with our values,
-which ADR-0087 requires, and keeps everything Stakater writes in one chart of
-its own kind.
+`harbor` runs Harbor's own parts; everything Harbor needs from other
+products (a database, a cache, a certificate, a Route) is in `harbor-config`,
+the config chart, so each chart has one kind (ADR-0087).
 
-### `charts/harbor` values (what we change from upstream)
+### `charts/harbor` (what differs from upstream's templates)
 
 1. Every image is ours, by approved digest: core, jobservice, portal,
    registry, registryctl, trivy adapter (`harbor-scanner-trivy`), exporter.
@@ -110,8 +201,9 @@ its own kind.
    `postgresql-17`, with the barman-cloud plugin (our images) backing up to
    object storage; the four databases Harbor needs created by the cluster's
    bootstrap.
-1. **Cache:** Redis Sentinel from our `charts/redis` (C.3), three Sentinels,
-   a primary and two replicas. ⚠️ Open question 3: the cache's image.
+1. **Cache:** Valkey with Sentinel from our `charts/redis` (C.3) on the `valkey`
+   image (step 3a), three Sentinels, a primary and two replicas; Harbor's
+   `redis+sentinel` address.
 1. **Bootstrap Job:** after Harbor is up, through Harbor's API: the projects,
    and one robot account per customer group with pull-only rights, from
    values; idempotent (a second run changes nothing); on our UBI minimal.
@@ -125,9 +217,14 @@ its own kind.
    (the adapter answers Harbor's scanner API and returns a report for a known
    image from a local Trivy database snapshot; the exporter serves Harbor's
    metrics from a running core).
-1. **`charts/harbor`, the wrapper**, with its ledger, `check-chart.sh` rules,
-   helm-unittest suites (images by digest, no fixed UID, replicas, PDBs,
-   spread, s3 storage, job logs in the database), and `ci/default-values.yaml`.
+1. **(3a) `charts/redis` on the `valkey` image**, a supported variant with its
+   unit, chart-test and Sentinel failover tests.
+1. **`charts/harbor`, the product chart**, `source: stakater`, with its ledger
+   (design choices and why), `check-chart.sh` (rules 35 to 43), a strict
+   `values.schema.json`, helm-unittest suites (images by digest, no fixed UID,
+   read-only root, replicas, PDBs, spread, s3 storage with an existing Secret,
+   job logs in the database), `ci/default-values.yaml`, `LICENSE` and a
+   `NOTICE` crediting upstream's templates.
    The five Harbor images' `image.yaml` declare `charts:` with it, so the chart
    test (T.3) runs it on kind and OpenShift. The test's object storage is our
    `seaweedfs` image's S3 gateway, a pod in the namespace.
@@ -182,20 +279,15 @@ its own kind.
 
 ## Open questions (for the owner; work continues on what does not depend on them)
 
-1. **Object storage for `registry.stakater.io`.** Recommendation: S3 in
-   Stakater's own AWS account, one bucket for images and one for database
-   backups, in the same region as the cluster. The chart takes any S3
-   endpoint; the tests use our `seaweedfs`.
+1. **Object storage for `registry.stakater.io`.** *Decided 2026-12-31:*
+   Stakater's own S3 on ODF (decision 3 above).
 1. **Where `registry.stakater.io` runs.** Recommendation: a Stakater-operated
    OpenShift cluster across three availability zones, so `DoNotSchedule`
    spread holds per zone.
-1. **The cache's image.** Our only Sentinel chart is `charts/redis` (C.3), on
-   our Redis 8 image. Recommendation: Valkey (BSD-3-Clause, protocol
-   compatible, and what Harbor's tests already run against), which needs
-   `charts/redis` to accept the Valkey image as a supported variant (a C.3
-   change with its own tests). Until decided, the plan uses Redis 8.12.
+1. **The cache's image.** *Decided 2026-12-31:* Valkey (decision 2 above).
 
-4. **A wrapper of upstream's chart cannot pass rule 10, and rule 12 leaves
+4. *Decided 2026-12-31: the factory writes the chart (decision 1 above).*
+   **A wrapper of upstream's chart cannot pass rule 10, and rule 12 leaves
    only a fork or an upstream change** (found in step 3, 2026-12-31).
    goharbor/harbor-helm 1.20.0 hardcodes `runAsUser: 10000` and
    `fsGroup: 10000` in each part's pod template (for example
@@ -219,8 +311,6 @@ its own kind.
      request a person opens (rule 12);
    - a person proposes the values change upstream a third time, and the
      wrapper waits for it.
-   Until decided, steps 2 (the images) and the tests that need no chart go
-   on; steps 3 and 4 wait.
 
 ## Out of scope
 
