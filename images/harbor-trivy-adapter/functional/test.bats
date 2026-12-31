@@ -27,7 +27,10 @@ setup_file() {
   # shellcheck source=scripts/functional-lib.sh
   . "$BATS_TEST_DIRNAME/../../../scripts/functional-lib.sh"
   if ! kubectl -n "$NS" get pod trivy-redis >/dev/null 2>&1; then
-    valkey_pod "$NS" trivy-redis trivy-adapter-redis "$valkey" --save "" --appendonly no
+    # No password on this fixture, so protected mode is turned off: with it on,
+    # Valkey refuses every client that is not on its own loopback, and the
+    # adapter answers 500 for every report (seen in PR #992's run).
+    valkey_pod "$NS" trivy-redis trivy-adapter-redis "$valkey" --save "" --appendonly no --protected-mode no
   fi
   jq -n '{ apiVersion: "v1", kind: "Service", metadata: { name: "redis" },
     spec: { selector: { "stakater.com/functional": "trivy-adapter-redis" },
