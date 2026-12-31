@@ -101,6 +101,14 @@ D1=sha256:1111111111111111111111111111111111111111111111111111111111111111
 D2=sha256:2222222222222222222222222222222222222222222222222222222222222222
 # job_block <workflow> <job>: the text of one job of a workflow.
 job_block() { awk -v j="  $2:" '$0 == j { on = 1; next } on && /^  [a-z]/ { exit } on' "$1"; }
+# job_block's output is never piped into grep -q: grep's early exit at its
+# match kills the writer (SIGPIPE), and under pipefail the case fails at
+# random (SA-10862, #426, PR #968). Match a here-string of it instead.
+no_job_block_pipe_to_grep_q() {
+  local hits
+  hits=$(grep -nE 'job_block[^|]*[|] *grep -q' tests/run.sh | grep -vE '^[0-9]+: *#|hits=\$\(grep' || true)
+  [ -z "$hits" ] || { echo "job_block piped into grep -q: $hits"; return 1; }
+}
 # in_order <text> <fixed string>...: each string is in the text, on a later
 # line than the one before it.
 in_order() {
@@ -1375,8 +1383,12 @@ os_logs_in() { # <workflow> <job> <the step that reads GHCR>
 # SA-11007: kubectl exec through WebSocket broke in five images' tests on the
 # OpenShift runner (re-test 52603624170): "unexpected EOF", an empty answer,
 # or a hang. The OpenShift re-test runs exec through SPDY.
-os_exec_spdy() { job_block .github/workflows/retest.yaml openshift | grep -qE '^      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"$'; }
+# A here-string, not job_block | grep -q: under pipefail grep's exit at its
+# match kills job_block's write (SIGPIPE) and fails the case at random (PR
+# #968's verify, twice, 2026-12-31; SA-10862, #426).
+os_exec_spdy() { grep -qE '^      KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"$' <<<"$(job_block .github/workflows/retest.yaml openshift)"; }
 expect_pass "retest-openshift: kubectl exec goes through SPDY, not WebSocket, on the OpenShift runner (SA-11007)" os_exec_spdy
+expect_pass "tests: no workflow job block is piped into grep -q (SIGPIPE under pipefail)" no_job_block_pipe_to_grep_q
 expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable by the engine, before it reads tags" \
   os_logs_in retest.yaml openshift 'scripts/retest-openshift.sh'
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
@@ -3894,6 +3906,35 @@ redis_handover_ready() {
     [ "$(grep -c 'ready_to_hand_over \$((TIMEOUT \* 2)) || fail' "$f")" = 2 ]
 }
 expect_pass "redis chart test: the hand-over cases wait until the set can fail over (SA-11063)" redis_handover_ready
+# A replica Sentinel can promote is one whose link to the master is up, not
+# only one that is not down: after a failover both replicas resync, and
+# Sentinel took the preStop hook's FAILOVER 27 s after the delete, past the
+# grace period (PR #927, redis-8-12, 2026-12-30, SA-11063). promotable reads
+# SENTINEL REPLICAS as redis-cli prints it (a key line, then its value).
+RPF="$TMP/redis-promotable"
+mkdir -p "$RPF"
+printf '%s\n' name r1 flags slave role-reported slave master-link-status err name r2 flags slave role-reported slave master-link-status ok name r3 flags slave,s_down role-reported slave master-link-status ok >"$RPF/mixed.txt"
+printf '%s\n' name r1 flags slave role-reported slave master-link-status err name r2 flags slave,disconnected role-reported slave master-link-status ok >"$RPF/none.txt"
+redis_promotable() { # <fixture> <expected count>
+  local f=charts/redis/tests/functional/sentinel.bats got
+  eval "$(sed -n '/^promotable() {/,/^}/p' "$f")"
+  command -v promotable >/dev/null || { echo "no promotable() in $f"; return 1; }
+  got=$(promotable <"$RPF/$1")
+  [ "$got" = "$2" ] || { echo "promotable on $1: $got, want $2"; return 1; }
+}
+expect_pass "redis chart test: a replica still resyncing (master-link-status err) is not one Sentinel can promote (SA-11063)" redis_promotable mixed.txt 1
+expect_pass "redis chart test: ... and with none synced and up, there is none" redis_promotable none.txt 0
+# A Sentinel that still has the replica as reporting master (role-reported:
+# it asks a replica for INFO only every 10 s) turns it back into a replica as
+# soon as it is promoted, if it saw "master" for more than 8 s: the old
+# master of the pause case, converted 10 s before the preStop case promoted
+# it (PR #997's run 52961025599, 2026-12-31, SA-11063). The leader then waits
+# for a promotion that never comes until failover-timeout, past the grace
+# period. Such a replica is not one Sentinel can promote now.
+printf '%s\n' name r1 flags slave role-reported master master-link-status ok name r2 flags slave role-reported slave master-link-status ok >"$RPF/stale.txt"
+expect_pass "redis chart test: a replica a Sentinel still sees reporting master (role-reported) is not promotable (SA-11063)" redis_promotable stale.txt 1
+redis_can_fail_over_uses_promotable() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| promotable)'; }
+expect_pass "redis chart test: can_fail_over counts only promotable replicas (SA-11063)" redis_can_fail_over_uses_promotable
 
 # ------------------------------------------------------- check-chart.sh
 # ADR-012 revision 6 (rules 36 to 42), story C.3 step 2: the static rules of a
@@ -5640,6 +5681,8 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   # The checks the sweep runs over published releases, which every image job
   # also runs on the image it builds (SA-10782).
   echo x >scripts/check-labels.sh && echo x >scripts/check-parity.sh && git add . && git commit -qm "the swept checks" && git tag swept
+  # A Renovate preset for consumers to extend (story R.3, ADR-014): no build or test reads it.
+  mkdir -p renovate-presets && echo '{}' >renovate-presets/p.json && git add . && git commit -qm "a consumer preset" && git tag presets
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -5762,6 +5805,7 @@ expect_pass "pr-images: a test script and an image: that image and its stacks bu
   pr_images test-script test-and-image "{\"dirs\":[\"images/b\"],\"stacks\":[\"stacks/s\"],\"retest\":[${PR_RT/\"images\/b\",/}],\"retestStacks\":[]}"
 expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg; SA-10771, DX.4)" \
   pr_images xpkg-img xpkg-scripts '{"dirs":[],"stacks":[],"retest":["images/x"],"retestStacks":[]}'
+expect_pass "pr-images: a Renovate preset for consumers (renovate-presets/) lists nothing" pr_images swept presets '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: a change to an image's notes only lists nothing" with_yq pr_images n notes '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: notes and another field changed list the image" with_yq pr_images notes notes-more '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: notes only, when yq cannot run, list the image" with_yq no_engine pr_images n notes '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
