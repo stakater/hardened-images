@@ -12,7 +12,7 @@
 #      buckets harbor (images) and harbor-backups (the database's backups);
 #   3. the cache: a release of charts/redis, <release>-cache, on the factory's
 #      Valkey (image.flavor valkey), Sentinel, anonymous discovery for Harbor,
-#      its users Secret made here (secrets by reference);
+#      its users Secret made here (admin, app, probe, replication, sentinel);
 #   4. harbor-config, <release>-config (values ha-values.yaml beside this):
 #      a CloudNativePG Cluster of three on the factory's PostgreSQL 17, WAL
 #      and a base backup to S3 by the plugin, and the bootstrap of a private
@@ -63,7 +63,7 @@ curl -fsSL "https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud
 HARBOR_FIXTURES=s3 HARBOR_BUCKETS="harbor harbor-backups" "$ROOT/charts/harbor/tests/chart-test/fixtures.sh"
 
 # 3. The cache: charts/redis on Valkey, Sentinel.
-secret_once "$RELEASE-cache-users" "admin=$(rand 24)" "app=$(rand 24)" "probe=$(rand 24)"
+secret_once "$RELEASE-cache-users" "admin=$(rand 24)" "app=$(rand 24)" "probe=$(rand 24)" "replication=$(rand 24)" "sentinel=$(rand 24)"
 valkey=$("$ROOT/scripts/approved.sh" newest valkey) || die "no approved valkey"
 "$HELM" upgrade --install "$RELEASE-cache" "$ROOT/charts/redis/chart" --namespace "$NS" \
   --set image.flavor=valkey --set-string image.registry="${valkey%%/*}" \

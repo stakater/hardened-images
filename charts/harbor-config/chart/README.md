@@ -32,7 +32,7 @@ sentinel:
   # Harbor sends no password to Sentinel.
   anonymousDiscovery: true
 auth:
-  existingSecret: harbor-cache-users   # keys admin, app, probe
+  existingSecret: harbor-cache-users   # keys admin, app, probe, replication, sentinel
 ```
 
 ## Then Harbor
