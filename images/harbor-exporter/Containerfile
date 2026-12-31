@@ -28,7 +28,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # harbor_exporter, as upstream's make/photon/exporter/Dockerfile builds it:
 # cmd/exporter, CGO off, Harbor's version and commit in src/pkg/version. Two
 # additions, as the other Harbor images: -buildvcs=false and -trimpath. The
-# build fails unless the binary's build settings carry the release.
+# build fails unless the binary carries the release string the -X flag set
+# (go version -m does not list -ldflags for a -trimpath build).
 WORKDIR /src/src/cmd/exporter
 RUN . /tmp/hermeto.env && \
     [ "$(cat /src/VERSION)" = "${UPSTREAM_VERSION}" ] && \
@@ -36,8 +37,7 @@ RUN . /tmp/hermeto.env && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath \
       -ldflags "-w -s -X ${pkg}.ReleaseVersion=${UPSTREAM_VERSION} -X ${pkg}.GitCommit=${UPSTREAM_COMMIT:0:8}" \
       -o /out/harbor/harbor_exporter . && \
-    info=$(go version -m /out/harbor/harbor_exporter) && \
-    grep -qF "ReleaseVersion=${UPSTREAM_VERSION}" <<<"$info"
+    grep -aqF -- "${UPSTREAM_VERSION}" /out/harbor/harbor_exporter
 # The start-up scripts upstream's image puts next to the binary
 # (make/photon/exporter/Dockerfile). One change to upstream's entrypoint.sh:
 # given a first argument that is not a flag, it runs the arguments as the

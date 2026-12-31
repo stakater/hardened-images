@@ -64,8 +64,8 @@ test:
     none: >-
       harbor_exporter has no version flag; upstream's build stamps Harbor's
       version and commit into src/pkg/version (make/photon/exporter/Dockerfile),
-      as this one does, and the build fails unless the binary's build settings
-      carry ReleaseVersion=v2.16.0.
+      as this one does, and the build fails unless the binary carries the
+      release string, v2.16.0.
 
 # Smoke test: Harbor's parts only work together. smoke/deploy.sh (shared by the
 # Harbor images, in harbor-core) installs upstream's chart with this image as
