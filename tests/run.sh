@@ -3870,8 +3870,8 @@ expect_pass "redis chart test: the hand-over cases wait until the set can fail o
 # SENTINEL REPLICAS as redis-cli prints it (a key line, then its value).
 RPF="$TMP/redis-promotable"
 mkdir -p "$RPF"
-printf '%s\n' name r1 flags slave master-link-status err name r2 flags slave master-link-status ok name r3 flags slave,s_down master-link-status ok >"$RPF/mixed.txt"
-printf '%s\n' name r1 flags slave master-link-status err name r2 flags slave,disconnected master-link-status ok >"$RPF/none.txt"
+printf '%s\n' name r1 flags slave role-reported slave master-link-status err name r2 flags slave role-reported slave master-link-status ok name r3 flags slave,s_down role-reported slave master-link-status ok >"$RPF/mixed.txt"
+printf '%s\n' name r1 flags slave role-reported slave master-link-status err name r2 flags slave,disconnected role-reported slave master-link-status ok >"$RPF/none.txt"
 redis_promotable() { # <fixture> <expected count>
   local f=charts/redis/tests/functional/sentinel.bats got
   eval "$(sed -n '/^promotable() {/,/^}/p' "$f")"
@@ -3881,6 +3881,15 @@ redis_promotable() { # <fixture> <expected count>
 }
 expect_pass "redis chart test: a replica still resyncing (master-link-status err) is not one Sentinel can promote (SA-11063)" redis_promotable mixed.txt 1
 expect_pass "redis chart test: ... and with none synced and up, there is none" redis_promotable none.txt 0
+# A Sentinel that still has the replica as reporting master (role-reported:
+# it asks a replica for INFO only every 10 s) turns it back into a replica as
+# soon as it is promoted, if it saw "master" for more than 8 s: the old
+# master of the pause case, converted 10 s before the preStop case promoted
+# it (PR #997's run 52961025599, 2026-12-31, SA-11063). The leader then waits
+# for a promotion that never comes until failover-timeout, past the grace
+# period. Such a replica is not one Sentinel can promote now.
+printf '%s\n' name r1 flags slave role-reported master master-link-status ok name r2 flags slave role-reported slave master-link-status ok >"$RPF/stale.txt"
+expect_pass "redis chart test: a replica a Sentinel still sees reporting master (role-reported) is not promotable (SA-11063)" redis_promotable stale.txt 1
 redis_can_fail_over_uses_promotable() { sed -n '/^can_fail_over() {/,/^}/p' charts/redis/tests/functional/sentinel.bats | grep -q '| promotable)'; }
 expect_pass "redis chart test: can_fail_over counts only promotable replicas (SA-11063)" redis_can_fail_over_uses_promotable
 
