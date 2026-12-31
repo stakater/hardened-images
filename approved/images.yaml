@@ -1370,6 +1370,12 @@ images:
     repository: ghcr.io/stakater/ubi/harbor-exporter
     dmap:
       "sha256:42e34c33abaf489a5c7125f8b322517d6c07477bf5dfc234e48ef8d4bd395c36": ["v2.16.0-1"]
+  - name: harbor-trivy-adapter
+    purpose: "Harbor's Trivy adapter, the vulnerability and SBOM scanner of the Harbor registry, with Trivy, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/harbor-trivy-adapter
+    dmap:
+      "sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578": ["v2.16.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
