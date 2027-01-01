@@ -116,28 +116,29 @@ def sections($site):
   | [
     { id: "versions", title: "Versions and architectures",
       intro: (if $many then "This product is \(plural($imgs | length; "image"; "images")): one per version or part. Each is released as <upstream version>-<release>; pin the digest, not the tag." else "Pin the digest, not the tag. A release is <upstream version>-<release>; the number goes up with each rebuild of the same upstream version." end),
-      rows: [ $imgs[] | latest as $r | { image: .name,
+      rows: [ $imgs[] | latest as $r | { image: .name, href: "../../image.html?name=\(.name | @uri)", href: "../../image.html?name=\(.name | @uri)",
         list: (if $r == null then ["No release could be read from the registry when this page was generated."] else
           [ "Newest release: \($r.tag)", "Digest: \($r.digest)",
             "Built: " + (if .container.created then (.container.created | day) else na end),
             "Architecture: " + (if .container.architecture then "linux/\(.container.architecture)" else na end),
-            "Earlier releases listed: " + ((.releases[1:] | map(.tag) | join(", ")) | if . == "" then "none" else . end) ] end) } ],
+            "Earlier releases listed: " + ((.releases[1:] | map(.tag) | join(", ")) | if . == "" then "none" else . end) ] end),
+        tags: [ .name as $n | (.releases // [])[] | { href: "../../image.html?name=\($n | @uri)#release-\(.tag | @uri)", text: .tag } ] } ],
       after: "Architectures: linux/amd64 only (ADR-002 rule 8); no other architecture is built yet." },
     { id: "tested", title: "Tested on Kubernetes and OpenShift",
       intro: "Every release is deployed on a test cluster with no route to the internet, under restricted pod security or the security profile its evidence page names, and its functional test is run. Below are the platforms and versions each image passed on, from its recorded test history (the last 90 days). Stakater publishes no support matrix: these are recorded runs, not a support statement.",
-      rows: [ $imgs[] | { image: .name,
+      rows: [ $imgs[] | { image: .name, href: "../../image.html?name=\(.name | @uri)",
         list: (if (.tests.status // "unknown") == "unknown" then ["The test history could not be read when this page was generated. That is not a passing result."]
                elif ((.tests.passedOn // []) | length) == 0 then ["No passing run recorded in the last 90 days."]
                else [ .tests.passedOn[] | platformLine ] end) } ] },
     { id: "vulnerabilities", title: "Vulnerability status",
       intro: "A scan of each newest release by trivy and grype, the build gate'"'"'s two scanners, when this page was generated (every day, after the daily re-scan). A finding is fixable if either scanner says a fix exists; the build gate refuses a fixable critical or high one.",
-      rows: [ $imgs[] | { image: .name,
+      rows: [ $imgs[] | { image: .name, href: "../../image.html?name=\(.name | @uri)",
         list: ([ vulnLine ]
           + [ temporary[] | "Temporary exception: \(.vulnerability)" + (if .expires then " until \(.expires | day)" else "" end) + ", accepted by a named owner" ]
           + (if .findings.status == "open" then ["The daily re-scan has an open finding: \(.findings.url)"] else [] end)) } ] },
     { id: "evidence", title: "SBOM, signatures and provenance",
       intro: "Each release is signed by this repository'"'"'s pipeline (Sigstore, keyless), with two signed SBOMs (what is in the image, and every build input) and SLSA build provenance. Checked for the newest release when this page was generated:",
-      rows: [ $imgs[] | latest as $r | { image: .name,
+      rows: [ $imgs[] | latest as $r | { image: .name, href: "../../image.html?name=\(.name | @uri)",
         list: [ "Signature: " + ({verified: "verifies", none: "did not verify", unknown: "could not be checked"}[.signature // "unknown"] // "could not be checked"),
                 "SBOM attestations: " + ({verified: "verify", none: "none verified", unknown: "could not be checked"}[.sbom // "unknown"] // "could not be checked"),
                 "Build provenance: " + (if $r == null then "could not be checked" else ({verified: "verifies", none: "did not verify", unknown: "could not be checked"}[$r.provenance] // "could not be checked") end) ],
@@ -146,13 +147,13 @@ def sections($site):
       after: "cosign 3 or newer is needed. Verifying a signature uses Sigstore'"'"'s public transparency log." },
     { id: "source", title: "Upstream source",
       intro: "Built from upstream'"'"'s source at a pinned commit, with the network off during the build. Nothing of upstream'"'"'s code is changed, except where a deviation below says so.",
-      rows: [ $imgs[] | { image: .name,
+      rows: [ $imgs[] | { image: .name, href: "../../image.html?name=\(.name | @uri)",
         list: ([ "Repository: \(.upstream.repo)", "Version: \(.upstream.version)", "Pinned commit: \(.upstream.commit)", "Licence: \(.upstream.license)" ]
           + (if (.deviations | length) == 0 then ["Deviations: none, built from upstream'"'"'s release as it is"]
              else [ .deviations[] | "Patched ahead of upstream: " + (.bumps | join(", ")) + (if (.fixes | length) > 0 then " (fixes " + (.fixes | join(", ")) + ")" else "" end) ] end)) } ] },
     { id: "install", title: "Installation",
       intro: "Every artifact is private: you pull it with the credentials Stakater gives you, by digest. IMAGE is the address Stakater gives you for each image.",
-      rows: [ $imgs[] | { image: .name,
+      rows: [ $imgs[] | { image: .name, href: "../../image.html?name=\(.name | @uri)",
         list: (if latest == null then ["No release could be read; ask Stakater for the digest."] else
           [ "Runs as: " + (if .container.user then "UID \(.container.user) (any UID in group 0 also works)" else na end) ]
           + (if (.container.ports // []) | length > 0 then ["Ports: " + (.container.ports | join(", "))] else [] end) end),
@@ -181,7 +182,7 @@ def sections($site):
                "Where the registry you pull from is hosted, and any data-residency statement: not yet available." ]) },
     { id: "migration", title: "Migrating from upstream'"'"'s image",
       intro: "Replace upstream'"'"'s image reference with $IMAGE@<digest>, add the pull secret, and check each difference below.",
-      rows: [ $imgs[] | { image: .name,
+      rows: [ $imgs[] | { image: .name, href: "../../image.html?name=\(.name | @uri)",
         list: ((if .upstreamImage then ["Upstream'"'"'s image: \(.upstreamImage)"]
                 elif .noUpstreamImage then ["Upstream publishes no image: \(.noUpstreamImage)"]
                 else ["Upstream'"'"'s image: not yet available"] end)
@@ -228,7 +229,8 @@ def html:
       + (if .intro then "<p class=\"soft\">\(.intro | h)</p>\n" else "" end)
       + (if .list then "<ul class=\"dots\">" + ([ .list[] | "<li>\(h)</li>" ] | join("")) + "</ul>\n" else "" end)
       + ([ (.rows // [])[] |
-          "<div class=\"inner\"><h3 class=\"mono\">\(.image | h)</h3><ul class=\"dots\">" + ([ .list[] | "<li>\(h)</li>" ] | join("")) + "</ul>"
+          "<div class=\"inner\"><h3 class=\"mono\">" + (if .href then "<a href=\"\(.href | h)\">\(.image | h)</a>" else (.image | h) end) + "</h3><ul class=\"dots\">" + ([ .list[] | "<li>\(h)</li>" ] | join("")) + "</ul>"
+          + (if (.tags // []) | length > 0 then "<p class=\"small\">Each release, with what changed in it: " + ([ .tags[] | "<a href=\"\(.href | h)\">\(.text | h)</a>" ] | join(", ")) + "</p>" else "" end)
           + ([ (.links // [])[] | "<a class=\"button\" href=\"\(.href | h)\">\(.text | h)</a> " ] | join(""))
           + (if .code then "<pre>\(.code | h)</pre>" else "" end) + "</div>\n" ] | join(""))
       + (if .code then "<pre>\(.code | h)</pre>\n" else "" end)
@@ -243,7 +245,7 @@ def md:
   + ([ $sections[] |
       "## \(.title)\n\n" + (if .intro then "\(.intro)\n\n" else "" end)
       + (if .list then ([ .list[] | "- \(.)" ] | join("\n")) + "\n\n" else "" end)
-      + ([ (.rows // [])[] | "### \(.image)\n\n" + ([ .list[] | "- \(.)" ] | join("\n")) + "\n"
+      + ([ (.rows // [])[] | "### " + (if .href then "[\(.image)](\(.href))" else .image end) + "\n\n" + ([ .list[] | "- \(.)" ] | join("\n")) + "\n"
           + ([ (.links // [])[] | "- [\(.text)](\(.href))" ] | join("\n") | if . == "" then "" else . + "\n" end)
           + (if .code then "\n```\n\(.code)\n```\n" else "" end) + "\n" ] | join(""))
       + (if .code then "```\n\(.code)\n```\n\n" else "" end)

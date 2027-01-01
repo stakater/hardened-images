@@ -638,7 +638,7 @@ history_of() {
 # one_image <image dir>: everything the site says about one image, added to
 # $work/images.jsonl and $work/daily-images.jsonl.
 one_image() {
-  local dir=$1 name json visibility sbom_status cf base_registry base_image base_tag go_tag smoke repo stacks redhat rels found scan container signature excepted hist
+  local dir=$1 stages name json visibility sbom_status cf base_registry base_image base_tag go_tag smoke repo stacks redhat rels found scan container signature excepted hist
   name=$(basename "$dir")
   json=$("$ROOT/scripts/yaml-to-json.sh" "$dir/image.yaml" 2>/dev/null) ||
     die "could not read $dir/image.yaml; fix it, the image is not skipped"
@@ -658,6 +658,14 @@ one_image() {
   go_tag=$(sed -n 's/^ARG GO_TAG=//p' "$cf" | head -n 1)
   smoke=pod
   [ ! -e "$dir/smoke/deploy.sh" ] || smoke=own-deployment
+  # The build stages (owner, 2027-01-02: what the build includes): each
+  # "FROM <image> AS <name>", its ${ARG}s filled from the Containerfile's
+  # defaults, so the page names every build image by digest.
+  # shellcheck disable=SC2016 # awk source, not shell
+  stages=$(awk '
+    /^ARG [A-Za-z_][A-Za-z0-9_]*=/ { sub(/^ARG /, ""); k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v); if (!(k in d)) d[k] = v; next }
+    /^FROM .* [Aa][Ss] [^ ]+$/ { ref = $2; while (match(ref, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) { k = substr(ref, RSTART + 2, RLENGTH - 3); ref = substr(ref, 1, RSTART - 1) d[k] substr(ref, RSTART + RLENGTH) }
+      print $NF "\t" ref }' "$cf" | jq -R -c -s 'split("\n") | map(select(. != "") | split("\t") | {name: .[0], ref: .[1]})')
   repo="$PREFIX/$name"
 
   # Each lookup is run on its own line, so that one that fails stops the
@@ -712,7 +720,7 @@ one_image() {
     --arg base "$base_registry/$base_image" --arg base_digest "${base_tag#*@}" \
     --arg go "${go_tag%@*}" --arg smoke "$smoke" \
     --arg functional "$(functional_text "$dir")" \
-    --argjson stacks "$stacks" --argjson redhat "$redhat" \
+    --argjson stacks "$stacks" --argjson redhat "$redhat" --argjson stages "$stages" \
     --argjson releases "$rels" --argjson findings "$found" --argjson exceptions "$excepted" \
     --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" --arg sbom "$sbom_status" \
     --argjson tests "$(printf '%s' "$hist" | jq -c .summary)" '
@@ -723,7 +731,11 @@ one_image() {
       # A private image has no address on the site: none would pull without credentials.
       repository: (if $visibility == "public" then $repo else null end),
       upstream: { repo: .upstream.repo, version: .upstream.version, commit: .upstream.commit, license: .upstream.license },
-      deviations: [ (.deviations // [])[] | { reason, fixes: (.fixes // []), bumps: (.bumps // []), upstreamPR } ],
+      deviations: [ (.deviations // [])[] | { kind: (.kind // "dependency"), patch: (.patch // null), files: (.files // []),
+                                               reason, fixes: (.fixes // []), bumps: (.bumps // []), upstreamPR } ],
+      buildStages: $stages,
+      extraSources: [ (.build.extraSources // [])[] | { path, repo: (.repo // null), version: ((.version // null) | if . == null then null else tostring end),
+                                                        commit: (.commit // null), compiledIn: (.compiledIn == true) } ],
       base: { image: $base, digest: $base_digest },
       toolchain: (if $go == "" then null else ("Go " + $go) end),
       checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end),

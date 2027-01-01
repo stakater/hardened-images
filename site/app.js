@@ -496,6 +496,57 @@ function verifyTab(image, details, rel, ref) {
     ] : null)];
 }
 
+// What a build adds on top of upstream (owner, 2027-01-02): every change to
+// upstream's source with its kind, reason, fixes, offer upstream and patch;
+// how the image differs from upstream's own image; and every build input by
+// digest, with the extra sources and which of them are compiled in.
+const DEVIATION_KIND = {
+  dependency: "Dependency bump",
+  lockfile: "Lockfile upstream does not commit",
+  alignment: "Aligned to Red Hat's builds",
+  script: "Behaviour change to a script, by the owner's decision",
+};
+function buildTab(image, data) {
+  const at = (path) => data.source + "/blob/" + data.commit + "/images/" + image.name + "/" + path;
+  const stages = image.buildStages || [], extra = image.extraSources || [], parity = image.parity || [];
+  const fact = (name, value) => el("div", {}, el("dt", {}, name), el("dd", {}, value));
+  return [
+    el("section", { class: "card" },
+      el("h2", {}, "Changes to upstream's source"),
+      image.deviations.length === 0
+        ? para("None: built from upstream's release " + image.upstream.version + " at commit " + image.upstream.commit.slice(0, 12) + " as it is.")
+        : [para("Each change is recorded in the image's manifest with its reason and offered upstream; the patch is in the repository."),
+          table(["Change", "What", "Reason", "Fixes", "Offered upstream", "Patch"], image.deviations.map((d) => el("tr", {},
+            el("td", {}, DEVIATION_KIND[d.kind] || d.kind || "Dependency bump"),
+            el("td", { class: "mono" }, (d.bumps || []).concat(d.files || []).map((b) => el("div", {}, b))),
+            el("td", { class: "soft" }, d.reason || "–"),
+            el("td", { class: "mono" }, (d.fixes || []).length ? d.fixes.map((f) => el("div", {}, f)) : "–"),
+            el("td", {}, /^https?:/.test(d.upstreamPR || "") ? el("a", { href: d.upstreamPR }, "Pull request")
+              : /none yet/i.test(d.upstreamPR || "") ? el("span", { class: "bad" }, "Not yet") : el("span", { class: "quiet" }, d.upstreamPR || "–")),
+            el("td", {}, d.patch ? el("a", { class: "mono", href: at(d.patch) }, d.patch.replace(/^patches\//, "")) : "–"))))]),
+    el("section", { class: "card" },
+      el("h2", {}, "Differences from upstream's image"),
+      image.upstreamImage
+        ? [para("Compared on every build with upstream's own image of the same version, ", el("span", { class: "mono" }, image.upstreamImage), ": the entrypoint, the command, the user and the paths charts call."),
+          parity.length
+            ? table(["Difference", "Reason"], parity.map((x) => el("tr", {}, el("td", { class: "mono" }, x.difference), el("td", { class: "soft" }, x.reason))))
+            : para("No difference is recorded.")]
+        : para(image.noUpstreamImage ? "Upstream publishes no image to compare with: " + image.noUpstreamImage : "Upstream's image is not recorded for this image.")),
+    el("section", { class: "card" },
+      el("h2", {}, "Build inputs"),
+      para("Every input is pinned by digest; the build runs with the network off, from dependencies fetched and hash-checked first. The full list of packages is on the SBOM tab."),
+      el("dl", { class: "facts two" },
+        fact("Runtime base", el("span", {}, image.base.image, el("div", { class: "mono wrap-any small" }, image.base.digest))),
+        stages.map((st) => fact("Build stage " + st.name, el("span", { class: "mono wrap-any" }, st.ref)))),
+      extra.length ? [el("h3", {}, "Extra sources"),
+        table(["Source", "Version", "Commit", "Compiled in"], extra.map((x) => el("tr", {},
+          el("td", { class: "mono wrap-any" }, x.repo || x.path),
+          el("td", { class: "mono" }, x.version || "–"),
+          el("td", { class: "mono" }, x.commit ? x.commit.slice(0, 12) : "–"),
+          el("td", {}, x.compiledIn ? "Yes: on the compiled-in sources list the CVE gate scans" : "No"))))] : null),
+  ];
+}
+
 function cveTab(image, details, data, ref) {
   const scan = details.scan;
   const scanned = scan.status === "scanned";
@@ -545,16 +596,9 @@ function cveTab(image, details, data, ref) {
         el("td", { class: "nowrap" }, x.temporary ? (x.expires ? day(x.expires) : "no date") + (ranOut(image).includes(x) ? " (run out)" : "") : "–"),
         el("td", {}, x.ownerNamed ? "Named in the VEX file" : el("span", { class: "bad" }, "Not named")),
         el("td", { class: "wrap-any", style: "font-size:13px" }, x.statement || "–"))), "wide")) : null,
-    el("section", { class: "card" },
+    image.deviations.length ? el("section", { class: "card" },
       el("h2", {}, "Patched ahead of upstream"),
-      image.deviations.length === 0
-        ? para("This image is built from upstream's release as it is: no dependency needed patching to pass the CVE gate.")
-        : [para("Upstream's release carried " + plural(n, "finding", "findings") + " that this image fixes by using newer versions of its dependencies. Nothing else in the source is changed."),
-          table(["Dependency", "Fixes", "Offered upstream"], image.deviations.map((d) => el("tr", {},
-            el("td", { class: "mono" }, d.bumps.map((b) => el("div", {}, b))),
-            el("td", { class: "mono" }, d.fixes.map((f) => el("div", {}, f))),
-            el("td", {}, /^https?:/.test(d.upstreamPR || "") ? el("a", { href: d.upstreamPR }, "Pull request")
-              : /none yet/i.test(d.upstreamPR || "") ? el("span", { class: "bad" }, "Not yet") : el("span", { class: "quiet" }, d.upstreamPR || "–")))))]),
+      para("This image fixes " + plural(n, "finding", "findings") + " of upstream's release with its own changes: each, with its reason and patch, is under ", el("a", { href: "#build" }, "What this build adds"), ".")) : null,
     scanned && findings.length ? el("section", { class: "card" },
       el("h2", {}, "Findings"),
       el("div", { class: "tools" },
@@ -690,6 +734,7 @@ function renderImage(data, details, name, root, foot, crumb) {
 
   const tabs = [
     ["overview", "Overview", () => overviewTab(image, rel)],
+    ["build", "What this build adds", () => buildTab(image, data)],
     ["container", "Container details", () => containerTab(image, details, data)],
     ["tags", "Tags", () => tagsTab(image)],
     ["sbom", "SBOM", () => sbomTab(image, details)],
