@@ -42,6 +42,17 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 . "$(dirname "$0")/lib.sh"
 
 LABEL=stakater.com/smoke-run
+# webhooks_serving <ERE>: the webhook configurations (kubectl names) with a
+# webhook whose service is in a namespace matching <ERE>. One a controller
+# registers at run time (Kyverno's) carries no run label, but it is the run's
+# by the service it calls, in the run's project (ADR-007 rev 8 rule 6).
+webhooks_serving() {
+  local out
+  out=$(kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json) || return 1
+  [ -n "$out" ] || return 0
+  jq -r --arg re "$1" '.items[] | select(any(.webhooks[]?; (.clientConfig.service.namespace // "") | test($re)))
+    | "\(.kind | ascii_downcase).admissionregistration.k8s.io/\(.metadata.name)"' <<<"$out"
+}
 die() {
   echo "smoke-sweep: $*" >&2
   exit 1

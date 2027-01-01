@@ -28,7 +28,9 @@ delete_run_objects validatingwebhookconfigurations,mutatingwebhookconfigurations
 # (re-test 53047215371). They call a service in this namespace, so they are
 # this run's.
 if [ -n "$ns" ]; then
-  for w in $(webhooks_serving "^${ns}\$" 2>/dev/null); do
+  for w in $(kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json 2>/dev/null |
+    jq -r --arg ns "$ns" '.items[]? | select(any(.webhooks[]?; .clientConfig.service.namespace == $ns))
+      | "\(.kind | ascii_downcase).admissionregistration.k8s.io/\(.metadata.name)"' 2>/dev/null); do
     kubectl delete "$w" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   done
 fi

@@ -297,19 +297,6 @@ delete_run_objects() {
   done
 }
 
-# webhooks_serving <ERE>: the webhook configurations (kubectl names) with a
-# webhook whose service is in a namespace matching <ERE>. One a controller
-# registers at run time (Kyverno's) carries no run label, or loses it when the
-# controller rewrites it, but it is the run's by the service it calls, in the
-# run's project (ADR-007 rev 8 rule 6). Fails if it cannot list them.
-webhooks_serving() {
-  local out
-  out=$(kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json) || return 1
-  [ -n "$out" ] || return 0
-  jq -r --arg re "$1" '.items[] | select(any(.webhooks[]?; (.clientConfig.service.namespace // "") | test($re)))
-    | "\(.kind | ascii_downcase).admissionregistration.k8s.io/\(.metadata.name)"' <<<"$out"
-}
-
 # Crossplane on a cluster that outlives the test (P.2b level 2). The tests that
 # install Crossplane (images/crossplane/smoke/, scripts/xpkg-smoke.sh) own its
 # cluster-scoped objects and remove them afterwards, so they must never adopt
