@@ -10847,6 +10847,32 @@ jq '(.images[] | select(.name == "kv-2")) |= (.scan.fixableCriticalHighExcepted 
       {vulnerability: "CVE-2026-9001", temporary: true, expires: "2099-01-27T00:00:00Z"}, {vulnerability: "CVE-2026-9002", temporary: true, expires: "2099-01-27T00:00:00Z"}])' "$PG/out/catalog.json" >"$PG/exc2/catalog.json"
 expect_pass "site-pages: fixable findings a temporary exception covers are counted as excepted, not fixable" \
   bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/exc2' 2>/dev/null && grep -q '>0 fixable critical or high · 2 excepted until 2099-01-27<' '$PG/exc2/index.html'"
+# One header on every page (owner, 2027-01-02: the image page's menu was not
+# the index's): the same brand, the same items in the same order, the same
+# source link; only which item is the current page differs, and a product
+# page's links start with ../../.
+site_header_of() { sed -n '/<header/,/<\/header>/p' "$1" | sed -e 's# aria-current="page"##' -e 's#\.\./\.\./##g'; }
+site_one_header() { # <product page> [<page>...]
+  local product=$1 ref page cur want
+  shift
+  ref=$(site_header_of site/index.html)
+  grep -q '<a href="index.html#redhat">Used from Red Hat</a>' <<<"$ref" || { echo "site/index.html: no 'Used from Red Hat' in the header"; return 1; }
+  for page in "${@:-site/index.html site/image.html site/charts.html site/daily.html}" "$product"; do
+    for p in $page; do
+      [ "$(site_header_of "$p")" = "$ref" ] || { echo "$p: a header other than the index's"; diff <(site_header_of "$p") <(echo "$ref") | head -5; return 1; }
+      cur=$(sed -n '/<header/,/<\/header>/p' "$p" | grep -c 'aria-current="page"')
+      case "$p" in *charts.html) want=Charts ;; *daily.html) want="Daily tests" ;; *) want=Images ;; esac
+      [ "$cur" = 1 ] && sed -n '/<header/,/<\/header>/p' "$p" | grep -q "aria-current=\"page\"[^>]*>$want</a>" ||
+        { echo "$p: not one current item, $want"; return 1; }
+    done
+  done
+}
+expect_pass "site: a product page's breadcrumb starts where the image page's does, at Images" \
+  bash -c "grep -q '<nav class=\"wrap crumb\" aria-label=\"Breadcrumb\"><a href=\"../../index.html\">Images</a>' '$PG/out/products/kv/index.html' && grep -q '<a href=\"index.html\">Images</a>' site/image.html"
+expect_pass "site: every page, product pages too, has the index's header; only the current item differs (owner 2027-01-02)" \
+  site_one_header "$PG/out/products/kv/index.html"
+printf '<header class="top"><nav class="nav"><a aria-current="page" href="index.html#images">Images</a><a href="charts.html">Charts</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$PG/short-nav.html"
+expect_fail "site: a page with a shorter menu is caught" "other than the index" site_one_header "$PG/short-nav.html"
 mkdir -p "$PG/nomark/details" && cp "$PG/out/details/"*.json "$PG/nomark/details/" && cp "$PG/out/catalog.json" "$PG/nomark/" && echo '<main></main>' >"$PG/nomark/index.html"
 expect_fail "site-pages: an index.html without the marker fails; the grid is never left empty" "no line" pg_run "$PG/nomark"
 expect_pass "site-pages: make site runs it after site-data.sh" \

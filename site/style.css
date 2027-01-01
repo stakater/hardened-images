@@ -99,7 +99,7 @@ p { margin: 0; }
 .nav a { padding: 12px 10px; color: var(--muted); font-weight: 500; text-decoration: none; border-bottom: 3px solid transparent; }
 .nav a:hover { color: var(--ink); }
 @media (min-width: 900px) { .nav a { padding: 22px 12px; } }
-.nav a[aria-current="page"], .nav a.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--brand); }
+.nav a[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--brand); }
 .source { padding: 12px 0; font-weight: 600; text-decoration: none; }
 .crumb { display: flex; flex-wrap: wrap; gap: 8px; color: var(--muted); padding-top: 12px; font-size: 14px; }
 .crumb > * { padding: 8px 0; }
