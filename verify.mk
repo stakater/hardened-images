@@ -88,5 +88,5 @@ SITE_OUT ?= _site
 site: ## generate the catalogue site into _site/
 	@rm -rf "$(SITE_OUT)" && mkdir -p "$(SITE_OUT)"
 	# every page by glob: a new page then needs no change here
-	cp site/*.html site/*.js site/*.css "$(SITE_OUT)/"
+	cp site/*.html site/*.js site/*.css site/*.svg "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"

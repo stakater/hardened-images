@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254" role="img" aria-labelledby="title desc">
+  <title id="title">Forklift logo</title>
+  <desc id="desc">A stylized orange and charcoal forklift lifting three tan boxes.</desc>
+  <defs>
+    <linearGradient id="dark" x1="248" y1="312" x2="1108" y2="930" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#263033"/>
+      <stop offset="0.55" stop-color="#1f282b"/>
+      <stop offset="1" stop-color="#171d20"/>
+    </linearGradient>
+    <radialGradient id="wheel" cx="50%" cy="44%" r="58%">
+      <stop offset="0" stop-color="#30393c"/>
+      <stop offset="0.65" stop-color="#20282b"/>
+      <stop offset="1" stop-color="#151a1d"/>
+    </radialGradient>
+    <linearGradient id="orange" x1="202" y1="464" x2="733" y2="888" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff6129"/>
+      <stop offset="0.52" stop-color="#ff4c1d"/>
+      <stop offset="1" stop-color="#ff4216"/>
+    </linearGradient>
+    <linearGradient id="box" x1="800" y1="307" x2="1055" y2="855" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#d8ae72"/>
+      <stop offset="0.58" stop-color="#cb9c61"/>
+      <stop offset="1" stop-color="#bd8a50"/>
+    </linearGradient>
+    <linearGradient id="tape" x1="887" y1="310" x2="950" y2="702" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9c7244" stop-opacity="0.72"/>
+      <stop offset="1" stop-color="#8b633a" stop-opacity="0.62"/>
+    </linearGradient>
+  </defs>
+
+  <g id="forklift-logo" fill-rule="evenodd">
+    <path id="cab-frame" d="
+      M280 650
+      V335
+      H506
+      C540 335 554 356 566 385
+      L712 749"
+      fill="none" stroke="url(#dark)" stroke-width="36"
+      stroke-linecap="round" stroke-linejoin="round"/>
+
+    <path id="orange-body" fill="url(#orange)" d="
+      M228 650
+      H315
+      C329 650 341 656 350 666
+      L390 713
+      C406 732 420 738 445 738
+      H584
+      C611 738 633 733 655 721
+      C677 711 705 716 720 737
+      C728 748 731 762 726 771
+      C721 780 711 778 701 773
+      C681 762 661 758 637 764
+      C594 776 568 824 568 887
+      H365
+      C369 873 369 857 366 840
+      C357 792 316 760 276 760
+      C240 760 213 774 196 805
+      V682
+      C196 664 210 650 228 650
+      Z"/>
+
+    <path id="dark-deck" fill="url(#dark)" d="
+      M315 649
+      H492
+      C502 649 510 657 510 667
+      V732
+      H604
+      C619 732 630 742 634 753
+      H424
+      C403 753 388 745 374 728
+      L315 649
+      Z"/>
+
+    <path id="seat" fill="url(#orange)" d="
+      M334 471
+      C347 471 358 480 360 493
+      L376 571
+      C379 585 387 590 401 591
+      L452 593
+      C460 593 466 599 466 607
+      V621
+      C466 629 460 635 452 635
+      H355
+      C346 635 340 630 338 621
+      L321 489
+      C319 479 324 471 334 471
+      Z"/>
+
+    <path id="steering" fill="url(#dark)" d="
+      M512 566
+      L578 536
+      C584 533 591 536 594 542
+      L598 551
+      C601 557 598 564 592 567
+      L560 582
+      L614 700
+      H589
+      L537 593
+      L523 599
+      C517 602 510 599 507 593
+      L503 584
+      C500 578 503 569 512 566
+      Z
+      M594 665
+      C606 662 616 668 621 680
+      L644 732
+      H574
+      L554 688
+      C550 678 555 668 566 665
+      L594 665
+      Z"/>
+
+    <path id="rear-wheel" fill="url(#wheel)" fill-rule="evenodd" d="
+      M361 854
+      A84 84 0 1 1 193 854
+      A84 84 0 1 1 361 854
+      Z
+      M317 854
+      A40 40 0 1 0 237 854
+      A40 40 0 1 0 317 854
+      Z"/>
+
+    <path id="front-wheel" fill="url(#wheel)" fill-rule="evenodd" d="
+      M737 854
+      A84 84 0 1 1 569 854
+      A84 84 0 1 1 737 854
+      Z
+      M693 854
+      A40 40 0 1 0 613 854
+      A40 40 0 1 0 693 854
+      Z"/>
+
+    <path id="mast" fill="url(#dark)" d="
+      M739 332
+      H789
+      C795 332 800 337 800 343
+      V363
+      C800 369 795 374 789 374
+      H784
+      V863
+      H1116
+      C1131 863 1134 874 1119 879
+      C1082 890 1049 897 1014 899
+      H753
+      C746 899 742 895 742 888
+      V374
+      H739
+      C733 374 728 369 728 363
+      V343
+      C728 337 733 332 739 332
+      Z"/>
+
+    <g id="boxes">
+      <rect x="824" y="310" width="158" height="132" rx="8" fill="url(#box)"/>
+      <rect x="887" y="310" width="32" height="37" rx="2" fill="url(#tape)"/>
+
+      <rect x="810" y="453" width="221" height="176" rx="9" fill="url(#box)"/>
+      <rect x="899" y="453" width="42" height="49" rx="2" fill="url(#tape)"/>
+
+      <rect x="800" y="641" width="257" height="212" rx="9" fill="url(#box)"/>
+      <rect x="903" y="641" width="49" height="58" rx="2" fill="url(#tape)"/>
+    </g>
+  </g>
+</svg>
