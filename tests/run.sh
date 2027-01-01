@@ -9905,10 +9905,10 @@ expect_pass "site: the pages show exceptions and a scan that was not assessed" \
 # Since story S.2 the headline is in the page itself (site/index.html): the
 # name, and a subtitle naming images and Helm charts.
 site_headline() {
-  grep -q '<h1>Stakater Hardened Artifacts</h1>' "$1" && grep -E '<p class="subtitle">[^<]*images[^<]*Helm charts' "$1" >/dev/null || {
+  if ! grep -q '<h1>Stakater Hardened Artifacts</h1>' "$1" || ! grep -E '<p class="subtitle">[^<]*images[^<]*Helm charts' "$1" >/dev/null; then
     echo "$1: the catalogue's headline does not name images and Helm charts"
     return 1
-  }
+  fi
 }
 expect_pass "site: the headline names images and Helm charts" site_headline site/index.html
 cat >"$TMP/old-headline.html" <<'HTML'
