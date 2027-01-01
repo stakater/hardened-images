@@ -5707,6 +5707,8 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   echo x >scripts/check-labels.sh && echo x >scripts/check-parity.sh && git add . && git commit -qm "the swept checks" && git tag swept
   # A Renovate preset for consumers to extend (story R.3, ADR-014): no build or test reads it.
   mkdir -p renovate-presets && echo '{}' >renovate-presets/p.json && git add . && git commit -qm "a consumer preset" && git tag presets
+  # The stack test runs images and changes none: every stack, re-tested.
+  echo x >scripts/stack-test.sh && git add . && git commit -qm "the stack test" && git tag stack-test
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -5773,6 +5775,8 @@ expect_pass "pr-images: the network and smoke self-tests list nothing (SA-10836)
   pr_images selftests-img selftests '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: smoke-kind.sh, which the smoke self-test and every image job run, re-tests every image and stack (DX.4)" \
   pr_images selftests smoke-kind "$PR_RT3"
+expect_pass "pr-images: the stack test re-tests every stack, and builds nothing" \
+  pr_images presets stack-test '{"dirs":[],"stacks":[],"retest":[],"retestStacks":["stacks/s"]}'
 # The sweep fails only on a finding the new version lost, on published
 # releases, and does not sweep how check-parity reads an image: the re-test
 # runs these checks (test-image.sh) on every published release (DX.4).
@@ -11103,6 +11107,105 @@ kind_none() { local d; d=$(ks none '') && ! grep -q -- '--config' "$d/kind.log";
 expect_pass "smoke-kind: a GHCR login in plain auths is mounted for the kubelet" kind_mounts
 expect_pass "smoke-kind: a login kept by a credential helper is not mounted (anonymous, as before)" kind_helper
 expect_pass "smoke-kind: no login file, no mount" kind_none
+# e2e.sh: the single-node cluster of make e2e pulls the private factory images
+# too, not only the Redis suite's workers (the e2e job timed out on
+# ImagePullBackOff once the packages went private, 2027-01-01).
+ke() { # <case> <auth file content, or empty> [env...]: the kind args e2e.sh used
+  local d="$KS/e2e-$1" c=$2
+  shift 2
+  rm -rf "$d" && mkdir -p "$d/bin"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\nfor a in "$@"; do [ -n "${prev:-}" ] && cp "$a" "%s/kind.config"; [ "$a" = --config ] && prev=1 || prev=""; done\nexit 0\n' "$d" "$d" >"$d/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/engine"
+  chmod +x "$d"/bin/*
+  [ -z "$c" ] || printf '%s\n' "$c" >"$d/auth.json"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" E2E_REGISTRY_AUTH="$d/auth.json" "$@" scripts/e2e.sh >/dev/null 2>&1 || return 1
+  echo "$d"
+}
+e2e_mounts() { # [env...]: every node (control-plane + workers) mounts the login
+  local d n
+  d=$(ke "mounts$#" '{"auths":{"ghcr.io":{"auth":"eDp5"}}}' "$@") || { echo "e2e.sh failed"; return 1; }
+  grep -q -- '--config' "$d/kind.log" || { echo "no --config: $(cat "$d/kind.log")"; return 1; }
+  n=$(grep -c "hostPath: $d/auth.json" "$d/kind.config")
+  [ "$n" = "$(grep -c -- '- role:' "$d/kind.config")" ] || { echo "$n mounts:"; cat "$d/kind.config"; return 1; }
+}
+e2e_none() { local d; d=$(ke none '') && ! grep -q -- '--config' "$d/kind.log"; }
+expect_pass "e2e.sh: a GHCR login in plain auths is mounted on the single node of make e2e" e2e_mounts
+expect_pass "e2e.sh: and on every node of the Redis suite's cluster" e2e_mounts E2E_WORKERS=2
+expect_pass "e2e.sh: no login file, no mount (anonymous, one node)" e2e_none
+e2e_job_logs_in() { # each job of e2e.yaml logs in to GHCR and may read packages
+  awk '/^  [a-z0-9-]+:$/ { if (job && !(login && pkg)) bad = bad " " job; job = $1; login = pkg = 0 }
+       /stakater\/actions\/docker-login@/ { login = 1 } /packages: read/ { pkg = 1 }
+       END { if (job && !(login && pkg)) bad = bad " " job; if (bad) { print "no login:" bad; exit 1 } }' \
+    <(sed -n '/^jobs:/,$p' .github/workflows/e2e.yaml)
+}
+expect_pass "private images: every job of e2e.yaml logs in to GHCR and may read packages" e2e_job_logs_in
+# functional-helper-function.sh: Crossplane's package manager pulls the helper
+# function itself, so it gets the login as a pull secret (the function-*
+# re-tests failed with "cannot fetch package", 2026-12-31).
+kh() { # <case> <auth file content, or empty>: runs the helper's install with a stub kubectl
+  local d="$KS/helper-$1"
+  rm -rf "$d" && mkdir -p "$d/bin"
+  cat >"$d/bin/kubectl" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >>"$d/kubectl.log"
+case " \$* " in
+  *" create secret "*) cat >"$d/secret.in"; echo '{"kind":"Secret","metadata":{"name":"made"}}' ;;
+  *" apply "*) cat >>"$d/applied" ;;
+esac
+exit 0
+STUB
+  chmod +x "$d/bin/kubectl"
+  [ -z "$2" ] || printf '%s\n' "$2" >"$d/auth.json"
+  env PATH="$d/bin:$PATH" TEST_NAMESPACE=ns TEST_REGISTRY_AUTH="$d/auth.json" \
+    scripts/functional-helper-function.sh install h ghcr.io/stakater/ubi/function-kcl:v1@sha256:00 >"$d/out" 2>&1 || { cat "$d/out"; return 1; }
+  echo "$d"
+}
+helper_pull_secret() {
+  local d
+  d=$(kh plain '{"auths":{"ghcr.io":{"auth":"c2VjcmV0"},"other.io":{"auth":"b3RoZXI="}}}') || return 1
+  jq -e '.auths | keys == ["ghcr.io"]' "$d/secret.in" >/dev/null || { echo "secret holds more than ghcr.io"; return 1; }
+  grep -q -- '-n ns create secret generic h-pull --type=kubernetes.io/dockerconfigjson' "$d/kubectl.log" || { cat "$d/kubectl.log"; return 1; }
+  jq -se '[.[] | .items[]? | select(.kind == "Function")][0].spec.packagePullSecrets == [{"name": "h-pull"}]' "$d/applied" >/dev/null ||
+    { echo "the Function names no pull secret"; cat "$d/applied"; return 1; }
+  ! grep -q c2VjcmV0 "$d/out" || { echo "the login was printed"; return 1; }
+}
+helper_anonymous() {
+  local d
+  d=$(kh none '') || return 1
+  ! grep -q 'create secret' "$d/kubectl.log" &&
+    jq -se '[.[] | .items[]? | select(.kind == "Function")][0].spec | has("packagePullSecrets") | not' "$d/applied" >/dev/null
+}
+helper_removes_secret() {
+  local d="$KS/helper-rm"
+  rm -rf "$d" && mkdir -p "$d/bin"
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kubectl.log"\n' "$d" >"$d/bin/kubectl" && chmod +x "$d/bin/kubectl"
+  env PATH="$d/bin:$PATH" TEST_NAMESPACE=ns scripts/functional-helper-function.sh remove h &&
+    grep -q -- '-n ns delete secret h-pull' "$d/kubectl.log"
+}
+expect_pass "helper function: a GHCR login in plain auths becomes its pull secret (ghcr.io only, never printed)" helper_pull_secret
+expect_pass "helper function: no login file, no pull secret (anonymous)" helper_anonymous
+expect_pass "helper function: remove deletes its pull secret" helper_removes_secret
+# stack-test.sh: a stack's pods pull pinned images the run does not load
+# (Harbor's Valkey), so its node gets the login too (re-test stack
+# (stacks/harbor) failed to pull ghcr.io/stakater/ubi/valkey, 2027-01-01).
+kst() { # <case> <auth file content, or empty>: the kind args stack-test.sh used
+  local d="$KS/stack-$1"
+  rm -rf "$d" && mkdir -p "$d/bin" "$d/stack"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\nfor a in "$@"; do [ -n "${prev:-}" ] && cp "$a" "%s/kind.config"; [ "$a" = --config ] && prev=1 || prev=""; done\nexit 0\n' "$d" "$d" >"$d/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/kubectl" && cp "$d/bin/kubectl" "$d/bin/engine"
+  printf 'dex\nopencost\n' >"$d/stack/images" && cp "$d/bin/kubectl" "$d/stack/test.sh"
+  chmod +x "$d"/bin/* "$d/stack/test.sh"
+  [ -z "$2" ] || printf '%s\n' "$2" >"$d/auth.json"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" STACK_SKIP_BUILD=1 STACK_REGISTRY_AUTH="$d/auth.json" \
+    scripts/stack-test.sh "$d/stack" >/dev/null 2>&1 || return 1
+  echo "$d"
+}
+stack_mounts() { local d; d=$(kst plain '{"auths":{"ghcr.io":{"auth":"eDp5"}}}') && grep -q -- '--config' "$d/kind.log" && grep -q "hostPath: $d/auth.json" "$d/kind.config"; }
+stack_none() { local d; d=$(kst none '') && ! grep -q -- '--config' "$d/kind.log"; }
+expect_pass "stack-test: a GHCR login in plain auths is mounted for the kubelet" stack_mounts
+expect_pass "stack-test: no login file, no mount" stack_none
 
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private

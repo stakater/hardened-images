@@ -62,6 +62,8 @@
 #     whose image.yaml says kind: xpkg (smoke-test.sh hands only those to
 #     xpkg-smoke.sh), and the images and stacks that name it (SA-10771),
 #     re-tested;
+#   - the stack test (STACK_SCRIPTS): every stack, re-tested (it only runs
+#     images, built or published; it changes none);
 #   - charts/<name>/, a chart the factory builds: the images and stacks that
 #     name its directory, re-tested;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
@@ -102,6 +104,7 @@ XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
 # the build runs calls one. xpkg-smoke and xpkg-smoke-cleanup are also
 # XPKG_SCRIPTS, which is matched first: a change to one re-tests the Crossplane
 # packages, not every image.
+STACK_SCRIPTS='stack-test'
 TEST_SCRIPTS='check-hygiene|check-labels|check-package|check-parity|platform-info|previous-release|published-release|retest-image|retest-resolve|smoke-kind|smoke-test|test-image|xpkg-smoke|xpkg-smoke-cleanup'
 # shellcheck source=scripts/change-kind-lib.sh
 . "$(dirname "$0")/change-kind-lib.sh"
@@ -210,6 +213,8 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^scripts/($XPKG_SCRIPTS)\.sh$ ]]; then
       rt_images+="$(xpkg_images)"$'\n'
       rt_add "$(users "${BASH_REMATCH[1]}\.sh")"
+    elif [[ "$f" =~ ^scripts/($STACK_SCRIPTS)\.sh$ ]]; then
+      rt_stacks+="$all_stacks"$'\n'
     elif [[ "$f" =~ ^scripts/($TEST_SCRIPTS)\.sh$ ]]; then
       rt_all=1
     elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
