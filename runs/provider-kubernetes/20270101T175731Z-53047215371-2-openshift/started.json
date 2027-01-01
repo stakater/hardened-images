@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798826251,
+  "image": "provider-kubernetes",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-kubernetes@sha256:3c4b5bb32eba558942668b90e576e2e354e7d0b14478e74d58a38f15d46edad0",
+  "tag": "v1.4.1-13",
+  "commit": "e48ea75cf712e65e0116081c0873ecfeda939b6e",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53047215371"
+}
