@@ -1,0 +1,172 @@
+# Publishes the charts the factory writes. OUTWARD-FACING. Story DS.6,
+# docs/planning/ds6-chart-publishing.md; ADR-013 (the address), ADR-012
+# rules 25, 37, 40 (private, from this repository, the chart's own version).
+#
+# A chart is published only when a person has made it publishable (publish:
+# in charts/<name>/chart.yaml), and then when a merge to main changes its
+# chart/ or adds that block (scripts/changed-charts.sh). Each goes to
+# ghcr.io/stakater/hardened/charts/<name>: checked (check-chart.sh), pushed
+# by digest with no tag (publish-chart.sh), no more open than private, signed
+# with its test result (sign-chart.sh), attested for provenance, and only
+# then tagged with its version (promote-image.sh; ADR-002 rule 3). A version
+# already published is refused, never overwritten.
+#
+# Run it by hand for one chart to finish a run that failed after the push.
+name: publish-charts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - charts/**
+  workflow_dispatch:
+    inputs:
+      chart:
+        description: Chart name (the directory under charts/), e.g. harbor
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changed:
+    name: which charts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      dirs: ${{ steps.list.outputs.dirs }}
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: List charts to publish
+        id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          CHART: ${{ inputs.chart }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if ! [[ "$CHART" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "charts/$CHART/chart.yaml" ]; then
+              echo "::error::No such chart: $CHART"
+              exit 1
+            fi
+            dirs=$(jq -cn --arg d "charts/$CHART" '[$d]')
+          else
+            dirs=$(scripts/changed-charts.sh "$BEFORE" "$AFTER")
+          fi
+          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
+          echo "Charts: $dirs"
+
+  publish:
+    name: publish ${{ matrix.dir }}
+    needs: changed
+    if: ${{ needs.changed.outputs.dirs != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # the organisation's runners are shared (DX.5)
+      matrix:
+        dir: ${{ fromJSON(needs.changed.outputs.dirs) }}
+    # One chart's publishes one at a time: the tag is checked free before the
+    # push and written after the signature.
+    concurrency:
+      group: publish-chart-${{ matrix.dir }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless signing and provenance
+      attestations: write # build provenance
+    env:
+      DIR: ${{ matrix.dir }}
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+
+      # The chart's static and unit levels, on the commit that is published;
+      # its log is the test result this run signs (and nothing more).
+      - name: Check the chart
+        run: scripts/check-chart.sh "$DIR" 2>&1 | tee "$RUNNER_TEMP/check-chart.log"
+
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Outward-facing: pushes the chart by digest, with no tag.
+      - name: Push the chart by digest (no tag)
+        id: push
+        run: |
+          repo="ghcr.io/stakater/hardened/charts/$(basename "$DIR")"
+          scripts/assert-visibility.sh "$repo" private
+          ref=$(scripts/publish-chart.sh "$DIR")
+          version=$(scripts/yaml-to-json.sh "$DIR/chart/Chart.yaml" | jq -r '.version | tostring')
+          {
+            echo "ref=$ref"
+            echo "repo=${ref%@*}"
+            echo "digest=${ref##*@}"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+      # A new package takes the organisation's default visibility, which a
+      # workflow cannot set: more open than private fails here, before any
+      # signature or tag.
+      - name: The package is private
+        env:
+          REPO: ${{ steps.push.outputs.repo }}
+        run: scripts/assert-visibility.sh "$REPO" private
+
+      - name: Test result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/chart-test-result.sh "$DIR" "$RUNNER_TEMP/check-chart.log" "$RUN_URL" > "$RUNNER_TEMP/test-result.json"
+
+      - name: Install cosign
+        uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+
+      # Outward-facing: writes public signature-log entries.
+      - name: Sign the chart and attest its test result
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: scripts/sign-chart.sh "$REF" "$RUNNER_TEMP/test-result.json"
+
+      - name: Attest build provenance
+        uses: stakater/actions/attest@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        env:
+          NODE_OPTIONS: --max-http-header-size=32768 # what attest-build-provenance set
+        with:
+          subject-name: ${{ steps.push.outputs.repo }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      # Last: the tag, the chart's version. A tag holding another digest is
+      # refused (ADR-002 rule 3).
+      - name: Tag the release
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+          REPO: ${{ steps.push.outputs.repo }}
+          VERSION: ${{ steps.push.outputs.version }}
+        run: |
+          scripts/promote-image.sh "$REF" "$REPO" "$VERSION"
+          {
+            echo "### $DIR"
+            echo "Published \`$REPO:$VERSION\` (\`${REF##*@}\`), signed, with its test result and provenance."
+          } >> "$GITHUB_STEP_SUMMARY"

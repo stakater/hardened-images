@@ -1,7 +1,9 @@
 # Payload and upgrade tests in Go (ADR-010 decision 10, story T.2): a
 # throwaway kind cluster, the approved images (approved/images.yaml), and
 # tests/e2e. Nightly, and on pull requests that change the tests, the list or
-# the pins they use. Reads the repo only: no secrets, no registry push.
+# the pins they use. No secret but the job's own token, no registry push: the
+# factory's images are private (ADR-002 rev 23), so each job logs in to GHCR
+# with packages: read and the kind nodes pull with that login.
 #
 # Built to the Hardened Actions bar (Jira SA-9816) from the start: actions
 # pinned by commit, read-only token, no persisted credentials, and
@@ -56,6 +58,9 @@ jobs:
     if: inputs.redis_values == '' && !inputs.redis_stand_in
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -63,6 +68,12 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Payload and upgrade tests
         run: make e2e
 

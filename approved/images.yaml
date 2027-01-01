@@ -803,6 +803,7 @@ images:
       "sha256:6e27f5bbf81e7a369d776cbc04c63f779f38c93b227983562d312e93de00919d": ["26.6.9-redhat2-2"]
       "sha256:7a95145ff0931d01b525e607fab1a6e6a9c3294d2fab1ca83f553ae45547242e": ["26.6.9-redhat2-3"]
       "sha256:f1a72453d000148d966e4c928428751283b0600610643119234beacf3f072278": ["26.6.9-redhat2-4"]
+      "sha256:699a39f2b8da39e4015d1dbd6b34c967bdac8e71b77cd8db8b33aa41e949ef30": ["26.6.10-1"]
   - name: grafana-operator
     purpose: "Grafana Operator, which runs Grafana and keeps its dashboards and data sources in Kubernetes resources, rebuilt from source on Red Hat UBI"
     source: factory

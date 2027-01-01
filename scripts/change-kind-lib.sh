@@ -58,3 +58,47 @@ publishing_images() { # <before> <after>: one image directory per line
       if git cat-file -e "$AFTER:$dir/image.yaml" 2>/dev/null; then echo "$dir"; fi
     done
 }
+
+# publishing_charts <before> <after>
+# The charts a merge publishes (story DS.6, docs/planning/ds6-chart-publishing.md),
+# one charts/<name> per line: a chart the factory writes (source: stakater)
+# that a person has made publishable (publish: in its ledger, at <after>),
+# whose packaged chart (chart/) changed, or whose ledger gained publish: (the
+# first publish). The ledger's other fields and tests/ are not in the package,
+# so they publish nothing. An all-zero <before> lists every publishable chart.
+# A ledger that cannot be read fails the list: unknown means stop, never skip.
+publishing_charts() { # <before> <after>: one chart directory per line
+  local BEFORE=$1 AFTER=$2 dirs here
+  here=$(dirname "${BASH_SOURCE[0]}")
+  # chart_publishable <rev> <dir>: prints true or false; fails when the ledger cannot be read.
+  chart_publishable() {
+    git cat-file -e "$1:$2/chart.yaml" 2>/dev/null || {
+      echo false
+      return 0
+    }
+    local v
+    # shellcheck source=scripts/lib.sh
+    v=$(git show "$1:$2/chart.yaml" |
+      (. "$here/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 '.') |
+      jq -r '.source == "stakater" and (.publish | type) == "object"') || return 1
+    case "$v" in true | false) echo "$v" ;; *) return 1 ;; esac
+  }
+  if [[ "$BEFORE" =~ ^0+$ ]]; then
+    dirs=$(git ls-tree -d --name-only "$AFTER" charts/ 2>/dev/null || true)
+  else
+    dirs=$(git diff --name-only "$BEFORE" "$AFTER" -- charts/ | awk -F/ 'NF >= 3 { print $1 "/" $2 }')
+  fi
+  printf '%s\n' "$dirs" | sed '/^$/d' | sort -u |
+    while IFS= read -r dir; do
+      local now was
+      [[ "$dir" =~ ^charts/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || continue
+      now=$(chart_publishable "$AFTER" "$dir") || return 1
+      [ "$now" = true ] || continue
+      if [[ "$BEFORE" =~ ^0+$ ]] || [ -n "$(git diff --name-only "$BEFORE" "$AFTER" -- "$dir/chart/")" ]; then
+        echo "$dir"
+        continue
+      fi
+      was=$(chart_publishable "$BEFORE" "$dir") || return 1
+      [ "$was" = true ] || echo "$dir"
+    done
+}

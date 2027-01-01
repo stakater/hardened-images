@@ -3,8 +3,10 @@
 #   scripts/site-data.sh <out-dir>
 #
 # Writes <out-dir>/catalog.json: every image, public or private, with what the
-# site shows about it. Nothing on the site is typed in by hand except
-# site/external.json; everything else is read here, at generation time, from:
+# site shows about it, and the products it is grouped into (story S.2).
+# Nothing on the site is typed in by hand except site/external.json and
+# site/products.json (which images are one product, its name and category);
+# everything else is read here, at generation time, from:
 #   - images/<name>/ (image.yaml, Containerfile, the tests) and stacks/
 #   - the registry: its releases and their digests (scripts/list-tags.sh, crane)
 #   - GitHub: whether each release's build provenance verifies
@@ -39,9 +41,11 @@
 #
 # Every image is listed, public or private (ADR-002 rev 24): the site is the
 # product catalogue, browsable and searchable, with each image's evidence.
-# Each carries its visibility (staging.visibility; private unless declared
-# public). Only a public image carries its registry address ("repository"):
-# a private one carries null, and the pages say it is available to customers
+# Each carries its visibility, and since 2026-12-31 that is private for every
+# image (the owner made every GHCR package private; story S.2): an image.yaml
+# that still declares staging.visibility public, until DS.3 removes the line,
+# is private here too. A private image carries no registry address
+# ("repository" null), and the pages say it is available to customers
 # through Stakater, so nothing on the site pulls a private image without
 # credentials. Its releases, scans and signatures are still read, with the
 # workflow's registry login. A site with no image at all fails.
@@ -51,7 +55,7 @@
 # SITE_OFFLINE=1 skips the registry and GitHub (the unit tests). No image has
 # a Red Hat status: none is distributed or certified through Red Hat (ADR-002
 # rev 27, story DS.5).
-# SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_CHARTS_DIR, SITE_EXTERNAL point at other inputs;
+# SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_CHARTS_DIR, SITE_EXTERNAL, SITE_PRODUCTS point at other inputs;
 # SITE_HISTORY_DIR at a checkout of the history branch (read even offline).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -241,7 +245,7 @@ changes() {
     jq -c --argjson i "$i" --arg status "$status" --arg why "$why" --argjson diff "$diff" --slurpfile runs "$runs" '
       .[$i] as $r | .[$i + 1] as $p
       | { tag: $r.tag, digest: $r.digest, previous: ($p.tag // null), provenance: $r.provenance, labels: $r.labels,
-          publishRun: ([ $runs[0][] | select(.trigger == "publish" and ((.ref // "") | endswith("@" + $r.digest))) | .url // empty ][0] // null),
+          publishRun: ([ $runs[0][] | select(.trigger == "publish" and ((.ref // "") | . == $r.digest or endswith("@" + $r.digest))) | .url // empty ][0] // null),
           status: $status, why: (if $why == "" then null else $why end),
           diff: (if $diff == null then null else $diff
             + { upstream: (if ($p.labels.upstreamVersion != $r.labels.upstreamVersion) or ($p.labels.upstreamCommit != $r.labels.upstreamCommit)
@@ -587,20 +591,31 @@ history_of() {
           # image ran on OpenShift (ADR-010: version and date from a recorded run).
           + ([ $runs[] | select(.passed and .platform.platform == "openshift") ][0]
              | if . then { openshift: { version: (.platform["openshift-version"] // "unknown"),
-                                         timestamp: .timestamp, tag: .tag } } else {} end) end),
+                                         timestamp: .timestamp, tag: .tag } } else {} end)
+          # Every platform and version it passed on (story S.2): the newest
+          # passing run of each, OpenShift by its version, kind by its
+          # Kubernetes version. The product page says "passed on" each, no more.
+          + { passedOn: ([ $runs[] | select(.passed == true and (.platform.platform == "openshift" or .platform.platform == "kind"))
+                           | { platform: .platform.platform,
+                               version: (if .platform.platform == "openshift" then (.platform["openshift-version"] // "unknown")
+                                         else (.platform["kubernetes-version"] // "unknown") end),
+                               kubernetes: (.platform["kubernetes-version"] // null), timestamp, tag: (.tag // null) } ]
+                         | group_by([.platform, .version]) | map(max_by(.timestamp))
+                         | sort_by([(if .platform == "openshift" then 0 else 1 end), -.timestamp])) } end),
         runs: $runs, grid: grid($runs[:30]) }' "$work/runs.jsonl"
 }
 
 # one_image <image dir>: everything the site says about one image, added to
 # $work/images.jsonl and $work/daily-images.jsonl.
 one_image() {
-  local dir=$1 name json visibility cf base_registry base_image base_tag go_tag smoke repo stacks rels found scan container signature excepted hist
+  local dir=$1 name json visibility sbom_status cf base_registry base_image base_tag go_tag smoke repo stacks rels found scan container signature excepted hist
   name=$(basename "$dir")
   json=$("$ROOT/scripts/yaml-to-json.sh" "$dir/image.yaml" 2>/dev/null) ||
     die "could not read $dir/image.yaml; fix it, the image is not skipped"
   printf '%s' "$json" | jq -e 'type == "object" and (.name | type == "string")' >/dev/null 2>&1 ||
     die "$dir/image.yaml is not an image manifest; fix it, the image is not skipped"
-  visibility=$(printf '%s' "$json" | jq -r 'if .staging.visibility == "public" then "public" else "private" end')
+  # Every package is private (owner, 2026-12-31, S.2), whatever image.yaml still declares.
+  visibility=private
   printf '%s' "$json" | jq -c '{name, waiver: (.test.openshiftWaiver.reason // null)}' >>"$work/daily-images.jsonl"
   # The charts of this repository the image's chart test installs (ADR-012 rule 23).
   printf '%s' "$json" | jq -c '.name as $image | (.charts // [])[] | select(.local != null)
@@ -624,6 +639,7 @@ one_image() {
     "$(printf '%s' "$json" | jq -r "if $SOURCES_LISTED then .name else \"\" end")")
   container=$(jq -c '.container | if . == null then null else {architecture, size, created} end' "$OUT/details/$name.json")
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
+  sbom_status=$(jq -r '.sbom.status' "$OUT/details/$name.json")
   excepted=$(exceptions "$dir" "$name")
   hist=$(history_of "$name")
   # A recorded run names the image it tested by its address; for a private
@@ -631,7 +647,7 @@ one_image() {
   # name an address too, its own or another image's (xpkg-smoke.sh: "installed
   # as <address>:<tag>", "its dependency <address>:<tag>@<digest>"; SA-10840):
   # in every image's history, a private image's address becomes its bare name,
-  # with its tag and digest. A public image's address stays.
+  # with its tag and digest. (No image is public since 2026-12-31.) The publish run of a release is found by its digest either way.
   if [ "$visibility" = private ]; then
     hist=$(printf '%s' "$hist" | jq -c --arg r "$repo" \
       'walk(if type == "string" and (startswith($r + "@") or startswith($r + ":")) then .[($r | length) + 1:] else . end)')
@@ -658,9 +674,10 @@ one_image() {
     --arg functional "$(functional_text "$dir")" \
     --argjson stacks "$stacks" \
     --argjson releases "$rels" --argjson findings "$found" --argjson exceptions "$excepted" \
-    --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" \
+    --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" --arg sbom "$sbom_status" \
     --argjson tests "$(printf '%s' "$hist" | jq -c .summary)" '
     { name, displayName, summary, description,
+      kind: (.kind // "container"),
       tags: (.tags // []),
       visibility: $visibility,
       # A private image has no address on the site: none would pull without credentials.
@@ -672,7 +689,13 @@ one_image() {
       checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end),
         securityProfile: (.test.securityProfile // null | if . then { capabilities, reason } else null end) },
       stacks: $stacks, releases: $releases, findings: $findings,
-      scan: $scan, exceptions: $exceptions, container: $container, signature: $signature, tests: $tests }' >>"$work/images.jsonl"
+      scan: $scan, exceptions: $exceptions, container: $container, signature: $signature, sbom: $sbom, tests: $tests,
+      # Migrating from the image upstream publishes (story S.2): which image that is, at
+      # this version (as check-parity.sh reads it), or why there is none, and
+      # each recorded difference with its reason (check-image rule 35).
+      upstreamImage: (.upstream as $u | if $u.image then ($u.image | gsub("\\{version\\}"; ($u.version | tostring | sub("^[^0-9]*"; "")))) else null end),
+      noUpstreamImage: (.upstream.noImage // null),
+      parity: [ (.parity // [])[] | { difference, reason } ] }' >>"$work/images.jsonl"
   # The site must not show a private image's address anywhere: stop, never publish it.
   # (grep without -q: under pipefail, -q would stop reading early and the
   # writer's broken pipe would hide the match.)
@@ -693,12 +716,12 @@ dirs=()
 for dir in "$IMAGES"/*/; do
   [ ! -f "${dir}image.yaml" ] || dirs+=("${dir%/}")
 done
-# The names of the private images (staging.visibility not public), read in one
-# run of yq: their addresses are taken out of every image's test history.
+# The names of the private images, read in one run of yq: every image since
+# 2026-12-31 (S.2). Their addresses are taken out of every image's test history.
 PRIVATE_NAMES='[]'
 if [ "${#dirs[@]}" -gt 0 ]; then
   PRIVATE_NAMES=$(for dir in "${dirs[@]}"; do cat "$dir/image.yaml"; printf '\n---\n'; done |
-    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(.name != null and .staging.visibility != "public") | .name' |
+    "$ENGINE" run --rm -i "$YQ_IMAGE" -o=json -I=0 'select(.name != null) | .name' |
     jq -cs 'map(strings)') || die "could not read which images are private"
 fi
 worker() { # <number, from 0>
@@ -767,7 +790,19 @@ for cdir in "$CHARTS"/*/; do
   printf '%s' "$ledger" >"$work/c-ledger.json"
   printf '%s' "$wrapper" >"$work/c-wrapper.json"
   jq -s '.' "$work/chart-tests.jsonl" >"$work/c-tests.json"
+  # Its published versions (story DS.6), newest first: the SemVer tags of its
+  # repository, never cosign's sha256-... tags, and never the address or a
+  # digest (a chart is private). Only a publishable chart (publish: in its
+  # ledger) is asked for; offline, or before the first publish, none.
+  published='[]'
+  if [ "$offline" != true ] && printf '%s' "$ledger" | jq -e '.publish | type == "object"' >/dev/null; then
+    ctags=$("$ROOT/scripts/list-tags.sh" "${HARDENED_CHARTS:-ghcr.io/stakater/hardened/charts}/$cname" 2>/dev/null) ||
+      die "could not list the published versions of chart $cname"
+    published=$(printf '%s\n' "$ctags" | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } |
+      sort -t. -k1,1nr -k2,2nr -k3,3nr | jq -R . | jq -cs 'map(select(. != ""))')
+  fi
   jq -cn --slurpfile l "$work/c-ledger.json" --slurpfile w "$work/c-wrapper.json" --slurpfile t "$work/c-tests.json" \
+    --argjson published "$published" \
     --slurpfile images "$work/images.jsonl" --arg local "charts/$cname/chart" '
     $l[0] as $l | $w[0] as $w | ([ $images[].name ]) as $known |
     def str: if . == null then null else tostring end;
@@ -778,6 +813,7 @@ for cdir in "$CHARTS"/*/; do
       chart: { name: $w.name, version: ($w.version | str), appVersion: ($w.appVersion | str) },
       upstream: (if $ours then null else
         { chart: $l.upstream.chart, version: ($l.upstream.version | str), repo: $l.upstream.repo, license: $l.upstream.license } end),
+      published: $published,
       overrides: (($l.overrides // []) | length),
       images: [ ($l.images // [])[]
         | (.name as $n | if ($known | index($n)) != null then $n
@@ -790,6 +826,78 @@ done
 # A chart is private: its data names no registry address, archive or digest.
 if grep -E 'ghcr\.io|oci://|sha256:' "$work/charts.jsonl" >/dev/null; then
   die "the charts' data names an address or digest; a chart is private and the site would show it"
+fi
+
+# The products (story S.2): what the catalogue shows as one card and one page.
+# site/products.json (SITE_PRODUCTS) groups the images that are one product
+# (a version each, or a part each), with its name and category; every other
+# image is a product of its own, named by its displayName without "Stakater
+# build of ", its category from its tags (CATEGORY_JQ, first rule that
+# applies). A chart belongs to the product of the same id, or to the one that
+# lists it, else it is a product of its own. A listed image or chart that does
+# not exist, an image in two products, or a product id that is also the name
+# of an image it does not hold fails: the grouping is never guessed.
+PRODUCTS=${SITE_PRODUCTS:-$ROOT/site/products.json}
+[ -f "$PRODUCTS" ] || die "missing $PRODUCTS"
+jq -e 'type == "array" and all(.[]; (.id | type == "string") and (.name | type == "string") and (.category | type == "string") and (.images | type == "array"))' "$PRODUCTS" >/dev/null ||
+  die "$PRODUCTS must be an array of {id, name, category, images}"
+# shellcheck disable=SC2016 # jq source, not shell
+CATEGORY_JQ='
+def category:
+  (.tags // []) as $t | def has_any($xs): any($t[]; . as $x | any($xs[]; . == $x));
+  if .kind == "xpkg" then "Crossplane package"
+  elif has_any(["runtime", "jdk", "jre", "interpreter"]) then "Language runtime"
+  elif has_any(["operator"]) then "Kubernetes operator"
+  elif has_any(["database"]) then "Database"
+  elif has_any(["gitops"]) then "GitOps"
+  elif has_any(["certificates", "pki"]) then "Certificates"
+  elif has_any(["secrets"]) then "Secrets management"
+  elif has_any(["identity", "sso", "authentication", "oidc"]) then "Identity and access"
+  elif has_any(["backup"]) then "Backup and restore"
+  elif has_any(["policy", "security", "vulnerability-scanning"]) then "Security and policy"
+  elif has_any(["logging", "tracing", "monitoring", "metrics", "observability", "exporter"]) then "Observability"
+  elif has_any(["messaging"]) then "Messaging"
+  elif has_any(["registry"]) then "Container registry"
+  elif has_any(["storage", "object-storage", "csi"]) then "Storage"
+  elif has_any(["web-server", "reverse-proxy", "load-balancer", "ingress", "gateway-api", "gateway", "proxy", "dns", "vpn", "networking", "turn"]) then "Networking"
+  elif has_any(["cache", "key-value"]) then "Data store"
+  elif has_any(["cli"]) then "Command-line tool"
+  else "Kubernetes component" end;
+'
+jq -s '.' "$work/images.jsonl" >"$work/p-images.json"
+jq -s '.' "$work/charts.jsonl" >"$work/p-charts.json"
+if ! jq -c --slurpfile images "$work/p-images.json" --slurpfile charts "$work/p-charts.json" "$CATEGORY_JQ"'
+  . as $listed | $images[0] as $images | $charts[0] as $charts
+  | ([ $images[].name ]) as $names | ([ $charts[].name ]) as $cnames
+  | ([ $listed[].images[] ] | group_by(.) | map(select(length > 1) | .[0])) as $twice
+  | def among($xs): . as $x | any($xs[]; . == $x);
+  ([ $listed[].images[] | select(among($names) | not) ]) as $unknown
+  | ([ $listed[] | (.charts // [])[] | select(among($cnames) | not) ]) as $unknownCharts
+  | ([ $listed[] | .id as $id | .images as $own | select(($id | among($names)) and (($id | among($own)) | not)) | .id ]) as $clash
+  | if ($twice | length) > 0 then error("in two products: \($twice | join(", "))")
+    elif ($unknown | length) > 0 then error("listed in a product but no such image: \($unknown | join(", "))")
+    elif ($unknownCharts | length) > 0 then error("listed in a product but no such chart: \($unknownCharts | join(", "))")
+    elif ($clash | length) > 0 then error("a product id that is also the name of an image it does not hold: \($clash | join(", "))")
+    else . end
+  | ([ $listed[].images[] ]) as $grouped
+  | ($listed | map({ id, name, category, summary: (.summary // null), images, charts: (.charts // []) }))
+    + [ $images[] | select(.name | among($grouped) | not)
+        | { id: .name, name: ((.displayName // .name) | sub("^Stakater build of "; "")), category: category,
+            summary: (.summary // null), images: [.name], charts: [] } ]
+  | ([ .[].id ]) as $ids
+  | ([ .[].charts[] ]) as $claimed
+  | map(.id as $id | .charts += [ $cnames[] | select(. == $id and (among($claimed) | not)) ])
+  | ([ .[].charts[] ]) as $attached
+  | . + [ $charts[] | select(.name | among($attached) | not)
+          | { id: .name, name: ((.displayName // .name) | sub("^Stakater "; "")), category: "Helm chart",
+              summary: (.summary // null), images: [], charts: [.name] } ]
+  | map(. as $p | ($images | map(select(.name | among($p.images)))) as $mine
+      | .summary //= ($mine[0].summary // null)
+      | .upstream = ([ $mine[].upstream.repo ] | unique)
+      | .kinds = ([ $mine[].kind ] | unique)
+      | .tags = ([ $mine[].tags[] ] | unique))
+  | sort_by(.name | ascii_downcase)' "$PRODUCTS" >"$work/products.json" 2>"$work/p-err"; then
+  die "$PRODUCTS: $(sed 's/^jq: error[^:]*: //' "$work/p-err")"
 fi
 
 # external_scan <address> <tag>: a scan of an image we use from elsewhere, the
@@ -875,7 +983,8 @@ jq -n --slurpfile runs "$work/daily-runs.jsonl" --slurpfile images "$work/daily-
 
 commit=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
 jq -n --slurpfile images "$work/images.jsonl" --slurpfile stacks "$work/stacks.jsonl" --slurpfile external "$work/external.jsonl" --slurpfile charts "$work/charts.jsonl" \
-  --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg commit "$commit" --arg repo "$REPO" --argjson offline "$offline" '
+  --slurpfile products "$work/products.json" --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg commit "$commit" --arg repo "$REPO" --argjson offline "$offline" '
   { generated: $generated, commit: $commit, source: ("https://github.com/" + $repo), offline: $offline,
+    products: $products[0],
     images: ($images | sort_by(.name)), charts: ($charts | sort_by(.name)), stacks: $stacks, external: $external }' >"$OUT/catalog.json"
 echo "site-data: $(jq '.images | length' "$OUT/catalog.json") images ($(jq '[.images[] | select(.visibility == "private")] | length' "$OUT/catalog.json") private) written to $OUT/catalog.json" >&2
