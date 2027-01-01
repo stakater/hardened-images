@@ -170,3 +170,57 @@ jobs:
             echo "### $DIR"
             echo "Published \`$REPO:$VERSION\` (\`${REF##*@}\`), signed, with its test result and provenance."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # For the approve job: "<name> <digest> <version> chart" (approved-pr.sh).
+      - name: Record the published chart
+        id: published
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+          VERSION: ${{ steps.push.outputs.version }}
+        run: |
+          name=$(basename "$DIR")
+          mkdir -p "$RUNNER_TEMP/published"
+          echo "$name ${REF##*@} $VERSION chart" > "$RUNNER_TEMP/published/chart-$name"
+          echo "name=published-chart-$name" >> "$GITHUB_OUTPUT"
+
+      - name: Keep it for the approve job
+        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          name: ${{ steps.published.outputs.name }}
+          path: ${{ runner.temp }}/published
+          retention-days: 7
+
+  # ADR-011 revision 3: adds this run's published chart digests to
+  # approved/charts.yaml through the one rolling pull request the image
+  # publishes use (auto/approved, scripts/approved-pr.sh). A person reviews
+  # and merges it; this job never merges, and runs no chart.
+  approve:
+    needs: [changed, publish]
+    if: ${{ always() && needs.changed.outputs.dirs != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the auto/approved branch
+      pull-requests: write # open its pull request
+      actions: write # start verify on that branch: a PR opened by a workflow does not start it
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          pattern: published-chart-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/published
+      - name: Add the published digests to the approved-list pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          REMOTE_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            scripts/approved-pr.sh "$RUNNER_TEMP/published"

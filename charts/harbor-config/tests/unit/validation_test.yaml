@@ -1,0 +1,85 @@
+# What the chart refuses, and says how to fix (story C.4 step 4).
+suite: Validation
+templates:
+  - templates/ingress.yaml
+release:
+  name: hc
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: host is required
+    set:
+      host: ""
+    asserts:
+      - failedTemplate: { errorPattern: "host is required" }
+  - it: host is a host, with no scheme
+    set:
+      host: https://registry.example.com
+    asserts:
+      - failedTemplate: {}
+  - it: the router's own certificate is only for a Route
+    set:
+      tls.source: routerDefault
+    asserts:
+      - failedTemplate: { errorPattern: "routerDefault is only for expose.type route" }
+  - it: cert-manager needs an issuer
+    set:
+      tls.certManager.issuerRef.name: ""
+    asserts:
+      - failedTemplate: { errorPattern: "needs tls.certManager.issuerRef.name" }
+  - it: a Secret of yours needs its name
+    set:
+      tls.source: secret
+    asserts:
+      - failedTemplate: { errorPattern: "tls.source secret needs tls.secretName" }
+  - it: backups need a destination
+    set:
+      database.backup.destinationPath: ""
+    asserts:
+      - failedTemplate: { errorPattern: "database.backup.destinationPath is required" }
+  - it: backups need the keys' Secret
+    set:
+      database.backup.existingSecret: ""
+    asserts:
+      - failedTemplate: { errorPattern: "database.backup.existingSecret is required" }
+  - it: a destination that is not s3:// is refused
+    set:
+      database.backup.destinationPath: /backups
+    asserts:
+      - failedTemplate: {}
+  - it: backups off need neither
+    set:
+      database.backup: { enabled: false, destinationPath: "", existingSecret: "" }
+    asserts:
+      - notFailedTemplate: {}
+  - it: a project listed twice is refused
+    set:
+      bootstrap.projects: [ { name: products }, { name: products } ]
+    asserts:
+      - failedTemplate: { errorPattern: "products is listed twice" }
+  - it: a robot listed twice is refused
+    set:
+      bootstrap.robots: [ { name: a, projects: [p], secretName: s }, { name: a, projects: [p], secretName: s } ]
+    asserts:
+      - failedTemplate: { errorPattern: "a is listed twice" }
+  - it: a robot without its Secret is refused
+    set:
+      bootstrap.robots: [ { name: a, projects: [p] } ]
+    asserts:
+      - failedTemplate: {}
+  - it: a robot's access that is not resource:action is refused
+    set:
+      bootstrap.robots: [ { name: a, projects: [p], access: [pull], secretName: s } ]
+    asserts:
+      - failedTemplate: {}
+  - it: a project name Harbor refuses is refused
+    set:
+      bootstrap.projects: [ { name: Products } ]
+    asserts:
+      - failedTemplate: {}
+  - it: an unknown key is refused (typos fail)
+    set:
+      databse: { instances: 1 }
+    asserts:
+      - failedTemplate: {}

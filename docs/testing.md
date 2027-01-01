@@ -215,6 +215,19 @@ section by section in parallel: `tests/sections.sh`).
   namespace are fixed in it, so every user shares one lock. Keep the job's
   `timeout-minutes` above the 120-minute wait plus the test.
 
+  **Shared and group locks** (story P.2l, ADR-007 rev 8 rule 7):
+  `cluster-lock.sh run --shared [--group <g>]... -- <cmd>`. `--shared` joins
+  a session on the same Lease (holder `hardened-images/shared`, each member
+  and its renewal in the annotation `stakater.com/lock-members`; a member not
+  renewed within the duration is dropped; the last out deletes the Lease; no
+  new member once the session is 45 minutes old). A whole-cluster taker sees
+  the Lease held and waits, as before. `--group <g>` also takes the exclusive
+  Lease `openshift-test-group-<g>`, in sorted order, after the session. The
+  contract above is unchanged for a caller without options. The command gets
+  `CLUSTER_LOCK_MODE` (`exclusive`, `first` or `member`); a `member` never
+  sweeps (`smoke-sweep.sh` skips), because the session's other members are
+  running; the first member swept, and each job removes its own run.
+
   ⚠️ Not yet run on the cluster with cluster-admin: the first runs
   will show which images' tests need changes for restricted-v2, and which
   cluster-scoped objects OpenShift itself changes during a run (see

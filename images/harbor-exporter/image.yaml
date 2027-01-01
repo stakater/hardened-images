@@ -86,7 +86,7 @@ consumers: []
 charts:
   - name: harbor
     local: charts/harbor/chart
-    version: "0.1.0"
+    version: "0.1.1"
     values: charts/default-values.yaml
     preInstall: charts/pre-install.sh
     image:

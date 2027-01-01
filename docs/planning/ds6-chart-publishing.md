@@ -184,6 +184,12 @@ stays. `site/app.js` shows "Published: 0.1.0" or "Not published yet".
 
 ### 7. The approved list
 
+*Answered 2027-01-01 (owner: "build approved/charts.yaml"): ADR-011
+revision 3. `approved/charts.yaml` holds each published chart's digests;
+`publish-charts.yaml`'s `approve` job adds them with
+`approved-add.sh --chart` through `approved-pr.sh`, on the images' rolling
+`auto/approved` pull request. The text below is the plan as first written.*
+
 ADR-012 rule 22 (revision 1, kept by rule 25) names `approved/charts.yaml`.
 ADR-011 revision 1, the one in force, lists images only; revision 2
 (proposed) lists upstream charts only, and how Stakater's own artifacts are
