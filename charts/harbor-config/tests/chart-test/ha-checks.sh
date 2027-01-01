@@ -14,7 +14,11 @@
 #   h4. the core's database is the CloudNativePG primary: a switchover to a
 #       replica, and Harbor is healthy again with the image still there;
 #   h5. on OpenShift, the tls-route scenario: the Routes, TLS verified against
-#       the test's CA (control: no CA is refused), a pull through the Route.
+#       the test's CA (control: no CA is refused), a pull through the Route,
+#       and a login, push and pull through it (controls: a wrong password, an
+#       anonymous push);
+#   h6. the Valkey master killed: Sentinel promotes another, Harbor is
+#       healthy, push and pull work.
 CONFIG=$RELEASE-config
 DB=$CONFIG-db
 
@@ -167,14 +171,100 @@ if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
   outside=$(router --cacert /ca/ca.crt -fsS -o /dev/null -D - -H "Authorization: Bearer $token" -H "Accept: $accept" \
     "https://$HOST/v2/products/hello/manifests/1" 2>/dev/null | digest_of || true)
   unset token
-  kubectl -n "$NS" delete pod harbor-route-client --ignore-not-found --wait=false >/dev/null 2>&1 || true
   if [ -n "$inside" ] && [ "$inside" = "$outside" ]; then
     ok "OpenShift: products/hello:1 pulls through the Route, over verified TLS, with the same digest as from the core ($outside)"
   else
     fail "OpenShift: products/hello:1 through the Route is '$outside', from the core '$inside'"
   fi
+  # A client's whole session through the Route, as docker login, push and
+  # pull do it, every request through the router over verified TLS: a token
+  # from the token service with the admin login; a layer and a config pushed
+  # (POST then PUT, the upload's Location rewritten to the Route's host, since
+  # Harbor answers with its externalURL); the manifest put; then the manifest
+  # and the layer read back, the layer compared byte for byte. Controls: a
+  # wrong password gets no token (401), and an anonymous push is refused
+  # (401). The layer is new each run, so a second run pushes again.
+  # shellcheck disable=SC2016 # run by the client pod's shell
+  session='set -eu
+H=$1 AUTH=$2
+c() { curl -sS --max-time 30 --cacert /ca/ca.crt --connect-to "$H:443:router-internal-default.openshift-ingress.svc:443" "$@"; }
+tok=$(c -f -u "$AUTH" "https://$H/service/token?service=harbor-registry&scope=repository:products/route:push,pull" | sed -n "s/.*\"token\":\"\([^\"]*\)\".*/\1/p")
+[ -n "$tok" ] || { echo "no token through the Route"; exit 1; }
+put_blob() { # <content> <digest>
+  loc=$(c -f -X POST -H "Authorization: Bearer $tok" -D - -o /dev/null "https://$H/v2/products/route/blobs/uploads/" | tr -d "\r" | sed -n "s/^[Ll]ocation: //p")
+  loc="https://$H$(printf %s "$loc" | sed "s#^https*://[^/]*##")"
+  case "$loc" in *\?*) sep="&" ;; *) sep="?" ;; esac
+  printf %s "$1" | c -f -X PUT -H "Authorization: Bearer $tok" -H "Content-Type: application/octet-stream" --data-binary @- "$loc${sep}digest=$2" -o /dev/null
+}
+layer="route-$(date +%s)-$$"
+ld="sha256:$(printf %s "$layer" | sha256sum | cut -d" " -f1)"
+cfg="{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"$ld\"]}}"
+cd_="sha256:$(printf %s "$cfg" | sha256sum | cut -d" " -f1)"
+put_blob "$layer" "$ld"; put_blob "$cfg" "$cd_"
+man="{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"$cd_\",\"size\":${#cfg}},\"layers\":[{\"mediaType\":\"application/vnd.oci.image.layer.v1.tar\",\"digest\":\"$ld\",\"size\":${#layer}}]}"
+md="sha256:$(printf %s "$man" | sha256sum | cut -d" " -f1)"
+printf %s "$man" | c -f -X PUT -H "Authorization: Bearer $tok" -H "Content-Type: application/vnd.oci.image.manifest.v1+json" --data-binary @- "https://$H/v2/products/route/manifests/1" -o /dev/null
+got=$(c -f -D - -o /dev/null -H "Authorization: Bearer $tok" -H "Accept: application/vnd.oci.image.manifest.v1+json" "https://$H/v2/products/route/manifests/1" | tr -d "\r" | sed -n "s/^[Dd]ocker-[Cc]ontent-[Dd]igest: //p")
+[ "$got" = "$md" ] || { echo "the manifest reads back as $got, pushed $md"; exit 1; }
+[ "$(c -fL -H "Authorization: Bearer $tok" "https://$H/v2/products/route/blobs/$ld")" = "$layer" ] || { echo "the layer does not read back"; exit 1; }
+echo "pushed and pulled $md"'
+  if out=$(bounded "$((TIMEOUT * 2))" kubectl -n "$NS" exec harbor-route-client -- sh -c "$session" session "$HOST" "$ADMIN" 2>&1); then
+    ok "OpenShift: through the Route, over verified TLS, a login (token), a push (layer, config, manifest) and a pull back (manifest digest, layer byte for byte): $(tail -n 1 <<<"$out")"
+  else
+    fail "OpenShift: a login, push and pull through the Route did not complete: $(tail -n 3 <<<"$out" | tr '\n' ' ')"
+  fi
+  code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt -u 'admin:not-the-password' \
+    "https://$HOST/service/token?service=harbor-registry&scope=repository:products/route:push" 2>/dev/null || true)
+  if [ "$code" = 401 ]; then
+    ok "control: through the Route a wrong password gets no token (401)"
+  else
+    fail "control: a wrong password through the Route answered $code, not 401"
+  fi
+  code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt -X POST "https://$HOST/v2/products/route/blobs/uploads/" 2>/dev/null || true)
+  if [ "$code" = 401 ]; then
+    ok "control: through the Route an anonymous push to products is refused (401)"
+  else
+    fail "control: an anonymous push through the Route answered $code, not 401"
+  fi
+  api DELETE /api/v2.0/projects/products/repositories/route >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete pod harbor-route-client --ignore-not-found --wait=false >/dev/null 2>&1 || true
 else
   echo "skip - h5, the tls-route scenario: kind has no router (no Route API); it runs on OpenShift (plan step 7)"
+fi
+
+# h6. The cache fails over under Harbor (plan, "key use cases" 4): the Valkey
+# master Sentinel names is killed (deleted with no grace); Sentinel promotes a
+# replica, Harbor is healthy again, and admin pushes and the robot pulls. The
+# control is the promotion itself: Sentinel must name another pod than the
+# one killed, so a cache that never failed over fails this case.
+CACHE=$RELEASE-cache
+vcli() { # <pod> <container> <port> <command...>: the admin client in that pod
+  local pod=$1 c=$2 port=$3
+  shift 3
+  # shellcheck disable=SC2016 # expanded by the pod's shell
+  kubectl -n "$NS" exec "$pod" -c "$c" -- sh -c \
+    'p=$1; shift; REDISCLI_AUTH=$(cat /etc/redis/users/admin) exec "${REDIS_CLI:-redis-cli}" -t 5 --no-auth-warning -p "$p" --user admin "$@"' vcli "$port" "$@"
+}
+cache_master() { vcli "$CACHE-sentinel-0" sentinel 26379 SENTINEL get-master-addr-by-name mymaster 2>/dev/null | head -n 1 | cut -d. -f1; }
+old_master=$(cache_master || true)
+if [ -n "$old_master" ] && [ "$(vcli "$old_master" redis 6379 ROLE 2>/dev/null | head -n 1)" = master ]; then
+  kubectl -n "$NS" delete pod "$old_master" --grace-period=0 --force >/dev/null 2>&1 || true
+  promoted() { m=$(cache_master || true); [ -n "$m" ] && [ "$m" != "$old_master" ]; }
+  if eventually "$((TIMEOUT * 2))" promoted; then
+    ok "the Valkey master $old_master killed, Sentinel promoted $m"
+    if eventually "$((TIMEOUT * 3))" healthy &&
+      crane_pod harbor-failover-push harbor-admin-login "$(jq -cn --arg tag "$PROD:failover" '[["push", "append", "-f", "/work/layer.tar", "-t", $tag]]')" &&
+      crane_pod harbor-failover-pull harbor-robot-login "$(jq -cn --arg tag "$PROD:failover" '[["pull", "validate", "--remote", $tag]]')"; then
+      ok "after the cache's failover Harbor is healthy, admin pushes to products and the robot pulls it back"
+    else
+      fail "after the cache's failover: Harbor healthy $(healthy && echo yes || echo no); push: $(step_log harbor-failover-push push | tail -n 2 | tr '\n' ' ')"
+    fi
+  else
+    fail "the Valkey master $old_master was killed, and Sentinel still names it (or none) after $((TIMEOUT * 2))s: no failover"
+  fi
+  kubectl -n "$NS" delete pod harbor-failover-push harbor-failover-pull --ignore-not-found --wait=false >/dev/null 2>&1 || true
+else
+  fail "could not read the cache's master from Sentinel, or it does not report role master ('${old_master:-none}')"
 fi
 
 # Leave nothing behind that the next run's garbage collection would need to
