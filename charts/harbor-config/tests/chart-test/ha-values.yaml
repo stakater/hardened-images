@@ -1,7 +1,8 @@
 # harbor-config in the chart test's harbor-ha scenario (ha.sh): the chart's
 # defaults but for what a one-node kind cluster cannot have (one PostgreSQL
 # instance per node, preferred here) and the test's own S3, and no Route or
-# Ingress (kind has no router; the tls-route scenario is OpenShift's).
+# Ingress (kind has no router). On OpenShift ha.sh sets the tls-route
+# scenario's Routes and certificate over these (plan step 7).
 # harbor.fullname is set by ha.sh to the release under test.
 host: ct-harbor-ha.example.com
 expose:

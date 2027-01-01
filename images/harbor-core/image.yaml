@@ -114,7 +114,9 @@ charts:
   # the other six Harbor images run: the pair installs the same images, and
   # both scenarios in one re-test would not finish within RETEST_TIMEOUT
   # (PR #1007's run). The functional test adds
-  # charts/harbor-config/tests/chart-test/ha-checks.sh.
+  # charts/harbor-config/tests/chart-test/ha-checks.sh. On OpenShift the same
+  # scenario is also the plan's tls-route (step 7): Routes, TLS from the test's
+  # CA, a pull through the router (h5).
   - name: harbor-ha
     local: charts/harbor/chart
     version: "0.1.0"
