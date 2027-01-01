@@ -10285,6 +10285,7 @@ mkdir -p "$PG/badid/details" && cp "$PG/out/details/"*.json "$PG/badid/details/"
 expect_fail "site-pages: a product id that is not a safe path fails" "not a safe path" pg_run "$PG/badid"
 # clean is site/app.js's clean(): scanned, nothing fixable critical or high,
 # both scanners ran, no temporary exception; and the clean words only beside it.
+# shellcheck disable=SC2016 # fixed strings of the script, not expansions
 site_pages_clean_guarded() {
   local f=${1:-scripts/site-pages.sh}
   grep -qF 'def clean($img): ($img.scan.status == "scanned") and ($img.scan.fixableCriticalHigh == 0) and allRan($img.scan) and (($img | temporary | length) == 0);' "$f" &&
@@ -10292,6 +10293,7 @@ site_pages_clean_guarded() {
     ! grep -n 'No fixable critical or high' "$f" | grep -v 'clean('
 }
 expect_pass "site-pages: 'No fixable critical or high' only where clean() holds, and clean() is the pages' rule" site_pages_clean_guarded
+# shellcheck disable=SC2016 # a fixture of jq source, not an expansion
 printf 'def clean($img): true;\n"No fixable critical or high"\n' >"$PG/unguarded.sh"
 expect_fail "site-pages: an unguarded clean claim is caught" "" site_pages_clean_guarded "$PG/unguarded.sh"
 # The product cards, written into index.html (after the owner's screenshot):
