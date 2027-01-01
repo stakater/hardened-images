@@ -4,8 +4,9 @@
 #
 # A pull request is a fix when its branch starts with fix/, or a commit
 # subject in <base>..<head> says fix, fixes, fixed or fixing. A fix must
-# change a test: tests/, an image's functional/ or contracts/, or a stack's
-# test.sh. Not asked of:
+# change a test: tests/, an image's functional/ or contracts/, a stack's
+# test.sh, or a chart's own tests (charts/<name>/tests/: unit, scripts,
+# functional, chart-test; ADR-012 rev 6). Not asked of:
 #   - a change to docs only (docs/, *.md);
 #   - a vulnerability fix: branch auto/fix-* (the re-scan's), or every fix
 #     subject names a CVE; the CVE gate is its test (ADR-008);
@@ -14,7 +15,12 @@
 #     .claude/settings.json).
 # With RUN_ON_BASE=1 and a change under tests/, it also runs the head's
 # tests/run.sh on the merge base's code, and fails unless at least one case
-# fails there: a test that passes without the fix does not test it.
+# fails there: a test that passes without the fix does not test it. With
+# RUN_ON_BASE=1, a change under charts/<name>/tests/ and none under tests/,
+# each such chart's check (scripts/check-chart.sh, its unit and script suites
+# among its rules) runs on the merge base's chart with the head's tests, and
+# at least one chart's must fail there. CHECK_CHART names another check (the
+# unit tests of this script).
 #
 # Environment: BRANCH (the pull request's branch), LABELS (its labels,
 # comma-separated), RUN_ON_BASE. .github/workflows/regression-test.yaml runs it.
@@ -70,12 +76,13 @@ case ",$LABELS," in
     ;;
 esac
 
-tests_changed=$(grep -E '^tests/|^images/[^/]+/(functional|contracts)/|^stacks/[^/]+/test\.(sh|bats)$' <<<"$files" || true)
+tests_changed=$(grep -E '^tests/|^images/[^/]+/(functional|contracts)/|^stacks/[^/]+/test\.(sh|bats)$|^charts/[^/]+/tests/' <<<"$files" || true)
 [ -n "$tests_changed" ] ||
-  fail "a fix with no regression test: change tests/, an image's functional/ or contracts/, or a stack's test.sh or test.bats, with a case that fails without the fix. Or a person adds the label no-regression-test, with the reason in the pull request. Files changed: $(tr '\n' ' ' <<<"$files")"
+  fail "a fix with no regression test: change tests/, an image's functional/ or contracts/, a stack's test.sh or test.bats, or a chart's charts/<name>/tests/, with a case that fails without the fix. Or a person adds the label no-regression-test, with the reason in the pull request. Files changed: $(tr '\n' ' ' <<<"$files")"
 say "a fix, with tests changed: $(tr '\n' ' ' <<<"$tests_changed")"
 
-grep -q '^tests/' <<<"$tests_changed" || {
+charts_changed=$(sed -n 's#^charts/\([^/]*\)/tests/.*#\1#p' <<<"$tests_changed" | sort -u)
+grep -q '^tests/' <<<"$tests_changed" || [ -n "$charts_changed" ] || {
   say "no change under tests/: a functional test is proven by the smoke test's run against a do-nothing image, not here"
   exit 0
 }
@@ -98,6 +105,26 @@ cleanup() {
 }
 trap cleanup EXIT
 git worktree add -q --detach "$wt" "$mb"
+if ! grep -q '^tests/' <<<"$tests_changed"; then
+  # A chart's own tests only: the head's tests of each changed chart, on the
+  # base's chart. A chart the base does not have fails its check there too.
+  red=""
+  for c in $charts_changed; do
+    rm -rf "$wt/charts/$c/tests"
+    git -C "$wt" checkout -q "$HEAD" -- "charts/$c/tests"
+    say "running the head's charts/$c/tests on the merge base $(git rev-parse --short "$mb")'s chart"
+    if (cd "$wt" && ${CHECK_CHART:-scripts/check-chart.sh} "charts/$c") >"$wt.log" 2>&1; then
+      tail -3 "$wt.log" >&2
+    else
+      awk '/FAIL/ && n++ < 10 { print "  without the fix: " $0 }' "$wt.log"
+      red="$red $c"
+    fi
+    rm -f "$wt.log"
+  done
+  [ -n "$red" ] || fail "the head's chart tests all pass on the base too:$(printf ' charts/%s' $charts_changed): none of them fails without the fix, so none tests it"
+  say "the head's tests of$(printf ' charts/%s' $red) fail on the base, as a regression test must"
+  exit 0
+fi
 git -C "$wt" checkout -q "$HEAD" -- tests
 say "running the head's tests/run.sh on the merge base $(git rev-parse --short "$mb")"
 if (cd "$wt" && tests/run.sh) >"$wt.log" 2>&1; then
