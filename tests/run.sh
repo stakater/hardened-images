@@ -2034,19 +2034,21 @@ scoped_fixture() { # <name> <sed on image.yaml> [<file under the image> <content
   fi
   echo "$dir"
 }
+# shellcheck disable=SC2016 # a sed address: drop charts: to the end of image.yaml
+NO_CHARTS='/^charts:/,$d'
 scope_is() { # <want> <dir>
   local got
   got=$(scripts/test-scope.sh "$2") || return 1
   [ "$got" = "$1" ] || { echo "got $got, want $1"; return 1; }
 }
 expect_pass "test-scope: a test that deploys nothing outside its project is namespaced" \
-  scope_is namespaced "$(scoped_fixture plain '/^charts:/,$d')"
+  scope_is namespaced "$(scoped_fixture plain "$NO_CHARTS")"
 expect_pass "test-scope: a test that deploys a chart is scoped" \
   scope_is scoped "$(scoped_fixture chart 's/^x-none$//')"
 expect_pass "test-scope: a test that declares CRD groups is scoped" \
-  scope_is scoped "$(scoped_fixture groups '/^charts:/,$d' smoke/crd-groups.txt 'example.com  # its CRDs')"
+  scope_is scoped "$(scoped_fixture groups "$NO_CHARTS" smoke/crd-groups.txt 'example.com  # its CRDs')"
 expect_pass "test-scope: a smoke fixture that is a ClusterRole makes it scoped" \
-  scope_is scoped "$(scoped_fixture crole '/^charts:/,$d' smoke/rbac.yaml 'kind: ClusterRole')"
+  scope_is scoped "$(scoped_fixture crole "$NO_CHARTS" smoke/rbac.yaml 'kind: ClusterRole')"
 expect_pass "test-scope: a declared serial is kept" \
   scope_is serial "$(scoped_fixture serial 's/^test:$/test:\n  cluster: serial\n  clusterReason: it restarts a node/')"
 expect_fail "test-scope: a declared namespaced for a test that installs CRDs is refused" "less careful" \
@@ -2056,8 +2058,9 @@ scope_locks() { # the real images: a subgroup shares the lock of the shortest de
     [ "$(scripts/test-scope.sh --locks images/kubectl)" = "--shared" ]
 }
 expect_pass "test-scope: --locks gives --shared, and one --group per declared group reduced to the shortest any image declares" scope_locks
+scope_no_locks() { [ -z "$(scripts/test-scope.sh --locks "$1")" ]; }
 expect_pass "test-scope: --locks of a serial test is nothing: the whole cluster, alone" \
-  bash -c '[ -z "$(scripts/test-scope.sh --locks "$1")" ]' _ "$TMP/scope-serial/image-good"
+  scope_no_locks "$TMP/scope-serial/image-good"
 expect_fail "check-image: rule 44 refuses an unknown test.cluster" "rule 44:.*namespaced, scoped or serial" \
   scripts/check-image.sh "$(scoped_fixture bogus 's/^test:$/test:\n  cluster: parallel/')"
 expect_fail "check-image: rule 44 refuses serial without a reason" "rule 44:.*clusterReason" \
