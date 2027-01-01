@@ -623,6 +623,29 @@ release to use, see what it was put through, and check it myself.*
   history; a rebuild with no change to its inputs says so. Planning: the
   "Extension" section of [s1-catalog-site](planning/s1-catalog-site.md).
 
+**Story S.2 — a product page per artifact, readable by people, search engines and AI assistants** 👍 *(approved by the owner 2026-12-31: "yes do it, link to stakater contact page; also lets do another iteration of the UI and see if you can borrow some inspirations from the screenshot ... i think we have some good amount of data available per image but we should enhance it to include if something is missing ... Every artifact should eventually have a dedicated product page containing: Available versions and architectures. Supported Kubernetes and OpenShift versions. Current vulnerability status and assessment date. SBOM, signatures and provenance. Upstream source references. Installation instructions. Helm chart availability. Support lifecycle and remediation commitments. Sovereignty information. Migration instructions. These pages are also important for SEO and developer adoption; SEO & AIO are very important so, feature rich information should be available always."; planning: [s2-product-pages](planning/s2-product-pages.md); prior art: `docs/references.md` §45)*
+*As a developer or a buyer looking for a hardened build of a project, I want
+one page per product, at its own address, that says which versions there are,
+where it was tested, how it stands on vulnerabilities, how to verify, install
+and migrate to it, and what Stakater commits to, so that I can decide to use
+it without reading the repository, and so that a search engine or an AI
+assistant can find it and quote it correctly.*
+- **Done:** every image is private on the site, which says so once, as an
+  invitation to request access (https://www.stakater.com/contact/), not with
+  a pill per image; the catalogue is a grid of product cards (an image's
+  versions and parts grouped under one product, its category, what is
+  available, its foundation, its evidence) with one search field and the tabs
+  All, Images and Helm charts; each product has a statically generated page
+  at `products/<id>/` with the ten sections the owner listed, every value
+  from the repository, the registry, the test history or the scan, and "not
+  yet available" where there is none; each page has its own title, meta
+  description, canonical URL, Open Graph tags and JSON-LD; the site has
+  `sitemap.xml`, `robots.txt`, `llms.txt` and a markdown copy of each product
+  page; no page gives an address that pulls an image without credentials
+  (ADR-002 rev 24); everything the site showed before (releases, evidence,
+  both scanners, exceptions, test history, the daily and charts pages) is
+  still shown.
+
 **Story N.1 — the team is told when an image is published** 🔨 *(approved 2026-11-28; planning: [n1-slack-notify](planning/n1-slack-notify.md))*
 *As a product team, I want a message in our channel when a new release of an
 image is published, so that I know the digest I use has a successor.*
