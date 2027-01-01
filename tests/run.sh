@@ -6554,6 +6554,22 @@ sweep_webhooks() {
     ! grep -qE 'delete .*(theirs|by-url)' "$FN/sweep-wh.log"
 }
 expect_pass "smoke-sweep: a webhook configuration whose service is in a smoke- namespace is swept, and no other" sweep_webhooks
+# A job that joined a live shared session never sweeps: the smoke- projects
+# and run labels then include the other members' running tests.
+sweep_member_skips() {
+  local out
+  : >"$FN/sweep-member.log"
+  out=$(env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-member.log" CLUSTER_LOCK_MODE=member \
+    STUB_SWEEP='clusterrole.rbac.authorization.k8s.io/smoke-old' STUB_NAMESPACES='namespace/smoke-other-1' scripts/smoke-sweep.sh 2>&1) || return 1
+  ! grep -q '^delete ' "$FN/sweep-member.log" && grep -q 'skipped: this job joined a live shared session' <<<"$out"
+}
+expect_pass "smoke-sweep: a job that joined a live shared session deletes nothing" sweep_member_skips
+sweep_first_sweeps() {
+  : >"$FN/sweep-first.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-first.log" CLUSTER_LOCK_MODE=first STUB_NAMESPACES='namespace/smoke-old-1' scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -q '^delete namespace/smoke-old-1' "$FN/sweep-first.log"
+}
+expect_pass "smoke-sweep: the job that starts a session sweeps" sweep_first_sweeps
 ky_cleanup_webhooks() {
   local log="$FN/ky-wh.log"
   : >"$log"
@@ -7665,6 +7681,19 @@ cl_groups() { # two in the same group take turns; another group runs beside them
 }
 expect_pass "cluster-lock: the same --group excludes, another group does not; every lease is released" cl_groups
 expect_fail "cluster-lock: --group without --shared is a usage error" "usage" cl 1 scripts/cluster-lock.sh run --group x -- true
+# The command is told how it holds the lock: only a job that holds the whole
+# cluster, or starts a session, may sweep (ADR-007 rev 8, 2027-01-01).
+cl_mode() {
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run -- sh -c "echo \$CLUSTER_LOCK_MODE >'$CLS/m-excl'" >/dev/null 2>&1 &&
+    cl 2 scripts/cluster-lock.sh run --shared -- sh -c "echo \$CLUSTER_LOCK_MODE >'$CLS/m-first'; sleep 3" >/dev/null 2>&1 &
+  local a=$!
+  sleep 1.5
+  cl 3 scripts/cluster-lock.sh run --shared -- sh -c "echo \$CLUSTER_LOCK_MODE >'$CLS/m-member'" >/dev/null 2>&1 || return 1
+  wait "$a" || return 1
+  [ "$(cat "$CLS/m-excl")" = exclusive ] && [ "$(cat "$CLS/m-first")" = first ] && [ "$(cat "$CLS/m-member")" = member ]
+}
+expect_pass "cluster-lock: CLUSTER_LOCK_MODE is exclusive for the whole cluster, first for the job that starts a session, member for one that joins" cl_mode
 # Every job on the OpenShift runner runs its cluster step through the lock,
 # so jobs of other repositories on the same cluster wait for it too.
 self_hosted_locked() {

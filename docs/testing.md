@@ -222,7 +222,10 @@ section by section in parallel: `tests/sections.sh`).
   new member once the session is 45 minutes old). A whole-cluster taker sees
   the Lease held and waits, as before. `--group <g>` also takes the exclusive
   Lease `openshift-test-group-<g>`, in sorted order, after the session. The
-  contract above is unchanged for a caller without options.
+  contract above is unchanged for a caller without options. The command gets
+  `CLUSTER_LOCK_MODE` (`exclusive`, `first` or `member`); a `member` never
+  sweeps (`smoke-sweep.sh` skips), because the session's other members are
+  running; the first member swept, and each job removes its own run.
 
   ⚠️ Not yet run on the cluster with cluster-admin: the first runs
   will show which images' tests need changes for restricted-v2, and which

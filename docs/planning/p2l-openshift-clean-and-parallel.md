@@ -115,6 +115,14 @@ object without our mark.
   after the session. `scripts/test-scope.sh --locks <dir>` gives the lock
   names: each declared group reduced to the shortest group declared by any
   image that it equals or ends with `.<that group>`.
+- **The sweep in a session** (decided 2027-01-01, the main session's
+  default, reversible; ADR-007 rev 8 clarification): it runs only in a job
+  that takes the whole-cluster Lease exclusively or starts a new shared
+  session (the first member); a job joining a live session skips it
+  (`CLUSTER_LOCK_MODE=member`, exported by `cluster-lock.sh`); every job still
+  removes its own run by its run label. The simplest rule that can never
+  delete a live member's objects. Check: `tests/run.sh` "a job that joined a
+  live shared session deletes nothing".
 - **Workflows.** `retest.yaml` and `build-certify.yaml` `openshift` jobs:
   the job-level `openshift-smoke` concurrency group goes; `max-parallel`
   from `.github/openshift-runners.yaml` (the runner scale set's maximum,
