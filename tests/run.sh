@@ -6077,6 +6077,9 @@ case "$*" in
     esac
     [ -z "${STUB_STUCK:-}" ] || jq --arg n "${2#*/}" '.items[] | select(.metadata.name == $n)' <<<"$STUB_STUCK"
     ;;
+  # The custom resources of one CRD (STUB_CRS: {"<crd>": {"items": [...]}}).
+  'get '*' -A -o json') if [ -n "${STUB_CRS:-}" ]; then jq --arg c "$2" '.[$c] // {items: []}' <<<"$STUB_CRS"; else echo '{"items":[]}'; fi ;;
+  'get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json') if [ -n "${STUB_WEBHOOKS:-}" ]; then printf '%s' "$STUB_WEBHOOKS"; else echo '{"items":[]}'; fi ;;
   'get namespaces,'*' -o json')
     # The first listing is before the run, every later one after it. One
     # object per line: its kubectl name, then its labels as key=value, and
@@ -6350,6 +6353,76 @@ sweep_kind_gone() { # a labelled custom resource whose CRD the same sweep remove
   grep -qxF 'swept - provider.pkg.crossplane.io/provider-helm' <<<"$out"
 }
 expect_pass "smoke-sweep: an object whose kind went with its CRD is gone, not an error" sweep_kind_gone
+# 2026-12-31: four CRDs and two namespaces of ours stayed terminating for
+# days behind custom resources whose controller had gone with its test; the
+# sweep said "a person must clear them" and the CRD guard failed every image
+# of those groups (janitor run 53081953678, re-test 53047215371). ADR-007 rev 8
+# rule 4: the sweep clears the finalizers of ours, where no pod is left.
+LOCKS_CRD='{"metadata":{"name":"locks.pkg.crossplane.io","labels":{"stakater.com/smoke-run":"smoke-crossplane-1"},"deletionTimestamp":"2026-12-31T01:00:00Z","finalizers":["customresourcecleanup.apiextensions.k8s.io"]},"spec":{"scope":"Cluster"},"status":{"conditions":[{"type":"Terminating","status":"True","message":"CustomResource deletion is in progress"}]}}'
+GD_CRD='{"metadata":{"name":"grafanadashboards.grafana.integreatly.org"},"spec":{"scope":"Namespaced"}}'
+WIDGET_CRD='{"metadata":{"name":"widgets.example.com"},"spec":{"scope":"Cluster"}}'
+GD_NS='{"metadata":{"name":"smoke-grafana-operator-1","deletionTimestamp":"2026-12-31T01:00:00Z"},"spec":{"finalizers":["kubernetes"]},"status":{"conditions":[{"type":"NamespaceContentRemaining","status":"True","message":"Some resources are remaining: grafanadashboards.grafana.integreatly.org has 2 resource instances, widgets.example.com has 1 resource instances, pods. has 1 resource instances"}]}}'
+SWEEP_CRS='{"locks.pkg.crossplane.io":{"items":[{"metadata":{"name":"lock","finalizers":["lock.pkg.crossplane.io"]}},{"metadata":{"name":"unheld"}}]},
+ "grafanadashboards.grafana.integreatly.org":{"items":[{"metadata":{"name":"dash","namespace":"smoke-grafana-operator-1","finalizers":["operator.grafana.com/finalizer"]}},
+   {"metadata":{"name":"theirs","namespace":"smoke-grafana-operator-1","labels":{"stakater.com/test-owner":"other-repo"},"finalizers":["operator.grafana.com/finalizer"]}},
+   {"metadata":{"name":"team","namespace":"team-a","finalizers":["operator.grafana.com/finalizer"]}}]},
+ "widgets.example.com":{"items":[{"metadata":{"name":"w","finalizers":["example.com/f"]}}]}}'
+sweep_clears() { # <log> [VAR=value...]: the sweep over the stuck objects above
+  local log=$1
+  shift
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_SWEEP_TIMEOUT=0 \
+    STUB_SWEEP='customresourcedefinition.apiextensions.k8s.io/locks.pkg.crossplane.io' STUB_NAMESPACES='namespace/smoke-grafana-operator-1' \
+    STUB_STUCK="{\"items\":[$LOCKS_CRD,$GD_CRD,$WIDGET_CRD,$GD_NS]}" STUB_CRS="$SWEEP_CRS" "$@" scripts/smoke-sweep.sh 2>&1
+}
+sweep_clears_ours() {
+  local out log="$FN/sweep-clear.log"
+  out=$(sweep_clears "$log") || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  printf '%s\n' "$out" # shown only if the case fails
+  grep -qxF 'patch locks.pkg.crossplane.io/lock --type=merge -p {"metadata":{"finalizers":null}}' "$log" &&
+    grep -qxF -- '-n smoke-grafana-operator-1 patch grafanadashboards.grafana.integreatly.org/dash --type=merge -p {"metadata":{"finalizers":null}}' "$log" &&
+    [ "$(grep -c ' patch \|^patch ' "$log")" = 2 ] &&
+    grep -qxF 'cleared - locks.pkg.crossplane.io/lock (finalizers: lock.pkg.crossplane.io): cluster-scoped, of a CRD run smoke-crossplane-1 made, no pod left in smoke-crossplane-1 to release it' <<<"$out" &&
+    grep -qxF 'cleared - grafanadashboards.grafana.integreatly.org/dash in smoke-grafana-operator-1 (finalizers: operator.grafana.com/finalizer): in smoke-grafana-operator-1, a project of ours, no pod left in smoke-grafana-operator-1 to release it' <<<"$out" &&
+    grep -qF 'kept  - grafanadashboards.grafana.integreatly.org/theirs in smoke-grafana-operator-1 (finalizers: operator.grafana.com/finalizer): its test owner is other-repo' <<<"$out" &&
+    grep -qF ', 2 custom resource(s) whose controller was gone cleared of their finalizers, ' <<<"$out"
+}
+expect_pass "smoke-sweep: a stuck CRD or smoke- namespace of ours is freed: the finalizers of our custom resources with no pod left are cleared, said, and none other (rule 4)" sweep_clears_ours
+sweep_never_builtin() {
+  sweep_clears "$FN/sweep-bi.log" >/dev/null || return 1
+  ! grep -qE 'patch (namespace|customresourcedefinition|pods)' "$FN/sweep-bi.log"
+}
+expect_pass "smoke-sweep: never a patch of a namespace, a CRD or a built-in kind" sweep_never_builtin
+sweep_pod_left() {
+  local out
+  out=$(sweep_clears "$FN/sweep-pod.log" STUB_PODS='{"items":[{"metadata":{"name":"ctl"},"status":{"phase":"Running"}}]}') || return 1
+  ! grep -q 'patch' "$FN/sweep-pod.log" && grep -qF 'pod(s) still running in smoke-grafana-operator-1 could release it' <<<"$out"
+}
+expect_pass "smoke-sweep: with a pod still running that could release it, nothing is cleared" sweep_pod_left
+# Kyverno registers webhook configurations at run time that carry no run
+# label; two stayed and failed the next Kyverno images (re-test 53047215371).
+SMOKE_WEBHOOKS='{"items":[{"kind":"ValidatingWebhookConfiguration","metadata":{"name":"kyverno-ttl-validating-webhook-cfg"},"webhooks":[{"clientConfig":{"service":{"namespace":"smoke-kyvernopre-1","name":"kyverno-cleanup-controller"}}}]},
+ {"kind":"MutatingWebhookConfiguration","metadata":{"name":"theirs"},"webhooks":[{"clientConfig":{"service":{"namespace":"cert-manager","name":"cert-manager-webhook"}}}]},
+ {"kind":"ValidatingWebhookConfiguration","metadata":{"name":"by-url"},"webhooks":[{"clientConfig":{"url":"https://example.com"}}]}]}'
+sweep_webhooks() {
+  : >"$FN/sweep-wh.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-wh.log" SMOKE_SWEEP_TIMEOUT=0 STUB_WEBHOOKS="$SMOKE_WEBHOOKS" scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -qxF 'delete validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg --wait=false --ignore-not-found' "$FN/sweep-wh.log" &&
+    ! grep -qE 'delete .*(theirs|by-url)' "$FN/sweep-wh.log"
+}
+expect_pass "smoke-sweep: a webhook configuration whose service is in a smoke- namespace is swept, and no other" sweep_webhooks
+ky_cleanup_webhooks() {
+  local log="$FN/ky-wh.log"
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" TEST_NAMESPACE=smoke-kyvernopre-1 TEST_RUN_ID=smoke-kyvernopre-1 STUB_WEBHOOKS="$SMOKE_WEBHOOKS" \
+    images/kyverno/smoke/cleanup.sh >/dev/null 2>&1
+  grep -qxF 'delete validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg --ignore-not-found --wait=false' "$log" &&
+    ! grep -qE 'delete .*(theirs|by-url)' "$log"
+}
+expect_pass "kyverno cleanup: the webhook configurations Kyverno registered for this namespace go, with or without a run label, and no other" ky_cleanup_webhooks
 expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
 # The allow-list: every line says why.

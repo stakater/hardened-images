@@ -22,5 +22,15 @@ if [ -n "$ns" ]; then
   kubectl -n "$ns" wait --for=delete pod -l app.kubernetes.io/part-of=kyverno --timeout=120s >/dev/null 2>&1 || true
 fi
 delete_run_objects validatingwebhookconfigurations,mutatingwebhookconfigurations '/kyverno-'
+# The cleanup controller's two (kyverno-cleanup-, kyverno-ttl-validating-
+# webhook-cfg) were not found by their run label (not checked why) and
+# stayed: they failed kyverno's and kyverno-background-controller's next runs
+# (re-test 53047215371). They call a service in this namespace, so they are
+# this run's.
+if [ -n "$ns" ]; then
+  for w in $(webhooks_serving "^${ns}\$" 2>/dev/null); do
+    kubectl delete "$w" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  done
+fi
 delete_run_objects clusterroles,clusterrolebindings '/kyverno:'
 delete_run_objects customresourcedefinitions '\.kyverno\.io$|\.wgpolicyk8s\.io$'
