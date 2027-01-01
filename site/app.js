@@ -76,6 +76,8 @@ const ranOut = (image) => temporary(image).filter((x) => !inForce(image).include
 const allRan = (scan) => (scan.scanners || []).length > 0 && scan.scanners.every((s) => s.state !== "failed") && scan.grypeSources !== false;
 // The only result that may be called clean: scanned, nothing fixable critical
 // or high by either scanner, both ran, and no temporary exception. tests/run.sh holds every such claim to it.
+// Fixable critical or high findings a temporary exception in force does not cover.
+const unexcepted = (scan) => scan.fixableCriticalHigh - (scan.fixableCriticalHighExcepted || 0);
 const clean = (scan, image) => scan.fixableCriticalHigh === 0 && allRan(scan) && temporary(image || {}).length === 0;
 // What is missing from a scan that is not by both scanners, or null.
 const missing = (scan) => (allRan(scan) ? null : "Not a full scan: "
@@ -721,7 +723,7 @@ function renderImage(data, details, name, root, foot, crumb) {
   const cveCard = el("a", { class: "cve-card" + ((scan && scan.fixableCriticalHigh > 0) || temporary(image).length ? " alert" : ""), href: "#cves" },
     scan
       ? [el("div", { class: "cve-count" }, plural(scan.total, "CVE detected", "CVEs detected")),
-        clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("div", { class: "strong" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
+        clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : unexcepted(scan) > 0 ? el("div", { class: "strong" }, unexcepted(scan) + " fixable critical or high, not under an exception") : null,
         missing(scan) ? el("div", { class: "strong" }, missing(scan)) : null,
         exceptionSummary(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, scan.scanner + " · last scanned " + when(scan.scannedAt))]

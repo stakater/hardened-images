@@ -78,7 +78,8 @@ def vulnLine:
   .scan as $s
   | if $s.status == "scanned" then
       (if clean(.) then "No fixable critical or high vulnerability"
-       elif $s.fixableCriticalHigh > 0 then plural($s.fixableCriticalHigh; "fixable critical or high vulnerability"; "fixable critical or high vulnerabilities")
+       elif ($s.fixableCriticalHigh - ($s.fixableCriticalHighExcepted // 0)) > 0 then plural($s.fixableCriticalHigh - ($s.fixableCriticalHighExcepted // 0); "fixable critical or high vulnerability"; "fixable critical or high vulnerabilities")
+         + (if ($s.fixableCriticalHighExcepted // 0) > 0 then ", and \($s.fixableCriticalHighExcepted) more under a temporary exception" else "" end)
        elif (temporary | length) > 0 then plural(temporary | length; "known vulnerability"; "known vulnerabilities") + " under a temporary exception"
        else "Not a full scan: one of the two scanners did not run" end)
       + "; \($s.total) detected in all ("
@@ -325,7 +326,8 @@ def svg($d): "<svg aria-hidden=\"true\" width=\"22\" height=\"22\" viewBox=\"0 0
        elif all($imgs[]; .signature == "verified" and .sbom == "verified" and ((.releases // [])[0].provenance == "verified")) then "verified"
        elif any($imgs[]; .signature == "unknown" or .sbom == "unknown" or ((.releases // [])[0] == null) or ((.releases // [])[0].provenance == "unknown")) then "unknown"
        else "partial" end) as $ev
-    | ([ $imgs[] | select(.scan.status == "scanned") | .scan.fixableCriticalHigh ] | add // 0) as $fix
+    # Fixable ones a temporary exception in force covers are counted as excepted, not as fixable.
+    | ([ $imgs[] | select(.scan.status == "scanned") | .scan.fixableCriticalHigh - (.scan.fixableCriticalHighExcepted // 0) ] | add // 0) as $fix
     | ([ $imgs[] | temporary[] | select((.expires // "") > $today) ]) as $held
     | (if ($held | length) > 0 then " · \($held | length) excepted until \([ $held[].expires[:10] ] | min)" else "" end) as $exc
     | (if any($imgs[]; (.deviations // []) | length > 0) then "<span class=\"chip\">Patched ahead of upstream</span>" else "" end) as $patched
