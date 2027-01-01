@@ -297,7 +297,11 @@ findings() {
   fi
 }
 
-cosign() { "$ENGINE" run --rm "$COSIGN_IMAGE" "$@" --certificate-identity-regexp "$SIGNER_RE" --certificate-oidc-issuer "$ISSUER"; }
+# cosign, trivy and grype read a private release with the engine's login, as
+# crane does (registry_auth, lib.sh): every package is private since 2026-12-31.
+registry_auth
+AUTH=(${REGISTRY_AUTH_ARGS[@]+"${REGISTRY_AUTH_ARGS[@]}"})
+cosign() { "$ENGINE" run --rm ${AUTH[@]+"${AUTH[@]}"} "$COSIGN_IMAGE" "$@" --certificate-identity-regexp "$SIGNER_RE" --certificate-oidc-issuer "$ISSUER"; }
 
 # The scan (Jira SA-10230, owner 2026-12-11): with BOTH of the build gate's
 # scanners, because the gate fails on either (ADR-008 decision 4) and the two
@@ -410,12 +414,12 @@ scan_release() {
   echo null >"$work/grype.json"
   echo null >"$work/grype-src.json"
   {
-    "$ENGINE" run --rm -v "$TRIVY_CACHE:/root/.cache/trivy" ${vex_mount[@]+"${vex_mount[@]}"} "$TRIVY_IMAGE" image --platform linux/amd64 ${vex_flag[@]+"${vex_flag[@]}"} \
+    "$ENGINE" run --rm ${AUTH[@]+"${AUTH[@]}"} -v "$TRIVY_CACHE:/root/.cache/trivy" ${vex_mount[@]+"${vex_mount[@]}"} "$TRIVY_IMAGE" image --platform linux/amd64 ${vex_flag[@]+"${vex_flag[@]}"} \
       --cache-backend memory --skip-db-update --skip-java-db-update --scanners vuln --no-progress --format json "$ref" >"$work/trivy.out" 2>/dev/null &&
       jq -e '.SchemaVersion' "$work/trivy.out" >/dev/null 2>&1 && mv "$work/trivy.out" "$work/trivy.json"
   } &
   tpid=$!
-  if "$ENGINE" run --rm -v "$GRYPE_CACHE:/db" ${vex_mount[@]+"${vex_mount[@]}"} -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false \
+  if "$ENGINE" run --rm ${AUTH[@]+"${AUTH[@]}"} -v "$GRYPE_CACHE:/db" ${vex_mount[@]+"${vex_mount[@]}"} -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_DB_AUTO_UPDATE=false \
     "$GRYPE_IMAGE" "registry:$ref" ${vex_flag[@]+"${vex_flag[@]}"} -o json >"$work/grype.out" 2>/dev/null && jq -e '.matches' "$work/grype.out" >/dev/null 2>&1; then
     mv "$work/grype.out" "$work/grype.json"
   fi
