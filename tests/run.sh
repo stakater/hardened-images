@@ -10123,6 +10123,7 @@ case "$*" in
       *) cat "$here/grype-none.json" ;;
     esac
     ;;
+  *"/cosign:"*) echo "cosign $*" >>"$here/calls"; exit 1 ;; # nothing verifies
   *"/yq:"*) exec "$SX_REAL_ENGINE" "$@" ;; # image.yaml is read with the real yq
   *) exit 1 ;;
 esac
@@ -10421,6 +10422,22 @@ site_access_line() { # [<app.js>] [<index.html>]: the catalogue's line is in the
 expect_pass "site: one access line linking Stakater's contact page, no Customers only pill (S.2)" site_access_line
 printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCharts() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
 expect_fail "site: a Customers only pill is caught" "pill" site_access_line "$SX/pill.js"
+# Every package is private (2026-12-31): cosign, trivy and grype read a
+# release with the engine's registry login, as crane does (lib.sh), or
+# the site shows every signature unverified and every scan
+# unread (seen on the published site, 2027-01-01).
+sx_auth() {
+  echo '{"auths":{}}' >"$SX/auth.json" && : >"$SX/calls" && mkdir -p "$SX/out-auth" &&
+    SITE_PRODUCTS="$SX/products.json" PATH="$SX/bin:$PATH" SX_REAL_ENGINE="$sx_real" ENGINE="$SX/engine" REGISTRY_AUTH_FILE="$SX/auth.json" SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
+      SITE_IMAGES_DIR="$SX/images" SITE_STACKS_DIR="$SX/stacks" SITE_EXTERNAL="$SX/external.json" scripts/site-data.sh "$SX/out-auth" 2>/dev/null || return 1
+  local reads unauth
+  reads=$(grep -E '^(cosign|trivy|grype) .*ubi/[a-z]+@sha256' "$SX/calls" | grep -v ' sbom:')
+  [ -n "$reads" ] || { echo "no registry read recorded"; return 1; }
+  grep -q '^cosign ' <<<"$reads" || { echo "cosign was not run"; return 1; }
+  unauth=$(grep -v -- "-v $SX/auth.json:/auth/config.json:ro -e DOCKER_CONFIG=/auth" <<<"$reads" | cut -c1-120)
+  [ -z "$unauth" ] || { echo "read without the registry login: $unauth"; return 1; }
+}
+expect_pass "site-data: cosign, trivy and grype read a private release with the registry login (2027-01-01)" sx_auth
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
