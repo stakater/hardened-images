@@ -121,7 +121,9 @@ if ! grep -q '^tests/' <<<"$tests_changed"; then
     fi
     rm -f "$wt.log"
   done
+  # shellcheck disable=SC2086 # chart names, one per word, never globs
   [ -n "$red" ] || fail "the head's chart tests all pass on the base too:$(printf ' charts/%s' $charts_changed): none of them fails without the fix, so none tests it"
+  # shellcheck disable=SC2086 # chart names, one per word, never globs
   say "the head's tests of$(printf ' charts/%s' $red) fail on the base, as a regression test must"
   exit 0
 fi
