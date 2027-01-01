@@ -61,7 +61,9 @@ sentinel:
   # FAILOVER, no data: Sentinel holds none). For clients that authenticate to
   # Redis but not to Sentinel, as Harbor (its redis+sentinel URL sets no
   # Sentinel password, goharbor/harbor src/lib/cache/redis/util.go at v2.16.0).
-  # Off by default: the Sentinel default user is off.
+  # Off by default: the Sentinel default user is off. On, Sentinel's
+  # protected mode is off too (it would refuse every other pod, its default
+  # user having no password): the NetworkPolicy decides who may ask.
   anonymousDiscovery: false
   persistence:
     # sentinel.conf: the master, epochs and peers Sentinel learnt. Off, a

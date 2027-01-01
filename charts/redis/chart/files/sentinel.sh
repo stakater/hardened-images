@@ -102,9 +102,12 @@ fi
 {
   echo "# Written by files/sentinel.sh at each start; below it, what Sentinel wrote."
   echo "port $sport"
-  # Protected mode refuses other pods only when the default user needs no
-  # password, which is the case with authentication off.
-  if [ "$auth" = true ]; then echo "protected-mode yes"; else echo "protected-mode no"; fi
+  # Protected mode refuses every other pod when the default user needs no
+  # password: with authentication off, and with anonymous discovery, whose
+  # default user may only ask where the master is (its ACL) and only from the
+  # pods the NetworkPolicy admits. Harbor sends Sentinel no password (C.4
+  # step 4: protected mode closed its connections, run 53029513100).
+  if [ "$auth" = true ] && [ "${ANONYMOUS_DISCOVERY:-false}" != true ]; then echo "protected-mode yes"; else echo "protected-mode no"; fi
   echo "dir $dir"
   echo "sentinel resolve-hostnames yes"
   echo "sentinel announce-hostnames yes"

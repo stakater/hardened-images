@@ -1009,6 +1009,7 @@ else
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
       (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
+      (if .cleanup != null and ((.cleanup | type) != "string" or .cleanup == "") then "\($n): cleanup, when set, is a script in the image directory, run after the chart is uninstalled, for what preInstall made outside the namespace" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
       (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
       (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
@@ -1017,13 +1018,14 @@ else
     [ -n "$cpath" ] || continue
     case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
     [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
-    # A preInstall script is executed, so it must be executable.
-    if [ "$cfield" = preInstall ] && [ ! -x "$DIR/$cpath" ]; then
-      err 36 "$cname: the preInstall script $cpath is not executable"
+    # A preInstall or cleanup script is executed, so it must be executable.
+    if { [ "$cfield" = preInstall ] || [ "$cfield" = cleanup ]; } && [ ! -x "$DIR/$cpath" ]; then
+      err 36 "$cname: the $cfield script $cpath is not executable"
     fi
   done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
     (if .values != null then [$n, "values", .values] | @tsv else empty end),
-    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end)')
+    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end),
+    (if .cleanup != null then [$n, "cleanup", .cleanup] | @tsv else empty end)')
 fi
 
 # rule 37: the licence policy is data (story Q.1, gate 6). upstream.license is

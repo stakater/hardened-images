@@ -14,6 +14,9 @@
 #     here into the Secret harbor-s3 (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 #     an ObjectBucketClaim's names), the bucket made with the AWS CLI
 #     (AWS_CLI_IMAGE).
+# HARBOR_FIXTURES picks which (default "database valkey s3"; harbor-config's
+# scenario, C.4 step 4, has its own database and cache and takes only s3), and
+# HARBOR_BUCKETS the buckets made (default "harbor").
 # A second run in the same namespace finds them there and changes nothing.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -31,6 +34,9 @@ POSTGRES=${HARBOR_POSTGRESQL_IMAGE:?HARBOR_POSTGRESQL_IMAGE must be set (images/
 VALKEY=${VALKEY_IMAGE:?VALKEY_IMAGE must be set (tools.env)}
 SEAWEEDFS=${SEAWEEDFS_IMAGE:?SEAWEEDFS_IMAGE must be set (tools.env)}
 AWS_CLI=${AWS_CLI_IMAGE:?AWS_CLI_IMAGE must be set (tools.env)}
+FIXTURES=" ${HARBOR_FIXTURES:-database valkey s3} "
+BUCKETS=${HARBOR_BUCKETS:-harbor}
+want() { case "$FIXTURES" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 uid=${TEST_RUN_AS_USER:-}
 init_list=$(if [ -n "${TEST_NO_INTERNET_INIT:-}" ]; then printf '[%s]' "$TEST_NO_INTERNET_INIT"; else echo '[]'; fi)
 
@@ -50,8 +56,8 @@ secret() {
 secret_value() { kubectl -n "$NS" get secret "$1" -o "jsonpath={.data.$2}" | base64 -d; }
 rand() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "$1"; }
 
-secret harbor-database "password=$(rand 24)"
-secret harbor-s3 "AWS_ACCESS_KEY_ID=$(rand 20)" "AWS_SECRET_ACCESS_KEY=$(rand 40)"
+want database && secret harbor-database "password=$(rand 24)"
+want s3 && secret harbor-s3 "AWS_ACCESS_KEY_ID=$(rand 20)" "AWS_SECRET_ACCESS_KEY=$(rand 40)"
 
 pod_spec() { # <name> <image> <command json> <env json> <ports json> <probe json> <mounts json>
   jq -n --arg name "$1" --arg image "$2" --argjson command "$3" --argjson env "$4" --argjson ports "$5" \
@@ -86,14 +92,19 @@ if [ ! -s /data/pgdata/PG_VERSION ]; then
     postgres --single -D /data/pgdata postgres >/dev/null
 fi
 exec postgres -D /data/pgdata -c listen_addresses="*" -c unix_socket_directories=/tmp -c max_connections=300'
-pod_spec harbor-database "$POSTGRES" "$(jq -nc --arg s "$pg_start" '["/bin/bash","-c",$s]')" \
+want database || pg_start=""
+[ -z "$pg_start" ] || pod_spec harbor-database "$POSTGRES" "$(jq -nc --arg s "$pg_start" '["/bin/bash","-c",$s]')" \
   '[{"name":"HARBOR_DB_PASSWORD","valueFrom":{"secretKeyRef":{"name":"harbor-database","key":"password"}}}]' '[5432]' \
   '{"exec":{"command":["pg_isready","-h","/tmp","-U","postgres"]}}' '[{"mountPath":"/data"},{"mountPath":"/tmp"}]' |
   kubectl -n "$NS" apply -f - >/dev/null || die "could not start PostgreSQL"
 
-pod_spec harbor-valkey "$VALKEY" '["valkey-server","--protected-mode","no","--save","","--appendonly","no"]' '[]' '[6379]' \
+! want valkey || pod_spec harbor-valkey "$VALKEY" '["valkey-server","--protected-mode","no","--save","","--appendonly","no"]' '[]' '[6379]' \
   '{"exec":{"command":["valkey-cli","PING"]}}' '[{"mountPath":"/data"}]' |
   kubectl -n "$NS" apply -f - >/dev/null || die "could not start Valkey"
+want s3 || {
+  echo "ok   - Harbor's fixtures are up:$FIXTURES"
+  exit 0
+}
 
 pod_spec harbor-s3 "$SEAWEEDFS" '["/usr/bin/weed","mini","-dir=/data"]' \
   '[{"name":"AWS_ACCESS_KEY_ID","valueFrom":{"secretKeyRef":{"name":"harbor-s3","key":"AWS_ACCESS_KEY_ID"}}},{"name":"AWS_SECRET_ACCESS_KEY","valueFrom":{"secretKeyRef":{"name":"harbor-s3","key":"AWS_SECRET_ACCESS_KEY"}}}]' \
@@ -101,6 +112,7 @@ pod_spec harbor-s3 "$SEAWEEDFS" '["/usr/bin/weed","mini","-dir=/data"]' \
   kubectl -n "$NS" apply -f - >/dev/null || die "could not start SeaweedFS"
 
 for p in harbor-database harbor-valkey harbor-s3; do
+  want "${p#harbor-}" || continue
   kubectl -n "$NS" wait --for=condition=Ready "pod/$p" --timeout="$((TIMEOUT * 3))s" >/dev/null 2>&1 || {
     kubectl -n "$NS" logs "$p" --all-containers --tail=30 >&2 || true
     die "$p did not become Ready"
@@ -115,7 +127,9 @@ s3() {
   kubectl -n "$NS" exec harbor-s3-client -- env AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$sk" \
     AWS_DEFAULT_REGION=us-east-1 AWS_PAGER= HOME=/tmp aws --endpoint-url http://harbor-s3:8333 "$@"
 }
-made() { s3 s3api head-bucket --bucket harbor >/dev/null 2>&1 || s3 s3api create-bucket --bucket harbor >/dev/null 2>&1; }
-eventually "$((TIMEOUT * 2))" made || die "could not make the bucket harbor"
+for bucket in $BUCKETS; do
+  made() { s3 s3api head-bucket --bucket "$bucket" >/dev/null 2>&1 || s3 s3api create-bucket --bucket "$bucket" >/dev/null 2>&1; }
+  eventually "$((TIMEOUT * 2))" made || die "could not make the bucket $bucket"
+done
 kubectl -n "$NS" delete pod harbor-s3-client --wait=false >/dev/null 2>&1 || true
-echo "ok   - Harbor's fixtures are up: PostgreSQL 17, Valkey and SeaweedFS's S3 with the bucket harbor"
+echo "ok   - Harbor's fixtures are up:$FIXTURES (SeaweedFS's S3 with the bucket(s) $BUCKETS)"

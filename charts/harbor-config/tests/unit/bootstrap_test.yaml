@@ -1,0 +1,105 @@
+# The bootstrap Job: projects and robot accounts through Harbor's API, secrets
+# by reference, restricted (story C.4 step 4).
+suite: Bootstrap
+templates:
+  - templates/bootstrap.yaml
+release:
+  name: hc
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: a ConfigMap with the script and the lists, and a Job
+    asserts:
+      - hasDocuments: { count: 2 }
+      - isKind: { of: ConfigMap }
+        documentIndex: 0
+      - isKind: { of: Job }
+        documentIndex: 1
+  - it: the lists the script reads, a project's visibility private by default and a robot pull-only by default
+    documentIndex: 0
+    asserts:
+      - equal: { path: data.projects, value: "products false\n" }
+      - equal: { path: data.robots, value: "customer-a products repository:pull\n" }
+      - matchRegex: { path: 'data["bootstrap.sh"]', pattern: 'harbor-config.s bootstrap Job' }
+  - it: several projects and robots, with their access, in order
+    documentIndex: 0
+    set:
+      bootstrap.projects: [ { name: products }, { name: docs, public: true } ]
+      bootstrap.robots:
+        - { name: customer-a, projects: [products], secretName: a }
+        - { name: ci, projects: [products, docs], access: ["repository:pull", "repository:push"], secretName: ci }
+    asserts:
+      - equal: { path: data.projects, value: "products false\ndocs true\n" }
+      - equal: { path: data.robots, value: "customer-a products repository:pull\nci products,docs repository:pull,repository:push\n" }
+  - it: the Job's name changes with its configuration, so a new configuration runs again
+    documentIndex: 1
+    set:
+      bootstrap.projects: [ { name: products }, { name: more } ]
+    asserts:
+      - notEqual: { path: metadata.name, value: hc-bootstrap-00000000 }
+      - matchRegex: { path: metadata.name, pattern: '^hc-bootstrap-[a-f0-9]{8}$' }
+  - it: the Job runs the script on UBI minimal by digest, against the harbor release's core
+    documentIndex: 1
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "registry.access.redhat.com/ubi9/ubi-minimal@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411" }
+      - equal: { path: 'spec.template.spec.containers[0].command', value: ["/usr/bin/bash", "/config/bootstrap.sh"] }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: HARBOR_URL, value: "http://harbor-core" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WAIT_SECONDS, value: "1800" } }
+      - equal: { path: spec.activeDeadlineSeconds, value: 2400 }
+      - equal: { path: spec.backoffLimit, value: 6 }
+  - it: another Harbor address when given
+    documentIndex: 1
+    set:
+      bootstrap.harborURL: https://registry.example.com
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: HARBOR_URL, value: "https://registry.example.com" } }
+  - it: the admin password from the harbor chart's own Secret, by reference
+    documentIndex: 1
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: admin, secret: { secretName: harbor-internal, items: [ { key: HARBOR_ADMIN_PASSWORD, path: password } ] } }
+  - it: or from a Secret you name
+    documentIndex: 1
+    set:
+      harbor.adminSecret: { name: my-admin, key: password }
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: admin, secret: { secretName: my-admin, items: [ { key: password, path: password } ] } }
+  - it: each robot's secret from its own Secret, by reference, at /robots/<name>
+    documentIndex: 1
+    set:
+      bootstrap.robots:
+        - { name: customer-a, projects: [products], secretName: a }
+        - { name: ci, projects: [products], secretName: ci-robot, secretKey: token }
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: robots
+            projected:
+              sources:
+                - { secret: { name: a, items: [ { key: secret, path: customer-a } ] } }
+                - { secret: { name: ci-robot, items: [ { key: token, path: ci } ] } }
+  - it: with no robots, an empty directory instead
+    documentIndex: 1
+    set:
+      bootstrap.robots: []
+    asserts:
+      - contains: { path: spec.template.spec.volumes, content: { name: robots, emptyDir: { sizeLimit: 1Mi } } }
+  - it: restricted - no token, non-root, RuntimeDefault, read-only root, nothing escalated, all capabilities dropped, no fixed UID
+    documentIndex: 1
+    asserts:
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: spec.template.spec.securityContext, value: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } } }
+      - equal:
+          path: 'spec.template.spec.containers[0].securityContext'
+          value: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: tmp, mountPath: /tmp } }
+  - it: off, nothing
+    set:
+      bootstrap.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }

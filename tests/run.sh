@@ -1160,6 +1160,14 @@ dir=$(mutate chart-preinstall-missing image.yaml 's/^    helmTest: true/    preI
 expect_fail "check-image: a preInstall script that is not in the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(mutate chart-preinstall-not-executable image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod -x "$dir/charts/pre.sh"
 expect_fail "check-image: a preInstall script that is not executable fails rule 36" "rule 36:.*executable" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# rule 36, cleanup: a script run after the uninstall, for what a preInstall
+# made outside the namespace (C.4 step 4: the operators harbor-config needs).
+dir=$(mutate chart-cleanup image.yaml 's/^    helmTest: true/    cleanup: charts\/clean.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/clean.sh" && chmod +x "$dir/charts/clean.sh"
+expect_pass "check-image: a chart with an executable cleanup script passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-cleanup-missing image.yaml 's/^    helmTest: true/    cleanup: charts\/nothing.sh/')
+expect_fail "check-image: a cleanup script that is not in the image directory fails rule 36" "rule 36:.*cleanup" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-cleanup-not-executable image.yaml 's/^    helmTest: true/    cleanup: charts\/clean.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/clean.sh" && chmod -x "$dir/charts/clean.sh"
+expect_fail "check-image: a cleanup script that is not executable fails rule 36" "rule 36:.*cleanup script.*executable" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(mutate chart-preinstall-escapes image.yaml 's/^    helmTest: true/    preInstall: ..\/..\/pre.sh/')
 expect_fail "check-image: a preInstall script outside the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 
@@ -3958,6 +3966,18 @@ expect_pass "chart-deploy: preInstall runs before the install, with the release 
 mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\nexit 3\n' >"$dir/charts/pre.sh" && chmod +x "$dir/charts/pre.sh"
 expect_fail "chart-deploy: a preInstall that fails stops the install, and says which script" "preInstall script charts/pre.sh failed" ct_deploy_local "$dir" app "$root"
 
+# cleanup: chart-cleanup.sh runs it after the uninstall, with the namespace
+# and the release (C.4 step 4).
+dir=$(ct_image cleanup "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    cleanup: charts/clean.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the cleanup script, not here
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "cleaned $CHART_RELEASE in $TEST_NAMESPACE" >"${CHT_CLEAN_RAN:?}"\n' >"$dir/charts/clean.sh" && chmod +x "$dir/charts/clean.sh"
+ct_clean_ran() { # <image dir>
+  rm -f "$CHT/clean.ran"
+  CHT_CLEAN_RAN="$CHT/clean.ran" HELM=true TEST_NAMESPACE=ns CHART_NAME=app CHART_IMAGE_DIR="$1" scripts/chart-cleanup.sh &&
+    grep -qx 'cleaned ct-app in ns' "$CHT/clean.ran"
+}
+expect_pass "chart-cleanup: the entry's cleanup runs after the uninstall, with the release and namespace" ct_clean_ran "$dir"
+
 # charts/redis's cluster tests (story C.3), static: the cluster runs (the
 # nightly e2e-redis job, the chart test) are their proof.
 # SA-10995: a partition's policy applies only once the network plugin has
@@ -4137,6 +4157,36 @@ d=$(cc_variant variant-unrendered '{}\n')
 expect_fail "check-chart: an image whose named scenario does not render it fails" "3333 is listed for scenario variant, which does not render it" cc "$d"
 d=$(cc_variant variant-no-scenario '')
 expect_fail "check-chart: an image named for a scenario that does not exist fails" "no scenario ci/variant-values.yaml to render it" cc "$d"
+# A CloudNativePG Cluster's imageName is an image the chart runs (C.4 step 4,
+# charts/harbor-config): rule 7 holds for it as for a pod's, both ways.
+cc_cluster() { # <name> <digest digit>: the fixture plus a Cluster on pushgateway@<digit x 64>
+  local d
+  d=$(cc_copy "$1")
+  printf 'apiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: db\nspec:\n  instances: 1\n  imageName: ghcr.io/stakater/ubi/pushgateway:v1@sha256:%s\n  storage:\n    size: 1Gi\n' \
+    "$(printf "$2%.0s" $(seq 64))" >"$d/chart/templates/cluster.yaml"
+  echo "$d"
+}
+d=$(cc_cluster cluster-unlisted 3)
+expect_fail "check-chart: a CloudNativePG Cluster's image that helm.sh/images does not list fails" "3333 is rendered but not in helm.sh/images" cc "$d"
+d=$(cc_cluster cluster-listed 3) &&
+  printf '    - name: db\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:%s\n' "$(printf '3%.0s' $(seq 64))" >>"$d/chart/Chart.yaml" &&
+  printf '  - name: db\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:%s\n' "$(printf '3%.0s' $(seq 64))" >>"$d/chart.yaml"
+expect_pass "check-chart: a CloudNativePG Cluster's image, listed and approved, passes (and its schema is found)" cc "$d"
+# Custom resources are validated strictly too: cert-manager's and
+# CloudNativePG's from the pinned CRDs-catalog, the OpenShift 4.19 Route from
+# scripts/chart-schemas/ (its externalCertificate is newer than the catalogue).
+cc_route() { # <name> <tls lines>
+  local d
+  d=$(cc_copy "$1")
+  printf 'apiVersion: route.openshift.io/v1\nkind: Route\nmetadata:\n  name: r\nspec:\n  host: r.example.com\n  to:\n    kind: Service\n    name: s\n  tls:\n%b' "$2" >"$d/chart/templates/route.yaml"
+  echo "$d"
+}
+d=$(cc_route route-ok '    termination: edge\n    externalCertificate:\n      name: tls\n')
+expect_pass "check-chart: an OpenShift Route with externalCertificate passes kubeconform" cc "$d"
+d=$(cc_route route-typo '    terminaton: edge\n')
+expect_fail "check-chart: a Route with a field OpenShift does not know fails kubeconform" "kubeconform.*terminaton|terminaton.*kubeconform|kubeconform.*additional" cc "$d"
+d=$(cc_copy crd-typo) && printf 'apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  name: c\nspec:\n  secretName: tls\n  dnsName: [a.example.com]\n  issuerRef:\n    name: ca\n' >"$d/chart/templates/certificate.yaml"
+expect_fail "check-chart: a cert-manager Certificate with a field it does not know fails kubeconform" "kubeconform" cc "$d"
 d=$(cc_copy ledger-differs) && cc_sed 's/2222222222222222222222222222222222222222222222222222222222222222$/3333333333333333333333333333333333333333333333333333333333333333/' "$d/chart.yaml"
 expect_fail "check-chart: a ledger image list that differs from helm.sh/images fails" "ledger.*helm.sh/images.*differ" cc "$d"
 d=$(cc_copy tag-only) && for f in chart/Chart.yaml chart.yaml chart/values.yaml; do cc_sed 's#pushgateway@sha256:2\{64\}#pushgateway:v1.11.4-1#' "$d/$f"; done &&

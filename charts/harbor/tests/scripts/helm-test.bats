@@ -24,7 +24,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 case $url in
-  */api/v2.0/health) [ -n "${HEALTH:-}" ] || exit 7; echo "$HEALTH" ;;
+  */api/v2.0/health)
+    # HEALTH_FIRST: the first answer only (a part not yet seen healthy).
+    if [ -n "${HEALTH_FIRST:-}" ] && [ ! -e "$BATS_TEST_TMPDIR/asked" ]; then
+      : >"$BATS_TEST_TMPDIR/asked"; echo "$HEALTH_FIRST"; exit 0
+    fi
+    [ -n "${HEALTH:-}" ] || exit 7; echo "$HEALTH" ;;
   */api/v2.0/users/current)
     if [ "$auth" = "admin:secret-pw" ]; then
       [ "$code_only" = yes ] && { printf 200; exit 0; }
@@ -40,7 +45,8 @@ case $url in
 esac
 STUB
   chmod +x "$B/curl"
-  export PATH="$B:$PATH" CORE_URL=http://core HARBOR_ADMIN_PASSWORD=secret-pw
+  # No waiting for health in these cases but the one that asks for it.
+  export PATH="$B:$PATH" CORE_URL=http://core HARBOR_ADMIN_PASSWORD=secret-pw HEALTH_WAIT=0 HEALTH_INTERVAL=0 BATS_TEST_TMPDIR
   ALL='{"status":"healthy","components":[{"name":"core","status":"healthy"},{"name":"database","status":"healthy"},{"name":"jobservice","status":"healthy"},{"name":"portal","status":"healthy"},{"name":"redis","status":"healthy"},{"name":"registry","status":"healthy"},{"name":"registryctl","status":"healthy"}]}'
 }
 
@@ -103,4 +109,16 @@ STUB
   assert_output --partial "trivy is not reported healthy"
   HEALTH=${ALL%]\}},{\"name\":\"trivy\",\"status\":\"healthy\"}]} HARBOR_PARTS="core trivy" run sh "$T"
   assert_success
+}
+
+@test "a part not yet healthy at the first answer, healthy at the next: passes (the health is asked again)" {
+  HEALTH_FIRST=${ALL/\"name\":\"registry\",\"status\":\"healthy\"/\"name\":\"registry\",\"status\":\"unhealthy\"} HEALTH=$ALL HEALTH_WAIT=10 run sh "$T"
+  assert_success
+  assert_output --partial "every part it checks are healthy"
+}
+
+@test "... and with no time to ask again, the same first answer fails" {
+  HEALTH_FIRST=${ALL/\"name\":\"registry\",\"status\":\"healthy\"/\"name\":\"registry\",\"status\":\"unhealthy\"} HEALTH=$ALL run sh "$T"
+  assert_failure
+  assert_output --partial "registry is not reported healthy"
 }

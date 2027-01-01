@@ -1,0 +1,46 @@
+{{- include "hc.validate" . -}}
+{{- if eq .Values.expose.type "ingress" }}
+{{- $core := printf "%s-core" .Values.harbor.fullname }}
+{{- $portal := printf "%s-portal" .Values.harbor.fullname }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "hc.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "hc.labels" . | nindent 4 }}
+  annotations:
+    # OpenShift's ingress-to-route controller: edge TLS, HTTP redirected, and
+    # the request timeout; other controllers ignore these.
+    route.openshift.io/termination: edge
+    route.openshift.io/insecureEdgeTerminationPolicy: Redirect
+    haproxy.router.openshift.io/timeout: {{ .Values.expose.timeout | quote }}
+    {{- with .Values.expose.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with .Values.expose.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ .Values.host | quote }}]
+      secretName: {{ include "hc.tlsSecret" . | quote }}
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          {{- range (include "hc.corePaths" . | fromJsonArray) }}
+          - path: {{ . | quote }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $core | quote }}
+                port: { name: http }
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $portal | quote }}
+                port: { name: http }
+{{- end }}
