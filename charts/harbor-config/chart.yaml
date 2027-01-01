@@ -10,10 +10,7 @@
 # does this: goharbor/harbor-helm runs single-pod PostgreSQL and Redis and
 # says to bring HA ones yourself (docs/High Availability.md at v1.20.0).
 #
-# State: steps 4 and 7 of the plan. Publishable from 2027-01-01 (publish:
-# below, story DS.6): a merge that changes chart/, or this block's first
-# merge, publishes it to ghcr.io/stakater/hardened/charts/harbor-config at
-# chart/Chart.yaml's version (publish-charts.yaml).
+# State: step 4 of the plan. Not published (step 7).
 # Trademark (rule 43), read 2027-01-01: "Harbor" is a Linux Foundation mark
 # (https://www.linuxfoundation.org/legal/trademarks, "Harbor™", pending or in
 # use). CNCF's guidelines defer to the LF's (https://www.cncf.io/brand-guidelines/).
@@ -30,20 +27,6 @@
 kind: chart
 name: harbor-config
 source: stakater
-publish:
-  decided: 2027-01-01
-  by: Rasheed Amir (owner), "yes add the publish block"
-  trademark:
-    policy: https://www.linuxfoundation.org/legal/trademark-usage
-    read: 2027-01-01
-    finding: >-
-      https://www.linuxfoundation.org/legal/trademarks lists Harbor™ among the
-      Linux Foundation's marks (pending or in use, read 2027-01-01). The usage
-      guidelines say "A trademark should not be used as part of your product
-      name", and give "<your product> for use with <mark>" as the correct form,
-      without implying endorsement. The chart is named harbor-config, for the
-      software it configures; the owner keeps the name for now (2027-01-01). A
-      rename is the owner's later decision.
 displayName: Stakater Harbor configuration chart
 summary: "What the Harbor chart needs: TLS at a Route or Ingress, a three-instance CloudNativePG PostgreSQL backed up to S3, and the bootstrap of projects and pull-only robot accounts"
 license: Apache-2.0
