@@ -31,7 +31,7 @@ Each image is data in `images/<name>/`, each chart in `charts/<name>/`; the pipe
 
 ## Use an image
 
-Images are private. Customers get them from Stakater, with credentials; Stakater products pin them by digest. Each image's page on the catalogue site gives its address and digest.
+Images are private. Customers get them from Stakater, with credentials; Stakater products pin them by digest. Each image's page on the catalogue site gives its digest; the address comes with the credentials.
 
 Verify what you pulled (cosign 3 or newer):
 

@@ -425,7 +425,7 @@ it, so that images blocked by those leftovers can be tested on OpenShift.*
 - **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
   janitor (`docs/references.md` §21).
 
-**Story P.2l — the OpenShift test runs clear their own leftovers, and run in parallel where they cannot collide** 👍 *(approved by the owner 2026-12-31: "this is horrible! 15 hrs ... we need to be smarter here as I believe 90% of these can be run in parallel! its just that we need to have some sensible mechanism to define if there is something which can collide with someone else! otherwise go in parallel and finish!" and "i hate this that we have to involve someone to fix this! before next run the first thing should be that it runs and does the cleanup"; Jira: to file; planning: [p2l-openshift-clean-and-parallel](planning/p2l-openshift-clean-and-parallel.md); decision: ADR-007 revision 8)*
+**Story P.2l — the OpenShift test runs clear their own leftovers, and run in parallel where they cannot collide** 🔨 *(step 1 in progress from 2027-01-01; approved by the owner 2026-12-31: "this is horrible! 15 hrs ... we need to be smarter here as I believe 90% of these can be run in parallel! its just that we need to have some sensible mechanism to define if there is something which can collide with someone else! otherwise go in parallel and finish!" and "i hate this that we have to involve someone to fix this! before next run the first thing should be that it runs and does the cleanup"; Jira: to file; planning: [p2l-openshift-clean-and-parallel](planning/p2l-openshift-clean-and-parallel.md); decision: ADR-007 revision 8)*
 *As the factory team, I want every OpenShift test run to start by clearing
 what earlier runs of ours left stuck on the test cluster, without a person,
 and the daily re-test to run every test that cannot collide with another at
@@ -622,6 +622,29 @@ release to use, see what it was put through, and check it myself.*
   the commits in between, from the release's labels and this repository's
   history; a rebuild with no change to its inputs says so. Planning: the
   "Extension" section of [s1-catalog-site](planning/s1-catalog-site.md).
+
+**Story S.2 — a product page per artifact, readable by people, search engines and AI assistants** 👍 *(approved by the owner 2026-12-31: "yes do it, link to stakater contact page; also lets do another iteration of the UI and see if you can borrow some inspirations from the screenshot ... i think we have some good amount of data available per image but we should enhance it to include if something is missing ... Every artifact should eventually have a dedicated product page containing: Available versions and architectures. Supported Kubernetes and OpenShift versions. Current vulnerability status and assessment date. SBOM, signatures and provenance. Upstream source references. Installation instructions. Helm chart availability. Support lifecycle and remediation commitments. Sovereignty information. Migration instructions. These pages are also important for SEO and developer adoption; SEO & AIO are very important so, feature rich information should be available always."; planning: [s2-product-pages](planning/s2-product-pages.md); prior art: `docs/references.md` §45)*
+*As a developer or a buyer looking for a hardened build of a project, I want
+one page per product, at its own address, that says which versions there are,
+where it was tested, how it stands on vulnerabilities, how to verify, install
+and migrate to it, and what Stakater commits to, so that I can decide to use
+it without reading the repository, and so that a search engine or an AI
+assistant can find it and quote it correctly.*
+- **Done:** every image is private on the site, which says so once, as an
+  invitation to request access (https://www.stakater.com/contact/), not with
+  a pill per image; the catalogue is a grid of product cards (an image's
+  versions and parts grouped under one product, its category, what is
+  available, its foundation, its evidence) with one search field and the tabs
+  All, Images and Helm charts; each product has a statically generated page
+  at `products/<id>/` with the ten sections the owner listed, every value
+  from the repository, the registry, the test history or the scan, and "not
+  yet available" where there is none; each page has its own title, meta
+  description, canonical URL, Open Graph tags and JSON-LD; the site has
+  `sitemap.xml`, `robots.txt`, `llms.txt` and a markdown copy of each product
+  page; no page gives an address that pulls an image without credentials
+  (ADR-002 rev 24); everything the site showed before (releases, evidence,
+  both scanners, exceptions, test history, the daily and charts pages) is
+  still shown.
 
 **Story N.1 — the team is told when an image is published** 🔨 *(approved 2026-11-28; planning: [n1-slack-notify](planning/n1-slack-notify.md))*
 *As a product team, I want a message in our channel when a new release of an
@@ -938,7 +961,7 @@ without a Red Hat login.*
 - **Shape:** ADR-002 revision 27. The publish pipeline ends at GHCR: push by digest, sign, attest, tag, the OpenShift run (level 2, for every published image) and its signed result. Removed: the `to Red Hat` job, the copy to Red Hat's registry, the preflight submission, the component lookup, the manual Red Hat workflows and their scripts, check-image rule 13 and the `redhat:` block of every `image.yaml`, and the site's Red Hat status. Kept: UBI bases (ADR-004), Red Hat's labels and `/licenses` (ADR-009), and preflight as a **local dry run only**, a quality check that is never submitted and never called certification. The "From Red Hat" page (images we *use from* Red Hat) is a different thing and stays.
 - **Done:** ADR-002 revision 27 accepted; a publish of any image makes no call to Red Hat and needs no Red Hat secret (`tests/run.sh` checks the workflows, red first); `check-image.sh` refuses a `redhat:` block; no `image.yaml` carries one; the site shows no Red Hat status; `CLAUDE.md`, `README.md`, `docs/vision.md` and `docs/red-hat-distribution.md` say images are not distributed or certified through Red Hat; the owner has removed the components in Partner Connect (a person).
 
-**Story DS.6 — one product prefix on GHCR: `hardened/images/<name>` and `hardened/charts/<name>`** 👍 *(approved by the owner 2026-12-29: "i don't like to be under ubi", proposing `ghcr.io/stakater/hardened/images/` and `ghcr.io/stakater/hardened/charts/`, then "yes write the story and ADR, approved ... we need to document the reasoning as well ... add that we have images and charts; becoz to handle scenarios like e.g. redis which is image and chart as well"; decision: [ADR-013](adr/ADR-013-artifact-addresses.md); prior art: `docs/references.md` §41; Jira SA-11076; planning: to write, `docs/planning/ds6-artifact-addresses.md`)*
+**Story DS.6 — one product prefix on GHCR: `hardened/images/<name>` and `hardened/charts/<name>`** 👍 *(approved by the owner 2026-12-29: "i don't like to be under ubi", proposing `ghcr.io/stakater/hardened/images/` and `ghcr.io/stakater/hardened/charts/`, then "yes write the story and ADR, approved ... we need to document the reasoning as well ... add that we have images and charts; becoz to handle scenarios like e.g. redis which is image and chart as well"; decision: [ADR-013](adr/ADR-013-artifact-addresses.md); prior art: `docs/references.md` §41; Jira SA-11076; planning: [ds6-artifact-addresses](planning/ds6-artifact-addresses.md), and for the charts [ds6-chart-publishing](planning/ds6-chart-publishing.md) (owner, 2027-01-01: "build DS.6 chart publishing now"); the chart pipeline built 2027-01-01 (`publish-charts.yaml`), no chart publishable yet: each is made publishable by a person in its ledger)*
 *As a customer, a product team or an auditor, I want every artifact of Stakater Hardened Artifacts at one address that names the product, with an image and the chart that deploys it side by side under the same name, so that I can find both without knowing how either was built, and nothing I already pin breaks.*
 
 Acceptance:

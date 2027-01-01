@@ -636,7 +636,39 @@ runs the parallel and serial suites as separate jobs on their own clusters;
 the shared Lease with members and named group Leases are ours (listed under
 Gaps).
 
+## 45. A product page per artifact, for people, crawlers and AI assistants (read 2026-12-31, story S.2)
+
+✅ read at the source on 2026-12-31 unless marked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Chainguard, [image directory, postgres](https://images.chainguard.dev/directory/image/postgres/overview) ✅ | One page per product, title "postgres Secure-by-Default Container Image"; tabs Tags, Overview, Comparison, Provenance, Specifications, SBOM, Vulnerabilities, Advisories; on the overview "Download this Container Image", "Compatibility Notes" (against the Docker Hub image), "Migrating to the Chainguard postgresql container image", "Licenses", "Compliance", "Related images", a category | A product page with a pull section, compatibility and migration notes against upstream's image, the licence and related products |
+| Docker Hardened Images, [Docker Hub's catalogue](https://docs.docker.com/dhi/tools/hub/) ✅ | Repository tabs Overview, Guides (including migrating an application) and Images (Tags for a Helm chart); a variant table with image version, support lifecycle, compliance, user, last pushed, vulnerabilities by severity; a variant page with Packages, Specifications (source, commit, entrypoint, user, platform), Vulnerabilities, Attestations. ⚠️ the catalogue page itself is rendered by JavaScript and was read only through this documentation | The versions table (version, user, last built, vulnerabilities) and the attestations section; images and charts in one catalogue |
+| Bitnami Secure Images, [product page](https://bitnami.com/stack/postgresql) ✅ | Redirects to one marketing page: "350+ Container Images and 140+ Helm Charts", "Air-Gap Ready", a FAQ on update cadence; no per-product versions on it | Images and Helm charts side by side; air-gapped installs as a stated property. Not copied: a product page without per-version facts |
+| [llmstxt.org](https://llmstxt.org/) ✅ | `/llms.txt`: an H1 (the only required part), a blockquote summary, then H2 sections of `[name](url): notes` links; "a clean markdown version of each page", `index.md` for a directory, discoverable by `rel="alternate" type="text/markdown"` | `llms.txt` and `products/<id>/index.md`, linked from each page |
+| [sitemaps.org protocol](https://www.sitemaps.org/protocol.html), [schema.org SoftwareApplication](https://schema.org/SoftwareApplication) ⚠️ (from their published specifications, not re-read on 2026-12-31) | A `urlset` of `url`/`loc`/`lastmod`; a `SoftwareApplication` with `name`, `applicationCategory`, `operatingSystem`, `softwareVersion`, `license`, `publisher`, `isBasedOn` | `sitemap.xml`, and JSON-LD per product page with only fields we can back (no `offers`, no rating) |
+
+**What we add:** the platform section comes only from recorded test runs
+("passed on OpenShift <version> on <date>"), never a support claim; every
+section that has no data says "not yet available" instead of being left out.
+
+## 46. Helm charts in an OCI registry, signed by digest (read 2027-01-01, story DS.6, ADR-013, ADR-012 rule 25)
+
+✅ read at the source on 2027-01-01; the push path run locally the same day (below).
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Helm, "Use OCI-based registries" ([helm.sh/docs/topics/registries](https://helm.sh/docs/topics/registries/)) ✅ | `helm push` names the repository after the chart ("The registry reference basename is inferred from the chart's name") and the tag after its version ("the tag is inferred from the chart's semantic version"); config `application/vnd.cncf.helm.config.v1+json`, content `application/vnd.cncf.helm.chart.content.v1.tar+gzip`; `helm pull` / `helm install oci://… --version`; a digest is "more secure than a tag because digests are immutable" | The tag is the chart's `version`, and `Chart.yaml`'s name is the directory's (ADR-013's `<name>`); Helm's own artifact, not a manifest we build (`scripts/publish-chart.sh`) |
+| Sigstore, cosign, "Signing other types" ([docs.sigstore.dev/cosign/signing/other_types](https://docs.sigstore.dev/cosign/signing/other_types/)) ✅ | "Cosign can sign anything in a registry. This includes Helm Charts …"; its example signs and verifies the artifact's `@sha256:` reference | `scripts/sign-chart.sh`: `cosign sign` and `cosign attest` (the test result) on the chart's digest, as `sign-image.sh` does for an image |
+| crane `push` (go-containerregistry v0.22.1, the pinned `CRANE_IMAGE`, `crane push --help`) ✅ | "If the PATH is a directory, it will be read as an OCI image layout"; pushes to `<repo>@sha256:…` with no tag | The push to GHCR by digest, with no tag, as `push-image.sh` does for an image |
+| This repository: `promote-image.sh`, `assert-visibility.sh`, `stakater/actions/attest` | The tag last, resumable, never overwritten; a new package no more open than declared; build provenance | The same three steps for a chart |
+
+Run locally, 2027-01-01: `helm package charts/harbor/chart` (Helm 3.22.1), `helm push` to a local `registry:3.1.2`, `crane pull --format=oci` of that digest, `crane push` of the layout to a second repository by digest: the same digest (`sha256:3c034d0e…`), Helm's config media type and `helm.sh/images` annotation kept, no tag written. `helm package` stamps `org.opencontainers.image.created`, so two packages of the same commit have two digests: a re-run is a new digest, and only the one that is signed is tagged.
+
+**Not found:** Helm has no push without a tag; pushing Helm's artifact to a registry of the run's own and copying it by digest is ours (listed under Gaps).
+
 ## Gaps: decisions with no reference (flagged as risk)
+- A Helm chart pushed with no tag (DS.6, §46): Helm always tags on push; the chart is pushed to a registry of the run's own and copied to GHCR by digest. The copy is crane's, the bytes Helm's.
 - A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
 - A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§36), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
 - A Gradle build recorded from Gradle's own download cache, each file's URL found by its published checksum, and replayed through Hermeto's `x-maven` (ADR-003 decision 21, §38): Nixpkgs records the same set with a proxy; Gradle and Hermeto document neither.

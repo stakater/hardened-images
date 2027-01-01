@@ -47,6 +47,15 @@ const latest = (image) => image.releases[0] || null;
 // public counts as private.
 const isPrivate = (image) => image.visibility !== "public";
 const PRIVATE_NOTE = "Available to customers through Stakater. Credentials are required; ask Stakater for access.";
+// Every artifact is private (owner, 2026-12-31, story S.2): one line says so,
+// as an invitation, instead of a pill on every row.
+const ACCESS_URL = "https://www.stakater.com/contact/";
+function accessLine() {
+  return el("p", { class: "access" },
+    el("strong", {}, "Get access: "),
+    "every artifact is delivered to Stakater customers with credentials, signed and with its evidence. ",
+    el("a", { href: ACCESS_URL }, "Request access →"));
+}
 const modules = (image) => image.deviations.reduce((n, d) => n + d.bumps.length, 0);
 const fixes = (image) => image.deviations.flatMap((d) => d.fixes);
 const upstreamName = (image) => image.upstream.repo.replace(/^https:\/\/github\.com\//, "");
@@ -190,8 +199,7 @@ function renderCatalog(data, root, foot) {
       return el("tr", {},
         el("th", { scope: "row" },
           el("a", { class: "name", href }, i.name),
-          el("div", { class: "sub" }, upstreamName(i)),
-          isPrivate(i) ? el("div", {}, el("span", { class: "pill", title: PRIVATE_NOTE }, "Customers only")) : null),
+          el("div", { class: "sub" }, upstreamName(i))),
         el("td", {}, el("span", { class: "mono nowrap" }, rel ? rel.tag : "not published"),
           i.container ? el("div", { class: "sub" }, megabytes(i.container.size) + " · " + i.container.architecture) : null),
         el("td", {}, licenceCell(i)),
@@ -244,7 +252,7 @@ function renderCatalog(data, root, foot) {
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
 
-  root.replaceChildren(hero, list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
+  root.replaceChildren(hero, accessLine(), list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
   foot.replaceChildren(...footer(data));
   draw();
 }
@@ -280,10 +288,11 @@ function renderCharts(data, root, foot) {
   const rows = charts.map((c) => el("tr", {},
     el("th", { scope: "row" },
       el("span", { class: "name" }, c.name),
-      el("div", { class: "sub" }, c.summary || ""),
-      el("div", {}, el("span", { class: "pill", title: PRIVATE_NOTE }, "Customers only"))),
+      el("div", { class: "sub" }, c.summary || "")),
     el("td", {}, el("span", { class: "mono nowrap" }, [(c.chart || {}).name || c.name, (c.chart || {}).version].filter(Boolean).join(" ")),
-      (c.chart || {}).appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null),
+      (c.chart || {}).appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null,
+      // The versions published at the registry (story DS.6), never an address.
+      el("div", { class: "sub" }, (c.published || []).length ? "Published: " + c.published.join(", ") : "Not published yet")),
     ours(c)
       ? el("td", {}, el("a", { href: data.source + "/tree/" + data.commit + "/charts/" + encodeURIComponent(c.name) }, "Written by Stakater"),
           el("div", { class: "sub" }, "No upstream chart: the factory's own"),
@@ -304,7 +313,7 @@ function renderCharts(data, root, foot) {
         el("p", { class: "small" }, PRIVATE_NOTE + " No chart is called certified: this site says certified only of an image Red Hat's catalogue lists. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
       : el("p", { class: "quiet" }, "No charts published yet."));
 
-  root.replaceChildren(hero, list);
+  root.replaceChildren(hero, accessLine(), list);
   foot.replaceChildren(...footer(data));
 }
 
@@ -776,7 +785,7 @@ function renderImage(data, details, name, root, foot, crumb) {
       cveCard),
     rel && isPrivate(image)
       ? el("div", { class: "pull" },
-        el("div", { class: "hint" }, PRIVATE_NOTE + " The digest of the newest release, the same wherever you pull it from:"),
+        el("div", { class: "hint" }, "Pull with your Stakater credentials, by digest. The digest of the newest release, the same wherever you pull it from:"),
         el("code", {}, rel.digest), copyButton(rel.digest, "Copy the digest to clipboard"),
         el("div", { class: "hint" }, "Tags are <upstream-version>-<release>: ", el("a", { href: CONSUMING_GUIDE }, "settings for your updater"), "."))
       : ref

@@ -112,6 +112,32 @@ fi
 WRAP=false
 [ "$pinned" = false ] || WRAP=true
 
+# publish: (story DS.6, docs/planning/ds6-chart-publishing.md): a person's
+# decision that the chart may be published, with the trademark reading of
+# rule 43. Only for a chart we write (a wrapper is not published yet), with
+# every field, dates as dates and the policy by https; and then Chart.yaml's
+# name must be the directory's, the repository Helm and ADR-013 name.
+if jq -e 'has("publish")' <<<"$L" >/dev/null; then
+  [ "$stakater" = true ] ||
+    err "publish: is for a chart the factory writes (source: stakater); a wrapper is not published yet (DS.6 plan, Out of scope)"
+  while IFS= read -r problem; do
+    [ -z "$problem" ] || err "publish: $problem"
+  done < <(jq -r '.publish as $p
+    | def date: (. // "" | tostring | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"));
+      def text: (. // "" | tostring | length > 0);
+    if ($p | type) != "object" then "must be a block: decided, by, trademark (policy, read, finding)"
+    else
+      (if ($p.decided | date) then empty else "decided must be a date (YYYY-MM-DD)" end),
+      (if ($p.by | text) then empty else "by must name who decided" end),
+      (if ($p.trademark.policy // "" | tostring | test("^https://[^ ]+$")) then empty else "trademark.policy must be the policy'"'"'s https:// address (rule 43)" end),
+      (if ($p.trademark.read | date) then empty else "trademark.read must be a date (YYYY-MM-DD, rule 43)" end),
+      (if ($p.trademark.finding | text) then empty else "trademark.finding must say what the policy allows for this name (rule 43)" end)
+    end' <<<"$L")
+  cname=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/chart/Chart.yaml" 2>/dev/null | jq -r '.name // ""') || cname=""
+  [ "$cname" = "$(basename "$DIR")" ] ||
+    err "publish: Chart.yaml's name is '$cname', not the directory's '$(basename "$DIR")': Helm would publish it to another repository (ADR-013)"
+fi
+
 CHART="$DIR/chart"
 [ -f "$CHART/Chart.yaml" ] || {
   err "no chart at $CHART"
