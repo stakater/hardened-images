@@ -161,9 +161,19 @@ main.wrap { flex: 1 0 auto; padding-top: 32px; padding-bottom: 80px; display: fl
 .table-box { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; box-shadow: var(--shadow); }
 .card .table-box { border: 0; border-radius: 0; background: none; box-shadow: none; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-table.wide { min-width: 1080px; }
-.card table { min-width: 560px; }
-.card table.wide { min-width: 860px; }
+/* No table scrolls sideways (owner, 2027-01-01): cells wrap, and on a narrow
+   screen each row becomes a block whose cells carry their column's name
+   (labelTables in app.js). The test-history grids are the exception: a grid
+   of runs is read across. */
+th, td { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  table:not(.history), table:not(.history) tbody, table:not(.history) tr, table:not(.history) td, table:not(.history) tbody th { display: block; width: 100%; }
+  table:not(.history) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table:not(.history) tr { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+  table:not(.history) td, table:not(.history) tbody th { border: 0; padding: 4px 16px; }
+  .card table:not(.history) td, .card table:not(.history) tbody th { padding-left: 0; padding-right: 0; }
+  table:not(.history) td[data-label]::before { content: attr(data-label); display: block; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+}
 th, td { padding: 14px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
 thead th { font-family: var(--mono); font-weight: 500; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border-bottom-color: var(--line); white-space: nowrap; background: var(--surface); }
 .card thead th { background: none; }
@@ -325,10 +335,6 @@ table.history.daily th[scope="row"] { white-space: nowrap; }
 .pev svg { stroke: currentColor; width: 18px; height: 18px; flex: 0 0 auto; }
 .pvuln { font-size: 13px; }
 #more { gap: 36px; }
-/* The table of every image is a section of the page, not a second hero band. */
-#table.hero { background: none; color: var(--ink); padding: 0; border-radius: 0; }
-#table.hero h2 { color: var(--ink); }
-#table.hero .soft { color: var(--ink-2); }
-#table.hero a { color: var(--ink); }
-#table.hero .stat { background: var(--surface); border-color: var(--line-soft); color: var(--ink); }
-#table.hero .stat-label { color: var(--muted); }
+/* One status line per card (owner, 2027-01-01: the index is lean). */
+.pstatus { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 2px; }
+.chip { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-bg); color: var(--accent-ink); white-space: nowrap; }
