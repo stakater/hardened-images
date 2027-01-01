@@ -6904,6 +6904,75 @@ cnpg_fixture_startup() { [ "$(cnpg_startup CNPG_AS_FIXTURE=1)" = 24 ] && [ "$(cn
 expect_pass "cloudnative-pg deploy: as a fixture the operator gets 120 s to start, as the image under test upstream's 30 s (SA-10879)" cnpg_fixture_startup
 barman_sets_fixture() { grep -q 'CNPG_AS_FIXTURE=1' images/plugin-barman-cloud/smoke/deploy.sh; }
 expect_pass "plugin-barman-cloud deploy: CloudNativePG runs as a fixture (SA-10879)" barman_sets_fixture
+# rbac-permissions-operator on a cluster that has the SubjectPermission CRD
+# already (issue #757: the OpenShift test cluster's, from its cluster
+# management). The CRD guard leaves the group to the deploy ("unserved"),
+# which never installs over it: it uses it only with the pinned source's
+# schema, no SubjectPermission of the cluster's own, and no other operator's
+# leader lock; otherwise it fails and says which. A stub kubectl plays the
+# cluster and logs every call.
+RBO="$TMP/rbac-crd"
+mkdir -p "$RBO/bin" "$RBO/src/deploy/crds"
+RBO_SCHEMA='{"openAPIV3Schema":{"description":"SubjectPermission","type":"object","properties":{"spec":{"type":"object","properties":{"subjectName":{"type":"string","description":"who"}}}}}}'
+jq -n --argjson schema "$RBO_SCHEMA" '{ apiVersion: "apiextensions.k8s.io/v1", kind: "CustomResourceDefinition",
+  metadata: { name: "subjectpermissions.managed.openshift.io", annotations: { "controller-gen.kubebuilder.io/version": "v0.16.4" } },
+  spec: { group: "managed.openshift.io", scope: "Namespaced",
+    names: { kind: "SubjectPermission", listKind: "SubjectPermissionList", plural: "subjectpermissions", singular: "subjectpermission" },
+    versions: [ { name: "v1alpha1", served: true, storage: true, subresources: { status: {} }, schema: $schema } ] } }' \
+  >"$RBO/src/deploy/crds/managed.openshift.io_subjectpermissions.yaml"
+echo '{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole","metadata":{"name":"rbac-permissions-operator"},"rules":[]}' >"$RBO/src/deploy/cluster_role.yaml"
+# The cluster's own: other descriptions, fields the API server adds, a
+# do-not-delete annotation.
+jq '.metadata.annotations["apps.open-cluster-management.io/do-not-delete"] = "true" | .metadata.uid = "u1"
+  | .spec.conversion = { strategy: "None" } | .spec.versions[0].schema.openAPIV3Schema.description = "other words"
+  | .status = { acceptedNames: .spec.names }' "$RBO/src/deploy/crds/managed.openshift.io_subjectpermissions.yaml" >"$RBO/same.json"
+jq '.spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.subjectName.type = "integer"' "$RBO/same.json" >"$RBO/other.json"
+echo '{"apiVersion":"v1","kind":"List","items":[]}' >"$RBO/none.json"
+echo '{"apiVersion":"v1","kind":"List","items":[{"kind":"SubjectPermission","metadata":{"namespace":"openshift-rbac-permissions","name":"dedicated-admins"}}]}' >"$RBO/sps.json"
+echo '{"apiVersion":"v1","kind":"List","items":[{"kind":"ConfigMap","metadata":{"namespace":"openshift-rbac-permissions","name":"rbac-permissions-operator-lock"}}]}' >"$RBO/lock.json"
+cat >"$RBO/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >>"$RBO_LOG"
+case "$*" in
+  'get crd subjectpermissions.managed.openshift.io --ignore-not-found -o json') [ -z "$RBO_CRD" ] || cat "$RBO_CRD" ;;
+  'create --dry-run=client -o json -f '*) cat "${*: -1}" ;;
+  'get subjectpermissions.managed.openshift.io -A -o json') cat "$RBO_SPS" ;;
+  'get configmaps -A '*) cat "$RBO_LOCKS" ;;
+  'get leases.coordination.k8s.io -A '*) cat "$RBO/none.json" ;;
+  *'apply -f -') cat >/dev/null ;;
+  *'jsonpath={.status.conditions'*) echo True ;;
+  *'jsonpath={.status.phase}') echo Running ;;
+  *'restartCount}') echo 0 ;;
+esac
+exit 0
+STUB
+chmod +x "$RBO/bin/kubectl"
+rbo_deploy() { # <cluster's CRD file, or ""> <its SubjectPermissions> <leader locks>
+  : >"$RBO/log"
+  env PATH="$RBO/bin:$PATH" RBO="$RBO" RBO_LOG="$RBO/log" RBO_CRD="$1" RBO_SPS="$2" RBO_LOCKS="$3" \
+    TEST_NAMESPACE=smoke-rbo-1 TEST_IMAGE=reg.example/rbo@sha256:abc TEST_SOURCE="$RBO/src" TEST_TIMEOUT=1 \
+    images/rbac-permissions-operator/smoke/deploy.sh
+}
+rbo_installs() { # no CRD on the cluster: the pinned source's is installed
+  rbo_deploy "" "$RBO/none.json" "$RBO/none.json" >/dev/null 2>&1 || { echo "the deploy failed: $(cat "$RBO/log")"; return 1; }
+  grep -q '^kubectl apply --server-side -f .*/deploy/crds$' "$RBO/log" || { echo "the CRD was not installed: $(cat "$RBO/log")"; return 1; }
+}
+expect_pass "rbac-permissions-operator deploy: a cluster without the CRD gets the pinned source's" rbo_installs
+rbo_uses_theirs() { # the same schema, nothing of the cluster's: used, never applied, changed or deleted
+  local out
+  out=$(rbo_deploy "$RBO/same.json" "$RBO/none.json" "$RBO/none.json" 2>&1) || { echo "the deploy failed: $out"; return 1; }
+  ! grep -Eq 'apply --server-side|(patch|label|annotate|delete|replace|edit).*(crd|customresourcedefinition)' "$RBO/log" || { echo "it touched the cluster's CRD: $(cat "$RBO/log")"; return 1; }
+  grep -q 'used as it is' <<<"$out" || { echo "it does not say so: $out"; return 1; }
+  sed 's/#.*//' images/rbac-permissions-operator/smoke/crd-groups.txt | grep -Eqx '[[:space:]]*managed\.openshift\.io[[:space:]]+unserved[[:space:]]*' ||
+    { echo "crd-groups.txt does not leave managed.openshift.io to the deploy (unserved): the CRD guard refuses the cluster's CRD first"; return 1; }
+}
+expect_pass "rbac-permissions-operator deploy: the cluster's own CRD, with the pinned source's schema, is used as it is (#757)" rbo_uses_theirs
+expect_fail "rbac-permissions-operator deploy: the cluster's CRD with another schema is refused" "schema is not the pinned source" \
+  rbo_deploy "$RBO/other.json" "$RBO/none.json" "$RBO/none.json"
+expect_fail "rbac-permissions-operator deploy: a cluster with SubjectPermissions of its own is refused" "openshift-rbac-permissions/dedicated-admins" \
+  rbo_deploy "$RBO/same.json" "$RBO/sps.json" "$RBO/none.json"
+expect_fail "rbac-permissions-operator deploy: a cluster running another operator for the CRD is refused" "ConfigMap openshift-rbac-permissions/rbac-permissions-operator-lock" \
+  rbo_deploy "$RBO/same.json" "$RBO/none.json" "$RBO/lock.json"
 # provider-aws-route53 (SA-11062): its second Moto, moto-open, was Ready
 # (its port open in the pod) but not yet answering through its Service, and
 # the first control failed. The test waits until it answers there.
