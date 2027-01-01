@@ -39,6 +39,10 @@ and `ghcr.io/cloudnative-pg/charts/cloudnative-pg`) and Jetstack
 
 ## Design
 
+The charts (publishing the charts the factory writes at `hardened/charts/<name>`)
+have a plan of their own: `docs/planning/ds6-chart-publishing.md`
+(owner, 2027-01-01). The steps below are the images'.
+
 One pull request per step, in order.
 
 1. **The path check (ADR-013 ⚠️).** A manual workflow,

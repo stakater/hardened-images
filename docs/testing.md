@@ -105,7 +105,10 @@ section by section in parallel: `tests/sections.sh`).
   framework's `wait` and `conditions`; shared helpers are in
   `tests/e2e/internal`. Each test is shown once to fail against a broken image
   (`E2E_IMAGE_<NAME>` overrides an approved image for that). First test:
-  SCO's CloudNativePG upgrade, upstream 1.30.1 to the factory's 1.30.2.
+  SCO's CloudNativePG upgrade, upstream 1.30.1 to the factory's 1.30.2. The
+  factory's images are private: each node of the cluster pulls with the
+  engine's GHCR login (plain auths; CI's docker login), as `smoke-kind.sh`
+  does.
 - **charts/redis's nightly suite** (story C.3 step 5): `make e2e-redis`
   (`E2E_WORKERS=4`: kind with four workers) and job `redis-chart` of
   `e2e.yaml`. The chart's defaults (Sentinel) with a writer running: the
@@ -238,9 +241,17 @@ section by section in parallel: `tests/sections.sh`).
   guard fails a run whose test would install over such a CRD; and
   `cluster-hygiene` lists it with the finalizers, and lists a CRD of a
   group our tests install that something else manages as `person`, never
-  as removable. No tool of ours removes a finalizer from an object left by
-  an earlier run: a person with cluster-admin does, after reading what
-  holds it:
+  as removable. Since story P.2l step 1 (ADR-007 rev 8 rule 4) the sweep,
+  at the start of every OpenShift run and in the nightly janitor, frees
+  what it can prove is ours: for a held CRD, and for each CRD a held
+  `smoke-*` namespace names, it removes the finalizers of the custom
+  resources in a `smoke-*` namespace, or cluster-scoped of a CRD with our
+  run label, with no other test owner's label, while no pod is running or
+  pending that could release them, and prints `cleared - <resource> ...`
+  for each; it also deletes every webhook configuration whose service is in
+  a `smoke-*` namespace (Kyverno registers them at run time, without our
+  label). What it cannot prove ours stays `still terminating`, and a person
+  with cluster-admin clears it, after reading what holds it:
 
   ```bash
   # 1. Read only: what is being deleted, and what holds it.

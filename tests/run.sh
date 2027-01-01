@@ -3983,6 +3983,26 @@ expect_fail "check-chart: a wrapper whose dependency has an alias fails: an alia
 d=$(cc_copy wrapper-no-licence) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
 expect_fail "check-chart: a wrapper whose ledger records no upstream licence fails" "upstream.license" cc "$d"
 
+# publish: (story DS.6): a person's decision that a chart we write may be
+# published, with the trademark reading of rule 43, in full; and then the
+# chart's name must be its directory's, the repository Helm pushes to.
+CC_PUBLISH='publish:\n  decided: 2027-01-05\n  by: A Person\n  trademark:\n    policy: https://example.com/trademark\n    read: 2027-01-05\n    finding: the name may be used for a chart that deploys it\n'
+d=$(cc_copy example) && printf '%b' "$CC_PUBLISH" >>"$d/chart.yaml"
+expect_pass "check-chart: a complete publish: block on a chart named as its directory passes" cc "$d"
+d=$(cc_copy publish-name) && printf '%b' "$CC_PUBLISH" >>"$d/chart.yaml"
+expect_fail "check-chart: publish: on a chart whose Chart.yaml name is not its directory's fails (ADR-013)" "not the directory's 'publish-name'" cc "$d"
+d=$(cc_copy example) && printf 'publish:\n  decided: soon\n  trademark:\n    policy: http://example.com/tm\n' >>"$d/chart.yaml"
+cc_publish_half() {
+  local out
+  out=$(cc "$1" 2>&1) && { echo "passed"; return 1; }
+  for want in "decided must be a date" "by must name who decided" "policy's https:// address" "trademark.read must be a date" "trademark.finding must say"; do
+    grep -qF -- "$want" <<<"$out" || { echo "no '$want' in: $out"; return 1; }
+  done
+}
+expect_pass "check-chart: a publish: block missing a field, or with a date or an address that is not one, fails naming each" cc_publish_half "$d"
+d=$(cc_wrapper publish-wrapper "$CC_PUBLISH")
+expect_fail "check-chart: publish: on a wrapper fails: only a chart we write is published" "a wrapper is not published yet" cc "$d"
+
 # scripts/chart-upstream.sh: the one networked step, and the checksum that makes
 # it safe (rule 5). Every case here fails before curl runs, so none needs the
 # network; the fetch itself and a wrong pin were both exercised by hand against
@@ -5669,7 +5689,7 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   echo y >>scripts/smoke-test.sh && echo y >>images/b/Containerfile && git commit -qam "the smoke test and b" && git tag test-and-image
   echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
   echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
-  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/timed.sh
+  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/smoke-sweep.sh && echo x >scripts/timed.sh
   echo x >.github/actionlint.yaml && echo x >.github/build-runners.yaml
   git add . && git commit -qm "what the cluster's owners apply, the leftovers list, the pilot's timer" && git tag deploy
   # notes: free text about the image, never a label (SA-10730, DX.6).
@@ -5707,6 +5727,8 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   echo x >scripts/check-labels.sh && echo x >scripts/check-parity.sh && git add . && git commit -qm "the swept checks" && git tag swept
   # A Renovate preset for consumers to extend (story R.3, ADR-014): no build or test reads it.
   mkdir -p renovate-presets && echo '{}' >renovate-presets/p.json && git add . && git commit -qm "a consumer preset" && git tag presets
+  # The stack test runs images and changes none: every stack, re-tested.
+  echo x >scripts/stack-test.sh && git add . && git commit -qm "the stack test" && git tag stack-test
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -5761,7 +5783,7 @@ images_workflow_on_charts() {
   sed -n '/^  pull_request:/,/^[a-z]/p' .github/workflows/images.yaml | grep -qx '      - charts/\*\*'
 }
 expect_pass "images.yaml: a pull request that changes a chart under charts/ starts the image jobs (its chart test)" images_workflow_on_charts
-expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
+expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, scripts/smoke-sweep.sh, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
   pr_images stack-pins deploy '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg, DX.4)" \
   pr_images xpkg-img xpkg-scripts '{"dirs":[],"stacks":[],"retest":["images/x"],"retestStacks":[]}'
@@ -5779,6 +5801,8 @@ expect_pass "pr-images: the network and smoke self-tests list nothing (SA-10836)
   pr_images selftests-img selftests '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: smoke-kind.sh, which the smoke self-test and every image job run, re-tests every image and stack (DX.4)" \
   pr_images selftests smoke-kind "$PR_RT3"
+expect_pass "pr-images: the stack test re-tests every stack, and builds nothing" \
+  pr_images presets stack-test '{"dirs":[],"stacks":[],"retest":[],"retestStacks":["stacks/s"]}'
 # The sweep fails only on a finding the new version lost, on published
 # releases, and does not sweep how check-parity reads an image: the re-test
 # runs these checks (test-image.sh) on every published release (DX.4).
@@ -6083,6 +6107,9 @@ case "$*" in
     esac
     [ -z "${STUB_STUCK:-}" ] || jq --arg n "${2#*/}" '.items[] | select(.metadata.name == $n)' <<<"$STUB_STUCK"
     ;;
+  # The custom resources of one CRD (STUB_CRS: {"<crd>": {"items": [...]}}).
+  'get '*' -A -o json') if [ -n "${STUB_CRS:-}" ]; then jq --arg c "$2" '.[$c] // {items: []}' <<<"$STUB_CRS"; else echo '{"items":[]}'; fi ;;
+  'get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json') if [ -n "${STUB_WEBHOOKS:-}" ]; then printf '%s' "$STUB_WEBHOOKS"; else echo '{"items":[]}'; fi ;;
   'get namespaces,'*' -o json')
     # The first listing is before the run, every later one after it. One
     # object per line: its kubectl name, then its labels as key=value, and
@@ -6356,6 +6383,76 @@ sweep_kind_gone() { # a labelled custom resource whose CRD the same sweep remove
   grep -qxF 'swept - provider.pkg.crossplane.io/provider-helm' <<<"$out"
 }
 expect_pass "smoke-sweep: an object whose kind went with its CRD is gone, not an error" sweep_kind_gone
+# 2026-12-31: four CRDs and two namespaces of ours stayed terminating for
+# days behind custom resources whose controller had gone with its test; the
+# sweep said "a person must clear them" and the CRD guard failed every image
+# of those groups (janitor run 53081953678, re-test 53047215371). ADR-007 rev 8
+# rule 4: the sweep clears the finalizers of ours, where no pod is left.
+LOCKS_CRD='{"metadata":{"name":"locks.pkg.crossplane.io","labels":{"stakater.com/smoke-run":"smoke-crossplane-1"},"deletionTimestamp":"2026-12-31T01:00:00Z","finalizers":["customresourcecleanup.apiextensions.k8s.io"]},"spec":{"scope":"Cluster"},"status":{"conditions":[{"type":"Terminating","status":"True","message":"CustomResource deletion is in progress"}]}}'
+GD_CRD='{"metadata":{"name":"grafanadashboards.grafana.integreatly.org"},"spec":{"scope":"Namespaced"}}'
+WIDGET_CRD='{"metadata":{"name":"widgets.example.com"},"spec":{"scope":"Cluster"}}'
+GD_NS='{"metadata":{"name":"smoke-grafana-operator-1","deletionTimestamp":"2026-12-31T01:00:00Z"},"spec":{"finalizers":["kubernetes"]},"status":{"conditions":[{"type":"NamespaceContentRemaining","status":"True","message":"Some resources are remaining: grafanadashboards.grafana.integreatly.org has 2 resource instances, widgets.example.com has 1 resource instances, pods. has 1 resource instances"}]}}'
+SWEEP_CRS='{"locks.pkg.crossplane.io":{"items":[{"metadata":{"name":"lock","finalizers":["lock.pkg.crossplane.io"]}},{"metadata":{"name":"unheld"}}]},
+ "grafanadashboards.grafana.integreatly.org":{"items":[{"metadata":{"name":"dash","namespace":"smoke-grafana-operator-1","finalizers":["operator.grafana.com/finalizer"]}},
+   {"metadata":{"name":"theirs","namespace":"smoke-grafana-operator-1","labels":{"stakater.com/test-owner":"other-repo"},"finalizers":["operator.grafana.com/finalizer"]}},
+   {"metadata":{"name":"team","namespace":"team-a","finalizers":["operator.grafana.com/finalizer"]}}]},
+ "widgets.example.com":{"items":[{"metadata":{"name":"w","finalizers":["example.com/f"]}}]}}'
+sweep_clears() { # <log> [VAR=value...]: the sweep over the stuck objects above
+  local log=$1
+  shift
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_SWEEP_TIMEOUT=0 \
+    STUB_SWEEP='customresourcedefinition.apiextensions.k8s.io/locks.pkg.crossplane.io' STUB_NAMESPACES='namespace/smoke-grafana-operator-1' \
+    STUB_STUCK="{\"items\":[$LOCKS_CRD,$GD_CRD,$WIDGET_CRD,$GD_NS]}" STUB_CRS="$SWEEP_CRS" "$@" scripts/smoke-sweep.sh 2>&1
+}
+sweep_clears_ours() {
+  local out log="$FN/sweep-clear.log"
+  out=$(sweep_clears "$log") || {
+    printf '%s\n' "$out"
+    return 1
+  }
+  printf '%s\n' "$out" # shown only if the case fails
+  grep -qxF 'patch locks.pkg.crossplane.io/lock --type=merge -p {"metadata":{"finalizers":null}}' "$log" &&
+    grep -qxF -- '-n smoke-grafana-operator-1 patch grafanadashboards.grafana.integreatly.org/dash --type=merge -p {"metadata":{"finalizers":null}}' "$log" &&
+    [ "$(grep -c ' patch \|^patch ' "$log")" = 2 ] &&
+    grep -qxF 'cleared - locks.pkg.crossplane.io/lock (finalizers: lock.pkg.crossplane.io): cluster-scoped, of a CRD run smoke-crossplane-1 made, no pod left in smoke-crossplane-1 to release it' <<<"$out" &&
+    grep -qxF 'cleared - grafanadashboards.grafana.integreatly.org/dash in smoke-grafana-operator-1 (finalizers: operator.grafana.com/finalizer): in smoke-grafana-operator-1, a project of ours, no pod left in smoke-grafana-operator-1 to release it' <<<"$out" &&
+    grep -qF 'kept  - grafanadashboards.grafana.integreatly.org/theirs in smoke-grafana-operator-1 (finalizers: operator.grafana.com/finalizer): its test owner is other-repo' <<<"$out" &&
+    grep -qF ', 2 custom resource(s) whose controller was gone cleared of their finalizers, ' <<<"$out"
+}
+expect_pass "smoke-sweep: a stuck CRD or smoke- namespace of ours is freed: the finalizers of our custom resources with no pod left are cleared, said, and none other (rule 4)" sweep_clears_ours
+sweep_never_builtin() {
+  sweep_clears "$FN/sweep-bi.log" >/dev/null || return 1
+  ! grep -qE 'patch (namespace|customresourcedefinition|pods)' "$FN/sweep-bi.log"
+}
+expect_pass "smoke-sweep: never a patch of a namespace, a CRD or a built-in kind" sweep_never_builtin
+sweep_pod_left() {
+  local out
+  out=$(sweep_clears "$FN/sweep-pod.log" STUB_PODS='{"items":[{"metadata":{"name":"ctl"},"status":{"phase":"Running"}}]}') || return 1
+  ! grep -q 'patch' "$FN/sweep-pod.log" && grep -qF 'pod(s) still running in smoke-grafana-operator-1 could release it' <<<"$out"
+}
+expect_pass "smoke-sweep: with a pod still running that could release it, nothing is cleared" sweep_pod_left
+# Kyverno registers webhook configurations at run time that carry no run
+# label; two stayed and failed the next Kyverno images (re-test 53047215371).
+SMOKE_WEBHOOKS='{"items":[{"kind":"ValidatingWebhookConfiguration","metadata":{"name":"kyverno-ttl-validating-webhook-cfg"},"webhooks":[{"clientConfig":{"service":{"namespace":"smoke-kyvernopre-1","name":"kyverno-cleanup-controller"}}}]},
+ {"kind":"MutatingWebhookConfiguration","metadata":{"name":"theirs"},"webhooks":[{"clientConfig":{"service":{"namespace":"cert-manager","name":"cert-manager-webhook"}}}]},
+ {"kind":"ValidatingWebhookConfiguration","metadata":{"name":"by-url"},"webhooks":[{"clientConfig":{"url":"https://example.com"}}]}]}'
+sweep_webhooks() {
+  : >"$FN/sweep-wh.log"
+  env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-wh.log" SMOKE_SWEEP_TIMEOUT=0 STUB_WEBHOOKS="$SMOKE_WEBHOOKS" scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
+  grep -qxF 'delete validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg --wait=false --ignore-not-found' "$FN/sweep-wh.log" &&
+    ! grep -qE 'delete .*(theirs|by-url)' "$FN/sweep-wh.log"
+}
+expect_pass "smoke-sweep: a webhook configuration whose service is in a smoke- namespace is swept, and no other" sweep_webhooks
+ky_cleanup_webhooks() {
+  local log="$FN/ky-wh.log"
+  : >"$log"
+  env PATH="$FN/bin:$PATH" KLOG="$log" TEST_NAMESPACE=smoke-kyvernopre-1 TEST_RUN_ID=smoke-kyvernopre-1 STUB_WEBHOOKS="$SMOKE_WEBHOOKS" \
+    images/kyverno/smoke/cleanup.sh >/dev/null 2>&1
+  grep -qxF 'delete validatingwebhookconfiguration.admissionregistration.k8s.io/kyverno-ttl-validating-webhook-cfg --ignore-not-found --wait=false' "$log" &&
+    ! grep -qE 'delete .*(theirs|by-url)' "$log"
+}
+expect_pass "kyverno cleanup: the webhook configurations Kyverno registered for this namespace go, with or without a run label, and no other" ky_cleanup_webhooks
 expect_fail "smoke-sweep: an identity that can list no cluster-scoped kind fails" "can list no" \
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-n.log" STUB_CANLIST='Resources   Non-Resource URLs   Resource Names   Verbs\npods   []   []   [list]' scripts/smoke-sweep.sh
 # The allow-list: every line says why.
@@ -9374,6 +9471,10 @@ expect_fail "test-gate: a control that failed with no package in the reports say
 # ADR-002 rev 24), one public with a real component ID.
 SD="$TMP/site-data"
 mkdir -p "$SD/images/pub/patches" "$SD/images/priv" "$SD/images/listed" "$SD/stacks/pair" "$SD/out"
+# The products (story S.2): pub and priv are one product; listed is its own.
+# Every site-data.sh run of this section reads this file unless it says otherwise.
+echo '[{"id":"pair-product","name":"Pair","category":"Database","summary":"Two parts","images":["pub","priv"]}]' >"$SD/products.json"
+export SITE_PRODUCTS="$SD/products.json"
 sd_image() { # <name> <extra yaml appended>
   sed "s/^name: image-good/name: $1/" "$FIX/image-good/image.yaml" >"$SD/images/$1/image.yaml"
   cp "$FIX/image-good/Containerfile" "$SD/images/$1/Containerfile"
@@ -9443,8 +9544,11 @@ expect_pass "site-data: several images at a time give what one at a time gives" 
 expect_fail "site-data: a number of workers that is not one fails" "SITE_WORKERS" env SITE_WORKERS=0 SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$SD/out-w0"
 expect_pass "site-data: a private image is listed, with visibility private and no anonymous pull address" \
   sdq '.images[] | select(.name=="priv") | .visibility == "private" and .repository == null'
-expect_pass "site-data: a public image carries visibility public" \
-  sdq '[.images[] | select(.name!="priv") | .visibility] == ["public","public"]'
+# Every GHCR package is private since 2026-12-31 (the owner): an image whose
+# image.yaml still declares public (DS.3 removes the line image by image) is
+# private on the site, with no address (story S.2).
+expect_pass "site-data: an image still declared public is private on the site, with no address (owner 2026-12-31, S.2)" \
+  sdq '[.images[] | .visibility] == ["private","private","private"] and ([.images[].repository] | all(. == null))'
 # No ghcr.io/stakater/ubi reference for a private image anywhere the page reads.
 sd_no_private_ref() {
   [ -f "$SD/out/details/priv.json" ] &&
@@ -9459,8 +9563,8 @@ expect_pass "site-data: deviations are carried over; the products that use an im
 expect_pass "site-data: a declared security profile is carried over, and none is null" \
   sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
     and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'
-expect_pass "site-data: the address is the GHCR repository of the image" \
-  sdq '.images[] | select(.name=="pub") | .repository == "ghcr.io/stakater/ubi/pub"'
+sd_no_ref_at_all() { ! grep -rq 'ghcr\.io/stakater/ubi/\(pub\|priv\|listed\)' "$SD/out"; }
+expect_pass "site-data: no generated file names any image's GHCR address (S.2)" sd_no_ref_at_all
 expect_pass "site-data: the base image and its digest come from the Containerfile" \
   sdq '.images[] | select(.name=="pub") | (.base.image | test("ubi")) and (.base.digest | test("^sha256:[a-f0-9]{64}$"))'
 expect_pass "site-data: a placeholder component ID means not submitted to Red Hat" \
@@ -9471,6 +9575,43 @@ expect_pass "site-data: offline, no release is listed and none is marked verifie
   sdq '[.images[] | .releases | length] == [0,0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
 expect_pass "site-data: the stacks an image is in are named" sdq '.images[] | select(.name=="pub") | .stacks == ["pair"]'
 expect_pass "site-data: images used from elsewhere are carried over" sdq '.external[0].name == "external-db"'
+# Products (story S.2): site/products.json groups images; every other image is
+# a product of its own, its category from its tags; a chart joins the product
+# of its id or is its own; the grouping is never guessed.
+expect_pass "site-data products: a listed product holds its images, with its name, category and summary" \
+  sdq '.products[] | select(.id == "pair-product") | .name == "Pair" and .category == "Database" and .summary == "Two parts" and .images == ["pub","priv"] and .upstream == ["https://github.com/example/example"]'
+expect_pass "site-data products: an unlisted image is a product of its own, named without 'Stakater build of', its category from its tags" \
+  sdq '.products[] | select(.id == "listed") | .images == ["listed"] and (.name | startswith("Stakater build of") | not) and (.category | type == "string" and length > 0)'
+expect_pass "site-data products: every image is in exactly one product" \
+  sdq '[.products[].images[]] | sort == ["listed","priv","pub"]'
+expect_pass "site-data products: a chart with no product of its id is a product of its own" \
+  sdq '.products[] | select(.id == "kv") | .charts == ["kv"] and .images == [] and .category == "Helm chart"'
+sd_products_fail() { # <products json> <out>
+  echo "$1" >"$SD/products-bad.json" && mkdir -p "$2" &&
+    SITE_PRODUCTS="$SD/products-bad.json" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/charts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$2"
+}
+expect_fail "site-data products: an image in two products fails" "in two products: pub" \
+  sd_products_fail '[{"id":"a","name":"A","category":"X","images":["pub"]},{"id":"b","name":"B","category":"X","images":["pub"]}]' "$SD/out-p1"
+expect_fail "site-data products: a listed image that does not exist fails" "no such image: ghost" \
+  sd_products_fail '[{"id":"a","name":"A","category":"X","images":["ghost"]}]' "$SD/out-p2"
+expect_fail "site-data products: a product id that names an image it does not hold fails" "does not hold: listed" \
+  sd_products_fail '[{"id":"listed","name":"A","category":"X","images":["pub"]}]' "$SD/out-p3"
+expect_fail "site-data products: a malformed products file fails" "must be an array" \
+  sd_products_fail '{"id":"a"}' "$SD/out-p4"
+sd_categories() { # the categories CATEGORY_JQ gives, first rule that applies
+  local def
+  def=$(sed -n "/^CATEGORY_JQ='\$/,/^'\$/p" scripts/site-data.sh | sed '1d;$d')
+  [ -n "$def" ] || { echo "no CATEGORY_JQ in scripts/site-data.sh"; return 1; }
+  jq -en "$def"'
+    [ {kind: "xpkg", tags: ["database"]}, {tags: ["mariadb", "database", "operator"]}, {tags: ["postgresql", "database"]},
+      {tags: ["nginx", "web-server"]}, {tags: ["kubectl"]}, {tags: ["java", "jre"]} ] | map(category)
+    == ["Crossplane package", "Kubernetes operator", "Database", "Networking", "Kubernetes component", "Language runtime"]' >/dev/null
+}
+expect_pass "site-data products: the categories by tag, first rule that applies" sd_categories
+# What a product page needs of each image (story S.2).
+expect_pass "site-data: an image carries its kind, upstream's image at this version or why there is none, and its parity records" \
+  sdq '.images[] | select(.name=="pub") | .kind == "container" and (has("upstreamImage")) and (has("noUpstreamImage")) and (.parity | type == "array")'
+expect_pass "site-data: an image carries its SBOM status, unknown offline" sdq '[.images[].sbom] == ["unknown","unknown","unknown"]'
 expect_pass "site-data: it says when and from what it was generated" sdq '(.generated | test("^20[0-9]{2}-")) and (.offline == true)'
 # Details per image (container configuration, SBOM, scan, signature). Offline
 # none of it can be read, and the site must say so, not show an empty result.
@@ -9555,6 +9696,9 @@ expect_pass "site-data: a chart the factory writes (source stakater) is listed a
       and .chart == {name: \"kvs\", version: \"0.2.0\", appVersion: \"1.0.0\"} and .overrides == 0' '$SD/own/out/catalog.json' >/dev/null"
 expect_pass "site-data: a wrapped upstream chart says source upstream" \
   jq -e '.charts[] | select(.name == "kv") | .source == "upstream" and .license == "BSD-3-Clause"' "$SD/own/out/catalog.json"
+# Its published versions (story DS.6): offline, none, never a guess.
+expect_pass "site-data: offline, every chart's published versions are none" \
+  jq -e '.charts | length > 0 and all(.published == [])' "$SD/own/out/catalog.json"
 expect_pass "site-data: no chart's data holds the string null" \
   bash -c "! jq -c '.charts' '$SD/own/out/catalog.json' | grep -q '\"null\"'"
 expect_pass "site-data: an image a chart names by reference is found in the catalogue by its repository" \
@@ -9615,11 +9759,11 @@ expect_pass "site-data: a history naming a private address inside a case's text 
 sd_private_in_text() {
   jq -e '[.history[0].cases[].name] == ["smoke: serves", "smoke: installed as priv:v1.2.3"]' "$SD/out-h2/details/priv.json" >/dev/null &&
     jq -e '[.history[0].cases[].name] == ["smoke: its dependency priv:v1.2.3-1@sha256:aa is in the registry",
-      "smoke: up (ghcr.io/stakater/ubi/pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1"]
-      and .history[0].ref == "ghcr.io/stakater/ubi/listed@sha256:cc"' "$SD/out-h2/details/listed.json" >/dev/null &&
-    ! grep -rqE 'ghcr\.io/stakater/ubi/priv[:@"]' "$SD/out-h2"
+      "smoke: up (pub:v1@sha256:bb), not ghcr.io/stakater/ubi/priv-x:v1"]
+      and .history[0].ref == "sha256:cc"' "$SD/out-h2/details/listed.json" >/dev/null &&
+    ! grep -rqE 'ghcr\.io/stakater/ubi/(priv|pub|listed)[:@"]' "$SD/out-h2"
 }
-expect_pass "site-data: a private address inside a case's text goes, from every image's history; a public one stays" sd_private_in_text
+expect_pass "site-data: an image's address inside a case's text goes, from every image's history; a longer name stays" sd_private_in_text
 sdh() { jq -e "$1" "$SD/out-h/catalog.json" >/dev/null; }
 expect_pass "site-data: the last run is the newest, with its platform, result and cases" \
   sdh '.images[] | select(.name=="pub") | .tests.status == "recorded" and .tests.last.trigger == "retest" and .tests.last.passed == false and .tests.last.platform."openshift-version" == "4.20.3" and .tests.last.passedCases == 1 and .tests.last.totalCases == 2'
@@ -9653,6 +9797,12 @@ expect_pass "site-data: without a history, the grid is empty" \
   jq -e '.historyGrid == []' "$SD/out-h/details/listed.json"
 expect_pass "site-data: the newest passing OpenShift run is kept, with its version, date and tag; a newer failing one is not it" \
   sdh '.images[] | select(.name=="pub") | .tests.openshift.version == "4.20.2" and .tests.openshift.tag == "v1.2.3-1" and (.tests.openshift.timestamp | type) == "number"'
+# Every platform and version a release passed on (story S.2): b failed on
+# OpenShift 4.20.3, c passed on 4.20.2, a and d passed on kind v1.36.4 (d newer).
+expect_pass "site-data: passedOn has the newest passing run of each platform and version, never a failed one" \
+  sdh '.images[] | select(.name=="pub") | .tests.passedOn | length == 2
+    and .[0].platform == "openshift" and .[0].version == "4.20.2" and .[0].kubernetes == "v1.33.4" and .[0].tag == "v1.2.3-1"
+    and .[1].platform == "kind" and .[1].version == "v1.36.4" and (.[1].timestamp == ([.[1].timestamp] | max))'
 expect_pass "site-data: an image never passed on OpenShift has no OpenShift claim" \
   sdh '.images[] | select(.name=="listed") | (.tests | has("openshift") | not)'
 expect_pass "site-data: an image with no recorded run says none, not passed" \
@@ -9764,8 +9914,10 @@ STUB
 printf '#!/bin/sh\nexit 1\n' >"$SX/bin/gh"
 chmod +x "$SX/engine" "$SX/bin/gh"
 sx_real=${ENGINE:-docker}
+echo '[]' >"$SX/products.json"
+export SITE_PRODUCTS="$SX/products.json" # from here on: no product groups these fixtures
 sx_data() {
-  PATH="$SX/bin:$PATH" SX_REAL_ENGINE="$sx_real" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
+  SITE_PRODUCTS="$SX/products.json" PATH="$SX/bin:$PATH" SX_REAL_ENGINE="$sx_real" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
     SITE_IMAGES_DIR="$SX/images" SITE_STACKS_DIR="$SX/stacks" SITE_EXTERNAL="$SX/external.json" scripts/site-data.sh "$SX/out"
 }
 sxq() { jq -e "$1" "$SX/out/catalog.json" >/dev/null; }    # the catalogue
@@ -9955,6 +10107,28 @@ site_nav_charts() { # [<page>...]: Images, then Charts linking charts.html, in e
 expect_pass "site: every page's header has Charts after Images" site_nav_charts
 printf '<header><nav><a href="index.html">Images</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$SX/no-charts.html"
 expect_fail "site: a header without Charts is caught" "no Charts" site_nav_charts "$SX/no-charts.html"
+# Stakater's brand (owner, 2027-01-01): the Stakater mark in every header and
+# as the icon, shipped by make site; the brand colours in the stylesheet; no
+# inline style in a page, so the theme lives in one file.
+site_brand() { # [<css>] [<page>...]
+  local css=${1:-site/style.css} page pages
+  shift || true
+  pages=("$@")
+  [ "$#" -gt 0 ] || pages=(site/index.html site/image.html site/daily.html site/charts.html)
+  [ -s site/logo.svg ] || { echo "no site/logo.svg"; return 1; }
+  make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/\*\.svg' || { echo "make site does not copy site/*.svg"; return 1; }
+  if ! grep -qi -- '--ink: #1a0d32;' "$css" || ! grep -qi -- '--brand: #f25533;' "$css"; then echo "$css: not the Stakater colours"; return 1; fi
+  for page in "${pages[@]}"; do
+    sed -n '/<header/,/<\/header>/p' "$page" | grep -q '<img src="logo.svg"' || { echo "$page: no Stakater mark"; return 1; }
+    grep -q '<link rel="icon" type="image/svg+xml" href="logo.svg">' "$page" || { echo "$page: no icon"; return 1; }
+    ! grep -n 'style="' "$page" || { echo "$page: an inline style"; return 1; }
+  done
+}
+expect_pass "site: every page carries the Stakater mark and the brand stylesheet, no inline style" site_brand
+printf ':root { --ink: #12161c; --brand: #1d4ed8; }\n' >"$SX/blue.css"
+expect_fail "site: a stylesheet without the Stakater colours is caught" "not the Stakater colours" site_brand "$SX/blue.css"
+printf '<link rel="icon" type="image/svg+xml" href="logo.svg">\n<header><img src="logo.svg" alt=""><a style="padding:0">x</a></header>\n' >"$SX/inline.html"
+expect_fail "site: a page with an inline style is caught" "inline style" site_brand site/style.css "$SX/inline.html"
 expect_pass "site: the charts page says when there is no chart, and make site copies it" \
   bash -c "grep -q 'No charts published yet' site/app.js && make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/(\\*|charts)\\.html' && grep -q 'data-page=\"charts\"' site/charts.html"
 site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
@@ -9968,6 +10142,22 @@ site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or ins
 expect_pass "site: the charts page gives no pull or install command (charts are private, owner 2026-12-23)" site_charts_no_pull
 printf 'function renderCharts(data) {\n  PRIVATE_NOTE;\n  "helm install x oci://ghcr.io/stakater/charts/x";\n}\n' >"$SX/charts-pull.js"
 expect_fail "site: a charts page with an install command is caught" "helm install" site_charts_no_pull "$SX/charts-pull.js"
+# Every artifact is private (owner, 2026-12-31, S.2): no pill per row, one
+# access line on the catalogue and the charts page, an invitation linking
+# Stakater's contact page; the image page keeps the practical line by the digest.
+site_access_line() { # [<app.js>]
+  local f=${1:-site/app.js} fn body
+  ! grep -n 'Customers only' "$f" || { echo "$f: a per-row Customers only pill"; return 1; }
+  grep -q 'const ACCESS_URL = "https://www.stakater.com/contact/"' "$f" || { echo "$f: no ACCESS_URL"; return 1; }
+  for fn in renderCatalog renderCharts; do
+    body=$(sed -n "/^function $fn/,/^}/p" "$f")
+    grep -q 'accessLine()' <<<"$body" || { echo "$f: $fn has no access line"; return 1; }
+  done
+  if ! grep -q 'Request access' "$f" || ! grep -q 'Pull with your Stakater credentials' "$f"; then echo "$f: wording"; return 1; fi
+}
+expect_pass "site: one access line linking Stakater's contact page, no Customers only pill (S.2)" site_access_line
+printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCatalog() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
+expect_fail "site: a Customers only pill is caught" "pill" site_access_line "$SX/pill.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
 # repository holds one image, and a stub engine answers crane with six
@@ -10033,8 +10223,9 @@ STUB
 printf '#!/bin/sh\nexit 1\n' >"$SR/bin/gh"
 chmod +x "$SR/engine" "$SR/bin/gh"
 sr_real=${ENGINE:-docker}
+echo '[]' >"$SR/products.json"
 sr_data() {
-  PATH="$SR/bin:$PATH" SR_REAL_ENGINE="$sr_real" ENGINE="$SR/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SR/history" \
+  SITE_PRODUCTS="$SR/products.json" PATH="$SR/bin:$PATH" SR_REAL_ENGINE="$sr_real" ENGINE="$SR/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SR/history" \
     SITE_TRIVY_CACHE="$SR/tc" SITE_GRYPE_CACHE="$SR/gc" SITE_GIT_DIR="$SR/repo" \
     SITE_IMAGES_DIR="$SR/repo/images" SITE_STACKS_DIR="$SR/stacks" SITE_EXTERNAL="$SR/external.json" scripts/site-data.sh "$SR/out"
 }
@@ -10069,6 +10260,147 @@ expect_pass "site: each release tag links to its own view, which says when nothi
   bash -c "grep -q '\"#release-\" + ' site/app.js && grep -q 'Rebuilt, no change to the image' site/app.js"
 expect_pass "workflows: the site checks out the whole history, so it can read what changed between releases" \
   bash -c "grep -A5 'stakater/actions/checkout' .github/workflows/site.yaml | grep -q 'fetch-depth: 0'"
+
+# ------------------------------------------------------------ site-pages.sh
+# The static product pages (story S.2), from a fixture catalogue: product kv
+# (two images, one chart) with an online-like kv-1 (released, scanned clean,
+# passed on OpenShift and kind, a parity record) and kv-2 (two fixable
+# findings, no passing run); product bare, whose image nothing could be read
+# of (as offline). Its summary carries markup, which must come out escaped.
+PG="$TMP/site-pages"
+mkdir -p "$PG/out/details"
+pg_digest=sha256:$(printf '%064d' 1)
+cat >"$PG/out/catalog.json" <<JSON
+{ "generated": "2026-12-31T06:47:00Z", "commit": "0123456789abcdef0123456789abcdef01234567", "source": "https://github.com/stakater/hardened-images", "offline": false,
+  "products": [
+    { "id": "kv", "name": "KV <b>", "category": "Data store", "summary": "A <script>alert(1)</script> store", "images": ["kv-1", "kv-2"], "charts": ["kv"] },
+    { "id": "bare", "name": "Bare", "category": "Kubernetes component", "summary": null, "images": ["bare"], "charts": [] } ],
+  "images": [
+    { "name": "kv-1", "kind": "container", "summary": "KV 1", "visibility": "private", "repository": null,
+      "upstream": { "repo": "https://github.com/example/kv", "version": "1.0", "commit": "0123456789abcdef0123456789abcdef01234567", "license": "BSD-3-Clause" },
+      "deviations": [ { "reason": "r", "fixes": ["CVE-2026-0001"], "bumps": ["example.com/dep v1 -> v2"], "upstreamPR": "none yet" } ],
+      "base": { "image": "registry.access.redhat.com/ubi9/ubi-micro", "digest": "$pg_digest" },
+      "releases": [ { "tag": "1.0-2", "digest": "$pg_digest", "provenance": "verified" }, { "tag": "1.0-1", "digest": "$pg_digest", "provenance": "verified" } ],
+      "container": { "architecture": "amd64", "size": 1, "created": "2026-12-30T00:00:00Z" },
+      "scan": { "status": "scanned", "scanner": "trivy 1 and grype 1", "scanners": [ { "name": "trivy", "state": "read" }, { "name": "grype", "state": "read" } ],
+                "scannedAt": "2026-12-31T06:40:00Z", "total": 3, "bySeverity": { "HIGH": 1, "LOW": 2 }, "fixableCriticalHigh": 0 },
+      "exceptions": [], "findings": { "status": "none" }, "signature": "verified", "sbom": "verified",
+      "tests": { "status": "recorded", "passedOn": [
+        { "platform": "openshift", "version": "4.21.32", "kubernetes": "v1.34.9", "timestamp": 1798700000, "tag": "1.0-2" },
+        { "platform": "kind", "version": "v1.36.4", "kubernetes": "v1.36.4", "timestamp": 1798690000, "tag": "1.0-2" } ] },
+      "upstreamImage": "docker.io/example/kv:1.0", "noUpstreamImage": null,
+      "parity": [ { "difference": "entrypoint", "reason": "no shell wrapper" } ] },
+    { "name": "kv-2", "kind": "container", "summary": "KV 2", "visibility": "private", "repository": null,
+      "upstream": { "repo": "https://github.com/example/kv", "version": "2.0", "commit": "1123456789abcdef0123456789abcdef01234567", "license": "BSD-3-Clause" },
+      "deviations": [], "base": { "image": "registry.access.redhat.com/ubi9/ubi-minimal", "digest": "$pg_digest" },
+      "releases": [ { "tag": "2.0-1", "digest": "$pg_digest", "provenance": "verified" } ], "container": null,
+      "scan": { "status": "scanned", "scanner": "trivy 1 and grype 1", "scanners": [ { "name": "trivy", "state": "read" }, { "name": "grype", "state": "read" } ],
+                "scannedAt": "2026-12-31T06:41:00Z", "total": 2, "bySeverity": { "CRITICAL": 2 }, "fixableCriticalHigh": 2 },
+      "exceptions": [], "findings": { "status": "open", "url": "https://github.com/stakater/hardened-images/issues/1" }, "signature": "verified", "sbom": "verified",
+      "tests": { "status": "recorded", "passedOn": [] }, "upstreamImage": null, "noUpstreamImage": "upstream publishes none", "parity": [] },
+    { "name": "bare", "kind": "container", "summary": "Bare", "visibility": "private", "repository": null,
+      "upstream": { "repo": "https://github.com/example/bare", "version": "v0.1.0", "commit": "2123456789abcdef0123456789abcdef01234567", "license": "Apache-2.0" },
+      "deviations": [], "base": { "image": "registry.access.redhat.com/ubi9/ubi-minimal", "digest": "$pg_digest" },
+      "releases": [], "container": null, "scan": { "status": "unknown" }, "exceptions": [], "findings": { "status": "unknown" },
+      "signature": "unknown", "sbom": "unknown", "tests": { "status": "unknown" }, "upstreamImage": null, "noUpstreamImage": null, "parity": [] } ],
+  "charts": [ { "name": "kv", "source": "stakater", "chart": { "name": "kv", "version": "0.1.0", "appVersion": "1.0" }, "upstream": null,
+                "images": [ { "name": "kv-1" } ], "tests": [ { "image": "kv-1", "script": "scripts/chart-test.sh", "helmTest": true } ] } ] }
+JSON
+echo '{"container": {"architecture": "amd64", "os": "linux", "user": "1001", "entrypoint": ["/usr/bin/kv"], "ports": ["6379/tcp"], "created": "2026-12-30T00:00:00Z", "labels": {"a": "b"}},
+  "sbom": {"status": "verified", "files": [{"kind": "dependencies", "file": "sbom/kv-1.dependencies.spdx.json", "tool": "hermeto", "packages": 2}, {"kind": "image", "file": "sbom/kv-1.image.spdx.json", "tool": "syft", "packages": 3}]}}' >"$PG/out/details/kv-1.json"
+echo '{"container": null, "sbom": {"status": "verified", "files": []}}' >"$PG/out/details/kv-2.json"
+echo '{"container": null, "sbom": {"status": "unknown", "files": []}}' >"$PG/out/details/bare.json"
+pg_run() { SITE_BASE_URL=https://example.com/site "$ROOT/scripts/site-pages.sh" "$1"; }
+expect_pass "site-pages: writes a page and its markdown per product" \
+  bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/out' && for p in kv bare; do [ -s '$PG/out/products/'\$p/index.html ] && [ -s '$PG/out/products/'\$p/index.md ] || exit 1; done"
+pgh() { grep -q -- "$2" "$PG/out/products/$1/index.html"; } # pgh <product> <fixed-ish text>
+pgnot() { ! grep -q -- "$2" "$PG/out/products/$1/index.html"; }
+expect_pass "site-pages: a title, description, canonical URL, Open Graph and markdown link of its own" \
+  bash -c "f='$PG/out/products/kv/index.html'; grep -q '<title>KV &lt;b&gt; – hardened images and Helm chart · Stakater Hardened Artifacts</title>' \"\$f\" &&
+    grep -q '<meta name=\"description\" content=\"A &lt;script&gt;' \"\$f\" && grep -q '<link rel=\"canonical\" href=\"https://example.com/site/products/kv/\">' \"\$f\" &&
+    grep -q '<meta property=\"og:url\" content=\"https://example.com/site/products/kv/\">' \"\$f\" && grep -q 'property=\"og:title\"' \"\$f\" &&
+    grep -q '<link rel=\"alternate\" type=\"text/markdown\" href=\"index.md\">' \"\$f\""
+pg_jsonld() {
+  sed -n 's#.*<script type="application/ld+json">\(.*\)</script>.*#\1#p' "$PG/out/products/kv/index.html" |
+    jq -e '.["@type"] == "SoftwareApplication" and .url == "https://example.com/site/products/kv/" and .softwareVersion == "1.0-2"
+      and .license == "BSD-3-Clause" and (.isBasedOn | length == 2 and all(.["@type"] == "SoftwareSourceCode" and .codeRepository == "https://github.com/example/kv"))
+      and (has("offers") | not) and (has("aggregateRating") | not)' >/dev/null
+}
+expect_pass "site-pages: JSON-LD that parses, a SoftwareApplication based on upstream's source, nothing we cannot back" pg_jsonld
+pg_sections() {
+  local p s
+  for p in kv bare; do
+    for s in versions tested vulnerabilities evidence source install helm lifecycle sovereignty migration; do
+      grep -q "<section class=\"card\" id=\"$s\">" "$PG/out/products/$p/index.html" || { echo "$p: no section $s"; return 1; }
+    done
+  done
+}
+expect_pass "site-pages: every page has the ten sections the owner listed" pg_sections
+expect_pass "site-pages: every value is escaped" \
+  bash -c "! grep -rq --include='*.html' '<script>alert' '$PG/out/products' && ! grep -q '<b>' '$PG/out/products/kv/index.html' && grep -q 'A &lt;script&gt;alert(1)&lt;/script&gt; store' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: a platform only from a recorded passing run, with its version, date and release" \
+  pgh kv 'Passed on OpenShift 4.21.32 (Kubernetes v1.34.9) on 2026-12-31, release 1.0-2'
+expect_pass "site-pages: kind by its Kubernetes version" pgh kv 'Passed on Kubernetes v1.36.4 (kind) on 2026-12-31, release 1.0-2'
+expect_pass "site-pages: an image with no passing run says so" pgh kv 'No passing run recorded in the last 90 days.'
+expect_pass "site-pages: an unread history is not a passing result" pgh bare 'The test history could not be read'
+expect_pass "site-pages: no support, works-on or certification claim" \
+  bash -c "! grep -rqiE 'works on openshift|supported on|certified by|is certified|>certified' '$PG/out/products'"
+expect_pass "site-pages: clean only when clean, fixable findings counted, the date of the assessment" \
+  bash -c "[ \"\$(grep -o 'No fixable critical or high vulnerability' '$PG/out/products/kv/index.html' | wc -l | tr -d ' ')\" = 1 ] &&
+    grep -q '2 fixable critical or high vulnerabilities; 2 detected in all (2 critical)' '$PG/out/products/kv/index.html' &&
+    grep -q 'assessed 2026-12-31 06:40 UTC' '$PG/out/products/kv/index.html' && grep -q 'issues/1' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: an image that could not be scanned is never clean" \
+  bash -c "! grep -q 'No fixable critical' '$PG/out/products/bare/index.html' && grep -q 'could not be scanned' '$PG/out/products/bare/index.html'"
+expect_pass "site-pages: what has no data says not yet available or could not be checked" \
+  bash -c "grep -q 'No release could be read from the registry' '$PG/out/products/bare/index.html' && grep -q 'Signature: could not be checked' '$PG/out/products/bare/index.html' &&
+    grep -qE 'Upstream&(#39|apos);s image: not yet available' '$PG/out/products/bare/index.html' && grep -q 'End-of-support dates per version: not yet available.' '$PG/out/products/bare/index.html'"
+expect_pass "site-pages: the SBOM of the image first, linked for download" \
+  bash -c "grep -o 'sbom/kv-1\.[a-z]*\.spdx\.json' '$PG/out/products/kv/index.html' | head -n 1 | grep -q image"
+expect_pass "site-pages: installation by digest with credentials, never an address of ours" \
+  bash -c "grep -q 'podman pull &quot;\$IMAGE@$pg_digest&quot;' '$PG/out/products/kv/index.html' && grep -q 'imagePullSecrets' '$PG/out/products/kv/index.html' &&
+    grep -q 'Runs as: UID 1001' '$PG/out/products/kv/index.html' && ! grep -rq 'ghcr\.io/stakater' '$PG/out/products'"
+expect_pass "site-pages: the Helm chart of the product, or none yet" \
+  bash -c "grep -q 'Chart kv' '$PG/out/products/kv/index.html' && grep -q 'Chart test with kv-1, and its helm test' '$PG/out/products/kv/index.html' &&
+    grep -q 'No Helm chart from Stakater for this product yet' '$PG/out/products/bare/index.html'"
+expect_pass "site-pages: the lifecycle quotes the patch SLA (ADR-002 rule 4), no more" \
+  bash -c "grep -q 'Fixable CRITICAL vulnerabilities within 7 days, fixable HIGH within 30 days; upstream minor releases within 30 days.' '$PG/out/products/kv/index.html' &&
+    grep -q 'Fixable CRITICAL vulnerabilities within 7 days, fixable HIGH within 30 days; upstream minor releases within 30 days.' docs/adr/ADR-002-*.md"
+expect_pass "site-pages: migration names upstream's image and each recorded difference, or why there is none" \
+  bash -c "grep -q 'docker.io/example/kv:1.0' '$PG/out/products/kv/index.html' && grep -q 'Differs in entrypoint: no shell wrapper' '$PG/out/products/kv/index.html' &&
+    grep -q 'Upstream publishes no image: upstream publishes none' '$PG/out/products/kv/index.html' && grep -q 'Entrypoint here: /usr/bin/kv' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: the foundation is named from the base image" pgh kv 'Runtime base: UBI 9 Micro, UBI 9 Minimal, pinned by digest.'
+expect_pass "site-pages: each image's full evidence page is linked" pgh kv 'href="../../image.html?name=kv-1"'
+expect_pass "site-pages: the markdown copy has the same facts" \
+  bash -c "grep -q '^# KV <b>' '$PG/out/products/kv/index.md' && grep -q '^## Tested on Kubernetes and OpenShift' '$PG/out/products/kv/index.md' && grep -q 'Passed on OpenShift 4.21.32' '$PG/out/products/kv/index.md'"
+expect_pass "site-pages: the sitemap lists the pages and every product" \
+  bash -c "f='$PG/out/sitemap.xml'; head -n 1 \"\$f\" | grep -q '^<?xml' && grep -q '<loc>https://example.com/site/</loc>' \"\$f\" && grep -q '<loc>https://example.com/site/products/kv/</loc>' \"\$f\" &&
+    grep -q '<loc>https://example.com/site/products/bare/</loc>' \"\$f\" && grep -q '<lastmod>2026-12-31</lastmod>' \"\$f\""
+expect_pass "site-pages: robots.txt names the sitemap" grep -qx 'Sitemap: https://example.com/site/sitemap.xml' "$PG/out/robots.txt"
+expect_pass "site-pages: llms.txt has the site's name, a summary and a link to each product's markdown" \
+  bash -c "f='$PG/out/llms.txt'; head -n 1 \"\$f\" | grep -qx '# Stakater Hardened Artifacts' && grep -q '^> ' \"\$f\" && grep -q '^Base URL: https://example.com/site/' \"\$f\" &&
+    grep -q '^- \[KV <b>\](products/kv/index.md): Data store' \"\$f\" && grep -q '^- \[Bare\](products/bare/index.md)' \"\$f\" && grep -q 'stakater.com/contact' \"\$f\""
+mkdir -p "$PG/leak/details" && cp "$PG/out/details/"*.json "$PG/leak/details/" &&
+  jq '.images[0].upstreamImage = "ghcr.io/stakater/ubi/kv-1:1.0"' "$PG/out/catalog.json" >"$PG/leak/catalog.json"
+expect_fail "site-pages: a page that would name our GHCR address fails" "names a GHCR address" pg_run "$PG/leak"
+mkdir -p "$PG/noprod" && jq '.products = []' "$PG/out/catalog.json" >"$PG/noprod/catalog.json"
+expect_fail "site-pages: a catalogue without products fails" "no products" pg_run "$PG/noprod"
+mkdir -p "$PG/badid/details" && cp "$PG/out/details/"*.json "$PG/badid/details/" && jq '.products[1].id = "../x"' "$PG/out/catalog.json" >"$PG/badid/catalog.json"
+expect_fail "site-pages: a product id that is not a safe path fails" "not a safe path" pg_run "$PG/badid"
+# clean is site/app.js's clean(): scanned, nothing fixable critical or high,
+# both scanners ran, no temporary exception; and the clean words only beside it.
+# shellcheck disable=SC2016 # fixed strings of the script, not expansions
+site_pages_clean_guarded() {
+  local f=${1:-scripts/site-pages.sh}
+  grep -qF 'def clean($img): ($img.scan.status == "scanned") and ($img.scan.fixableCriticalHigh == 0) and allRan($img.scan) and (($img | temporary | length) == 0);' "$f" &&
+    grep -qF 'def allRan($s): (($s.scanners // []) | length) > 0 and all(($s.scanners // [])[]; .state != "failed") and ($s.grypeSources != false);' "$f" &&
+    ! grep -n 'No fixable critical or high' "$f" | grep -v 'clean('
+}
+expect_pass "site-pages: 'No fixable critical or high' only where clean() holds, and clean() is the pages' rule" site_pages_clean_guarded
+# shellcheck disable=SC2016 # a fixture of jq source, not an expansion
+printf 'def clean($img): true;\n"No fixable critical or high"\n' >"$PG/unguarded.sh"
+expect_fail "site-pages: an unguarded clean claim is caught" "" site_pages_clean_guarded "$PG/unguarded.sh"
+expect_pass "site-pages: make site runs it after site-data.sh" \
+  bash -c "make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -A3 'scripts/site-data.sh' | grep -q 'scripts/site-pages.sh'"
 
 # ------------------------------------------------- platform-info.sh
 # What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
@@ -10945,6 +11277,105 @@ kind_none() { local d; d=$(ks none '') && ! grep -q -- '--config' "$d/kind.log";
 expect_pass "smoke-kind: a GHCR login in plain auths is mounted for the kubelet" kind_mounts
 expect_pass "smoke-kind: a login kept by a credential helper is not mounted (anonymous, as before)" kind_helper
 expect_pass "smoke-kind: no login file, no mount" kind_none
+# e2e.sh: the single-node cluster of make e2e pulls the private factory images
+# too, not only the Redis suite's workers (the e2e job timed out on
+# ImagePullBackOff once the packages went private, 2027-01-01).
+ke() { # <case> <auth file content, or empty> [env...]: the kind args e2e.sh used
+  local d="$KS/e2e-$1" c=$2
+  shift 2
+  rm -rf "$d" && mkdir -p "$d/bin"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\nfor a in "$@"; do [ -n "${prev:-}" ] && cp "$a" "%s/kind.config"; [ "$a" = --config ] && prev=1 || prev=""; done\nexit 0\n' "$d" "$d" >"$d/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/engine"
+  chmod +x "$d"/bin/*
+  [ -z "$c" ] || printf '%s\n' "$c" >"$d/auth.json"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" E2E_REGISTRY_AUTH="$d/auth.json" "$@" scripts/e2e.sh >/dev/null 2>&1 || return 1
+  echo "$d"
+}
+e2e_mounts() { # [env...]: every node (control-plane + workers) mounts the login
+  local d n
+  d=$(ke "mounts$#" '{"auths":{"ghcr.io":{"auth":"eDp5"}}}' "$@") || { echo "e2e.sh failed"; return 1; }
+  grep -q -- '--config' "$d/kind.log" || { echo "no --config: $(cat "$d/kind.log")"; return 1; }
+  n=$(grep -c "hostPath: $d/auth.json" "$d/kind.config")
+  [ "$n" = "$(grep -c -- '- role:' "$d/kind.config")" ] || { echo "$n mounts:"; cat "$d/kind.config"; return 1; }
+}
+e2e_none() { local d; d=$(ke none '') && ! grep -q -- '--config' "$d/kind.log"; }
+expect_pass "e2e.sh: a GHCR login in plain auths is mounted on the single node of make e2e" e2e_mounts
+expect_pass "e2e.sh: and on every node of the Redis suite's cluster" e2e_mounts E2E_WORKERS=2
+expect_pass "e2e.sh: no login file, no mount (anonymous, one node)" e2e_none
+e2e_job_logs_in() { # each job of e2e.yaml logs in to GHCR and may read packages
+  awk '/^  [a-z0-9-]+:$/ { if (job && !(login && pkg)) bad = bad " " job; job = $1; login = pkg = 0 }
+       /stakater\/actions\/docker-login@/ { login = 1 } /packages: read/ { pkg = 1 }
+       END { if (job && !(login && pkg)) bad = bad " " job; if (bad) { print "no login:" bad; exit 1 } }' \
+    <(sed -n '/^jobs:/,$p' .github/workflows/e2e.yaml)
+}
+expect_pass "private images: every job of e2e.yaml logs in to GHCR and may read packages" e2e_job_logs_in
+# functional-helper-function.sh: Crossplane's package manager pulls the helper
+# function itself, so it gets the login as a pull secret (the function-*
+# re-tests failed with "cannot fetch package", 2026-12-31).
+kh() { # <case> <auth file content, or empty>: runs the helper's install with a stub kubectl
+  local d="$KS/helper-$1"
+  rm -rf "$d" && mkdir -p "$d/bin"
+  cat >"$d/bin/kubectl" <<STUB
+#!/usr/bin/env bash
+echo "\$*" >>"$d/kubectl.log"
+case " \$* " in
+  *" create secret "*) cat >"$d/secret.in"; echo '{"kind":"Secret","metadata":{"name":"made"}}' ;;
+  *" apply "*) cat >>"$d/applied" ;;
+esac
+exit 0
+STUB
+  chmod +x "$d/bin/kubectl"
+  [ -z "$2" ] || printf '%s\n' "$2" >"$d/auth.json"
+  env PATH="$d/bin:$PATH" TEST_NAMESPACE=ns TEST_REGISTRY_AUTH="$d/auth.json" \
+    scripts/functional-helper-function.sh install h ghcr.io/stakater/ubi/function-kcl:v1@sha256:00 >"$d/out" 2>&1 || { cat "$d/out"; return 1; }
+  echo "$d"
+}
+helper_pull_secret() {
+  local d
+  d=$(kh plain '{"auths":{"ghcr.io":{"auth":"c2VjcmV0"},"other.io":{"auth":"b3RoZXI="}}}') || return 1
+  jq -e '.auths | keys == ["ghcr.io"]' "$d/secret.in" >/dev/null || { echo "secret holds more than ghcr.io"; return 1; }
+  grep -q -- '-n ns create secret generic h-pull --type=kubernetes.io/dockerconfigjson' "$d/kubectl.log" || { cat "$d/kubectl.log"; return 1; }
+  jq -se '[.[] | .items[]? | select(.kind == "Function")][0].spec.packagePullSecrets == [{"name": "h-pull"}]' "$d/applied" >/dev/null ||
+    { echo "the Function names no pull secret"; cat "$d/applied"; return 1; }
+  ! grep -q c2VjcmV0 "$d/out" || { echo "the login was printed"; return 1; }
+}
+helper_anonymous() {
+  local d
+  d=$(kh none '') || return 1
+  ! grep -q 'create secret' "$d/kubectl.log" &&
+    jq -se '[.[] | .items[]? | select(.kind == "Function")][0].spec | has("packagePullSecrets") | not' "$d/applied" >/dev/null
+}
+helper_removes_secret() {
+  local d="$KS/helper-rm"
+  rm -rf "$d" && mkdir -p "$d/bin"
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kubectl.log"\n' "$d" >"$d/bin/kubectl" && chmod +x "$d/bin/kubectl"
+  env PATH="$d/bin:$PATH" TEST_NAMESPACE=ns scripts/functional-helper-function.sh remove h &&
+    grep -q -- '-n ns delete secret h-pull' "$d/kubectl.log"
+}
+expect_pass "helper function: a GHCR login in plain auths becomes its pull secret (ghcr.io only, never printed)" helper_pull_secret
+expect_pass "helper function: no login file, no pull secret (anonymous)" helper_anonymous
+expect_pass "helper function: remove deletes its pull secret" helper_removes_secret
+# stack-test.sh: a stack's pods pull pinned images the run does not load
+# (Harbor's Valkey), so its node gets the login too (re-test stack
+# (stacks/harbor) failed to pull ghcr.io/stakater/ubi/valkey, 2027-01-01).
+kst() { # <case> <auth file content, or empty>: the kind args stack-test.sh used
+  local d="$KS/stack-$1"
+  rm -rf "$d" && mkdir -p "$d/bin" "$d/stack"
+  # shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/kind.log"\nfor a in "$@"; do [ -n "${prev:-}" ] && cp "$a" "%s/kind.config"; [ "$a" = --config ] && prev=1 || prev=""; done\nexit 0\n' "$d" "$d" >"$d/bin/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/bin/kubectl" && cp "$d/bin/kubectl" "$d/bin/engine"
+  printf 'dex\nopencost\n' >"$d/stack/images" && cp "$d/bin/kubectl" "$d/stack/test.sh"
+  chmod +x "$d"/bin/* "$d/stack/test.sh"
+  [ -z "$2" ] || printf '%s\n' "$2" >"$d/auth.json"
+  env PATH="$d/bin:$PATH" ENGINE="$d/bin/engine" STACK_SKIP_BUILD=1 STACK_REGISTRY_AUTH="$d/auth.json" \
+    scripts/stack-test.sh "$d/stack" >/dev/null 2>&1 || return 1
+  echo "$d"
+}
+stack_mounts() { local d; d=$(kst plain '{"auths":{"ghcr.io":{"auth":"eDp5"}}}') && grep -q -- '--config' "$d/kind.log" && grep -q "hostPath: $d/auth.json" "$d/kind.config"; }
+stack_none() { local d; d=$(kst none '') && ! grep -q -- '--config' "$d/kind.log"; }
+expect_pass "stack-test: a GHCR login in plain auths is mounted for the kubelet" stack_mounts
+expect_pass "stack-test: no login file, no mount" stack_none
 
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
@@ -11134,6 +11565,9 @@ expect_pass "daily-report: no webhook: says so, sends nothing, exits 0" dr_no_ho
 # site-data.sh daily.json: the daily page's data (story N.2), from fixture
 # records in a history checkout. Self-contained: its own images and history.
 DS="$TMP/site-daily"
+# No product groups the fixture images (story S.2): each is a product of its own.
+echo '[]' >"$TMP/site-daily-products.json"
+export SITE_PRODUCTS="$TMP/site-daily-products.json"
 mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/zed" "$DS/stacks" "$DS/out"
 for i in one two zed; do
   awk -v n="$i" '/^name:/ { print "name: " n; next } { print } /^test:$/ && n == "one" { print "  openshiftWaiver:"; print "    reason: needs cluster-admin" }' \
@@ -11516,3 +11950,195 @@ helpers_long_nomatch() {
   [ "$v" = "0 1" ] || { echo "a long output without the pattern was not refused (pass fail: $v)"; return 1; }
 }
 expect_pass "expect_fail: a long output without its pattern still fails" helpers_long_nomatch
+
+# ---------------------------------------------------------- publish-chart.sh
+# Story DS.6 (docs/planning/ds6-chart-publishing.md): the charts a merge
+# publishes, and how one is pushed, signed and described.
+PCH="$TMP/publish-chart"
+mkdir -p "$PCH"
+# changed-charts.sh, in a repository of its own: a chart we write is listed
+# only once a person made it publishable, and only when its package changed
+# or it was just made publishable.
+pch_ledger() { # <dir> <source line> [publish]: a ledger
+  mkdir -p "$1/chart"
+  printf 'kind: chart\nname: %s\n%s\n' "$(basename "$1")" "$2" >"$1/chart.yaml"
+  [ -z "${3:-}" ] || printf 'publish:\n  decided: 2027-01-05\n' >>"$1/chart.yaml"
+  [ -f "$1/chart/Chart.yaml" ] || printf 'name: %s\nversion: 0.1.0\n' "$(basename "$1")" >"$1/chart/Chart.yaml"
+}
+CG="$PCH/git"
+mkdir -p "$CG/scripts"
+cp scripts/changed-charts.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh scripts/lib.sh "$CG/scripts/"
+cp tools.env "$CG/"
+(
+  cd "$CG" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  pch_ledger charts/ours 'source: stakater' publish
+  pch_ledger charts/draft 'source: stakater'
+  pch_ledger charts/wrap 'upstream: {chart: x}' publish
+  git add . && git commit -q -m base
+  for c in ours draft wrap; do echo '# t' >>"charts/$c/chart/values.yaml"; done
+  git add . && git commit -q -m "every package changes"
+  mkdir -p charts/ours/tests && echo t >charts/ours/tests/x && echo 'summary: s' >>charts/ours/chart.yaml
+  git add . && git commit -q -m "tests and ledger only"
+  printf 'publish:\n  decided: 2027-01-06\n' >>charts/draft/chart.yaml
+  git add . && git commit -q -m "draft made publishable"
+  git rm -q -r charts/ours && git commit -q -m "ours removed"
+) >/dev/null 2>&1
+cg_rev() { git -C "$CG" rev-parse "$1"; }
+cg() { # <before> <after> <expected json>
+  local got
+  got=$(cd "$CG" && ALLOW_STALE=1 scripts/changed-charts.sh "$1" "$2") || return 1
+  [ "$got" = "$3" ] || { echo "expected $3, got $got"; return 1; }
+}
+expect_pass "changed-charts: a changed package of a publishable chart we write is listed; a draft and a wrapper are not" \
+  cg "$(cg_rev HEAD~4)" "$(cg_rev HEAD~3)" '["charts/ours"]'
+expect_pass "changed-charts: a change to a chart's tests or its ledger's other fields publishes nothing" \
+  cg "$(cg_rev HEAD~3)" "$(cg_rev HEAD~2)" '[]'
+expect_pass "changed-charts: a ledger that gains publish: is listed (the first publish)" \
+  cg "$(cg_rev HEAD~2)" "$(cg_rev HEAD~1)" '["charts/draft"]'
+expect_pass "changed-charts: a removed chart is not listed" \
+  cg "$(cg_rev HEAD~1)" "$(cg_rev HEAD)" '[]'
+expect_pass "changed-charts: an all-zero before lists every publishable chart we write, and no other" \
+  cg 0000000000000000000000000000000000000000 "$(cg_rev HEAD~1)" '["charts/draft","charts/ours"]'
+cg_broken() {
+  (cd "$CG" && git checkout -q -b broken "$(cg_rev HEAD~1)" && printf 'kind: [\n' >charts/draft/chart.yaml &&
+    echo '# u' >>charts/draft/chart/values.yaml && git add . && git commit -q -m broken) >/dev/null 2>&1
+  (cd "$CG" && ALLOW_STALE=1 scripts/changed-charts.sh "$(cg_rev main~1)" "$(cg_rev broken)")
+}
+expect_fail "changed-charts: a ledger that does not parse fails the list, never a silent skip" "" cg_broken
+
+# publish-chart.sh with a stub engine: yq goes to the real engine, everything
+# else (helm, the run's registry, crane) is answered here and logged.
+PE="$PCH/engine"
+cat >"$PE" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case " $* " in
+  *" $YQ_IMAGE "*) exec "$REAL_ENGINE" "$@" ;;
+  " network "* | " rm "*) exit 0 ;;
+  " port "*) echo 127.0.0.1:5999; exit 0 ;;
+  " run -d "*) exit 0 ;;
+esac
+case " $* " in
+  *" $HELM_IMAGE package "*)
+    for a in "$@"; do case "$a" in *:/out) touch "${a%:/out}/$STUB_TGZ" ;; esac; done
+    exit 0 ;;
+  *" $HELM_IMAGE push "*) echo Pushed; exit 0 ;;
+  *" ls "*) printf '%s\n' "$STUB_TAGS"; exit "${STUB_LS_RC:-0}" ;;
+  *" digest dst.example/"*) echo "$STUB_DEST_DIGEST"; exit 0 ;;
+  *" digest "*) echo "$STUB_DIGEST"; exit 0 ;;
+  *" pull "* | *" push "*) exit 0 ;;
+esac
+echo "stub engine: unexpected: $*" >&2
+exit 1
+STUB
+chmod +x "$PE"
+PR_ROOT="$PCH/repo"
+mkdir -p "$PR_ROOT"
+cp -R scripts "$PR_ROOT/" && cp tools.env "$PR_ROOT/"
+pc_chart() { # <name> <ledger extra> [<Chart.yaml name>]
+  rm -rf "${PR_ROOT:?}/charts/$1"
+  mkdir -p "$PR_ROOT/charts/$1/chart"
+  printf 'kind: chart\nname: %s\nsource: stakater\n%b' "$1" "$2" >"$PR_ROOT/charts/$1/chart.yaml"
+  printf 'apiVersion: v2\nname: %s\nversion: 0.1.0\n' "${3:-$1}" >"$PR_ROOT/charts/$1/chart/Chart.yaml"
+}
+pc() { # <name> [VAR=value...]: run publish-chart.sh on charts/<name>
+  local name=$1
+  shift
+  rm -f "$PCH/engine.log"
+  # shellcheck disable=SC2031 # the real engine, read here, is handed to the stub
+  (cd "$PR_ROOT" && env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PE" STUB_LOG="$PCH/engine.log" STUB_TGZ="$name-0.1.0.tgz" \
+    STUB_TAGS="" STUB_DIGEST="$D1" STUB_DEST_DIGEST="$D1" HARDENED_CHARTS=dst.example/charts REGISTRY_AUTH_FILE=/nonexistent \
+    "$@" scripts/publish-chart.sh "charts/$name")
+}
+PC_PUBLISH='publish:\n  decided: 2027-01-05\n'
+pc_chart demo "$PC_PUBLISH"
+pc_prints() {
+  local out
+  out=$(pc demo 2>/dev/null) || { echo "failed"; return 1; }
+  [ "$out" = "dst.example/charts/demo@$D1" ] || { echo "printed '$out'"; return 1; }
+}
+expect_pass "publish-chart: a publishable chart is pushed and its digest reference printed" pc_prints
+pc_no_tag() {
+  pc demo >/dev/null 2>&1 || return 1
+  grep -q " push /l dst.example/charts/demo@$D1$" "$PCH/engine.log" || { echo "no push by digest: $(cat "$PCH/engine.log")"; return 1; }
+  ! grep -E "(push|copy).*dst\.example/charts/demo:" "$PCH/engine.log" || { echo "a tag was written"; return 1; }
+  ! grep -E -- "--insecure.*dst\.example" "$PCH/engine.log" || { echo "--insecure toward the destination"; return 1; }
+}
+expect_pass "publish-chart: the push is by digest, with no tag, and never --insecure toward the destination" pc_no_tag
+pc_chart draft ''
+expect_fail "publish-chart: a chart with no publish: block is refused" "no publish: block" pc draft
+pc_chart misnamed "$PC_PUBLISH" other
+expect_fail "publish-chart: a Chart.yaml name that is not the directory's is refused" "not the directory's" pc misnamed
+pc_chart wrapped 'upstream:\n  chart: x\n'"$PC_PUBLISH"
+sed -i.bak '/^source: stakater$/d' "$PR_ROOT/charts/wrapped/chart.yaml" && rm -f "$PR_ROOT/charts/wrapped/chart.yaml.bak"
+expect_fail "publish-chart: a wrapper is refused" "only a chart the factory writes" pc wrapped
+pc_taken() {
+  local out
+  if out=$(pc demo STUB_TAGS=0.1.0 2>&1); then echo "passed"; return 1; fi
+  grep -q "already published" <<<"$out" || { echo "$out"; return 1; }
+  ! grep -qE " (pull|push) " "$PCH/engine.log" || { echo "it pushed"; return 1; }
+}
+expect_pass "publish-chart: a version already published is refused, and nothing is pushed" pc_taken
+expect_fail "publish-chart: when the tags cannot be listed it fails, never taking the version as free" "could not list tags" \
+  pc demo STUB_TAGS='connection refused' STUB_LS_RC=1
+expect_fail "publish-chart: a destination that holds another digest fails" "not the pushed" pc demo STUB_DEST_DIGEST="$D2"
+
+# sign-chart.sh: by digest only, and only a PASSED test result.
+SC_LOG="$PCH/cosign.log"
+mkdir -p "$PCH/sign/scripts"
+cp scripts/sign-chart.sh "$PCH/sign/scripts/"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$SC_LOG" >"$PCH/sign/scripts/cosign-retry.sh"
+chmod +x "$PCH/sign/scripts/cosign-retry.sh"
+echo '{"result":"PASSED"}' >"$PCH/passed.json"
+echo '{"result":"FAILED"}' >"$PCH/failed.json"
+expect_fail "sign-chart: a reference that is not a digest is refused" "by digest only" "$PCH/sign/scripts/sign-chart.sh" dst.example/charts/demo:0.1.0 "$PCH/passed.json"
+expect_fail "sign-chart: a test result that is not PASSED is refused, and nothing signed" "not a PASSED" "$PCH/sign/scripts/sign-chart.sh" "dst.example/charts/demo@$D1" "$PCH/failed.json"
+sc_signs() {
+  rm -f "$SC_LOG"
+  "$PCH/sign/scripts/sign-chart.sh" "dst.example/charts/demo@$D1" "$PCH/passed.json" || return 1
+  in_order "$(cat "$SC_LOG")" "sign --yes dst.example/charts/demo@$D1" \
+    "attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate $PCH/passed.json dst.example/charts/demo@$D1"
+}
+expect_pass "sign-chart: signs the digest, then attests its test result, through cosign-retry" sc_signs
+
+# chart-test-result.sh: only what the publishing run's check-chart log shows.
+mkdir -p "$PCH/tr/charts/demo/chart"
+printf 'kind: chart\n' >"$PCH/tr/charts/demo/chart.yaml"
+printf 'name: demo\n' >"$PCH/tr/charts/demo/chart/Chart.yaml"
+printf 'ok   - demo: every chart rule holds\n' >"$PCH/good.log"
+printf 'FAIL - demo: something\ncheck-chart: 1 problem(s)\n' >"$PCH/bad.log"
+ctr() { (cd "$PCH/tr" && "$OLDPWD/scripts/chart-test-result.sh" charts/demo "$@"); }
+ctr_passed() {
+  ctr "$PCH/good.log" https://example.com/run | jq -e --arg s "$(shasum -a 256 "$PCH/tr/charts/demo/chart.yaml" | awk '{print $1}')" '
+    .result == "PASSED" and .passedTests == ["scripts/check-chart.sh charts/demo"] and .url == "https://example.com/run"
+    and .failedTests == [] and (.configuration | map(.name)) == ["charts/demo/chart.yaml", "charts/demo/chart/Chart.yaml"]
+    and .configuration[0].digest.sha256 == $s' >/dev/null
+}
+expect_pass "chart-test-result: a passing check-chart log is PASSED, naming the check, the run and the files' checksums" ctr_passed
+expect_fail "chart-test-result: a log with a failure writes nothing" "holds a failure" ctr "$PCH/bad.log"
+expect_fail "chart-test-result: a missing log writes nothing" "no check-chart log" ctr "$PCH/none.log"
+
+# The workflow: read-only by default, packages: write in the publish job only,
+# and the order of ADR-002 rule 3: check, push by digest, private, sign, attest, tag.
+PCW=.github/workflows/publish-charts.yaml
+pcw_permissions() {
+  local top
+  top=$(awk '/^permissions:/ { on = 1; next } on && /^[a-z]/ { exit } on' "$PCW")
+  [ "$(printf '%s\n' "$top" | sed '/^ *$/d')" = "  contents: read" ] || { echo "top-level permissions: $top"; return 1; }
+  [ "$(grep -c 'packages: write' "$PCW")" = 1 ] || { echo "packages: write more than once"; return 1; }
+  grep -qF 'packages: write' <<<"$(job_block "$PCW" publish)" || { echo "packages: write is not in the publish job"; return 1; }
+}
+expect_pass "publish-charts.yaml: permissions read-only but packages: write in the publish job alone" pcw_permissions
+# shellcheck disable=SC2016 # literal text of the workflow
+pcw_order() {
+  in_order "$(job_block "$PCW" publish)" 'scripts/check-chart.sh "$DIR"' 'scripts/publish-chart.sh "$DIR"' \
+    'scripts/assert-visibility.sh "$REPO" private' 'scripts/chart-test-result.sh "$DIR"' 'scripts/sign-chart.sh "$REF"' \
+    'stakater/actions/attest@' 'scripts/promote-image.sh "$REF" "$REPO" "$VERSION"'
+}
+expect_pass "publish-charts.yaml: check, push by digest, private, test result, sign, attest, then tag" pcw_order
+# shellcheck disable=SC2016 # literal text of the workflow
+pcw_changed() { grep -qF 'scripts/changed-charts.sh "$BEFORE" "$AFTER"' <<<"$(job_block "$PCW" changed)"; }
+expect_pass "publish-charts.yaml: a merge publishes what changed-charts.sh lists" pcw_changed
