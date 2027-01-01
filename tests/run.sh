@@ -3983,6 +3983,26 @@ expect_fail "check-chart: a wrapper whose dependency has an alias fails: an alia
 d=$(cc_copy wrapper-no-licence) && cc_sed '/^source: stakater$/d' "$d/chart.yaml" && printf 'upstream:\n  chart: example\n  version: "1.0.0"\n  sha256: "%064d"\n' 0 >>"$d/chart.yaml"
 expect_fail "check-chart: a wrapper whose ledger records no upstream licence fails" "upstream.license" cc "$d"
 
+# publish: (story DS.6): a person's decision that a chart we write may be
+# published, with the trademark reading of rule 43, in full; and then the
+# chart's name must be its directory's, the repository Helm pushes to.
+CC_PUBLISH='publish:\n  decided: 2027-01-05\n  by: A Person\n  trademark:\n    policy: https://example.com/trademark\n    read: 2027-01-05\n    finding: the name may be used for a chart that deploys it\n'
+d=$(cc_copy example) && printf '%b' "$CC_PUBLISH" >>"$d/chart.yaml"
+expect_pass "check-chart: a complete publish: block on a chart named as its directory passes" cc "$d"
+d=$(cc_copy publish-name) && printf '%b' "$CC_PUBLISH" >>"$d/chart.yaml"
+expect_fail "check-chart: publish: on a chart whose Chart.yaml name is not its directory's fails (ADR-013)" "not the directory's 'publish-name'" cc "$d"
+d=$(cc_copy example) && printf 'publish:\n  decided: soon\n  trademark:\n    policy: http://example.com/tm\n' >>"$d/chart.yaml"
+cc_publish_half() {
+  local out
+  out=$(cc "$1" 2>&1) && { echo "passed"; return 1; }
+  for want in "decided must be a date" "by must name who decided" "policy's https:// address" "trademark.read must be a date" "trademark.finding must say"; do
+    grep -qF -- "$want" <<<"$out" || { echo "no '$want' in: $out"; return 1; }
+  done
+}
+expect_pass "check-chart: a publish: block missing a field, or with a date or an address that is not one, fails naming each" cc_publish_half "$d"
+d=$(cc_wrapper publish-wrapper "$CC_PUBLISH")
+expect_fail "check-chart: publish: on a wrapper fails: only a chart we write is published" "a wrapper is not published yet" cc "$d"
+
 # scripts/chart-upstream.sh: the one networked step, and the checksum that makes
 # it safe (rule 5). Every case here fails before curl runs, so none needs the
 # network; the fetch itself and a wrong pin were both exercised by hand against
@@ -9670,6 +9690,9 @@ expect_pass "site-data: a chart the factory writes (source stakater) is listed a
       and .chart == {name: \"kvs\", version: \"0.2.0\", appVersion: \"1.0.0\"} and .overrides == 0' '$SD/own/out/catalog.json' >/dev/null"
 expect_pass "site-data: a wrapped upstream chart says source upstream" \
   jq -e '.charts[] | select(.name == "kv") | .source == "upstream" and .license == "BSD-3-Clause"' "$SD/own/out/catalog.json"
+# Its published versions (story DS.6): offline, none, never a guess.
+expect_pass "site-data: offline, every chart's published versions are none" \
+  jq -e '.charts | length > 0 and all(.published == [])' "$SD/own/out/catalog.json"
 expect_pass "site-data: no chart's data holds the string null" \
   bash -c "! jq -c '.charts' '$SD/own/out/catalog.json' | grep -q '\"null\"'"
 expect_pass "site-data: an image a chart names by reference is found in the catalogue by its repository" \
@@ -11921,3 +11944,195 @@ helpers_long_nomatch() {
   [ "$v" = "0 1" ] || { echo "a long output without the pattern was not refused (pass fail: $v)"; return 1; }
 }
 expect_pass "expect_fail: a long output without its pattern still fails" helpers_long_nomatch
+
+# ---------------------------------------------------------- publish-chart.sh
+# Story DS.6 (docs/planning/ds6-chart-publishing.md): the charts a merge
+# publishes, and how one is pushed, signed and described.
+PCH="$TMP/publish-chart"
+mkdir -p "$PCH"
+# changed-charts.sh, in a repository of its own: a chart we write is listed
+# only once a person made it publishable, and only when its package changed
+# or it was just made publishable.
+pch_ledger() { # <dir> <source line> [publish]: a ledger
+  mkdir -p "$1/chart"
+  printf 'kind: chart\nname: %s\n%s\n' "$(basename "$1")" "$2" >"$1/chart.yaml"
+  [ -z "${3:-}" ] || printf 'publish:\n  decided: 2027-01-05\n' >>"$1/chart.yaml"
+  [ -f "$1/chart/Chart.yaml" ] || printf 'name: %s\nversion: 0.1.0\n' "$(basename "$1")" >"$1/chart/Chart.yaml"
+}
+CG="$PCH/git"
+mkdir -p "$CG/scripts"
+cp scripts/changed-charts.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh scripts/lib.sh "$CG/scripts/"
+cp tools.env "$CG/"
+(
+  cd "$CG" || exit 1
+  git init -q -b main .
+  git config user.email test@example.com
+  git config user.name test
+  pch_ledger charts/ours 'source: stakater' publish
+  pch_ledger charts/draft 'source: stakater'
+  pch_ledger charts/wrap 'upstream: {chart: x}' publish
+  git add . && git commit -q -m base
+  for c in ours draft wrap; do echo '# t' >>"charts/$c/chart/values.yaml"; done
+  git add . && git commit -q -m "every package changes"
+  mkdir -p charts/ours/tests && echo t >charts/ours/tests/x && echo 'summary: s' >>charts/ours/chart.yaml
+  git add . && git commit -q -m "tests and ledger only"
+  printf 'publish:\n  decided: 2027-01-06\n' >>charts/draft/chart.yaml
+  git add . && git commit -q -m "draft made publishable"
+  git rm -q -r charts/ours && git commit -q -m "ours removed"
+) >/dev/null 2>&1
+cg_rev() { git -C "$CG" rev-parse "$1"; }
+cg() { # <before> <after> <expected json>
+  local got
+  got=$(cd "$CG" && ALLOW_STALE=1 scripts/changed-charts.sh "$1" "$2") || return 1
+  [ "$got" = "$3" ] || { echo "expected $3, got $got"; return 1; }
+}
+expect_pass "changed-charts: a changed package of a publishable chart we write is listed; a draft and a wrapper are not" \
+  cg "$(cg_rev HEAD~4)" "$(cg_rev HEAD~3)" '["charts/ours"]'
+expect_pass "changed-charts: a change to a chart's tests or its ledger's other fields publishes nothing" \
+  cg "$(cg_rev HEAD~3)" "$(cg_rev HEAD~2)" '[]'
+expect_pass "changed-charts: a ledger that gains publish: is listed (the first publish)" \
+  cg "$(cg_rev HEAD~2)" "$(cg_rev HEAD~1)" '["charts/draft"]'
+expect_pass "changed-charts: a removed chart is not listed" \
+  cg "$(cg_rev HEAD~1)" "$(cg_rev HEAD)" '[]'
+expect_pass "changed-charts: an all-zero before lists every publishable chart we write, and no other" \
+  cg 0000000000000000000000000000000000000000 "$(cg_rev HEAD~1)" '["charts/draft","charts/ours"]'
+cg_broken() {
+  (cd "$CG" && git checkout -q -b broken "$(cg_rev HEAD~1)" && printf 'kind: [\n' >charts/draft/chart.yaml &&
+    echo '# u' >>charts/draft/chart/values.yaml && git add . && git commit -q -m broken) >/dev/null 2>&1
+  (cd "$CG" && ALLOW_STALE=1 scripts/changed-charts.sh "$(cg_rev main~1)" "$(cg_rev broken)")
+}
+expect_fail "changed-charts: a ledger that does not parse fails the list, never a silent skip" "" cg_broken
+
+# publish-chart.sh with a stub engine: yq goes to the real engine, everything
+# else (helm, the run's registry, crane) is answered here and logged.
+PE="$PCH/engine"
+cat >"$PE" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case " $* " in
+  *" $YQ_IMAGE "*) exec "$REAL_ENGINE" "$@" ;;
+  " network "* | " rm "*) exit 0 ;;
+  " port "*) echo 127.0.0.1:5999; exit 0 ;;
+  " run -d "*) exit 0 ;;
+esac
+case " $* " in
+  *" $HELM_IMAGE package "*)
+    for a in "$@"; do case "$a" in *:/out) touch "${a%:/out}/$STUB_TGZ" ;; esac; done
+    exit 0 ;;
+  *" $HELM_IMAGE push "*) echo Pushed; exit 0 ;;
+  *" ls "*) printf '%s\n' "$STUB_TAGS"; exit "${STUB_LS_RC:-0}" ;;
+  *" digest dst.example/"*) echo "$STUB_DEST_DIGEST"; exit 0 ;;
+  *" digest "*) echo "$STUB_DIGEST"; exit 0 ;;
+  *" pull "* | *" push "*) exit 0 ;;
+esac
+echo "stub engine: unexpected: $*" >&2
+exit 1
+STUB
+chmod +x "$PE"
+PR_ROOT="$PCH/repo"
+mkdir -p "$PR_ROOT"
+cp -R scripts "$PR_ROOT/" && cp tools.env "$PR_ROOT/"
+pc_chart() { # <name> <ledger extra> [<Chart.yaml name>]
+  rm -rf "${PR_ROOT:?}/charts/$1"
+  mkdir -p "$PR_ROOT/charts/$1/chart"
+  printf 'kind: chart\nname: %s\nsource: stakater\n%b' "$1" "$2" >"$PR_ROOT/charts/$1/chart.yaml"
+  printf 'apiVersion: v2\nname: %s\nversion: 0.1.0\n' "${3:-$1}" >"$PR_ROOT/charts/$1/chart/Chart.yaml"
+}
+pc() { # <name> [VAR=value...]: run publish-chart.sh on charts/<name>
+  local name=$1
+  shift
+  rm -f "$PCH/engine.log"
+  # shellcheck disable=SC2031 # the real engine, read here, is handed to the stub
+  (cd "$PR_ROOT" && env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PE" STUB_LOG="$PCH/engine.log" STUB_TGZ="$name-0.1.0.tgz" \
+    STUB_TAGS="" STUB_DIGEST="$D1" STUB_DEST_DIGEST="$D1" HARDENED_CHARTS=dst.example/charts REGISTRY_AUTH_FILE=/nonexistent \
+    "$@" scripts/publish-chart.sh "charts/$name")
+}
+PC_PUBLISH='publish:\n  decided: 2027-01-05\n'
+pc_chart demo "$PC_PUBLISH"
+pc_prints() {
+  local out
+  out=$(pc demo 2>/dev/null) || { echo "failed"; return 1; }
+  [ "$out" = "dst.example/charts/demo@$D1" ] || { echo "printed '$out'"; return 1; }
+}
+expect_pass "publish-chart: a publishable chart is pushed and its digest reference printed" pc_prints
+pc_no_tag() {
+  pc demo >/dev/null 2>&1 || return 1
+  grep -q " push /l dst.example/charts/demo@$D1$" "$PCH/engine.log" || { echo "no push by digest: $(cat "$PCH/engine.log")"; return 1; }
+  ! grep -E "(push|copy).*dst\.example/charts/demo:" "$PCH/engine.log" || { echo "a tag was written"; return 1; }
+  ! grep -E -- "--insecure.*dst\.example" "$PCH/engine.log" || { echo "--insecure toward the destination"; return 1; }
+}
+expect_pass "publish-chart: the push is by digest, with no tag, and never --insecure toward the destination" pc_no_tag
+pc_chart draft ''
+expect_fail "publish-chart: a chart with no publish: block is refused" "no publish: block" pc draft
+pc_chart misnamed "$PC_PUBLISH" other
+expect_fail "publish-chart: a Chart.yaml name that is not the directory's is refused" "not the directory's" pc misnamed
+pc_chart wrapped 'upstream:\n  chart: x\n'"$PC_PUBLISH"
+sed -i.bak '/^source: stakater$/d' "$PR_ROOT/charts/wrapped/chart.yaml" && rm -f "$PR_ROOT/charts/wrapped/chart.yaml.bak"
+expect_fail "publish-chart: a wrapper is refused" "only a chart the factory writes" pc wrapped
+pc_taken() {
+  local out
+  if out=$(pc demo STUB_TAGS=0.1.0 2>&1); then echo "passed"; return 1; fi
+  grep -q "already published" <<<"$out" || { echo "$out"; return 1; }
+  ! grep -qE " (pull|push) " "$PCH/engine.log" || { echo "it pushed"; return 1; }
+}
+expect_pass "publish-chart: a version already published is refused, and nothing is pushed" pc_taken
+expect_fail "publish-chart: when the tags cannot be listed it fails, never taking the version as free" "could not list tags" \
+  pc demo STUB_TAGS='connection refused' STUB_LS_RC=1
+expect_fail "publish-chart: a destination that holds another digest fails" "not the pushed" pc demo STUB_DEST_DIGEST="$D2"
+
+# sign-chart.sh: by digest only, and only a PASSED test result.
+SC_LOG="$PCH/cosign.log"
+mkdir -p "$PCH/sign/scripts"
+cp scripts/sign-chart.sh "$PCH/sign/scripts/"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$SC_LOG" >"$PCH/sign/scripts/cosign-retry.sh"
+chmod +x "$PCH/sign/scripts/cosign-retry.sh"
+echo '{"result":"PASSED"}' >"$PCH/passed.json"
+echo '{"result":"FAILED"}' >"$PCH/failed.json"
+expect_fail "sign-chart: a reference that is not a digest is refused" "by digest only" "$PCH/sign/scripts/sign-chart.sh" dst.example/charts/demo:0.1.0 "$PCH/passed.json"
+expect_fail "sign-chart: a test result that is not PASSED is refused, and nothing signed" "not a PASSED" "$PCH/sign/scripts/sign-chart.sh" "dst.example/charts/demo@$D1" "$PCH/failed.json"
+sc_signs() {
+  rm -f "$SC_LOG"
+  "$PCH/sign/scripts/sign-chart.sh" "dst.example/charts/demo@$D1" "$PCH/passed.json" || return 1
+  in_order "$(cat "$SC_LOG")" "sign --yes dst.example/charts/demo@$D1" \
+    "attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate $PCH/passed.json dst.example/charts/demo@$D1"
+}
+expect_pass "sign-chart: signs the digest, then attests its test result, through cosign-retry" sc_signs
+
+# chart-test-result.sh: only what the publishing run's check-chart log shows.
+mkdir -p "$PCH/tr/charts/demo/chart"
+printf 'kind: chart\n' >"$PCH/tr/charts/demo/chart.yaml"
+printf 'name: demo\n' >"$PCH/tr/charts/demo/chart/Chart.yaml"
+printf 'ok   - demo: every chart rule holds\n' >"$PCH/good.log"
+printf 'FAIL - demo: something\ncheck-chart: 1 problem(s)\n' >"$PCH/bad.log"
+ctr() { (cd "$PCH/tr" && "$OLDPWD/scripts/chart-test-result.sh" charts/demo "$@"); }
+ctr_passed() {
+  ctr "$PCH/good.log" https://example.com/run | jq -e --arg s "$(shasum -a 256 "$PCH/tr/charts/demo/chart.yaml" | awk '{print $1}')" '
+    .result == "PASSED" and .passedTests == ["scripts/check-chart.sh charts/demo"] and .url == "https://example.com/run"
+    and .failedTests == [] and (.configuration | map(.name)) == ["charts/demo/chart.yaml", "charts/demo/chart/Chart.yaml"]
+    and .configuration[0].digest.sha256 == $s' >/dev/null
+}
+expect_pass "chart-test-result: a passing check-chart log is PASSED, naming the check, the run and the files' checksums" ctr_passed
+expect_fail "chart-test-result: a log with a failure writes nothing" "holds a failure" ctr "$PCH/bad.log"
+expect_fail "chart-test-result: a missing log writes nothing" "no check-chart log" ctr "$PCH/none.log"
+
+# The workflow: read-only by default, packages: write in the publish job only,
+# and the order of ADR-002 rule 3: check, push by digest, private, sign, attest, tag.
+PCW=.github/workflows/publish-charts.yaml
+pcw_permissions() {
+  local top
+  top=$(awk '/^permissions:/ { on = 1; next } on && /^[a-z]/ { exit } on' "$PCW")
+  [ "$(printf '%s\n' "$top" | sed '/^ *$/d')" = "  contents: read" ] || { echo "top-level permissions: $top"; return 1; }
+  [ "$(grep -c 'packages: write' "$PCW")" = 1 ] || { echo "packages: write more than once"; return 1; }
+  grep -qF 'packages: write' <<<"$(job_block "$PCW" publish)" || { echo "packages: write is not in the publish job"; return 1; }
+}
+expect_pass "publish-charts.yaml: permissions read-only but packages: write in the publish job alone" pcw_permissions
+# shellcheck disable=SC2016 # literal text of the workflow
+pcw_order() {
+  in_order "$(job_block "$PCW" publish)" 'scripts/check-chart.sh "$DIR"' 'scripts/publish-chart.sh "$DIR"' \
+    'scripts/assert-visibility.sh "$REPO" private' 'scripts/chart-test-result.sh "$DIR"' 'scripts/sign-chart.sh "$REF"' \
+    'stakater/actions/attest@' 'scripts/promote-image.sh "$REF" "$REPO" "$VERSION"'
+}
+expect_pass "publish-charts.yaml: check, push by digest, private, test result, sign, attest, then tag" pcw_order
+# shellcheck disable=SC2016 # literal text of the workflow
+pcw_changed() { grep -qF 'scripts/changed-charts.sh "$BEFORE" "$AFTER"' <<<"$(job_block "$PCW" changed)"; }
+expect_pass "publish-charts.yaml: a merge publishes what changed-charts.sh lists" pcw_changed
