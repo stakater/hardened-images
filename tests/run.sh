@@ -2021,6 +2021,51 @@ xr_same_org() {
 expect_pass "xpkg-smoke render: with a dependency, the package under test is named in the dependency's registry and org (family RBAC)" xr_same_org
 expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
+# -------------------------------------------------------- test-scope.sh
+# Story P.2l, ADR-007 rev 8 rules 5 and 7: whether an image's test can collide
+# with another on the OpenShift test cluster, derived from its files, and the
+# locks it takes; image.yaml may be more careful (check-image rule 44).
+scoped_fixture() { # <name> <sed on image.yaml> [<file under the image> <content>]
+  local dir
+  dir=$(mutate "scope-$1" image.yaml "$2")
+  if [ -n "${3:-}" ]; then
+    mkdir -p "$dir/$(dirname "$3")"
+    printf '%s\n' "$4" >"$dir/$3"
+  fi
+  echo "$dir"
+}
+scope_is() { # <want> <dir>
+  local got
+  got=$(scripts/test-scope.sh "$2") || return 1
+  [ "$got" = "$1" ] || { echo "got $got, want $1"; return 1; }
+}
+expect_pass "test-scope: a test that deploys nothing outside its project is namespaced" \
+  scope_is namespaced "$(scoped_fixture plain '/^charts:/,$d')"
+expect_pass "test-scope: a test that deploys a chart is scoped" \
+  scope_is scoped "$(scoped_fixture chart 's/^x-none$//')"
+expect_pass "test-scope: a test that declares CRD groups is scoped" \
+  scope_is scoped "$(scoped_fixture groups '/^charts:/,$d' smoke/crd-groups.txt 'example.com  # its CRDs')"
+expect_pass "test-scope: a smoke fixture that is a ClusterRole makes it scoped" \
+  scope_is scoped "$(scoped_fixture crole '/^charts:/,$d' smoke/rbac.yaml 'kind: ClusterRole')"
+expect_pass "test-scope: a declared serial is kept" \
+  scope_is serial "$(scoped_fixture serial 's/^test:$/test:\n  cluster: serial\n  clusterReason: it restarts a node/')"
+expect_fail "test-scope: a declared namespaced for a test that installs CRDs is refused" "less careful" \
+  scripts/test-scope.sh "$(scoped_fixture less 's/^test:$/test:\n  cluster: namespaced/' smoke/crd-groups.txt 'example.com')"
+scope_locks() { # the real images: a subgroup shares the lock of the shortest declared group
+  [ "$(scripts/test-scope.sh --locks images/provider-aws-ec2)" = "--shared --group upbound.io --group crossplane.io" ] &&
+    [ "$(scripts/test-scope.sh --locks images/kubectl)" = "--shared" ]
+}
+expect_pass "test-scope: --locks gives --shared, and one --group per declared group reduced to the shortest any image declares" scope_locks
+expect_pass "test-scope: --locks of a serial test is nothing: the whole cluster, alone" \
+  bash -c '[ -z "$(scripts/test-scope.sh --locks "$1")" ]' _ "$TMP/scope-serial/image-good"
+expect_fail "check-image: rule 44 refuses an unknown test.cluster" "rule 44:.*namespaced, scoped or serial" \
+  scripts/check-image.sh "$(scoped_fixture bogus 's/^test:$/test:\n  cluster: parallel/')"
+expect_fail "check-image: rule 44 refuses serial without a reason" "rule 44:.*clusterReason" \
+  scripts/check-image.sh "$(scoped_fixture noreason 's/^test:$/test:\n  cluster: serial/')"
+expect_fail "check-image: rule 44 refuses a test.cluster less careful than the test" "rule 44:.*less careful" \
+  scripts/check-image.sh "$TMP/scope-less/image-good"
+expect_pass "check-image: rule 44 accepts serial with a reason" scripts/check-image.sh "$TMP/scope-serial/image-good"
+
 # ---------------------------------------------------------- check-tool.sh
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
