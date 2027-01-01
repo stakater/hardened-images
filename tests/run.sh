@@ -11634,6 +11634,22 @@ d=$(rg_repo fix-test-green-locked fix/x "Fix the add script" "scripts/add.sh:ech
 "'echo "2 passed, 0 failed"')
 expect_fail "regression test: files that cannot be removed do not change a failing gate's verdict either (PR #917)" "pass on the base" \
   rg_locked "$d" RUN_ON_BASE=1
+# 2027-01-01, PR #1055: a chart's own tests (charts/<name>/tests/, ADR-012
+# rev 6) were not counted, so a chart fix with helm-unittest cases that fail
+# without it was called untested. A stand-in check-chart.sh (CHECK_CHART) in
+# the base's worktree: it fails when the head's test asks for the fix and the
+# chart does not have it.
+RG_CC="$RG/check-chart"
+# shellcheck disable=SC2016 # the stand-in's own text
+printf '#!/usr/bin/env bash\nif grep -q wants-fix "$1/tests/unit/t.yaml" && ! grep -q fixed "$1/chart/x.yaml"; then echo "FAIL - $1: unit test"; exit 1; fi\necho "ok   - $1"\n' >"$RG_CC"
+chmod +x "$RG_CC"
+d=$(rg_repo fix-chart-test fix/x "Fix the chart" "charts/c/chart/x.yaml:fixed" "charts/c/tests/unit/t.yaml:wants-fix")
+expect_pass "regression test: a fix with a chart's own tests (charts/<name>/tests/) passes" rg "$d"
+expect_pass "regression test: a fix whose chart tests fail on the base's chart passes" rg "$d" RUN_ON_BASE=1 CHECK_CHART="$RG_CC"
+d=$(rg_repo fix-chart-test-green fix/x "Fix the chart" "charts/c/chart/x.yaml:fixed" "charts/c/tests/unit/t.yaml:any")
+expect_fail "regression test: a fix whose chart tests pass on the base's chart too fails" "pass on the base" rg "$d" RUN_ON_BASE=1 CHECK_CHART="$RG_CC"
+d=$(rg_repo fix-chart-no-test fix/x "Fix the chart" "charts/c/chart/x.yaml:fixed" "charts/c/chart.yaml:ledger")
+expect_fail "regression test: a chart fix that changes only the chart, not its tests, fails" "a fix with no regression test" rg "$d"
 d=$(rg_repo fix-cve feat/bump "Fix CVE-2026-12345 in golang.org/x/net" "scripts/add.sh:echo bumped")
 expect_pass "regression test: a vulnerability fix that names its CVE is left to the CVE gate" rg "$d"
 d=$(rg_repo fix-auto auto/fix-opencost "bump x/net" "scripts/add.sh:echo bumped")
