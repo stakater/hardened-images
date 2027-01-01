@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798767612,
+  "image": "sealed-secrets",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/sealed-secrets@sha256:da8a2533a8224ed71f68321b9b92dd98c060bfcdaf943b0f9188f53666218ef3",
+  "tag": "v0.41.2-1",
+  "commit": "e48ea75cf712e65e0116081c0873ecfeda939b6e",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53047215371"
+}

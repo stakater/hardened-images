@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798768778,
+  "image": "victoria-metrics",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/victoria-metrics@sha256:85be7e41749e6a11aa432291824d54472b37cfc8e2d9cbee23c6ae9d473b48ac",
+  "tag": "v1.159.0-1",
+  "commit": "e48ea75cf712e65e0116081c0873ecfeda939b6e",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53047215371"
+}

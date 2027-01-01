@@ -1,0 +1,214 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1313 cluster-scoped objects of 118 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-harbor-exporter-1798767265 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: PostgreSQL 17 (ghcr.io/stakater/ubi/postgresql-17:17.12-5@sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e) and Valkey (ghcr.io/stakater/ubi/valkey:9.2.1-2@sha256:4946eeacb49a1bc619bc1dc7c8b1357f3e142bcc9e4ae0a3cbd4f9c201944bcd) are up in the namespace"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Harbor is up from upstream's chart (1.20.0): its exporter runs the image under test, the other parts upstream's images, by digest; UID assigned by the cluster, read-only root filesystem, no capabilities, no route to the internet, no restarts"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the core reports every part healthy: core, database, job service, portal, Redis, registry, registry controller"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the core reports Harbor v2.16.0-e69b1bfa"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: admin made the private project functional"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: an image pushed to functional with crane (sha256:a4f44966d997cdf300821826390d0f85396ab2fc71542ef9839e34b322d766e4) is read back with the same digest, and every blob pulls and matches its digest"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Harbor's API lists the artifact in functional/hello"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the exporter reports the repository pushed to functional, and the core up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the exporter reports no project that was never made"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a push with a wrong password is refused (401)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: an anonymous push to the private project is refused (401)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: garbage collection 3 ran in the job service and deleted the deleted artifact's manifest and blobs through the registry controller (2 blobs, 1 manifests)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the portal serves Harbor's web interface and the API reference page"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 1313 cluster-scoped objects of 118 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-harbor-exporter-1798767769 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: preInstall (charts/pre-install.sh) prepared what the chart's defaults need"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: chart harbor 0.1.0 installed with the image under test, under restricted pod security with no route to the internet"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod of the chart is Ready"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: 1 pod(s) of the chart run the image under test"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the chart's own helm test passes"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every pod in the namespace was admitted under the restricted-v2 SCC"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: testPod selector 'app.kubernetes.io/instance=ct-harbor,app.kubernetes.io/component=exporter' resolved to ct-harbor-exporter-746457b6df-hq268"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the core reports every part healthy: core, database, job service, portal, Redis, registry, registry controller"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the core reports Harbor v2.16.0-e69b1bfa"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: admin made the private project functional"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: an image pushed to functional with crane (sha256:a4f44966d997cdf300821826390d0f85396ab2fc71542ef9839e34b322d766e4) is read back with the same digest, and every blob pulls and matches its digest"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: Harbor's API lists the artifact in functional/hello"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the exporter reports the repository pushed to functional, and the core up"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the exporter reports no project that was never made"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the image's blobs are in the S3 bucket harbor (3 objects under blobs/sha256)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: with a core pod and a registry pod deleted, the image still pulls and every blob matches"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a push with a wrong password is refused (401)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: an anonymous push to the private project is refused (401)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: garbage collection 3 ran in the job service and deleted the deleted artifact's manifest and blobs through the registry controller (2 blobs, 1 manifests)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the job service's logs are in the database (1)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the portal serves Harbor's web interface and the API reference page"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: chart test: harbor-exporter works and does its job in chart harbor"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: ran on OpenShift 4.21.32"
+  }
+]

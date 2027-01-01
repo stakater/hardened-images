@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798772056,
+  "image": "harbor-trivy-adapter",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/harbor-trivy-adapter@sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578",
+  "tag": "v2.16.0-1",
+  "commit": "e48ea75cf712e65e0116081c0873ecfeda939b6e",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53047215371"
+}

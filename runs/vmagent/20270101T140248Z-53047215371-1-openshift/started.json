@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798812168,
+  "image": "vmagent",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/vmagent@sha256:455cc948c1c522eb4e969a9a0e7440f5543d4045dc9057cac75d09b69a6fc32d",
+  "tag": "v1.159.0-1",
+  "commit": "e48ea75cf712e65e0116081c0873ecfeda939b6e",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53047215371"
+}
