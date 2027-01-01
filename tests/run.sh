@@ -9368,6 +9368,10 @@ expect_fail "test-gate: a control that failed with no package in the reports say
 # ADR-002 rev 24), one public with a real component ID.
 SD="$TMP/site-data"
 mkdir -p "$SD/images/pub/patches" "$SD/images/priv" "$SD/images/listed" "$SD/stacks/pair" "$SD/out"
+# The products (story S.2): pub and priv are one product; listed is its own.
+# Every site-data.sh run of this section reads this file unless it says otherwise.
+echo '[{"id":"pair-product","name":"Pair","category":"Database","summary":"Two parts","images":["pub","priv"]}]' >"$SD/products.json"
+export SITE_PRODUCTS="$SD/products.json"
 sd_image() { # <name> <extra yaml appended>
   sed "s/^name: image-good/name: $1/" "$FIX/image-good/image.yaml" >"$SD/images/$1/image.yaml"
   cp "$FIX/image-good/Containerfile" "$SD/images/$1/Containerfile"
@@ -9468,6 +9472,43 @@ expect_pass "site-data: offline, no release is listed and none is marked verifie
   sdq '[.images[] | .releases | length] == [0,0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
 expect_pass "site-data: the stacks an image is in are named" sdq '.images[] | select(.name=="pub") | .stacks == ["pair"]'
 expect_pass "site-data: images used from elsewhere are carried over" sdq '.external[0].name == "external-db"'
+# Products (story S.2): site/products.json groups images; every other image is
+# a product of its own, its category from its tags; a chart joins the product
+# of its id or is its own; the grouping is never guessed.
+expect_pass "site-data products: a listed product holds its images, with its name, category and summary" \
+  sdq '.products[] | select(.id == "pair-product") | .name == "Pair" and .category == "Database" and .summary == "Two parts" and .images == ["pub","priv"] and .upstream == ["https://github.com/example/example"]'
+expect_pass "site-data products: an unlisted image is a product of its own, named without 'Stakater build of', its category from its tags" \
+  sdq '.products[] | select(.id == "listed") | .images == ["listed"] and (.name | startswith("Stakater build of") | not) and (.category | type == "string" and length > 0)'
+expect_pass "site-data products: every image is in exactly one product" \
+  sdq '[.products[].images[]] | sort == ["listed","priv","pub"]'
+expect_pass "site-data products: a chart with no product of its id is a product of its own" \
+  sdq '.products[] | select(.id == "kv") | .charts == ["kv"] and .images == [] and .category == "Helm chart"'
+sd_products_fail() { # <products json> <out>
+  echo "$1" >"$SD/products-bad.json" && mkdir -p "$2" &&
+    SITE_PRODUCTS="$SD/products-bad.json" SITE_OFFLINE=1 SITE_IMAGES_DIR="$SD/images" SITE_STACKS_DIR="$SD/stacks" SITE_CHARTS_DIR="$SD/charts" SITE_EXTERNAL="$SD/external.json" scripts/site-data.sh "$2"
+}
+expect_fail "site-data products: an image in two products fails" "in two products: pub" \
+  sd_products_fail '[{"id":"a","name":"A","category":"X","images":["pub"]},{"id":"b","name":"B","category":"X","images":["pub"]}]' "$SD/out-p1"
+expect_fail "site-data products: a listed image that does not exist fails" "no such image: ghost" \
+  sd_products_fail '[{"id":"a","name":"A","category":"X","images":["ghost"]}]' "$SD/out-p2"
+expect_fail "site-data products: a product id that names an image it does not hold fails" "does not hold: listed" \
+  sd_products_fail '[{"id":"listed","name":"A","category":"X","images":["pub"]}]' "$SD/out-p3"
+expect_fail "site-data products: a malformed products file fails" "must be an array" \
+  sd_products_fail '{"id":"a"}' "$SD/out-p4"
+sd_categories() { # the categories CATEGORY_JQ gives, first rule that applies
+  local def
+  def=$(sed -n "/^CATEGORY_JQ='\$/,/^'\$/p" scripts/site-data.sh | sed '1d;$d')
+  [ -n "$def" ] || { echo "no CATEGORY_JQ in scripts/site-data.sh"; return 1; }
+  jq -en "$def"'
+    [ {kind: "xpkg", tags: ["database"]}, {tags: ["mariadb", "database", "operator"]}, {tags: ["postgresql", "database"]},
+      {tags: ["nginx", "web-server"]}, {tags: ["kubectl"]}, {tags: ["java", "jre"]} ] | map(category)
+    == ["Crossplane package", "Kubernetes operator", "Database", "Networking", "Kubernetes component", "Language runtime"]' >/dev/null
+}
+expect_pass "site-data products: the categories by tag, first rule that applies" sd_categories
+# What a product page needs of each image (story S.2).
+expect_pass "site-data: an image carries its kind, upstream's image at this version or why there is none, and its parity records" \
+  sdq '.images[] | select(.name=="pub") | .kind == "container" and (has("upstreamImage")) and (has("noUpstreamImage")) and (.parity | type == "array")'
+expect_pass "site-data: an image carries its SBOM status, unknown offline" sdq '[.images[].sbom] == ["unknown","unknown","unknown"]'
 expect_pass "site-data: it says when and from what it was generated" sdq '(.generated | test("^20[0-9]{2}-")) and (.offline == true)'
 # Details per image (container configuration, SBOM, scan, signature). Offline
 # none of it can be read, and the site must say so, not show an empty result.
@@ -9650,6 +9691,12 @@ expect_pass "site-data: without a history, the grid is empty" \
   jq -e '.historyGrid == []' "$SD/out-h/details/listed.json"
 expect_pass "site-data: the newest passing OpenShift run is kept, with its version, date and tag; a newer failing one is not it" \
   sdh '.images[] | select(.name=="pub") | .tests.openshift.version == "4.20.2" and .tests.openshift.tag == "v1.2.3-1" and (.tests.openshift.timestamp | type) == "number"'
+# Every platform and version a release passed on (story S.2): b failed on
+# OpenShift 4.20.3, c passed on 4.20.2, a and d passed on kind v1.36.4 (d newer).
+expect_pass "site-data: passedOn has the newest passing run of each platform and version, never a failed one" \
+  sdh '.images[] | select(.name=="pub") | .tests.passedOn | length == 2
+    and .[0].platform == "openshift" and .[0].version == "4.20.2" and .[0].kubernetes == "v1.33.4" and .[0].tag == "v1.2.3-1"
+    and .[1].platform == "kind" and .[1].version == "v1.36.4" and (.[1].timestamp == ([.[1].timestamp] | max))'
 expect_pass "site-data: an image never passed on OpenShift has no OpenShift claim" \
   sdh '.images[] | select(.name=="listed") | (.tests | has("openshift") | not)'
 expect_pass "site-data: an image with no recorded run says none, not passed" \
@@ -9761,8 +9808,10 @@ STUB
 printf '#!/bin/sh\nexit 1\n' >"$SX/bin/gh"
 chmod +x "$SX/engine" "$SX/bin/gh"
 sx_real=${ENGINE:-docker}
+echo '[]' >"$SX/products.json"
+export SITE_PRODUCTS="$SX/products.json" # from here on: no product groups these fixtures
 sx_data() {
-  PATH="$SX/bin:$PATH" SX_REAL_ENGINE="$sx_real" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
+  SITE_PRODUCTS="$SX/products.json" PATH="$SX/bin:$PATH" SX_REAL_ENGINE="$sx_real" ENGINE="$SX/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SX/history" SITE_TRIVY_CACHE="$SX/tc" SITE_GRYPE_CACHE="$SX/gc" \
     SITE_IMAGES_DIR="$SX/images" SITE_STACKS_DIR="$SX/stacks" SITE_EXTERNAL="$SX/external.json" scripts/site-data.sh "$SX/out"
 }
 sxq() { jq -e "$1" "$SX/out/catalog.json" >/dev/null; }    # the catalogue
@@ -10068,8 +10117,9 @@ STUB
 printf '#!/bin/sh\nexit 1\n' >"$SR/bin/gh"
 chmod +x "$SR/engine" "$SR/bin/gh"
 sr_real=${ENGINE:-docker}
+echo '[]' >"$SR/products.json"
 sr_data() {
-  PATH="$SR/bin:$PATH" SR_REAL_ENGINE="$sr_real" ENGINE="$SR/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SR/history" \
+  SITE_PRODUCTS="$SR/products.json" PATH="$SR/bin:$PATH" SR_REAL_ENGINE="$sr_real" ENGINE="$SR/engine" REGISTRY_AUTH_FILE=/nonexistent SITE_HISTORY_DIR="$SR/history" \
     SITE_TRIVY_CACHE="$SR/tc" SITE_GRYPE_CACHE="$SR/gc" SITE_GIT_DIR="$SR/repo" \
     SITE_IMAGES_DIR="$SR/repo/images" SITE_STACKS_DIR="$SR/stacks" SITE_EXTERNAL="$SR/external.json" scripts/site-data.sh "$SR/out"
 }
@@ -11169,6 +11219,9 @@ expect_pass "daily-report: no webhook: says so, sends nothing, exits 0" dr_no_ho
 # site-data.sh daily.json: the daily page's data (story N.2), from fixture
 # records in a history checkout. Self-contained: its own images and history.
 DS="$TMP/site-daily"
+# No product groups the fixture images (story S.2): each is a product of its own.
+echo '[]' >"$TMP/site-daily-products.json"
+export SITE_PRODUCTS="$TMP/site-daily-products.json"
 mkdir -p "$DS/images/one" "$DS/images/two" "$DS/images/zed" "$DS/stacks" "$DS/out"
 for i in one two zed; do
   awk -v n="$i" '/^name:/ { print "name: " n; next } { print } /^test:$/ && n == "one" { print "  openshiftWaiver:"; print "    reason: needs cluster-admin" }' \
