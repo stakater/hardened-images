@@ -5714,7 +5714,7 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   echo y >>scripts/smoke-test.sh && echo y >>images/b/Containerfile && git commit -qam "the smoke test and b" && git tag test-and-image
   echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
   echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
-  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/smoke-sweep.sh && echo x >scripts/timed.sh
+  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/smoke-sweep.sh && echo x >scripts/cluster-lock.sh && echo x >scripts/timed.sh
   echo x >.github/actionlint.yaml && echo x >.github/build-runners.yaml
   git add . && git commit -qm "what the cluster's owners apply, the leftovers list, the pilot's timer" && git tag deploy
   # notes: free text about the image, never a label (SA-10730, DX.6).
@@ -5802,7 +5802,7 @@ expect_pass "pr-images: the chart test's scripts re-test only the images that de
   pr_images charts-img chart-scripts '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
 expect_pass "pr-images: a chart the factory builds re-tests the images that deploy it (DX.4)" \
   pr_images chart-scripts chart-dir '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
-expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, scripts/smoke-sweep.sh, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
+expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, scripts/smoke-sweep.sh, scripts/cluster-lock.sh, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
   pr_images stack-pins deploy '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg, DX.4)" \
   pr_images xpkg-img xpkg-scripts '{"dirs":[],"stacks":[],"retest":["images/x"],"retestStacks":[]}'
@@ -7269,7 +7269,6 @@ cat >"$CL/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 # stub kubectl for cluster-lock.sh
 d=$CL_STATE
-f=$d/lease.json
 echo "$*" >>"$d/calls"
 [ -z "${STUB_KFAIL:-}" ] || {
   echo "The connection to the server was refused" >&2
@@ -7278,6 +7277,9 @@ echo "$*" >>"$d/calls"
 while ! mkdir "$d/mutex" 2>/dev/null; do sleep 0.05; done
 trap 'rmdir "$d/mutex"' EXIT
 now=$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)
+# One file per Lease: the whole-cluster lock's lease.json, a group's lease-<name>.json.
+lease_file() { if [ "$1" = openshift-test-cluster ]; then echo "$d/lease.json"; else echo "$d/lease-$1.json"; fi; }
+f=$d/lease.json
 conflict() {
   echo "Error from server (Conflict): Operation cannot be fulfilled on leases.coordination.k8s.io \"openshift-test-cluster\": $1" >&2
   exit 1
@@ -7305,11 +7307,13 @@ case "$*" in
     }
     touch "$d/ns"
     ;;
-  "-n openshift-test-lock get lease openshift-test-cluster --ignore-not-found -o json")
+  "-n openshift-test-lock get lease "*" --ignore-not-found -o json")
+    f=$(lease_file "$5")
     [ ! -f "$f" ] || cat "$f"
     ;;
   "-n openshift-test-lock create -f -")
     body=$(cat)
+    f=$(lease_file "$(jq -r .metadata.name <<<"$body")")
     race
     [ ! -f "$f" ] || {
       echo 'Error from server (AlreadyExists): leases.coordination.k8s.io "openshift-test-cluster" already exists' >&2
@@ -7319,6 +7323,7 @@ case "$*" in
     ;;
   "-n openshift-test-lock replace -f -")
     body=$(cat)
+    f=$(lease_file "$(jq -r .metadata.name <<<"$body")")
     race
     [ -f "$f" ] || {
       echo 'Error from server (NotFound): leases.coordination.k8s.io "openshift-test-cluster" not found' >&2
@@ -7329,8 +7334,9 @@ case "$*" in
       conflict "the object has been modified; please apply your changes to the latest version and try again"
     jq --arg rv "$((cur + 1))" '.metadata.resourceVersion = $rv' <<<"$body" >"$f"
     ;;
-  "delete --raw /apis/coordination.k8s.io/v1/namespaces/openshift-test-lock/leases/openshift-test-cluster -f -")
+  "delete --raw /apis/coordination.k8s.io/v1/namespaces/openshift-test-lock/leases/"*" -f -")
     body=$(cat)
+    f=$(lease_file "${3##*/}")
     [ -f "$f" ] || exit 1
     want=$(jq -r '.preconditions.resourceVersion // ""' <<<"$body")
     [ -n "$want" ] || {
@@ -7497,6 +7503,77 @@ cl_kfail() {
 }
 expect_fail "cluster-lock: a lock that cannot be read fails at once, and the command does not run" "cannot read" cl_kfail
 expect_fail "cluster-lock: run without a command is a usage error" "usage" cl 1 scripts/cluster-lock.sh run --
+# Story P.2l, ADR-007 rev 8 rule 7: a shared session on the same Lease, and
+# one exclusive Lease per group. The whole-cluster contract is unchanged.
+cl_members() { jq -r '.metadata.annotations["stakater.com/lock-members"] // "{}" | fromjson | keys | join(" ")' "$CLS/lease.json" 2>/dev/null; }
+cl_session() { # <members json> <seconds since acquireTime>: a session already on the cluster
+  jq -n --argjson m "$1" --argjson ago "$2" '{apiVersion: "coordination.k8s.io/v1", kind: "Lease",
+    metadata: {name: "openshift-test-cluster", namespace: "openshift-test-lock", resourceVersion: "5",
+      annotations: {"stakater.com/lock-members": ($m | tojson)}},
+    spec: {holderIdentity: "hardened-images/shared", acquireTime: (now - $ago | floor | todate), renewTime: (now | floor | todate),
+      leaseDurationSeconds: 600, leaseTransitions: 1}}' >"$CLS/lease.json"
+}
+cl_two_shared() {
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run --shared -- sh -c "sleep 3; cp '$CLS/lease.json' '$CLS/both.json'" >/dev/null 2>&1 &
+  local a=$!
+  sleep 1
+  cl 2 scripts/cluster-lock.sh run --shared -- sh -c "date +%s >'$CLS/b-ran'" >/dev/null 2>&1 || return 1
+  wait "$a" || return 1
+  [ -e "$CLS/b-ran" ] && cl_released &&
+    jq -e '.spec.holderIdentity == "hardened-images/shared"' "$CLS/both.json" >/dev/null
+}
+expect_pass "cluster-lock: two --shared holders run at once, in one session; the last to leave deletes the Lease" cl_two_shared
+cl_join() {
+  cl_reset
+  cl_session "{\"stakater/test/9/1/openshift\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" 60
+  cl 1 scripts/cluster-lock.sh run --shared -- sh -c "jq -r '.metadata.annotations[\"stakater.com/lock-members\"] | fromjson | keys | join(\" \")' '$CLS/lease.json' >'$CLS/during'" >/dev/null 2>&1 || return 1
+  [ "$(cat "$CLS/during")" = "$CL_ME stakater/test/9/1/openshift" ] &&
+    [ "$(cl_holder)" = hardened-images/shared ] && [ "$(cl_members)" = stakater/test/9/1/openshift ]
+}
+expect_pass "cluster-lock: a --shared taker joins a live session, and leaves it to the other member" cl_join
+cl_stale_member() {
+  cl_reset
+  cl_session '{"stakater/test/9/1/openshift": "2026-01-01T00:00:00Z"}' 60
+  cl 1 scripts/cluster-lock.sh run --shared -- sh -c "jq -r '.metadata.annotations[\"stakater.com/lock-members\"] | fromjson | keys | join(\" \")' '$CLS/lease.json' >'$CLS/during'" >/dev/null 2>&1 || return 1
+  [ "$(cat "$CLS/during")" = "$CL_ME" ] && cl_released
+}
+expect_pass "cluster-lock: a member not renewed within the duration is dropped by the next writer" cl_stale_member
+cl_session_old() {
+  cl_reset
+  cl_session "{\"stakater/test/9/1/openshift\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" 3000
+  cl 1 CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run --shared -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a session 45 minutes old takes no new member" "no new member" cl_session_old
+cl_session_old_untouched() { [ ! -e "$CLS/ran" ] && [ "$(cl_members)" = stakater/test/9/1/openshift ]; }
+expect_pass "cluster-lock: ... and the session is untouched" cl_session_old_untouched
+cl_exclusive_waits_session() {
+  cl_reset
+  cl_session "{\"stakater/test/9/1/openshift\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" 60
+  cl 1 CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a whole-cluster taker waits for a shared session" "held by hardened-images/shared" cl_exclusive_waits_session
+cl_shared_waits_exclusive() {
+  cl_reset
+  cl_lease other/repo/9/1/job 5
+  cl 1 CLUSTER_LOCK_WAIT=2 scripts/cluster-lock.sh run --shared -- touch "$CLS/ran"
+}
+expect_fail "cluster-lock: a --shared taker waits for a whole-cluster holder" "held by other/repo/9/1/job" cl_shared_waits_exclusive
+cl_groups() { # two in the same group take turns; another group runs beside them
+  cl_reset
+  cl 1 scripts/cluster-lock.sh run --shared --group pkg.crossplane.io -- sh -c "sleep 8; date +%s >'$CLS/a-end'" >/dev/null 2>&1 &
+  local a=$!
+  sleep 1
+  cl 3 scripts/cluster-lock.sh run --shared --group grafana.integreatly.org -- sh -c "date +%s >'$CLS/c-ran'" >/dev/null 2>&1 || return 1
+  [ ! -e "$CLS/a-end" ] || return 1 # c ran while a still held its group
+  cl 2 scripts/cluster-lock.sh run --shared --group pkg.crossplane.io -- sh -c "date +%s >'$CLS/b-start'" >"$CLS/b.out" 2>&1 || return 1
+  wait "$a" || return 1
+  grep -q "openshift-test-group-pkg.crossplane.io held by $CL_ME" "$CLS/b.out" &&
+    [ "$(cat "$CLS/b-start")" -ge "$(cat "$CLS/a-end")" ] &&
+    cl_released && ! ls "$CLS"/lease-*.json >/dev/null 2>&1
+}
+expect_pass "cluster-lock: the same --group excludes, another group does not; every lease is released" cl_groups
+expect_fail "cluster-lock: --group without --shared is a usage error" "usage" cl 1 scripts/cluster-lock.sh run --group x -- true
 # Every job on the OpenShift runner runs its cluster step through the lock,
 # so jobs of other repositories on the same cluster wait for it too.
 self_hosted_locked() {
