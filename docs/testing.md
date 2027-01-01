@@ -238,9 +238,17 @@ section by section in parallel: `tests/sections.sh`).
   guard fails a run whose test would install over such a CRD; and
   `cluster-hygiene` lists it with the finalizers, and lists a CRD of a
   group our tests install that something else manages as `person`, never
-  as removable. No tool of ours removes a finalizer from an object left by
-  an earlier run: a person with cluster-admin does, after reading what
-  holds it:
+  as removable. Since story P.2l step 1 (ADR-007 rev 8 rule 4) the sweep,
+  at the start of every OpenShift run and in the nightly janitor, frees
+  what it can prove is ours: for a held CRD, and for each CRD a held
+  `smoke-*` namespace names, it removes the finalizers of the custom
+  resources in a `smoke-*` namespace, or cluster-scoped of a CRD with our
+  run label, with no other test owner's label, while no pod is running or
+  pending that could release them, and prints `cleared - <resource> ...`
+  for each; it also deletes every webhook configuration whose service is in
+  a `smoke-*` namespace (Kyverno registers them at run time, without our
+  label). What it cannot prove ours stays `still terminating`, and a person
+  with cluster-admin clears it, after reading what holds it:
 
   ```bash
   # 1. Read only: what is being deleted, and what holds it.
