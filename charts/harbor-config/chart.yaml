@@ -19,9 +19,11 @@
 # trademark should not be used as part of your product name", that it must
 # not imply LF sponsorship or endorsement, and give "<your product> for use
 # with <mark>" as the correct form. They say nothing of package or chart
-# names. ⚠️ Owner to decide (not renamed): the chart's name and its
-# displayName use the mark as a product name; brand@linuxfoundation.org
-# answers questions about a specific use.
+# names. The owner keeps the names harbor and harbor-config for now
+# (2027-01-01: "keep the harbor name for now, continue and lets finish it").
+# ⚠️ To revisit: the name and displayName use the mark as part of a product
+# name, which the guidelines' sentence above advises against;
+# brand@linuxfoundation.org answers questions about a specific use.
 kind: chart
 name: harbor-config
 source: stakater
