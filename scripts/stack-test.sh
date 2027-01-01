@@ -24,6 +24,8 @@
 # scripts/published-release.sh, pulled, and its pinned source fetched for
 # TEST_SOURCE_<NAME>. An image with no release fails the stack: the caller
 # (scripts/retest-resolve.sh) builds such a stack instead.
+# The node pulls from GHCR with the engine's login when it is in plain auths
+# (STACK_REGISTRY_AUTH names another file), as scripts/smoke-kind.sh does.
 # STACK_NO_CLUSTER=1 runs test.sh against the current kubeconfig, with no kind
 # cluster and no image loading; the unit tests use it.
 set -Eeuo pipefail
@@ -98,13 +100,23 @@ if [ -z "${STACK_NO_CLUSTER:-}" ]; then
   created=""
   cleanup() {
     [ -z "$created" ] || kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
-    rm -f "$KUBECONFIG"
+    rm -f "$KUBECONFIG" "$KUBECONFIG.kind.yaml"
   }
   trap cleanup EXIT
   kind_name_free "$CLUSTER" STACK_CLUSTER
   echo "stack-test: cluster $CLUSTER" >&2
   created=1
-  kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --wait 120s >&2
+  # Private images (story DS.3): the node pulls what the stack's pods name
+  # but the run does not load (a pinned dependency such as Harbor's Valkey)
+  # with the engine's GHCR login, as scripts/smoke-kind.sh does.
+  AUTH=${STACK_REGISTRY_AUTH:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+  config=()
+  if [ -f "$AUTH" ] && jq -e '(.credsStore // .credHelpers) == null and ((.auths["ghcr.io"].auth // "") != "")' "$AUTH" >/dev/null 2>&1; then
+    printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n  extraMounts:\n  - containerPath: /var/lib/kubelet/config.json\n    hostPath: %s\n' "$AUTH" >"$KUBECONFIG.kind.yaml"
+    config=(--config "$KUBECONFIG.kind.yaml")
+    echo "stack-test: the node pulls from GHCR with the engine's login ($AUTH)" >&2
+  fi
+  kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" ${config[@]+"${config[@]}"} --wait 120s >&2
   kind load docker-image "${refs[@]}" --name "$CLUSTER" >&2
 fi
 

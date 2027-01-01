@@ -11,6 +11,13 @@
 # package under test: an arbitrary UID in group 0, a read-only root
 # filesystem, no capabilities, /tmp as an empty volume.
 #
+# The helper is a private GHCR package (ADR-002 rev 23), and Crossplane's
+# package manager pulls it itself, not the node: when the engine's GHCR login
+# is in plain auths (CI's docker login; TEST_REGISTRY_AUTH names another
+# file), its ghcr.io entry alone becomes a pull secret <name>-pull in
+# TEST_NAMESPACE, named in the Function's packagePullSecrets (Crossplane puts
+# it on the helper's pod too). Without one the pull is anonymous and fails.
+#
 # Needs TEST_NAMESPACE (the namespace Crossplane runs in), and takes
 # TEST_RUN_AS_USER and TEST_TIMEOUT. Uses only kubectl and jq.
 set -Eeuo pipefail
@@ -26,6 +33,7 @@ case "$ACTION" in
   remove)
     kubectl delete function.pkg.crossplane.io "$NAME" --ignore-not-found --wait=false >/dev/null 2>&1 || true
     kubectl delete deploymentruntimeconfig.pkg.crossplane.io "$NAME" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    kubectl -n "$NS" delete secret "$NAME-pull" --ignore-not-found --wait=false >/dev/null 2>&1 || true
     exit 0
     ;;
   install) ;;
@@ -36,7 +44,18 @@ case "$ACTION" in
 esac
 IMAGE=${3:?functional-helper-function: install needs the image reference}
 
-jq -n --arg name "$NAME" --arg image "$IMAGE" --arg uid "$uid" '
+# The login goes from the file to the cluster through pipes only, never printed.
+AUTH=${TEST_REGISTRY_AUTH:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+pull=""
+if [ -f "$AUTH" ] && jq -e '(.credsStore // .credHelpers) == null and ((.auths["ghcr.io"].auth // "") != "")' "$AUTH" >/dev/null 2>&1; then
+  pull="$NAME-pull"
+  jq '{ auths: { "ghcr.io": .auths["ghcr.io"] } }' "$AUTH" |
+    kubectl -n "$NS" create secret generic "$pull" --type=kubernetes.io/dockerconfigjson \
+      --from-file=.dockerconfigjson=/dev/stdin --dry-run=client -o json |
+    kubectl -n "$NS" apply -f - >/dev/null
+fi
+
+jq -n --arg name "$NAME" --arg image "$IMAGE" --arg uid "$uid" --arg pull "$pull" '
   ({ runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } }
     + (if $uid == "" then {} else { runAsUser: ($uid | tonumber), runAsGroup: 0, fsGroup: 0 } end)) as $pod
   | { apiVersion: "v1", kind: "List", items: [
@@ -53,7 +72,8 @@ jq -n --arg name "$NAME" --arg image "$IMAGE" --arg uid "$uid" '
       } } } } } },
     { apiVersion: "pkg.crossplane.io/v1", kind: "Function",
       metadata: { name: $name },
-      spec: { package: $image, runtimeConfigRef: { name: $name } } }
+      spec: ({ package: $image, runtimeConfigRef: { name: $name } }
+        + (if $pull == "" then {} else { packagePullSecrets: [ { name: $pull } ] } end)) }
   ] }' | kubectl apply -f - >/dev/null
 
 for condition in Installed Healthy; do

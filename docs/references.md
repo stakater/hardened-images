@@ -620,7 +620,55 @@ read its image tags. Bitnami and Chainguard publish floating tags beside the
 immutable ones and point users at those; the factory publishes none, so the
 guide and the preset are ours (listed under Gaps).
 
+## 44. Parallel tests on one cluster, and stuck finalizers (read 2026-12-31, story P.2l, ADR-007 rev 8)
+
+✅ read at the source on 2026-12-31.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Kubernetes, [`contributors/devel/sig-testing/e2e-tests.md`](https://github.com/kubernetes/community/blob/master/contributors/devel/sig-testing/e2e-tests.md) ✅ | `[Serial]`: tests that "cannot be run in parallel with other tests", run "as part of a separate suite"; "Any `[Disruptive]` test is also assumed to qualify for the `[Serial]` label"; "If a test has no labels, it is expected to … be able to be run in parallel"; the parallel job runs everything but `[Serial]` and `[Disruptive]` (`--ginkgo.label-filter=!Serial`), the serial job runs those | A label per test saying whether it may share the cluster, and two schedules from it (ADR-007 rule 5). Turned round: our default is `serial`, because a test here installs operators, and "parallel" must be declared and is enforced (rule 6) |
+| Ginkgo v2, [docs, "Serial Specs" and "Discovering Which Parallel Process a Spec is Running On"](https://github.com/onsi/ginkgo/blob/master/docs/index.md) ✅ | `ginkgo -p` "distributes **all** your specs across those processes. As such, any spec must be able to run in parallel with any other spec"; `Serial` specs "will never run in parallel with other specs": "process #1 will wait for all other processes to exit before running the `Serial` specs"; `GinkgoParallelProcess()` lets specs that share an external resource use "a specific shard, namespace, or instance of the resource so as to avoid spec pollution" | A serial test waits until no parallel test holds the cluster (the shared session of rule 7); each parallel test in its own project, the namespace-per-process pattern |
+| Kubernetes, [Finalizers](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/) ✅ | "The target object remains in a terminating state while the control plane, or other components, take the actions defined by the finalizers"; "avoid manually removing finalizers … This should only be done when the purpose of the finalizer is understood and is accomplished in another way" | The condition under which the sweep clears one (rule 4): only a test controller's finalizer on our own custom resources, once no pod is left to release it, and never a built-in kind's |
+
+**Not found:** a test framework that shares one long-lived cluster between
+parallel jobs of several repositories with per-API-group locks. Kubernetes e2e
+runs the parallel and serial suites as separate jobs on their own clusters;
+the shared Lease with members and named group Leases are ours (listed under
+Gaps).
+
+## 45. A product page per artifact, for people, crawlers and AI assistants (read 2026-12-31, story S.2)
+
+✅ read at the source on 2026-12-31 unless marked.
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Chainguard, [image directory, postgres](https://images.chainguard.dev/directory/image/postgres/overview) ✅ | One page per product, title "postgres Secure-by-Default Container Image"; tabs Tags, Overview, Comparison, Provenance, Specifications, SBOM, Vulnerabilities, Advisories; on the overview "Download this Container Image", "Compatibility Notes" (against the Docker Hub image), "Migrating to the Chainguard postgresql container image", "Licenses", "Compliance", "Related images", a category | A product page with a pull section, compatibility and migration notes against upstream's image, the licence and related products |
+| Docker Hardened Images, [Docker Hub's catalogue](https://docs.docker.com/dhi/tools/hub/) ✅ | Repository tabs Overview, Guides (including migrating an application) and Images (Tags for a Helm chart); a variant table with image version, support lifecycle, compliance, user, last pushed, vulnerabilities by severity; a variant page with Packages, Specifications (source, commit, entrypoint, user, platform), Vulnerabilities, Attestations. ⚠️ the catalogue page itself is rendered by JavaScript and was read only through this documentation | The versions table (version, user, last built, vulnerabilities) and the attestations section; images and charts in one catalogue |
+| Bitnami Secure Images, [product page](https://bitnami.com/stack/postgresql) ✅ | Redirects to one marketing page: "350+ Container Images and 140+ Helm Charts", "Air-Gap Ready", a FAQ on update cadence; no per-product versions on it | Images and Helm charts side by side; air-gapped installs as a stated property. Not copied: a product page without per-version facts |
+| [llmstxt.org](https://llmstxt.org/) ✅ | `/llms.txt`: an H1 (the only required part), a blockquote summary, then H2 sections of `[name](url): notes` links; "a clean markdown version of each page", `index.md` for a directory, discoverable by `rel="alternate" type="text/markdown"` | `llms.txt` and `products/<id>/index.md`, linked from each page |
+| [sitemaps.org protocol](https://www.sitemaps.org/protocol.html), [schema.org SoftwareApplication](https://schema.org/SoftwareApplication) ⚠️ (from their published specifications, not re-read on 2026-12-31) | A `urlset` of `url`/`loc`/`lastmod`; a `SoftwareApplication` with `name`, `applicationCategory`, `operatingSystem`, `softwareVersion`, `license`, `publisher`, `isBasedOn` | `sitemap.xml`, and JSON-LD per product page with only fields we can back (no `offers`, no rating) |
+
+**What we add:** the platform section comes only from recorded test runs
+("passed on OpenShift <version> on <date>"), never a support claim; every
+section that has no data says "not yet available" instead of being left out.
+
+## 46. Helm charts in an OCI registry, signed by digest (read 2027-01-01, story DS.6, ADR-013, ADR-012 rule 25)
+
+✅ read at the source on 2027-01-01; the push path run locally the same day (below).
+
+| Source | What it does | What we copy |
+|---|---|---|
+| Helm, "Use OCI-based registries" ([helm.sh/docs/topics/registries](https://helm.sh/docs/topics/registries/)) ✅ | `helm push` names the repository after the chart ("The registry reference basename is inferred from the chart's name") and the tag after its version ("the tag is inferred from the chart's semantic version"); config `application/vnd.cncf.helm.config.v1+json`, content `application/vnd.cncf.helm.chart.content.v1.tar+gzip`; `helm pull` / `helm install oci://… --version`; a digest is "more secure than a tag because digests are immutable" | The tag is the chart's `version`, and `Chart.yaml`'s name is the directory's (ADR-013's `<name>`); Helm's own artifact, not a manifest we build (`scripts/publish-chart.sh`) |
+| Sigstore, cosign, "Signing other types" ([docs.sigstore.dev/cosign/signing/other_types](https://docs.sigstore.dev/cosign/signing/other_types/)) ✅ | "Cosign can sign anything in a registry. This includes Helm Charts …"; its example signs and verifies the artifact's `@sha256:` reference | `scripts/sign-chart.sh`: `cosign sign` and `cosign attest` (the test result) on the chart's digest, as `sign-image.sh` does for an image |
+| crane `push` (go-containerregistry v0.22.1, the pinned `CRANE_IMAGE`, `crane push --help`) ✅ | "If the PATH is a directory, it will be read as an OCI image layout"; pushes to `<repo>@sha256:…` with no tag | The push to GHCR by digest, with no tag, as `push-image.sh` does for an image |
+| This repository: `promote-image.sh`, `assert-visibility.sh`, `stakater/actions/attest` | The tag last, resumable, never overwritten; a new package no more open than declared; build provenance | The same three steps for a chart |
+
+Run locally, 2027-01-01: `helm package charts/harbor/chart` (Helm 3.22.1), `helm push` to a local `registry:3.1.2`, `crane pull --format=oci` of that digest, `crane push` of the layout to a second repository by digest: the same digest (`sha256:3c034d0e…`), Helm's config media type and `helm.sh/images` annotation kept, no tag written. `helm package` stamps `org.opencontainers.image.created`, so two packages of the same commit have two digests: a re-run is a new digest, and only the one that is signed is tagged.
+
+**Not found:** Helm has no push without a tag; pushing Helm's artifact to a registry of the run's own and copying it by digest is ours (listed under Gaps).
+
 ## Gaps: decisions with no reference (flagged as risk)
+- A Helm chart pushed with no tag (DS.6, §46): Helm always tags on push; the chart is pushed to a registry of the run's own and copied to GHCR by digest. The copy is crane's, the bytes Helm's.
 - A signed source archive checked byte for byte against the pinned commit and each bundled dependency against its origin (ADR-003 decision 20, story L.4). Distributions trust the signature alone (§37). The allowed differences are erlang.mk's, found on one release (step 0), not a list upstream documents.
 - A behaviour change limited to named, non-compiled files (ADR-002 rev 26, story B.1): DEP-3 gives the record (§36), not the limit. The extension denylist (`script_file_problem`, `scripts/lib.sh`) is ours and can miss an unusual compiled language.
 - A Gradle build recorded from Gradle's own download cache, each file's URL found by its published checksum, and replayed through Hermeto's `x-maven` (ADR-003 decision 21, §38): Nixpkgs records the same set with a proxy; Gradle and Hermeto document neither.
@@ -628,6 +676,7 @@ guide and the preset are ours (listed under Gaps).
 - Scanner databases as one snapshot of our own (story DX.7): one job on `main` builds both, every scan reads it by digest and checks its age. trivy's guide covers its own database only (§34).
 - The approved list (ADR-011 rev 2): approving by digest and by signer in one file, and listing upstream chart archives beside images, is our own combination (§26 has a reference for each half, none for the whole). The private repository's update workflow reading a public registry on a schedule is Flux's idea done with a GitHub workflow, not Flux.
 - A chart the factory writes (ADR-012 rev 6, story C.3): for Redis, the bootstrap rule that cannot elect two masters (C.3 R5) is our own design; §32 describes the failures, not a chart that gets it right. The render-time refusal of persistence off with replicas (R8) has only a near reference (valkey-helm refuses the same combination). The nightly failover suite is the evidence for both.
+- Parallel tests on the one OpenShift test cluster (ADR-007 rev 8, §44): a whole-cluster Lease held by a session of members, one Lease per CRD API group, and attribution of cluster-scoped objects to a run. Kubernetes e2e and Ginkgo give the serial/parallel split, not the locks.
 - Partner Connect component per image, and export questionnaire batching. Red Hat process; no public prior art.
 - Using one `image.yaml` for container and xpkg kinds is our own schema.
 - Hardened charts (ADR-012): checking a declared image list against the render both ways, classing images by how they are started, and the do-nothing-image control run through a chart value. Big Bang declares and enforces; none of the references checks these. (Revision 2 of ADR-012 applies them in the product's own wrapper charts; the factory publishes none.)

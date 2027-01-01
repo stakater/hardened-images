@@ -15,10 +15,11 @@
 # already there is another run's, and the run fails (SA-10722).
 #
 # charts/redis's nightly suite (story C.3 step 5, tests/e2e/redis_*_test.go)
-# needs several nodes: E2E_WORKERS=<n> adds that many workers to the cluster,
-# on the pinned KIND_NODE_IMAGE, and mounts the engine's GHCR login into each
-# node when it is in plain auths (as scripts/smoke-kind.sh does), so the
-# kubelet can pull the private Redis images. The chart is rendered here, with
+# needs several nodes: E2E_WORKERS=<n> adds that many workers to the cluster.
+# Every run mounts the engine's GHCR login into each node when it is in plain
+# auths (as scripts/smoke-kind.sh does; E2E_REGISTRY_AUTH names another
+# file), on the pinned KIND_NODE_IMAGE, so the kubelet can pull the private
+# factory images; without one the pulls are anonymous and fail. The chart is rendered here, with
 # the pinned Helm, once per namespace the Redis tests use (REDIS_RENDER_DIR in
 # the test container): its defaults, plus the users Secret the tests make.
 # E2E_REDIS_VALUES=<values file in this repository> adds a values file, only
@@ -71,19 +72,23 @@ case "$WORKERS" in '' | *[!0-9]*)
   exit 1
   ;;
 esac
-if [ "$WORKERS" -gt 0 ]; then
-  AUTH=${E2E_REGISTRY_AUTH:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
-  mount=""
-  if [ -f "$AUTH" ] && jq -e '(.credsStore // .credHelpers) == null and ((.auths["ghcr.io"].auth // "") != "")' "$AUTH" >/dev/null 2>&1; then
-    mount=$(printf '  extraMounts:\n  - containerPath: /var/lib/kubelet/config.json\n    hostPath: %s\n' "$AUTH")
-    echo "e2e: the nodes pull from GHCR with the engine's login ($AUTH)" >&2
-  fi
+# Every factory image is private (ADR-002 rev 23): the nodes pull with the
+# engine's GHCR login, whatever the number of workers.
+AUTH=${E2E_REGISTRY_AUTH:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+mount=""
+if [ -f "$AUTH" ] && jq -e '(.credsStore // .credHelpers) == null and ((.auths["ghcr.io"].auth // "") != "")' "$AUTH" >/dev/null 2>&1; then
+  mount=$(printf '  extraMounts:\n  - containerPath: /var/lib/kubelet/config.json\n    hostPath: %s\n' "$AUTH")
+  echo "e2e: the nodes pull from GHCR with the engine's login ($AUTH)" >&2
+fi
+if [ "$WORKERS" -gt 0 ] || [ -n "$mount" ]; then
   {
     printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n'
     [ -z "$mount" ] || printf '%s\n' "$mount"
-    for _ in $(seq "$WORKERS"); do
+    i=0
+    while [ "$i" -lt "$WORKERS" ]; do
       printf -- '- role: worker\n'
       [ -z "$mount" ] || printf '%s\n' "$mount"
+      i=$((i + 1))
     done
   } >"$work/kind.yaml"
   config=(--config "$work/kind.yaml" --image "$KIND_NODE_IMAGE")

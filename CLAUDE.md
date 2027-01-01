@@ -340,7 +340,7 @@ scripts/functional-helper-function.sh  installs one of our published Crossplane 
 scripts/stack-test.sh          builds the images of a stack and runs them together on a throwaway kind cluster; STACK_FROM_PUBLISHED=1 runs their published releases instead (DX.4)
 scripts/smoke-openshift.sh     level 2: the same on OpenShift, for a published digest, in a fresh project (or SMOKE_NAMESPACE); restricted-v2 required, nothing may be left behind
 scripts/cluster-lock.sh        run -- <cmd>: one Kubernetes Lease on the OpenShift test cluster, taken by every job of every repository that tests there (story P.2h)
-scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster, and says what a finalizer still holds ("still terminating"); leftovers-allowed.txt: what may stay, and why
+scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift test cluster (and the webhook configurations that call a smoke- namespace), clears the finalizers of our own custom resources whose controller is gone (ADR-007 rev 8 rule 4, "cleared"), and says what a finalizer still holds ("still terminating"); leftovers-allowed.txt: what may stay, and why
 scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 .github/build-runners.yaml     the build runners' label and maximum (ADR-007 rev 7, DX.5); the runners themselves are in the organisation's runner configuration, outside this repository; tests/run.sh: no secret, login or id-token on the label, max-parallel at most the maximum
@@ -368,7 +368,7 @@ scripts/published-release.sh   the newest published release of an image's curren
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
-site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation
+site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation; products.json: which images are one product (versions or parts), its name and category, every other image a product of its own (story S.2)
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings
 scripts/test-result.sh         what was tested, from the tests' own logs, as an in-toto test-result predicate; the publish step signs it and attaches it to the image

@@ -16,6 +16,19 @@
 # fail every image's run): the run whose test installs it fails, at the CRD
 # guard (scripts/smoke-test.sh), and scripts/cluster-hygiene.sh lists it.
 #
+# Also deleted: every webhook configuration whose service is in a smoke-
+# namespace (a controller such as Kyverno's registers one at run time, with no
+# run label; ADR-007 rev 8 rule 6). And before it gives up on an object of
+# ours still terminating, it clears what holds it (rule 4): for a held CRD,
+# and for each CRD a held smoke- namespace names as still holding content,
+# it removes the finalizers of the custom resources whose controller went
+# with its test: one in a smoke- namespace, or cluster-scoped of a CRD that
+# carries the run label; never one whose stakater.com/test-owner is another
+# owner's; only while no pod is running or pending in its namespace (for a
+# cluster-scoped one, the namespace its CRD's run label names). Each is
+# printed as "cleared - ...", and the sweep waits again. A finalizer of a
+# built-in kind (a namespace's, a CRD's) is never removed.
+#
 # Runs at the start of every run on OpenShift (scripts/smoke-test.sh with
 # SMOKE_LEFTOVERS=fail) and nightly (.github/workflows/openshift-janitor.yaml).
 # Safe only while no other run is in progress: every job on the cluster
@@ -29,6 +42,17 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 . "$(dirname "$0")/lib.sh"
 
 LABEL=stakater.com/smoke-run
+# webhooks_serving <ERE>: the webhook configurations (kubectl names) with a
+# webhook whose service is in a namespace matching <ERE>. One a controller
+# registers at run time (Kyverno's) carries no run label, but it is the run's
+# by the service it calls, in the run's project (ADR-007 rev 8 rule 6).
+webhooks_serving() {
+  local out
+  out=$(kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o json) || return 1
+  [ -n "$out" ] || return 0
+  jq -r --arg re "$1" '.items[] | select(any(.webhooks[]?; (.clientConfig.service.namespace // "") | test($re)))
+    | "\(.kind | ascii_downcase).admissionregistration.k8s.io/\(.metadata.name)"' <<<"$out"
+}
 die() {
   echo "smoke-sweep: $*" >&2
   exit 1
@@ -59,13 +83,14 @@ if printf '%s\n' "$kinds" | grep -qx namespaces; then
   namespaces=$(kubectl get namespaces -o name 2>"$err") || die "cannot list namespaces: $(cat "$err")"
   rm -f "$err"
 fi
+webhooks=$(webhooks_serving '^smoke-') || die "cannot list the webhook configurations"
 projects=false
 kubectl api-resources --api-group=project.openshift.io -o name 2>/dev/null | grep -qx projects.project.openshift.io && projects=true
 
 swept=0 failed=0 deleted=""
 # Nothing to sweep is an empty list, not a failure: grep finds no line and
 # exits 1, which the ERR trap would report (2026-12-20, every OpenShift run).
-for obj in $(printf '%s\n%s\n' "$objects" "$(printf '%s\n' "$namespaces" | grep '^namespace/smoke-' || true)" | { grep -v '^$' || true; } | sort -u); do
+for obj in $(printf '%s\n%s\n%s\n' "$objects" "$webhooks" "$(printf '%s\n' "$namespaces" | grep '^namespace/smoke-' || true)" | { grep -v '^$' || true; } | sort -u); do
   if grep -qxF -- "$obj" <<<"$mine"; then
     echo "kept  - $obj (the runner's own RBAC)"
     continue
@@ -94,18 +119,81 @@ held_of() {
   [ -z "$out" ] || jq -r "$HELD_JQ"'held' <<<"$out"
 }
 err=$(mktemp)
-pending=$deleted
-deadline=$(($(date +%s) + ${SMOKE_SWEEP_TIMEOUT:-120}))
-while [ -n "$pending" ]; do
-  still=""
-  for obj in $pending; do
-    why=$(held_of "$obj") || exit 1
-    [ -z "$why" ] || still="$still $obj"
+# wait_gone: keep in $pending what is still held, up to SMOKE_SWEEP_TIMEOUT.
+wait_gone() {
+  local deadline obj why still
+  deadline=$(($(date +%s) + ${SMOKE_SWEEP_TIMEOUT:-120}))
+  while [ -n "$pending" ]; do
+    still=""
+    for obj in $pending; do
+      why=$(held_of "$obj") || exit 1
+      [ -z "$why" ] || still="$still $obj"
+    done
+    pending=$still
+    [ -n "$pending" ] && [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 3
   done
-  pending=$still
-  [ -n "$pending" ] && [ "$(date +%s)" -lt "$deadline" ] || break
-  sleep 3
-done
+}
+# clear_crd <crd name>: remove the finalizers of its custom resources that are
+# ours and whose controller is gone (ADR-007 rev 8 rule 4); counts in $cleared.
+clear_crd() {
+  local crd=$1 def run items ns name owner fins where podns running
+  def=$(kubectl get "customresourcedefinition.apiextensions.k8s.io/$crd" --ignore-not-found -o json 2>"$err") ||
+    die "cannot read CRD $crd: $(head -c 300 "$err")"
+  [ -n "$def" ] || return 0 # a built-in kind, or gone
+  run=$(jq -r '.metadata.labels["stakater.com/smoke-run"] // ""' <<<"$def")
+  items=$(kubectl get "$crd" -A -o json 2>"$err") || die "cannot list the custom resources of $crd: $(head -c 300 "$err")"
+  [ -n "$items" ] || return 0
+  # "|", not a tab: read joins empty fields between whitespace separators.
+  while IFS='|' read -r ns name owner fins; do
+    [ -n "$name" ] || continue
+    if [ -n "$owner" ] && [ "$owner" != hardened-images ]; then
+      echo "kept  - $crd/$name${ns:+ in $ns} (finalizers: $fins): its test owner is $owner"
+      continue
+    fi
+    if [ -n "$ns" ]; then
+      case "$ns" in smoke-*) ;; *) continue ;; esac # not in a project of ours
+      podns=$ns where="in $ns, a project of ours"
+    else
+      [ -n "$run" ] || continue # a cluster-scoped one of a CRD no run of ours made
+      podns=$run where="cluster-scoped, of a CRD run $run made"
+    fi
+    running=$(kubectl -n "$podns" get pods -o json 2>"$err" |
+      jq '[.items[]? | select(.status.phase == "Running" or .status.phase == "Pending")] | length') ||
+      die "cannot list the pods in $podns: $(head -c 300 "$err")"
+    if [ "${running:-0}" -gt 0 ]; then
+      echo "kept  - $crd/$name${ns:+ in $ns} (finalizers: $fins): $running pod(s) still running in $podns could release it"
+      continue
+    fi
+    kubectl ${ns:+-n "$ns"} patch "$crd/$name" --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null 2>"$err" ||
+      die "could not clear the finalizers of $crd/$name${ns:+ in $ns}: $(head -c 300 "$err")"
+    echo "cleared - $crd/$name${ns:+ in $ns} (finalizers: $fins): $where, no pod left in $podns to release it"
+    cleared=$((cleared + 1))
+  done < <(jq -r '.items[]? | select((.metadata.finalizers // []) | length > 0)
+    | [(.metadata.namespace // ""), .metadata.name, (.metadata.labels["stakater.com/test-owner"] // ""), (.metadata.finalizers | join(", "))] | join("|")' <<<"$items")
+}
+pending=$deleted
+wait_gone
+# Rule 4: what still holds an object of ours. A held CRD is held by its own
+# custom resources; a held namespace names the CRDs whose resources remain.
+cleared=0
+if [ -n "$pending" ]; then
+  crds=""
+  for obj in $pending; do
+    case "$obj" in
+      customresourcedefinition.apiextensions.k8s.io/*) crds="$crds ${obj#*/}" ;;
+      namespace/smoke-*)
+        out=$(kubectl get "$obj" --ignore-not-found -o json 2>"$err") || die "cannot read $obj: $(head -c 300 "$err")"
+        [ -z "$out" ] || crds="$crds $(jq -r '[.status.conditions[]? | select(.type == "NamespaceContentRemaining") | .message
+          | scan("([a-z0-9][a-z0-9.-]*) has [0-9]+ resource instances") | .[0]] | join(" ")' <<<"$out")"
+        ;;
+    esac
+  done
+  for crd in $(tr ' ' '\n' <<<"$crds" | { grep -v '^$' || true; } | sort -u); do
+    clear_crd "$crd"
+  done
+  [ "$cleared" -eq 0 ] || wait_gone
+fi
 stuck=0
 for obj in $deleted; do
   why=""
@@ -119,9 +207,11 @@ for obj in $deleted; do
   fi
 done
 rm -f "$err"
+cleared_note=""
+[ "$cleared" -eq 0 ] || cleared_note=", $cleared custom resource(s) whose controller was gone cleared of their finalizers"
 if [ "$stuck" -gt 0 ]; then
-  echo "smoke-sweep: $swept object(s) left by earlier runs removed, $stuck still terminating (a finalizer holds each: a person must clear them)"
+  echo "smoke-sweep: $swept object(s) left by earlier runs removed$cleared_note, $stuck still terminating (a finalizer holds each: a person must clear them)"
 else
-  echo "smoke-sweep: $swept object(s) left by earlier runs removed"
+  echo "smoke-sweep: $swept object(s) left by earlier runs removed$cleared_note"
 fi
 exit "$failed"
