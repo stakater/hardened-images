@@ -297,10 +297,13 @@ findings() {
   fi
 }
 
-# cosign, trivy and grype read a private release with the engine's login, as
-# crane does (registry_auth, lib.sh): every package is private since 2026-12-31.
-registry_auth
-AUTH=(${REGISTRY_AUTH_ARGS[@]+"${REGISTRY_AUTH_ARGS[@]}"})
+# cosign, trivy and grype read a private release with the engine's login, the
+# way lib.sh's crane() does (they all read DOCKER_CONFIG): every package is
+# private since 2026-12-31, and without it a release reads as missing. Kept
+# here, not in lib.sh, which every image build uses.
+AUTH=()
+auth_file=${REGISTRY_AUTH_FILE:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+if [ -f "$auth_file" ]; then AUTH=(-v "$auth_file:/auth/config.json:ro" -e DOCKER_CONFIG=/auth); fi
 cosign() { "$ENGINE" run --rm ${AUTH[@]+"${AUTH[@]}"} "$COSIGN_IMAGE" "$@" --certificate-identity-regexp "$SIGNER_RE" --certificate-oidc-issuer "$ISSUER"; }
 
 # The scan (Jira SA-10230, owner 2026-12-11): with BOTH of the build gate's

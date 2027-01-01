@@ -10350,8 +10350,8 @@ expect_pass "site: one access line linking Stakater's contact page, no Customers
 printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCharts() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
 expect_fail "site: a Customers only pill is caught" "pill" site_access_line "$SX/pill.js"
 # Every package is private (2026-12-31): cosign, trivy and grype read a
-# release with the engine's registry login, as crane does (lib.sh
-# registry_auth), or the site shows every signature unverified and every scan
+# release with the engine's registry login, as crane does (lib.sh), or
+# the site shows every signature unverified and every scan
 # unread (seen on the published site, 2027-01-01).
 sx_auth() {
   echo '{"auths":{}}' >"$SX/auth.json" && : >"$SX/calls" && mkdir -p "$SX/out-auth" &&

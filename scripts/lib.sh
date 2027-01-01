@@ -120,18 +120,6 @@ stop_registry() {
   "$ENGINE" network rm "$1" >/dev/null 2>&1 || true
 }
 
-# registry_auth: sets REGISTRY_AUTH_ARGS to the container-engine options that
-# hand a tool in a container the current engine login (~/.docker/config.json,
-# or the file named by REGISTRY_AUTH_FILE), or to nothing when there is none.
-# Every tool that reads a private package needs it (crane, cosign, trivy,
-# grype: all read DOCKER_CONFIG); without it they see a private package as
-# missing (every GHCR package is private since 2026-12-31).
-registry_auth() {
-  local auth=${REGISTRY_AUTH_FILE:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
-  REGISTRY_AUTH_ARGS=()
-  if [ -f "$auth" ]; then REGISTRY_AUTH_ARGS=(-v "$auth:/auth/config.json:ro" -e DOCKER_CONFIG=/auth); fi
-}
-
 # crane <args...>: run crane from its pinned image, with the registry
 # credentials of the current container-engine login if there is one
 # (~/.docker/config.json, or the file named by REGISTRY_AUTH_FILE).
@@ -139,9 +127,9 @@ registry_auth() {
 # container network. Both are for the local rehearsal. CRANE_MOUNT
 # (<host dir>:<path>[:ro]) mounts a directory, for a saved image.
 crane() {
-  local mounts=()
-  registry_auth
-  mounts=(${REGISTRY_AUTH_ARGS[@]+"${REGISTRY_AUTH_ARGS[@]}"})
+  local auth mounts=()
+  auth=${REGISTRY_AUTH_FILE:-${DOCKER_CONFIG:-$HOME/.docker}/config.json}
+  [ -f "$auth" ] && mounts=(-v "$auth:/auth/config.json:ro" -e DOCKER_CONFIG=/auth)
   [ -z "${CRANE_MOUNT:-}" ] || mounts+=(-v "$CRANE_MOUNT")
   "$ENGINE" run --rm ${TOOL_NETWORK:+--network "$TOOL_NETWORK"} ${mounts[@]+"${mounts[@]}"} \
     "$CRANE_IMAGE" ${REGISTRY_INSECURE:+--insecure} "$@"
