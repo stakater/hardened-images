@@ -201,6 +201,9 @@ jobs:
       # this runner (re-test 52603624170, SA-11007): exec goes through SPDY
       # here, kubectl's own fallback, until that is understood.
       KUBECTL_REMOTE_COMMAND_WEBSOCKETS: "false"
+      # Docker Hub tools from our mirror's copy of their digest: Docker Hub
+      # refuses this runner's anonymous pulls with 429 (SA-11043).
+      TOOLS_FROM_MIRROR: "1"
     steps:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:

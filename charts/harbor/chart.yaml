@@ -16,12 +16,31 @@
 # chart/NOTICE).
 #
 # State: step 3 of the plan: the product chart, harbor. harbor-config (the
-# database, cache, TLS and Route) is step 4. Not published (step 7). The name
-# is harbor until the Linux Foundation's trademark policy is read (rule 43):
-# ⚠️ not read yet.
+# database, cache, TLS and Route) is step 4. Publishable from 2027-01-01
+# (publish: below, story DS.6): a merge that changes chart/ publishes it to
+# ghcr.io/stakater/hardened/charts/harbor at chart/Chart.yaml's version
+# (publish-charts.yaml). The name stays harbor for now (owner, 2027-01-01),
+# with the Linux Foundation's trademark policy read (rule 43, publish.trademark).
 kind: chart
 name: harbor
 source: stakater
+# A person's decision that this chart may be published (story DS.6,
+# docs/planning/ds6-chart-publishing.md; check-chart.sh checks the form).
+publish:
+  decided: 2027-01-01
+  by: Rasheed Amir (owner), "yes add the publish block"
+  trademark:
+    policy: https://www.linuxfoundation.org/legal/trademark-usage
+    read: 2027-01-01
+    finding: >-
+      https://www.linuxfoundation.org/legal/trademarks lists Harbor™ among the
+      Linux Foundation's marks (pending or in use, read 2027-01-01). The usage
+      guidelines say "A trademark should not be used as part of your product
+      name", and allow "<your product name> for <The Linux Foundation mark>"
+      and fair use "to make true factual statements", without implying
+      endorsement. The chart is named harbor, the software it deploys; the
+      owner keeps the name for now (2027-01-01). A rename (for example to a
+      Stakater name "for Harbor") is the owner's later decision.
 displayName: Stakater Harbor chart
 summary: "Harbor on the factory's Harbor images by approved digest: two of each part, object storage, no fixed UID, read-only root, NetworkPolicy on"
 license: Apache-2.0

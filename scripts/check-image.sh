@@ -1009,6 +1009,7 @@ else
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
       (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
+      (if .cleanup != null and ((.cleanup | type) != "string" or .cleanup == "") then "\($n): cleanup, when set, is a script in the image directory, run after the chart is uninstalled, for what preInstall made outside the namespace" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
       (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
       (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
@@ -1017,13 +1018,14 @@ else
     [ -n "$cpath" ] || continue
     case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
     [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
-    # A preInstall script is executed, so it must be executable.
-    if [ "$cfield" = preInstall ] && [ ! -x "$DIR/$cpath" ]; then
-      err 36 "$cname: the preInstall script $cpath is not executable"
+    # A preInstall or cleanup script is executed, so it must be executable.
+    if { [ "$cfield" = preInstall ] || [ "$cfield" = cleanup ]; } && [ ! -x "$DIR/$cpath" ]; then
+      err 36 "$cname: the $cfield script $cpath is not executable"
     fi
   done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
     (if .values != null then [$n, "values", .values] | @tsv else empty end),
-    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end)')
+    (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end),
+    (if .cleanup != null then [$n, "cleanup", .cleanup] | @tsv else empty end)')
 fi
 
 # rule 37: the licence policy is data (story Q.1, gate 6). upstream.license is
@@ -1304,6 +1306,22 @@ while read -r ref ref_v; do
   got=$(printf '%s' "$ref_at" | tr -cs 0-9 ' ' | sed 's/^ *//; s/ *$//')
   [ -n "$want" ] && [ "$got" = "$want" ] || err 42 "upstream.$ref '$ref_v' is not at upstream.version $version"
 done < <(printf '%s' "$JSON" | jq -r '(.upstream.purl // empty | "purl \(.)"), ([.upstream.cpe // empty] | flatten[] | "cpe \(.)")')
+
+# rule 44: test.cluster (story P.2l, ADR-007 rev 8 rule 5): namespaced, scoped
+# or serial, serial with a reason, and never less careful than what the test
+# does (scripts/test-scope.sh derives it).
+cluster=$(get '.test.cluster')
+if [ -n "$cluster" ]; then
+  case "$cluster" in
+    namespaced | scoped | serial)
+      [ "$cluster" != serial ] || [ -n "$(get '.test.clusterReason')" ] ||
+        err 44 "test.cluster: serial needs test.clusterReason: what the test touches that no other test may touch at the same time"
+      scope_err=$(TEST_SCOPE_JSON="$JSON" "$(dirname "$0")/test-scope.sh" "$DIR" 2>&1 >/dev/null) ||
+        err 44 "${scope_err#test-scope: }"
+      ;;
+    *) err 44 "test.cluster must be namespaced, scoped or serial, not '$cluster'" ;;
+  esac
+fi
 
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

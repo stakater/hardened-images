@@ -1,0 +1,30 @@
+# The route scenario: OpenShift, a cluster over three zones (plan open question
+# 2), the certificate from a Secret of yours through externalCertificate.
+host: registry.example.com
+expose:
+  type: route
+tls:
+  source: secret
+  secretName: registry-tls
+database:
+  zoneSpread: DoNotSchedule
+  walStorage:
+    enabled: true
+  backup:
+    destinationPath: s3://harbor-backups/db
+    endpointURL: https://s3.openshift-storage.svc
+    existingSecret: harbor-backups
+bootstrap:
+  projects:
+    - name: products
+    - name: public-docs
+      public: true
+  robots:
+    - name: customer-a
+      projects: [products]
+      secretName: customer-a-robot
+    - name: ci-push
+      projects: [products, public-docs]
+      access: ["repository:pull", "repository:push"]
+      secretName: ci-push-robot
+      secretKey: token

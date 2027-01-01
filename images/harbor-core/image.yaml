@@ -105,11 +105,24 @@ consumers: []
 # (PostgreSQL, Valkey, an S3 store) come first (charts/pre-install.sh); the
 # functional test is the five Harbor images' shared one, against the chart.
 charts:
-  - name: harbor
+  # C.4 step 4: charts/harbor installed after charts/harbor-config, as in
+  # production: the CloudNativePG database (three instances, backups to S3 by
+  # the Barman Cloud plugin), the Valkey cache through Sentinel (charts/redis)
+  # and the bootstrap of projects and a robot (charts/harbor-config/tests/
+  # chart-test/ha.sh, which also brings up the operators; ha-cleanup.sh
+  # removes them). On the core only, in place of the default scenario, which
+  # the other six Harbor images run: the pair installs the same images, and
+  # both scenarios in one re-test would not finish within RETEST_TIMEOUT
+  # (PR #1007's run). The functional test adds
+  # charts/harbor-config/tests/chart-test/ha-checks.sh. On OpenShift the same
+  # scenario is also the plan's tls-route (step 7): Routes, TLS from the test's
+  # CA, a pull through the router (h5).
+  - name: harbor-ha
     local: charts/harbor/chart
-    version: "0.1.0"
-    values: charts/default-values.yaml
-    preInstall: charts/pre-install.sh
+    version: "0.1.1"
+    values: charts/ha-values.yaml
+    preInstall: charts/ha-pre-install.sh
+    cleanup: charts/ha-cleanup.sh
     image:
       registry: core.image.registry
       repository: core.image.repository

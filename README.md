@@ -2,7 +2,7 @@
 
 Hardened container images and Helm charts of the open-source software Stakater's products ship, and that customers can buy on their own. Every image is **rebuilt from source** on Red Hat UBI, **proven to work**, and published with the evidence to check it yourself.
 
-**Browse the catalogue:** https://stakater.github.io/hardened-images/: every image and chart, its releases, its vulnerability scan, its test history and the commands to verify it.
+**Browse the catalogue:** https://stakater.github.io/hardened-images/: a card and a page of its own for every product (products/<id>/, plain HTML with a markdown copy, listed in sitemap.xml and llms.txt), and every image and chart, its releases, its vulnerability scan, its test history and the commands to verify it.
 
 ## What "hardened" means here
 

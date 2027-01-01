@@ -85,6 +85,15 @@ const foundBy = (f) => ((f.by || []).length > 1 ? "both" : (f.by || [])[0] || "�
 const MERGE_RULE = "Each finding is counted once per vulnerability and package. It is fixable if either scanner says a fix exists, and it has the higher of the two severities: the build gate fails if either scanner reports one.";
 const severityText = (x) => (x.severity ? " (" + x.severity[0] + x.severity.slice(1).toLowerCase() + ")" : "");
 // What a page says about an image's temporary exceptions: nothing, or one line each for those in force and those run out.
+// The same, as counts only, for a headline: the ids are on the CVEs tab.
+function exceptionSummary(image) {
+  const held = inForce(image), over = ranOut(image);
+  const first = held.map((x) => day(x.expires)).sort()[0];
+  return [
+    held.length ? plural(held.length, "known vulnerability", "known vulnerabilities") + " under a temporary exception until " + first + (held.some((x) => day(x.expires) !== first) ? " or later" : "") : null,
+    over.length ? plural(over.length, "temporary exception has", "temporary exceptions have") + " run out" : null,
+  ].filter(Boolean);
+}
 function exceptionNotes(image) {
   const held = inForce(image), over = ranOut(image);
   const dates = [...new Set(held.map((x) => day(x.expires)))];
@@ -102,18 +111,6 @@ const notScannedText = (scan) => (scan && scan.status === "not-assessed"
 
 function ok(text) { return el("span", { class: "ok" }, tick(), text); }
 function para(text, ...more) { return el("p", { class: "soft" }, text, ...more); }
-
-function redhatText(image) {
-  const s = image.redhat.status;
-  if (s === "listed") return "Certified, listed by Red Hat";
-  if (s === "not-listed") return "Submitted to Red Hat, not listed yet";
-  if (s === "not-submitted") return "Not submitted to Red Hat";
-  return "Red Hat status could not be read";
-}
-function redhatCell(image) {
-  const s = image.redhat.status;
-  return el("span", { class: s === "listed" ? "strong" : s === "not-listed" ? "bad" : "quiet" }, redhatText(image).replace(" to Red Hat", ""));
-}
 
 // The licence of the upstream project, and in a word what kind it is.
 function licenceCell(image) {
@@ -155,78 +152,38 @@ function footer(data) {
 }
 
 // ---------------------------------------------------------------- catalogue
-function renderCatalog(data, root, foot) {
-  // view: which tile filters the table ("all", "patched", "listed"); also in the URL hash.
-  const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0, listed: (i) => i.redhat.status === "listed" };
-  const state = { query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
-  const patched = data.images.filter((i) => i.deviations.length > 0).length;
-  const listed = data.images.filter((i) => i.redhat.status === "listed").length;
-
-  // Each tile is a button that filters the table below to what it counts.
-  const stats = el("div", { class: "stats", role: "group", "aria-label": "Show images" });
-  const tiles = [["all", "Images built here", data.images.length], ["patched", "Patched ahead of upstream", patched], ["listed", "Listed by Red Hat", listed]];
-
-  const hero = el("section", { class: "hero" },
-    el("div", {},
-      el("h1", {}, "Open-source images and Helm charts, hardened and checked before you run them"),
-      el("p", { class: "lede" }, "Open-source software Stakater rebuilds and maintains as hardened images, and the Helm charts that run them. Each image is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
-    stats);
-
-  const tbody = el("tbody", {});
-  const empty = el("p", { class: "quiet", hidden: true }, "No image matches.");
-
+// The product cards are in index.html itself (scripts/site-pages.sh, story
+// S.2): search and the tabs All / Images / Helm charts only show or hide them.
+function wireFinder() {
+  const q = document.getElementById("q");
+  const cards = Array.from(document.querySelectorAll("#cards .pcard"));
+  const none = document.getElementById("none");
+  const tabs = Array.from(document.querySelectorAll(".ftabs [data-show]"));
+  if (!q || !cards.length) return;
+  const state = { q: "", show: "all" };
+  const count = (show) => cards.filter((c) => show === "all" || c.dataset.kind.split(" ").includes(show)).length;
+  tabs.forEach((t) => { t.textContent = t.textContent.replace(/ \(\d+\)$/, "") + " (" + count(t.dataset.show) + ")"; });
   function draw() {
-    stats.replaceChildren(...tiles.map(([view, label, n]) => el("button", {
-      type: "button", class: "stat", "aria-pressed": String(state.view === view),
-      title: view === "all" ? "Show every image" : "Show only these images",
-      onclick: () => {
-        state.view = view;
-        history.replaceState(null, "", view === "all" ? location.pathname + location.search : "#" + view);
-        draw();
-        document.getElementById("images").scrollIntoView({ behavior: "smooth" });
-      },
-    }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-n" }, n))));
-    const q = state.query.trim().toLowerCase();
-    const rows = data.images.filter((i) =>
-      VIEWS[state.view](i) &&
-      (q === "" || i.name.toLowerCase().includes(q) || upstreamName(i).toLowerCase().includes(q) || (i.summary || "").toLowerCase().includes(q) || i.tags.some((t) => t.toLowerCase().includes(q))));
-    empty.hidden = rows.length > 0;
-    tbody.replaceChildren(...rows.map((i) => {
-      const rel = latest(i);
-      const n = modules(i);
-      const href = "image.html?name=" + encodeURIComponent(i.name);
-      const scan = i.scan && i.scan.status === "scanned" ? i.scan : null;
-      return el("tr", {},
-        el("th", { scope: "row" },
-          el("a", { class: "name", href }, i.name),
-          el("div", { class: "sub" }, upstreamName(i))),
-        el("td", {}, el("span", { class: "mono nowrap" }, rel ? rel.tag : "not published"),
-          i.container ? el("div", { class: "sub" }, megabytes(i.container.size) + " · " + i.container.architecture) : null),
-        el("td", {}, licenceCell(i)),
-        el("td", {},
-          scan
-            ? [clean(scan, i) ? ok("No fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
-              missing(scan) ? el("div", { class: "bad" }, missing(scan)) : null,
-              el("div", { class: "sub" }, el("a", { href: href + "#cves" }, scan.total + " detected in all"))]
-            : el("span", { class: "quiet" }, i.scan && i.scan.status === "not-assessed" ? "Not assessed: no scanner could read it" : "Scan could not be read"),
-          exceptionNotes(i).map((note) => el("div", { class: "bad" }, note)),
-          i.findings.status === "open" ? el("div", {}, el("a", { class: "bad", href: i.findings.url }, "Open re-scan finding")) : null),
-        el("td", {}, n > 0 ? el("span", { class: "pill blue" }, plural(n, "module", "modules")) : el("span", { class: "quiet" }, "Not needed")),
-        el("td", {}, i.signature === "verified" && rel && rel.provenance === "verified" ? ok("Signed, provenance verified")
-          : i.signature === "unknown" || !rel || rel.provenance === "unknown" ? el("span", { class: "quiet" }, "Could not be read")
-          : el("span", { class: "bad" }, "Not fully verified")),
-        el("td", {}, redhatCell(i)));
-    }));
+    const words = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const c of cards) {
+      const ok = (state.show === "all" || c.dataset.kind.split(" ").includes(state.show)) && words.every((w) => c.dataset.search.includes(w));
+      c.hidden = !ok;
+      if (ok) shown += 1;
+    }
+    none.hidden = shown > 0;
+    tabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.show === state.show)));
   }
+  q.addEventListener("input", (e) => { state.q = e.target.value; draw(); });
+  tabs.forEach((t) => t.addEventListener("click", () => { state.show = t.dataset.show; draw(); }));
+  draw();
+}
 
-  const search = el("input", { id: "q", type: "search", placeholder: "Image, upstream project, summary or tag", oninput: (e) => { state.query = e.target.value; draw(); } });
-  const list = el("section", { id: "images", class: "stack" },
-    el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "q" }, "Search"), search)),
-    el("div", { class: "table-box" }, el("table", { class: "wide" },
-      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
-      tbody)),
-    empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
+function renderCatalog(data, root, foot) {
+  // The index is lean (owner, 2027-01-01): the product cards above say one
+  // line each; every image's detail is on its product page and its own page.
+  wireFinder();
+  root = document.getElementById("more") || root;
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -252,9 +209,8 @@ function renderCatalog(data, root, foot) {
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
 
-  root.replaceChildren(hero, accessLine(), list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
+  root.replaceChildren(el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
   foot.replaceChildren(...footer(data));
-  draw();
 }
 
 // ---------------------------------------------------------------- charts
@@ -310,7 +266,7 @@ function renderCharts(data, root, foot) {
       ? [el("div", { class: "table-box" }, el("table", { class: "wide" },
           el("thead", {}, el("tr", {}, ["Chart", "Version", "Upstream chart", "Images it runs", "Changes to upstream's defaults", "Tests"].map((h) => el("th", { scope: "col" }, h)))),
           el("tbody", {}, rows))),
-        el("p", { class: "small" }, PRIVATE_NOTE + " No chart is called certified: this site says certified only of an image Red Hat's catalogue lists. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
+        el("p", { class: "small" }, PRIVATE_NOTE + " Nothing on this site is certified by Red Hat. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
       : el("p", { class: "quiet" }, "No charts published yet."));
 
   root.replaceChildren(hero, accessLine(), list);
@@ -340,13 +296,13 @@ function overviewTab(image, rel) {
     image.stacks.length ? ["Works with the images it is deployed with", "Part of the " + image.stacks.join(", ") + " stack: built from the same commit as the others and run together with them."] : null,
     !temporary(image).length && (!scan || clean(scan, image)) ? ["CVE gate", "No fixable critical or high vulnerability when the release was built."]
       : temporary(image).length ? ["CVE gate, with an exception", "The gate refuses a fixable critical or high vulnerability unless a named owner accepted it, with a date, in the image's VEX file. This release was published with such an exception; it is listed below."] : null,
-    ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
+    ["Red Hat's preflight checks, a local dry run", "Run on every build as a quality check; nothing is submitted to Red Hat, and passing them is not certification."],
     os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + (image.checks.securityProfile ? ": admitted under a security context constraint of the test's own that allows its declared profile and no more." : ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned.") + " See the Tests tab."] : null,
   ].filter(Boolean);
   const gaps = [
     !os ? "It has not passed on OpenShift yet. The tests run " + (image.checks.securityProfile ? "" : "under restricted pod security ") + "on a test cluster, which approximates it." : null,
     !image.checks.functional ? "It has no test of what it does, only that it starts and answers." : null,
-    image.redhat.status !== "listed" ? "It is not certified by Red Hat." : null,
+    "No factory image is certified by Red Hat or distributed through Red Hat (since 2026-12-28).",
     rel && rel.provenance !== "verified" ? "The newest release's build provenance did not verify when this page was generated." : null,
   ].filter(Boolean);
   return [
@@ -386,7 +342,7 @@ function containerTab(image, details, data) {
         fact("Toolchain", image.toolchain),
         fact("Licence", image.upstream.license),
         isPrivate(image) ? fact("Registry", PRIVATE_NOTE) : fact("Registry", image.repository, true),
-        image.redhat.address ? fact("Red Hat's address", image.redhat.address, true) : null)),
+        null)),
     el("section", { class: "card" },
       el("h2", {}, "Source"),
       el("dl", { class: "facts two" },
@@ -717,6 +673,12 @@ function renderImage(data, details, name, root, foot, crumb) {
   }
   document.title = image.name + " · Stakater Hardened Artifacts";
   crumb.textContent = image.name;
+  // The product this image is part of (story S.2): its static page, in the breadcrumb.
+  const product = (data.products || []).find((p) => (p.images || []).includes(image.name));
+  if (product && crumb.parentNode) {
+    crumb.parentNode.insertBefore(el("a", { href: "products/" + encodeURIComponent(product.id) + "/" }, product.name), crumb);
+    crumb.parentNode.insertBefore(el("span", { "aria-hidden": "true" }, "/"), crumb);
+  }
   const rel = latest(image);
   // The address to pull, for a public image only. The commands to verify or
   // scan a private one use $IMAGE: the address a customer was given.
@@ -761,18 +723,17 @@ function renderImage(data, details, name, root, foot, crumb) {
       ? [el("div", { class: "cve-count" }, plural(scan.total, "CVE detected", "CVEs detected")),
         clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("div", { class: "strong" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
         missing(scan) ? el("div", { class: "strong" }, missing(scan)) : null,
-        exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
+        exceptionSummary(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, scan.scanner + " · last scanned " + when(scan.scannedAt))]
       : [el("div", { class: "cve-count" }, image.scan && image.scan.status === "not-assessed" ? "Not assessed" : "Not scanned"),
-        exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
+        exceptionSummary(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, notScannedText(image.scan))]);
 
   const head = el("section", { class: "stack" },
     el("div", { class: "title" },
       el("h1", {}, image.name),
       rel ? el("span", { class: "mono" }, rel.tag) : null,
-      modules(image) > 0 ? el("span", { class: "pill blue" }, "Patched ahead of upstream") : null,
-      el("span", { class: image.redhat.status === "listed" ? "pill blue" : "pill" }, redhatText(image))),
+      modules(image) > 0 ? el("span", { class: "pill blue" }, "Patched ahead of upstream") : null),
     el("p", { class: "lede" }, image.description),
     el("div", { class: "headline" },
       el("dl", { class: "facts grid" },
@@ -793,13 +754,7 @@ function renderImage(data, details, name, root, foot, crumb) {
           el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
           el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"),
           el("div", { class: "hint" }, "Tags are <upstream-version>-<release>: ", el("a", { href: CONSUMING_GUIDE }, "settings for your updater"), "."))
-        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."),
-    // Red Hat serves the same digest the pipeline published (copied or listed unchanged, ADR-002).
-    rel && image.redhat.address
-      ? el("div", { class: "pull" },
-        el("div", { class: "hint" }, "Or from Red Hat, where it is certified: the same digest. Log in first with a Red Hat account (podman login registry.connect.redhat.com)."),
-        el("code", {}, image.redhat.address + "@" + rel.digest), copyButton(image.redhat.address + "@" + rel.digest, "Copy Red Hat image reference to clipboard"))
-      : null);
+        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."));
 
   root.replaceChildren(head, tablist, panel);
   foot.replaceChildren(...footer(data));
@@ -899,6 +854,18 @@ async function getJSON(path) {
   if (!response.ok) throw new Error(path + ": HTTP " + response.status);
   return response.json();
 }
+
+// Each cell is given its column's name, so that a narrow screen can show a
+// row as a block instead of scrolling the table sideways (owner, 2027-01-01).
+function labelTables(root) {
+  for (const table of root.querySelectorAll("table:not(.history)")) {
+    const heads = Array.from(table.querySelectorAll("thead th")).map((th) => th.textContent.trim());
+    for (const row of table.querySelectorAll("tbody tr")) {
+      Array.from(row.children).forEach((cell, i) => { if (heads[i] && cell.tagName === "TD") cell.dataset.label = heads[i]; });
+    }
+  }
+}
+new MutationObserver(() => labelTables(document)).observe(document.documentElement, { childList: true, subtree: true });
 
 async function main() {
   const root = document.getElementById("app");

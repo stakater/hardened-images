@@ -2,7 +2,7 @@
 # images/harbor-*/charts/default-values.yaml): the chart's defaults (two of
 # each part, S3 storage, job logs in the database), with what has no default:
 # the address, and the database, cache and object store, which in the chart
-# test are pods in the namespace (images/harbor-core/charts/pre-install.sh).
+# test are pods in the namespace (images/harbor-jobservice/charts/pre-install.sh, and the other Harbor images but the core).
 externalURL: http://ct-harbor-core
 database:
   host: harbor-database
