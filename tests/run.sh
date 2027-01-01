@@ -10281,6 +10281,22 @@ site_lean_index() { # [<app.js>]
   if grep -q '<table' site/index.html; then echo "site/index.html: a table"; return 1; fi
 }
 expect_pass "site: the index renders no table and no list of CVEs (owner 2027-01-01)" site_lean_index
+# Nothing on the site is certified (CLAUDE.md; ADR-002 rev 27, DS.5): no
+# "certified" claim, no Red Hat status tile, column or pill, no address at Red
+# Hat. What may stay: a negative statement, and the old repository name and
+# workflow file in verification commands.
+site_no_certified() { # [<file>...]
+  local files=("$@") hits
+  [ "$#" -gt 0 ] || files=(site/app.js site/index.html site/charts.html site/daily.html site/image.html scripts/site-pages.sh)
+  hits=$(grep -niE 'certified|certification' "${files[@]}" | grep -viE 'certified-images|\(hardened\|certified\)|not certification|nothing on this site is certified|nothing is called certified|no factory image is certified|not distributed or certified' || true)
+  [ -z "$hits" ] || { echo "a certified claim: $hits" | cut -c1-300; return 1; }
+  if grep -nE 'Listed by Red Hat|redhatText|redhat\.address|redhat\.status' "${files[@]}"; then echo "a Red Hat status or address on the site"; return 1; fi
+}
+expect_pass "site: nothing on the site is called certified, and no Red Hat status is shown (ADR-002 rev 27)" site_no_certified
+printf 'el("span", {}, "Certified, listed by Red Hat");\n' >"$SX/certified.js"
+expect_fail "site: a certified claim is caught" "certified claim" site_no_certified "$SX/certified.js"
+printf 'const n = data.images.filter((i) => i.redhat.status === "listed").length;\n' >"$SX/listed.js"
+expect_fail "site: a Red Hat status is caught" "Red Hat status" site_no_certified "$SX/listed.js"
 expect_pass "site: an image page's headline counts its exceptions; the ids are on its CVEs tab" \
   bash -c "[ \"\$(grep -c 'exceptionSummary(image).map' site/app.js)\" = 2 ] && grep -q 'function exceptionSummary' site/app.js"
 printf 'function renderCatalog() {\n  el("table", {}, exceptionNotes(i));\n}\n' >"$SX/table.js"

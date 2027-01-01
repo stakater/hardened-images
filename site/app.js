@@ -112,18 +112,6 @@ const notScannedText = (scan) => (scan && scan.status === "not-assessed"
 function ok(text) { return el("span", { class: "ok" }, tick(), text); }
 function para(text, ...more) { return el("p", { class: "soft" }, text, ...more); }
 
-function redhatText(image) {
-  const s = image.redhat.status;
-  if (s === "listed") return "Certified, listed by Red Hat";
-  if (s === "not-listed") return "Submitted to Red Hat, not listed yet";
-  if (s === "not-submitted") return "Not submitted to Red Hat";
-  return "Red Hat status could not be read";
-}
-function redhatCell(image) {
-  const s = image.redhat.status;
-  return el("span", { class: s === "listed" ? "strong" : s === "not-listed" ? "bad" : "quiet" }, redhatText(image).replace(" to Red Hat", ""));
-}
-
 // The licence of the upstream project, and in a word what kind it is.
 function licenceCell(image) {
   const id = image.upstream.license;
@@ -278,7 +266,7 @@ function renderCharts(data, root, foot) {
       ? [el("div", { class: "table-box" }, el("table", { class: "wide" },
           el("thead", {}, el("tr", {}, ["Chart", "Version", "Upstream chart", "Images it runs", "Changes to upstream's defaults", "Tests"].map((h) => el("th", { scope: "col" }, h)))),
           el("tbody", {}, rows))),
-        el("p", { class: "small" }, PRIVATE_NOTE + " No chart is called certified: this site says certified only of an image Red Hat's catalogue lists. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
+        el("p", { class: "small" }, PRIVATE_NOTE + " Nothing on this site is certified by Red Hat. The ledger of each chart, ", el("span", { class: "mono" }, "charts/<name>/chart.yaml"), ", is in the ", el("a", { href: data.source + "/tree/" + data.commit + "/charts" }, "repository"), ".")]
       : el("p", { class: "quiet" }, "No charts published yet."));
 
   root.replaceChildren(hero, accessLine(), list);
@@ -308,13 +296,13 @@ function overviewTab(image, rel) {
     image.stacks.length ? ["Works with the images it is deployed with", "Part of the " + image.stacks.join(", ") + " stack: built from the same commit as the others and run together with them."] : null,
     !temporary(image).length && (!scan || clean(scan, image)) ? ["CVE gate", "No fixable critical or high vulnerability when the release was built."]
       : temporary(image).length ? ["CVE gate, with an exception", "The gate refuses a fixable critical or high vulnerability unless a named owner accepted it, with a date, in the image's VEX file. This release was published with such an exception; it is listed below."] : null,
-    ["Red Hat certification checks, dry run", "Run on every build. Passing them is not certification; see the Red Hat status above."],
+    ["Red Hat's preflight checks, a local dry run", "Run on every build as a quality check; nothing is submitted to Red Hat, and passing them is not certification."],
     os ? ["Ran on OpenShift", "Release " + (os.tag || "unknown") + " passed every test on OpenShift " + os.version + " on " + day(iso(os.timestamp)) + (image.checks.securityProfile ? ": admitted under a security context constraint of the test's own that allows its declared profile and no more." : ": admitted under the restricted-v2 security context constraint, with a user ID the cluster assigned.") + " See the Tests tab."] : null,
   ].filter(Boolean);
   const gaps = [
     !os ? "It has not passed on OpenShift yet. The tests run " + (image.checks.securityProfile ? "" : "under restricted pod security ") + "on a test cluster, which approximates it." : null,
     !image.checks.functional ? "It has no test of what it does, only that it starts and answers." : null,
-    image.redhat.status !== "listed" ? "It is not certified by Red Hat." : null,
+    "No factory image is certified by Red Hat or distributed through Red Hat (since 2026-12-28).",
     rel && rel.provenance !== "verified" ? "The newest release's build provenance did not verify when this page was generated." : null,
   ].filter(Boolean);
   return [
@@ -354,7 +342,7 @@ function containerTab(image, details, data) {
         fact("Toolchain", image.toolchain),
         fact("Licence", image.upstream.license),
         isPrivate(image) ? fact("Registry", PRIVATE_NOTE) : fact("Registry", image.repository, true),
-        image.redhat.address ? fact("Red Hat's address", image.redhat.address, true) : null)),
+        null)),
     el("section", { class: "card" },
       el("h2", {}, "Source"),
       el("dl", { class: "facts two" },
@@ -745,8 +733,7 @@ function renderImage(data, details, name, root, foot, crumb) {
     el("div", { class: "title" },
       el("h1", {}, image.name),
       rel ? el("span", { class: "mono" }, rel.tag) : null,
-      modules(image) > 0 ? el("span", { class: "pill blue" }, "Patched ahead of upstream") : null,
-      el("span", { class: image.redhat.status === "listed" ? "pill blue" : "pill" }, redhatText(image))),
+      modules(image) > 0 ? el("span", { class: "pill blue" }, "Patched ahead of upstream") : null),
     el("p", { class: "lede" }, image.description),
     el("div", { class: "headline" },
       el("dl", { class: "facts grid" },
@@ -767,13 +754,7 @@ function renderImage(data, details, name, root, foot, crumb) {
           el("div", { class: "hint" }, "Pull by digest. A tag can move; a digest cannot. No login is needed."),
           el("code", {}, ref), copyButton(ref, "Copy image reference to clipboard"),
           el("div", { class: "hint" }, "Tags are <upstream-version>-<release>: ", el("a", { href: CONSUMING_GUIDE }, "settings for your updater"), "."))
-        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."),
-    // Red Hat serves the same digest the pipeline published (copied or listed unchanged, ADR-002).
-    rel && image.redhat.address
-      ? el("div", { class: "pull" },
-        el("div", { class: "hint" }, "Or from Red Hat, where it is certified: the same digest. Log in first with a Red Hat account (podman login registry.connect.redhat.com)."),
-        el("code", {}, image.redhat.address + "@" + rel.digest), copyButton(image.redhat.address + "@" + rel.digest, "Copy Red Hat image reference to clipboard"))
-      : null);
+        : el("div", { class: "error" }, "No release of this image could be read from the registry when this page was generated."));
 
   root.replaceChildren(head, tablist, panel);
   foot.replaceChildren(...footer(data));
