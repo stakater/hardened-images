@@ -24,6 +24,12 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 . "$ROOT/scripts/lib.sh"
 load_image_pins "$ROOT/images/harbor-core"
 export CHART_RELEASE=ct-harbor-ha TEST_TIMEOUT=${TEST_TIMEOUT:-120}
+# As the chart test on kind (scripts/smoke-test.sh): an arbitrary UID in group
+# 0 with that fsGroup, what OpenShift's restricted-v2 assigns; every chart
+# install goes through scripts/chart-postrender.sh, which sets it. Without it
+# a fixture pod in group 0 with no user is refused by containerd ("user
+# group 0 is specified without user", run 53211636045).
+export TEST_RUN_AS_USER=${TEST_RUN_AS_USER:-1000680000}
 HELM=${HELM:?HELM must be set (scripts/e2e.sh)}
 export HELM
 
@@ -42,5 +48,6 @@ fi
 wait_=(--wait --timeout 15m)
 [ -z "${E2E_HARBOR_STAND_IN:-}" ] || wait_=()
 "$HELM" install "$CHART_RELEASE" "$ROOT/charts/harbor/chart" --namespace "$TEST_NAMESPACE" \
-  --values "$ROOT/tests/e2e/harbor/values.yaml" ${stand_in[@]+"${stand_in[@]}"} ${wait_[@]+"${wait_[@]}"} >/dev/null
+  --values "$ROOT/tests/e2e/harbor/values.yaml" ${stand_in[@]+"${stand_in[@]}"} \
+  --post-renderer "$ROOT/scripts/chart-postrender.sh" ${wait_[@]+"${wait_[@]}"} >/dev/null
 echo "ok   - harbor fixture: charts/harbor on harbor-config in $TEST_NAMESPACE" >&2
