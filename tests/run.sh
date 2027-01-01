@@ -1411,6 +1411,17 @@ expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable b
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
 expect_pass "build-certify: the publish run's OpenShift job logs in to GHCR the same way before it pulls the staged digest (SA-10986)" \
   os_logs_in build-certify.yaml openshift 'docker pull --platform linux/amd64 "$REF"'
+# A stack built in a pull request runs pinned factory images beside its own
+# (Harbor's Valkey): since every package went private, the job logs in first.
+stack_logs_in() {
+  local b
+  b=$(job_block .github/workflows/images.yaml stack)
+  grep -qE '^      packages: read( |$)' <<<"$b" || { echo "no packages: read"; return 1; }
+  # shellcheck disable=SC2016 # the workflow's own text, not expanded here
+  in_order "$b" 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' 'registry: ghcr.io' \
+    'password: ${{ secrets.GITHUB_TOKEN }}' 'make stack STACK_DIR='
+}
+expect_pass "images.yaml: the stack build job logs in to GHCR before it runs the stack (private packages)" stack_logs_in
 # The login reaches crane on the OpenShift path: retest-openshift.sh runs
 # ENGINE=docker, and a stand-in docker answers crane ls only when the login
 # file in DOCKER_CONFIG is mounted (as GHCR does for a private package), then
