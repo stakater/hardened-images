@@ -5,7 +5,9 @@
 #   scripts/approved-pr.sh <published-dir>
 #
 # <published-dir> holds one file per image the run published, each one line:
-# "<name> <digest> <tag>". Each is added with approved-add.sh on branch
+# "<name> <digest> <tag>", or per chart, "<name> <digest> <version> chart"
+# (publish-charts.yaml, ADR-011 revision 3: approved/charts.yaml). Each is
+# added with approved-add.sh (--chart for a chart) on branch
 # APPROVED_BRANCH (default auto/approved):
 #   - while a pull request from that branch is open, on top of it with main
 #     merged in, and the run's table is added to it as a comment;
@@ -69,16 +71,24 @@ for attempt in 1 2 3 4 5; do
   : >"$rows"
   names=""
   for f in "$PUBLISHED"/*; do
-    read -r name digest tag <"$f"
-    APPROVED_LIST="$work/approved/images.yaml" "$ROOT/scripts/approved-add.sh" "$name" "$digest" "$tag"
-    names="${names:+$names, }$name"
-    echo "| \`$name\` | \`$tag\` | \`$digest\` |" >>"$rows"
+    kind=""
+    read -r name digest tag kind <"$f"
+    if [ "$kind" = chart ]; then
+      APPROVED_LIST="$work/approved/images.yaml" APPROVED_CHARTS="$work/approved/charts.yaml" \
+        "$ROOT/scripts/approved-add.sh" --chart "$name" "$digest" "$tag"
+      label="$name (chart)"
+    else
+      APPROVED_LIST="$work/approved/images.yaml" "$ROOT/scripts/approved-add.sh" "$name" "$digest" "$tag"
+      label=$name
+    fi
+    names="${names:+$names, }$label"
+    echo "| \`$label\` | \`$tag\` | \`$digest\` |" >>"$rows"
   done
-  if git -C "$work" diff --quiet -- approved/images.yaml; then
+  if git -C "$work" diff --quiet -- approved/; then
     echo "approved-pr: the list on $BRANCH already has every digest; nothing to do"
     exit 0
   fi
-  git -C "$work" add -- approved/images.yaml
+  git -C "$work" add -- approved/
   git -C "$work" commit -q -m "Approved list: add $names releases
 
 Added by $RUN with scripts/approved-add.sh (story A.2). Not reviewed by a person yet."

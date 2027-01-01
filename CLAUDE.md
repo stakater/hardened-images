@@ -64,7 +64,7 @@ status, image names or version numbers here; they go stale.
 | How a chart the factory writes is published: only once a person has made it publishable (`publish:` in its ledger, with the trademark reading of ADR-012 rule 43), to `ghcr.io/stakater/hardened/charts/<name>` (ADR-013), by digest, signed, tagged last with its own version | `docs/planning/ds6-chart-publishing.md`, `.github/workflows/publish-charts.yaml`, `scripts/publish-chart.sh`, `docs/references.md` §46 |
 | The licence of an upstream chart a product wraps | `docs/licences.md`, "Helm charts" |
 | Why a release is tagged `<upstream-version>-<release>`, and the setting each updater needs (Renovate, Dependabot, Flux, Argo CD Image Updater) | `docs/adr/ADR-014-release-tags.md`, `docs/consuming-releases.md`, `renovate-presets/hardened-artifacts.json` |
-| Which image digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
+| Which image (and chart) digests a Stakater product may use, and what each product runs today | `approved/images.yaml`, `approved/charts.yaml`, `approved/in-use/<product>.yaml`, `scripts/approved.sh` (ADR-011) |
 
 ## Read first
 
@@ -294,9 +294,10 @@ stacks/<name>/images, test.sh  images that only work together, and the test that
 docs/licences/images/<name>.yaml  one image's licence facts (compiledIn, notes) and, for an ask-first licence, the owner's signoff (rule 37, story DX.6)
 charts/<name>/chart.yaml       a chart's ledger: an upstream pin (a wrapper) or source: stakater (a chart we write, ADR-012 rev 6: chart/ with ci/<scenario>-values.yaml and files/*.sh, tests/unit (helm-unittest), tests/scripts (bats), tests/functional/<scenario>.bats run by the image's functional test in the chart test)
 approved/images.yaml           the approved list (ADR-011): one entry per job, digests approved, sources redhat, factory or stakater
+approved/charts.yaml           the approved charts (ADR-011 rev 3): one entry per chart the factory publishes, its digests at ghcr.io/stakater/hardened/charts/<name>; publish-charts.yaml adds each on the same rolling auto/approved pull request
 approved/in-use/<product>.yaml what a product runs today: each image's group, decision, the entry it moves to, and its tracking
 scripts/approved.sh            lint (in make verify), check <reference> (the one answer to "is this image approved?"), newest <name> (the newest approved digest, for a test), report <in-use file>
-scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry)
+scripts/approved-add.sh        adds a published digest to a factory entry (or a new factory entry); --chart: to approved/charts.yaml
 scripts/approved-pr.sh         publish.yaml's approve job: approved-add.sh for each published digest, on the one rolling pull request on auto/approved; starts verify
 scripts/new-image.sh           scaffolds images/<name>/ from scripts/templates/ (go, rust or python) (licence.yaml: a sign-off file); writes nothing outside it, so two admissions never conflict (story DX.6, tests/run.sh "admissions")
 scripts/check-image.sh         our own rules for one image directory
