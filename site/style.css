@@ -298,6 +298,7 @@ table.history.daily th[scope="row"] { white-space: nowrap; }
 .product .toc a:hover { border-color: var(--brand); color: var(--ink); }
 .product .inner h3 { margin-bottom: 6px; }
 .product pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.product li { overflow-wrap: anywhere; } /* a digest must not widen a phone screen */
 
 /* The catalogue, after the owner's screenshot (story S.2), in Stakater's
    brand: the purple hero band, one rounded search field, tabs All / Images /

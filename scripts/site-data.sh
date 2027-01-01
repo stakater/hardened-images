@@ -672,6 +672,15 @@ one_image() {
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   sbom_status=$(jq -r '.sbom.status' "$OUT/details/$name.json")
   excepted=$(exceptions "$dir" "$name")
+  # Of the fixable critical or high findings, how many a temporary exception in
+  # force covers (by id or alias): the gate sets those aside (ADR-008 section 6),
+  # so a page must not count them as fixable ones still to fix.
+  scan=$(printf '%s' "$scan" | jq -c --slurpfile d "$OUT/details/$name.json" --argjson ex "$excepted" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    if .status != "scanned" then . else
+      ([ $ex[] | select(.temporary and ((.expires // "") > $now)) | .vulnerability ]) as $held
+      | . + { fixableCriticalHighExcepted: ([ ($d[0].scan.findings // [])[]
+                | select((.severity == "CRITICAL" or .severity == "HIGH") and .fixed != "")
+                | select(any(((.aliases // []) + [.id])[]; . as $i | any($held[]; . == $i))) ] | length) } end')
   hist=$(history_of "$name")
   # A recorded run names the image it tested by its address; for a private
   # image only the digest (or tag) is kept (ADR-002 rev 24). A case's text may

@@ -10236,6 +10236,12 @@ expect_pass "site-data scan: a scanner that did not run is said not to have run;
 expect_pass "site-data scan: a sources list that could not be read from the image is said not to have been given to grype" sxd half '.scan.grypeSources == false'
 expect_pass "site-data scan: the catalogue carries the same numbers and scanners, without the findings" \
   sxq '.images[] | select(.name == "hum") | .scan.fixableCriticalHigh == 2 and (.scan.scanner | test("^grype")) and (.scan.scanners | length == 2) and (.scan | has("findings") | not)'
+# A fixable finding under a temporary exception in force is counted as such
+# (owner's live site, 2027-01-01: Node.js 26 read "22 fixable critical or high
+# · 44 excepted" when all 22 were among the 44): hum's glibc CVE-2026-0002 is
+# excepted until 2099, its lz4 CVE-2026-0008 is not; plain has no exception.
+expect_pass "site-data scan: how many fixable critical or high findings are under a temporary exception in force" \
+  sxq '([.images[] | select(.name == "hum") | .scan.fixableCriticalHighExcepted] == [1]) and ([.images[] | select(.name == "plain") | .scan.fixableCriticalHighExcepted] == [0])'
 expect_pass "site-data scan: when no scanner reads the OS packages it is not assessed, with no counts, never zero" \
   sxd nobody '.scan.status == "not-assessed" and (.scan | has("total") | not) and (.scan | has("fixableCriticalHigh") | not) and .scan.findings == null'
 expect_pass "site-data scan: and the catalogue says not assessed too" \
@@ -10760,6 +10766,12 @@ expect_pass "site-pages: a card with an image that could not be scanned says the
   grep -q '<span class="pvuln quiet">Scan unavailable</span>' "$PG/exc/index.html"
 expect_pass "site-pages: the index names no CVE; the product page lists them" \
   bash -c "! grep -q 'CVE-' '$PG/exc/index.html' && grep -q 'CVE-2026-9001' '$PG/exc/products/kv/index.html'"
+# Fixable findings under a temporary exception count as excepted, not fixable.
+mkdir -p "$PG/exc2/details" && cp "$PG/out/details/"*.json "$PG/exc2/details/" && cp site/index.html "$PG/exc2/index.html"
+jq '(.images[] | select(.name == "kv-2")) |= (.scan.fixableCriticalHighExcepted = 2 | .exceptions = [
+      {vulnerability: "CVE-2026-9001", temporary: true, expires: "2099-01-27T00:00:00Z"}, {vulnerability: "CVE-2026-9002", temporary: true, expires: "2099-01-27T00:00:00Z"}])' "$PG/out/catalog.json" >"$PG/exc2/catalog.json"
+expect_pass "site-pages: fixable findings a temporary exception covers are counted as excepted, not fixable" \
+  bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/exc2' 2>/dev/null && grep -q '>0 fixable critical or high · 2 excepted until 2099-01-27<' '$PG/exc2/index.html'"
 mkdir -p "$PG/nomark/details" && cp "$PG/out/details/"*.json "$PG/nomark/details/" && cp "$PG/out/catalog.json" "$PG/nomark/" && echo '<main></main>' >"$PG/nomark/index.html"
 expect_fail "site-pages: an index.html without the marker fails; the grid is never left empty" "no line" pg_run "$PG/nomark"
 expect_pass "site-pages: make site runs it after site-data.sh" \
