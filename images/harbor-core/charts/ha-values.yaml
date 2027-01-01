@@ -32,3 +32,14 @@ core:
   image:
     digest: ""
     allowTagOnly: true
+# Harbor's scanner takes its vulnerability database from a registry in the
+# test's namespace, harbor-trivydb, which the functional test fills (case h7:
+# the namespace has no route to the internet, as registry.stakater.io). Plain
+# HTTP in the namespace: insecure.
+trivy:
+  insecure: true
+  dbRepository:
+    - harbor-trivydb:5000/trivy-db
+  javaDBRepository:
+    - harbor-trivydb:5000/trivy-java-db
+

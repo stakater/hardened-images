@@ -151,11 +151,14 @@ auth_secret() { # <name> <user:password>
 }
 auth_secret harbor-admin-login "$ADMIN"
 auth_secret harbor-wrong-login admin:not-the-password
+# Each step gets --insecure (Harbor's Services are plain HTTP), unless
+# CRANE_INSECURE=0: then each step names its own, and a pull from the internet
+# verifies TLS.
 crane_pod() { # <name> <secret or ""> <steps JSON: [[name, args...], ...]>
   local name=$1 secret=$2 steps=$3 phase deadline
   kubectl -n "$NS" delete pod "$name" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || true
   jq -n --arg name "$name" --arg crane "$CRANE" --arg ubi "$UBI" --arg secret "$secret" --arg uid "$UID_" \
-    --argjson steps "$steps" '
+    --arg insecure "${CRANE_INSECURE:-1}" --argjson steps "$steps" '
     def sc: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } };
     def mounts: [ { name: "work", mountPath: "/work" } ]
       + (if $secret == "" then [] else [ { name: "login", mountPath: "/login", readOnly: true } ] end);
@@ -172,7 +175,7 @@ crane_pod() { # <name> <secret or ""> <steps JSON: [[name, args...], ...]>
             command: [ "/bin/sh", "-c", "head -c 1024 /dev/zero >/work/layer.tar" ] } ]
         + [ $steps[] | { name: .[0], image: $crane, imagePullPolicy: "IfNotPresent", securityContext: sc, volumeMounts: mounts,
             env: (if $secret == "" then [ { name: "DOCKER_CONFIG", value: "/work" } ] else [ { name: "DOCKER_CONFIG", value: "/login" } ] end),
-            args: (["--insecure"] + .[1:]) } ]),
+            args: ((if $insecure == "1" then ["--insecure"] else [] end) + .[1:]) } ]),
       containers: [ { name: "done", image: $ubi, imagePullPolicy: "IfNotPresent", securityContext: sc, command: [ "true" ] } ]
     } }' | kubectl -n "$NS" apply -f - >/dev/null || return 1
   deadline=$(($(date +%s) + TIMEOUT * 2))
