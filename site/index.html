@@ -6,6 +6,12 @@
 <title>Stakater Hardened Artifacts</title>
 <meta name="description" content="Hardened container images and Helm charts by Stakater: open-source software rebuilt from source on Red Hat UBI, tested, scanned and signed, and the upstream Helm charts that run it, installed and tested with those images. The evidence for each is shown.">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="canonical" href="https://stakater.github.io/hardened-images/">
+<link rel="describedby" type="text/markdown" href="llms.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Stakater Hardened Artifacts">
+<meta property="og:title" content="Stakater Hardened Artifacts">
+<meta property="og:url" content="https://stakater.github.io/hardened-images/">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="catalog">
@@ -25,9 +31,28 @@
     <a class="source" href="https://github.com/stakater/hardened-images">Source on GitHub</a>
   </div>
 </header>
-<main class="wrap" id="app"><p class="quiet">Loading the catalogue…</p></main>
+<main class="wrap" id="app">
+<section class="intro">
+    <h1>Stakater Hardened Artifacts</h1>
+    <p class="subtitle">Open-source images and Helm charts, rebuilt from source on Red Hat UBI, tested, scanned and signed, with the evidence for each.</p>
+</section>
+<p class="access"><strong>Get access: </strong>every artifact is delivered to Stakater customers with credentials, signed and with its evidence. <a href="https://www.stakater.com/contact/">Request access →</a></p>
+<section class="finder" id="images" aria-label="Artifacts">
+  <div class="find"><label class="visually-hidden" for="q">Search artifacts</label><input id="q" type="search" placeholder="Search artifacts..." autocomplete="off"></div>
+  <div class="ftabs" role="tablist" aria-label="Show">
+    <button type="button" role="tab" aria-selected="true" data-show="all">All</button>
+    <button type="button" role="tab" aria-selected="false" data-show="image">Images</button>
+    <button type="button" role="tab" aria-selected="false" data-show="chart">Helm charts</button>
+  </div>
+  <div class="grid" id="cards">
+<!-- products: written by scripts/site-pages.sh -->
+  </div>
+  <p class="quiet" id="none" hidden>No artifact matches.</p>
+</section>
+<div id="more" class="stack"><p class="quiet">Loading the image table…</p></div>
+</main>
 <footer class="wrap" id="foot"></footer>
-<noscript><p class="wrap">This page needs JavaScript to show the catalogue. The same information is in the repository: https://github.com/stakater/hardened-images</p></noscript>
+<noscript><p class="wrap">Search, the tabs and the table of every image need JavaScript; each product page above does not. The same information is in the repository: https://github.com/stakater/hardened-images</p></noscript>
 <script src="app.js"></script>
 </body>
 </html>

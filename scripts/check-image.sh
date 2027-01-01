@@ -1307,5 +1307,21 @@ while read -r ref ref_v; do
   [ -n "$want" ] && [ "$got" = "$want" ] || err 42 "upstream.$ref '$ref_v' is not at upstream.version $version"
 done < <(printf '%s' "$JSON" | jq -r '(.upstream.purl // empty | "purl \(.)"), ([.upstream.cpe // empty] | flatten[] | "cpe \(.)")')
 
+# rule 44: test.cluster (story P.2l, ADR-007 rev 8 rule 5): namespaced, scoped
+# or serial, serial with a reason, and never less careful than what the test
+# does (scripts/test-scope.sh derives it).
+cluster=$(get '.test.cluster')
+if [ -n "$cluster" ]; then
+  case "$cluster" in
+    namespaced | scoped | serial)
+      [ "$cluster" != serial ] || [ -n "$(get '.test.clusterReason')" ] ||
+        err 44 "test.cluster: serial needs test.clusterReason: what the test touches that no other test may touch at the same time"
+      scope_err=$(TEST_SCOPE_JSON="$JSON" "$(dirname "$0")/test-scope.sh" "$DIR" 2>&1 >/dev/null) ||
+        err 44 "${scope_err#test-scope: }"
+      ;;
+    *) err 44 "test.cluster must be namespaced, scoped or serial, not '$cluster'" ;;
+  esac
+fi
+
 [ "$errors" -eq 0 ] || exit 1
 echo "$DIR: ok"

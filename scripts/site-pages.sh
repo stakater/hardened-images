@@ -14,6 +14,8 @@
 #     description, canonical URL, Open Graph tags and JSON-LD
 #   - products/<id>/index.md: the same page as markdown (llmstxt.org)
 #   - sitemap.xml, robots.txt and llms.txt
+#   - the product cards of the catalogue, into index.html (which make site
+#     copies first) at its marker line
 #
 # Every value comes from the data; where there is none the page says "Not yet
 # available" or that it could not be read, never the favourable answer. A
@@ -275,6 +277,85 @@ while [ "$i" -lt "$count" ]; do
   jq -r --arg mode md "$PAGE_JQ" "$work/ctx.json" >"$OUT/products/$id/index.md"
   i=$((i + 1))
 done
+
+# The catalogue's product cards (story S.2, after the owner's screenshot of
+# 2026-12-31), written into index.html where it says so, so that the grid is
+# in the page itself and not only built by JavaScript: an icon by category,
+# the name, the category, what is available, the foundation (the runtime
+# base) and the evidence, said only as far as it was verified.
+# shellcheck disable=SC2016 # jq source, not shell
+CARDS_JQ='
+def h: tostring | @html;
+def foundation:
+  if . == null then null
+  elif test("/ubi[0-9]+/ubi-(micro|minimal)$") then (capture("/ubi(?<v>[0-9]+)/ubi-(?<k>micro|minimal)$") | "UBI \(.v) \(.k | (.[:1] | ascii_upcase) + .[1:])")
+  elif test("/ubi[0-9]+/ubi$") then (capture("/ubi(?<v>[0-9]+)/") | "UBI \(.v)")
+  elif test("/ubi[0-9]+/") then (capture("/ubi(?<v>[0-9]+)/") | "UBI \(.v)")
+  elif test("/hi/") then "Red Hat Hardened Images"
+  else . end;
+def temporary: [ (.exceptions // [])[] | select(.temporary) ];
+def allRan($s): (($s.scanners // []) | length) > 0 and all(($s.scanners // [])[]; .state != "failed") and ($s.grypeSources != false);
+def clean($img): ($img.scan.status == "scanned") and ($img.scan.fixableCriticalHigh == 0) and allRan($img.scan) and (($img | temporary | length) == 0);
+# One path per category, 24x24, stroked (Lucide-style shapes, drawn here).
+def icon:
+  { "Database": "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3ZM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+    "Data store": "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3ZM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+    "Kubernetes operator": "M21 12a9 9 0 0 1-15.5 6.2M3 12A9 9 0 0 1 18.5 5.8M18 2v4h-4M6 22v-4h4",
+    "GitOps": "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9",
+    "Networking": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
+    "Certificates": "M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5z",
+    "Secrets management": "M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7Z",
+    "Identity and access": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0",
+    "Backup and restore": "M3 7h18v4H3zM5 11v9h14v-9M10 15h4",
+    "Security and policy": "M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z",
+    "Observability": "M3 3v18h18M7 15l4-4 3 3 6-6",
+    "Messaging": "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z",
+    "Container registry": "M21 8 12 3 3 8v8l9 5 9-5V8ZM3 8l9 5 9-5M12 13v8",
+    "Storage": "M22 12H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6L5.5 5ZM6 16h.01M10 16h.01",
+    "Language runtime": "M16 18l6-6-6-6M8 6l-6 6 6 6",
+    "Command-line tool": "M4 17l6-6-6-6M12 19h8",
+    "Crossplane package": "M20 7h-3a2 2 0 0 1-2-2V2M9 2h6l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h3ZM9 13h6M9 17h6",
+    "Helm chart": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 2v5M12 17v5M2 12h5M17 12h5" }[.]
+  // "M21 8 12 3 3 8v8l9 5 9-5V8ZM3 8l9 5 9-5M12 13v8";
+def svg($d): "<svg aria-hidden=\"true\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"\($d)\"/></svg>";
+def shield: svg("M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3ZM9 12l2 2 4-4");
+.images as $all | .charts as $allCharts
+| [ .products[] | . as $p
+    | [ $all[] | select(.name as $n | $p.images | index($n) != null) ] as $imgs
+    | ($imgs | length) as $n | ($p.charts | length) as $c
+    | ((if $n == 1 then "Image" elif $n > 1 then "\($n) images" else "" end)
+       + (if $c > 0 then (if $n > 0 then " + " else "" end) + "Helm chart" else "" end)) as $avail
+    | ([ $imgs[].base.image | foundation | select(. != null) ] | unique | join(", ")) as $found
+    | (if $n == 0 then null
+       elif all($imgs[]; .signature == "verified" and .sbom == "verified" and ((.releases // [])[0].provenance == "verified")) then "verified"
+       elif any($imgs[]; .signature == "unknown" or .sbom == "unknown" or ((.releases // [])[0] == null) or ((.releases // [])[0].provenance == "unknown")) then "unknown"
+       else "partial" end) as $ev
+    | ([ $imgs[] | select(.scan.status == "scanned") | .scan.fixableCriticalHigh ] | add // 0) as $fix
+    | ((if $n > 0 then ["image"] else [] end) + (if $c > 0 then ["chart"] else [] end) | join(" ")) as $kinds
+    | ([ $p.name, $p.category, ($p.summary // ""), $p.images[], $p.charts[], ([ $imgs[] | (.tags // [])[] ] | unique | join(" ")), ([ $imgs[].upstream.repo ] | join(" ")) ] | join(" ") | ascii_downcase) as $text
+    | "<a class=\"pcard\" href=\"products/\($p.id | @uri)/\" data-kind=\"\($kinds | h)\" data-search=\"\($text | h)\">"
+      + "<span class=\"pcard-head\"><span class=\"picon\">\(svg($p.category | icon))</span><span><span class=\"pname\">\($p.name | h)</span><span class=\"pcat\">\($p.category | h)</span></span></span>"
+      + "<span class=\"prule\"></span>"
+      + "<span class=\"pline\">\($avail | h)</span>"
+      + (if $found != "" then "<span class=\"pline\">Foundation: \($found | h)</span>" else "" end)
+      + (if $ev == "verified" then "<span class=\"pev ok\">\(shield)SBOM · Signed · Provenance</span>"
+         elif $ev == "partial" then "<span class=\"pev bad\">Evidence not fully verified</span>"
+         elif $ev == "unknown" then "<span class=\"pev quiet\">Evidence could not be read</span>" else "" end)
+      + (if $n > 0 and all($imgs[]; clean(.)) then "<span class=\"pvuln ok\">No fixable critical or high</span>"
+         elif $fix > 0 then "<span class=\"pvuln bad\">\($fix) fixable critical or high</span>"
+         elif $n > 0 and any($imgs[]; (temporary | length) > 0) then "<span class=\"pvuln bad\">Ships a known vulnerability under a temporary exception</span>"
+         else "" end)
+      + "</a>" ]
+| join("\n")
+'
+INDEX="$OUT/index.html"
+MARK='<!-- products: written by scripts/site-pages.sh -->'
+[ -f "$INDEX" ] || die "no $INDEX: make site copies site/index.html first"
+grep -qF "$MARK" "$INDEX" || die "$INDEX has no line '$MARK' for the product cards"
+jq -r "$CARDS_JQ" "$CATALOG" >"$work/cards.html"
+awk -v mark="$MARK" -v cards="$work/cards.html" '
+  index($0, mark) { while ((getline line < cards) > 0) print line; next } { print }' "$INDEX" >"$work/index.html"
+mv "$work/index.html" "$INDEX"
 
 # No page may name an address that pulls an image without credentials.
 if grep -rlE 'ghcr\.io/stakater/(ubi|hardened)/' "$OUT/products" >/dev/null; then
