@@ -41,8 +41,56 @@ container_security='{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":t
 
 # The CRD (removed by cleanup.sh if this run made it), a ClusterRole and
 # binding named after the namespace (removed by cleanup.sh), and one pod.
-kubectl apply --server-side -f "$SRC/deploy/crds" >/dev/null
-kubectl wait --for=condition=Established crd/subjectpermissions.managed.openshift.io --timeout="${TIMEOUT}s" >/dev/null
+#
+# A cluster may have the CRD already (issue #757: the OpenShift test
+# cluster's, put there by its cluster management, annotated do-not-delete).
+# That one is never installed over, changed or deleted (ADR-007 rev 6, rule
+# 2; smoke/crd-groups.txt marks the group "unserved" so that this script
+# decides). It is used as it is only if all three hold, else the run fails
+# and says which:
+#   - its schema is the pinned source's (descriptions aside), so the test
+#     exercises the operator against the API it was built for;
+#   - no SubjectPermission exists outside this namespace: the operator
+#     watches every namespace (upstream's main.go does not read
+#     WATCH_NAMESPACE), so it would act on them and change the cluster;
+#   - no other rbac-permissions-operator holds its leader lock anywhere: it
+#     would do this test's work too, and the do-nothing control could not
+#     tell the two apart.
+CRD=subjectpermissions.managed.openshift.io
+die() {
+  echo "deploy: $*" >&2
+  exit 1
+}
+# What makes two CRDs the same API: names, scope, and each version's schema,
+# without descriptions (a string-valued description only: a property named
+# description stays).
+SHAPE='{ group: .spec.group, names: (.spec.names | { kind, listKind, plural, singular }), scope: .spec.scope,
+  versions: ([.spec.versions[] | { name, served, storage, subresources,
+    schema: (.schema | walk(if type == "object" and (.description | type) == "string" then del(.description) else . end)) }] | sort_by(.name)) }'
+theirs=$(kubectl get crd "$CRD" --ignore-not-found -o json) || die "could not ask the cluster whether it has $CRD"
+if [ -z "$theirs" ]; then
+  kubectl apply --server-side -f "$SRC/deploy/crds" >/dev/null
+  kubectl wait --for=condition=Established "crd/$CRD" --timeout="${TIMEOUT}s" >/dev/null
+else
+  [ "$(jq -r '.metadata.deletionTimestamp // empty' <<<"$theirs")" = "" ] ||
+    die "the cluster's $CRD is being deleted: a test never installs over a CRD that is going away (a finalizer holds it; a person must clear it)"
+  ours=$(kubectl create --dry-run=client -o json -f "$SRC/deploy/crds/managed.openshift.io_subjectpermissions.yaml") ||
+    die "could not read the pinned source's CRD"
+  [ "$(jq -cS "$SHAPE" <<<"$theirs")" = "$(jq -cS "$SHAPE" <<<"$ours")" ] ||
+    die "the cluster already has $CRD (controller-gen $(jq -r '.metadata.annotations["controller-gen.kubebuilder.io/version"] // "unknown"' <<<"$theirs")), and its schema is not the pinned source's (controller-gen $(jq -r '.metadata.annotations["controller-gen.kubebuilder.io/version"] // "unknown"' <<<"$ours")): the test would not exercise the API this build serves, and it never changes a CRD it did not make (ADR-007 rev 6, rule 2)"
+  others=$(kubectl get "$CRD" -A -o json | jq -r --arg ns "$NS" '[.items[] | select(.metadata.namespace != $ns) | "\(.metadata.namespace)/\(.metadata.name)"] | join(" ")') ||
+    die "could not list the SubjectPermissions on the cluster"
+  [ -z "$others" ] ||
+    die "the cluster has SubjectPermissions of its own ($others): the operator under test watches every namespace and would act on them, changing the cluster (ADR-007 rev 6, rule 1)"
+  locks=$({
+    kubectl get configmaps -A --field-selector metadata.name=rbac-permissions-operator-lock -o json
+    kubectl get leases.coordination.k8s.io -A --field-selector metadata.name=bd14765d.openshift.io -o json
+  } | jq -rs --arg ns "$NS" '[.[].items[] | select(.metadata.namespace != $ns) | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"] | join(", ")') ||
+    die "could not look for another rbac-permissions-operator's leader lock"
+  [ -z "$locks" ] ||
+    die "another rbac-permissions-operator runs on this cluster (its leader lock: $locks): it would do this test's work too, so the test could not show that the image under test does it"
+  echo "ok   - the cluster has $CRD already, with the pinned source's schema, no SubjectPermission of its own and no other operator for it: used as it is, not installed, changed or deleted"
+fi
 kubectl create -f "$SRC/deploy/cluster_role.yaml" --dry-run=client -o json |
   jq --arg name "rbac-permissions-operator-$NS" '.metadata.name = $name' | kubectl apply -f - >/dev/null
 jq -n --arg ns "$NS" --arg name "rbac-permissions-operator-$NS" '{ apiVersion: "v1", kind: "List", items: [
