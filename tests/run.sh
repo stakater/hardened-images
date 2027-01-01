@@ -10104,17 +10104,20 @@ expect_pass "site: the pages show exceptions and a scan that was not assessed" \
   bash -c "grep -q 'under a temporary exception' site/app.js && grep -q 'not-assessed' site/app.js"
 # site_headline <app.js>: the catalogue's headline names both images and Helm
 # charts, since the site lists charts too (the Charts page, 2026-12-23).
+# Since story S.2 the headline is in the page itself (site/index.html): the
+# name, and a subtitle naming images and Helm charts.
 site_headline() {
-  grep -E 'el\("h1", \{\}, "[^"]*images[^"]*Helm charts' "$1" >/dev/null || {
-    echo "$1: the catalogue's h1 does not name images and Helm charts"
+  if ! grep -q '<h1>Stakater Hardened Artifacts</h1>' "$1" || ! grep -E '<p class="subtitle">[^<]*images[^<]*Helm charts' "$1" >/dev/null; then
+    echo "$1: the catalogue's headline does not name images and Helm charts"
     return 1
-  }
+  fi
 }
-expect_pass "site: the headline names images and Helm charts" site_headline site/app.js
-cat >"$TMP/old-headline.js" <<'JS'
-      el("h1", {}, "Open-source images, rebuilt from source and checked before you run them"),
-JS
-expect_fail "site: a headline that names only images is refused" "does not name images and Helm charts" site_headline "$TMP/old-headline.js"
+expect_pass "site: the headline names images and Helm charts" site_headline site/index.html
+cat >"$TMP/old-headline.html" <<'HTML'
+<h1>Stakater Hardened Artifacts</h1>
+<p class="subtitle">Open-source images, rebuilt from source and checked before you run them</p>
+HTML
+expect_fail "site: a headline that names only images is refused" "does not name images and Helm charts" site_headline "$TMP/old-headline.html"
 # site_charts_guarded <app.js>: the Charts page renders a chart with no
 # upstream (source stakater, ADR-012 rev 6; the Redis chart, story C.3) as
 # Stakater's own, and calls nothing on a chart's upstream field, chart field
@@ -10212,7 +10215,8 @@ site_brand() { # [<css>] [<page>...]
   pages=("$@")
   [ "$#" -gt 0 ] || pages=(site/index.html site/image.html site/daily.html site/charts.html)
   [ -s site/logo.svg ] || { echo "no site/logo.svg"; return 1; }
-  make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/\*\.svg' || { echo "make site does not copy site/*.svg"; return 1; }
+  # A here-string, not a pipe into grep -q: under pipefail make's broken pipe would fail it (SA-10862).
+  grep -qE '^cp .*site/\*\.svg' <<<"$(make -n site SITE_OUT=/nonexistent 2>/dev/null)" || { echo "make site does not copy site/*.svg"; return 1; }
   if ! grep -qi -- '--ink: #1a0d32;' "$css" || ! grep -qi -- '--brand: #f25533;' "$css"; then echo "$css: not the Stakater colours"; return 1; fi
   for page in "${pages[@]}"; do
     sed -n '/<header/,/<\/header>/p' "$page" | grep -q '<img src="logo.svg"' || { echo "$page: no Stakater mark"; return 1; }
@@ -10241,18 +10245,17 @@ expect_fail "site: a charts page with an install command is caught" "helm instal
 # Every artifact is private (owner, 2026-12-31, S.2): no pill per row, one
 # access line on the catalogue and the charts page, an invitation linking
 # Stakater's contact page; the image page keeps the practical line by the digest.
-site_access_line() { # [<app.js>]
-  local f=${1:-site/app.js} fn body
-  ! grep -n 'Customers only' "$f" || { echo "$f: a per-row Customers only pill"; return 1; }
+site_access_line() { # [<app.js>] [<index.html>]: the catalogue's line is in the page (S.2), the charts page's from app.js
+  local f=${1:-site/app.js} index=${2:-site/index.html} body
+  ! grep -n 'Customers only' "$f" "$index" || { echo "$f: a per-row Customers only pill"; return 1; }
   grep -q 'const ACCESS_URL = "https://www.stakater.com/contact/"' "$f" || { echo "$f: no ACCESS_URL"; return 1; }
-  for fn in renderCatalog renderCharts; do
-    body=$(sed -n "/^function $fn/,/^}/p" "$f")
-    grep -q 'accessLine()' <<<"$body" || { echo "$f: $fn has no access line"; return 1; }
-  done
+  body=$(sed -n "/^function renderCharts/,/^}/p" "$f")
+  grep -q 'accessLine()' <<<"$body" || { echo "$f: renderCharts has no access line"; return 1; }
+  grep -q '<p class="access">.*<a href="https://www.stakater.com/contact/">Request access' "$index" || { echo "$index: no access line"; return 1; }
   if ! grep -q 'Request access' "$f" || ! grep -q 'Pull with your Stakater credentials' "$f"; then echo "$f: wording"; return 1; fi
 }
 expect_pass "site: one access line linking Stakater's contact page, no Customers only pill (S.2)" site_access_line
-printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCatalog() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
+printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCharts() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
 expect_fail "site: a Customers only pill is caught" "pill" site_access_line "$SX/pill.js"
 
 # What changed in each release (S.1 extension, Jira SA-10290). A fixture git
@@ -10406,6 +10409,7 @@ echo '{"container": {"architecture": "amd64", "os": "linux", "user": "1001", "en
   "sbom": {"status": "verified", "files": [{"kind": "dependencies", "file": "sbom/kv-1.dependencies.spdx.json", "tool": "hermeto", "packages": 2}, {"kind": "image", "file": "sbom/kv-1.image.spdx.json", "tool": "syft", "packages": 3}]}}' >"$PG/out/details/kv-1.json"
 echo '{"container": null, "sbom": {"status": "verified", "files": []}}' >"$PG/out/details/kv-2.json"
 echo '{"container": null, "sbom": {"status": "unknown", "files": []}}' >"$PG/out/details/bare.json"
+cp site/index.html "$PG/out/index.html"
 pg_run() { SITE_BASE_URL=https://example.com/site "$ROOT/scripts/site-pages.sh" "$1"; }
 expect_pass "site-pages: writes a page and its markdown per product" \
   bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/out' && for p in kv bare; do [ -s '$PG/out/products/'\$p/index.html ] && [ -s '$PG/out/products/'\$p/index.md ] || exit 1; done"
@@ -10475,12 +10479,12 @@ expect_pass "site-pages: robots.txt names the sitemap" grep -qx 'Sitemap: https:
 expect_pass "site-pages: llms.txt has the site's name, a summary and a link to each product's markdown" \
   bash -c "f='$PG/out/llms.txt'; head -n 1 \"\$f\" | grep -qx '# Stakater Hardened Artifacts' && grep -q '^> ' \"\$f\" && grep -q '^Base URL: https://example.com/site/' \"\$f\" &&
     grep -q '^- \[KV <b>\](products/kv/index.md): Data store' \"\$f\" && grep -q '^- \[Bare\](products/bare/index.md)' \"\$f\" && grep -q 'stakater.com/contact' \"\$f\""
-mkdir -p "$PG/leak/details" && cp "$PG/out/details/"*.json "$PG/leak/details/" &&
+mkdir -p "$PG/leak/details" && cp "$PG/out/details/"*.json "$PG/leak/details/" && cp site/index.html "$PG/leak/" &&
   jq '.images[0].upstreamImage = "ghcr.io/stakater/ubi/kv-1:1.0"' "$PG/out/catalog.json" >"$PG/leak/catalog.json"
 expect_fail "site-pages: a page that would name our GHCR address fails" "names a GHCR address" pg_run "$PG/leak"
 mkdir -p "$PG/noprod" && jq '.products = []' "$PG/out/catalog.json" >"$PG/noprod/catalog.json"
 expect_fail "site-pages: a catalogue without products fails" "no products" pg_run "$PG/noprod"
-mkdir -p "$PG/badid/details" && cp "$PG/out/details/"*.json "$PG/badid/details/" && jq '.products[1].id = "../x"' "$PG/out/catalog.json" >"$PG/badid/catalog.json"
+mkdir -p "$PG/badid/details" && cp "$PG/out/details/"*.json "$PG/badid/details/" && cp site/index.html "$PG/badid/" && jq '.products[1].id = "../x"' "$PG/out/catalog.json" >"$PG/badid/catalog.json"
 expect_fail "site-pages: a product id that is not a safe path fails" "not a safe path" pg_run "$PG/badid"
 # clean is site/app.js's clean(): scanned, nothing fixable critical or high,
 # both scanners ran, no temporary exception; and the clean words only beside it.
@@ -10495,6 +10499,21 @@ expect_pass "site-pages: 'No fixable critical or high' only where clean() holds,
 # shellcheck disable=SC2016 # a fixture of jq source, not an expansion
 printf 'def clean($img): true;\n"No fixable critical or high"\n' >"$PG/unguarded.sh"
 expect_fail "site-pages: an unguarded clean claim is caught" "" site_pages_clean_guarded "$PG/unguarded.sh"
+# The product cards, written into index.html (after the owner's screenshot):
+# kv is two images and a chart, verified and one image not clean; bare is
+# one image nothing could be read of.
+pgc() { grep -q -- "$1" "$PG/out/index.html"; }
+expect_pass "site-pages: index.html gets a card per product, linking its page, in place of the marker" \
+  bash -c "[ \"\$(grep -c 'class=\"pcard\"' '$PG/out/index.html')\" = 2 ] && ! grep -q 'products: written by scripts/site-pages.sh' '$PG/out/index.html' && grep -q 'href=\"products/kv/\"' '$PG/out/index.html'"
+expect_pass "site-pages: a card says what is available, its foundation and its category, for the tabs and search" \
+  bash -c "grep -q '<span class=\"pline\">2 images + Helm chart</span><span class=\"pline\">Foundation: UBI 9 Micro, UBI 9 Minimal</span>' '$PG/out/index.html' &&
+    grep -q 'data-kind=\"image chart\"' '$PG/out/index.html' && grep -q '<span class=\"pcat\">Data store</span>' '$PG/out/index.html' && grep -q 'data-search=\"kv &lt;b&gt; data store' '$PG/out/index.html'"
+expect_pass "site-pages: SBOM · Signed · Provenance only when all three verified; what could not be read says so" \
+  bash -c "[ \"\$(grep -o 'SBOM · Signed · Provenance' '$PG/out/index.html' | wc -l | tr -d ' ')\" = 1 ] && pgc() { :; } && grep -q 'Evidence could not be read' '$PG/out/index.html'"
+expect_pass "site-pages: a card is clean only if every image is clean; fixable findings are counted" \
+  bash -c "! grep -q 'No fixable critical or high' '$PG/out/index.html' && grep -q '2 fixable critical or high' '$PG/out/index.html'"
+mkdir -p "$PG/nomark/details" && cp "$PG/out/details/"*.json "$PG/nomark/details/" && cp "$PG/out/catalog.json" "$PG/nomark/" && echo '<main></main>' >"$PG/nomark/index.html"
+expect_fail "site-pages: an index.html without the marker fails; the grid is never left empty" "no line" pg_run "$PG/nomark"
 expect_pass "site-pages: make site runs it after site-data.sh" \
   bash -c "make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -A3 'scripts/site-data.sh' | grep -q 'scripts/site-pages.sh'"
 
