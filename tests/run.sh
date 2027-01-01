@@ -4409,6 +4409,31 @@ expect_fail "preflight-submit: checks that did not pass fail the run" "did not p
 expect_fail "preflight-submit: refuses to run without the API key" "PFLT_PYXIS_API_TOKEN" submit "" "$PASSED" "$SREF" "$CID"
 expect_fail "preflight-submit: refuses a malformed component ID" "component" submit tok "$PASSED" "$SREF" not-an-id
 
+# ------------------------------------------------------------ previous-release.sh
+# The upgrade test's previous release is read from a private package: both
+# crane calls (the tags, then the digest) must carry the engine's login. A
+# stand-in docker answers ls and digest only when the login file is mounted.
+PRL="$TMP/prev-login"
+mkdir -p "$PRL/bin" "$PRL/cfg"
+printf '{"auths":{"ghcr.io":{"auth":"eDp5"}}}\n' >"$PRL/cfg/config.json"
+cat >"$PRL/bin/docker" <<STUB
+#!/usr/bin/env bash
+case " \$* " in
+  *" ls ghcr.io/stakater/ubi/image-good "* | *" digest ghcr.io/stakater/ubi/image-good:"*)
+    [[ " \$* " == *" -v $PRL/cfg/config.json:/auth/config.json:ro "* ]] || { echo "UNAUTHORIZED: authentication required" >&2; exit 1; }
+    case " \$* " in *" ls "*) echo v1.2.3-1 ;; *) echo sha256:$(printf 'a%.0s' {1..64}) ;; esac
+    exit 0 ;;
+esac
+env -u DOCKER_CONFIG "$(command -v "${ENGINE:-docker}")" "\$@"
+STUB
+chmod +x "$PRL/bin/docker"
+prev_login() {
+  local got
+  got=$(env ENGINE=docker PATH="$PRL/bin:$PATH" DOCKER_CONFIG="$PRL/cfg" scripts/previous-release.sh "$FIX/image-good" 2>&1) || { echo "got: $got"; return 1; }
+  [ "$(tail -n 1 <<<"$got")" = "ghcr.io/stakater/ubi/image-good@sha256:$(printf 'a%.0s' {1..64})" ] || { echo "got: $got"; return 1; }
+}
+expect_pass "previous-release: a private package's digest is read with the engine's login" prev_login
+
 # ------------------------------------------------------------ list-tags.sh
 # The stub engine of the prelude stands in for crane. Getting this wrong
 # reuses a release number, so only an explicit "this repository does not
