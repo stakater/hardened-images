@@ -103,11 +103,19 @@ consumers: []
 # (PostgreSQL, Valkey, an S3 store) come first (charts/pre-install.sh); the
 # functional test is the five Harbor images' shared one, against the chart.
 charts:
-  - name: harbor
+  # The owner's key use case 3 (2027-01-02): Harbor's database restored from
+  # its S3 backup into a new cluster, the images still there. The harbor-ha
+  # setup (harbor-config's CloudNativePG database, backed up by the Barman
+  # Cloud plugin, the Valkey cache, S3), in place of the default scenario,
+  # which the other five Harbor images run: one re-test holds one such
+  # install. The functional test adds
+  # charts/harbor-config/tests/chart-test/restore-checks.sh.
+  - name: harbor-restore
     local: charts/harbor/chart
     version: "0.1.1"
-    values: charts/default-values.yaml
-    preInstall: charts/pre-install.sh
+    values: charts/restore-values.yaml
+    preInstall: charts/restore-pre-install.sh
+    cleanup: charts/restore-cleanup.sh
     image:
       registry: registry.image.registry
       repository: registry.image.repository

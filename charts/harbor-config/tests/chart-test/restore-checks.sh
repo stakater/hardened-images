@@ -1,0 +1,86 @@
+# shellcheck shell=bash
+# The harbor-restore scenario's own cases (the owner's key use case 3,
+# 2027-01-02), sourced by Harbor's functional test (images/harbor-core/
+# functional/test.sh) when CHART_NAME is harbor-restore, after its own cases,
+# with its helpers (api, crane_pod, healthy, eventually, ok, fail, step_log)
+# and variables (NS, REG, REPO, RELEASE, TIMEOUT). harbor-config is the
+# release $RELEASE-config (ha.sh), its database the CloudNativePG Cluster
+# $RELEASE-config-db, backed up to S3 by the Barman Cloud plugin.
+#   r1. a base backup taken after the functional test's push completes;
+#   r2. the database is lost: the Cluster is deleted, with its volumes.
+#       Control: Harbor's health then reports its database unhealthy;
+#   r3. a new Cluster of the same name is recovered from that backup in S3
+#       (bootstrap.recovery through the plugin; its own WAL archived under a
+#       new serverName, as CloudNativePG requires an empty archive), with the
+#       owner's password Harbor already holds;
+#   r4. Harbor is healthy again, and the image pushed before the loss pulls
+#       with the same digest, every blob checked.
+# Every name is fixed or carries the time, so the functional test's second
+# run restores again, from the first restore's archive.
+CONFIG=$RELEASE-config
+DB=$CONFIG-db
+PLUGIN=barman-cloud.cloudnative-pg.io
+
+cluster_json=$(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$DB" -o json 2>/dev/null || true)
+store=$(jq -r '.spec.plugins[0].parameters.barmanObjectName // empty' <<<"$cluster_json" 2>/dev/null || true)
+server=$(jq -r --arg db "$DB" '.spec.plugins[0].parameters.serverName // $db' <<<"$cluster_json" 2>/dev/null || true)
+before=$(api GET "/api/v2.0/projects/$PROJECT/repositories/hello/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null || true)
+if [ -z "$cluster_json" ] || [ -z "$store" ] || [ -z "$before" ]; then
+  fail "the restore cannot start: Cluster $DB '${cluster_json:+found}', its object store '$store', $REPO:1 '$before'"
+  return 0
+fi
+
+# r1.
+bk=$DB-before-restore-$(date +%s)
+jq -n --arg n "$bk" --arg c "$DB" --arg p "$PLUGIN" \
+  '{ apiVersion: "postgresql.cnpg.io/v1", kind: "Backup", metadata: { name: $n },
+     spec: { cluster: { name: $c }, method: "plugin", pluginConfiguration: { name: $p } } }' |
+  kubectl -n "$NS" apply -f - >/dev/null
+backup_done() { [ "$(kubectl -n "$NS" get "backups.postgresql.cnpg.io/$bk" -o jsonpath='{.status.phase}' 2>/dev/null)" = completed ]; }
+if eventually "$((TIMEOUT * 6))" backup_done; then
+  ok "a base backup of $DB taken after $REPO:1 was pushed completed ($bk, server $server)"
+else
+  fail "the backup $bk did not complete: $(kubectl -n "$NS" get "backups.postgresql.cnpg.io/$bk" -o jsonpath='{.status.phase} {.status.error}' 2>&1)"
+  return 0
+fi
+
+# r2. The owner's Secret is the Cluster's and goes with it: keep its password.
+app=$(kubectl -n "$NS" get secret "$DB-app" -o json 2>/dev/null |
+  jq -c '{ apiVersion: "v1", kind: "Secret", type: .type, metadata: { name: .metadata.name }, data: .data }' 2>/dev/null || true)
+kubectl -n "$NS" delete "clusters.postgresql.cnpg.io/$DB" --wait=true --timeout="$((TIMEOUT * 3))s" >/dev/null 2>&1 ||
+  fail "the Cluster $DB could not be deleted"
+db_down() { api GET /api/v2.0/health | sed '$d' | jq -e '[.components[] | select(.name == "database")][0].status != "healthy"' >/dev/null 2>&1; }
+if eventually "$((TIMEOUT * 2))" db_down; then
+  ok "control: with the Cluster $DB deleted, Harbor reports its database unhealthy"
+else
+  fail "control: with the Cluster $DB deleted, Harbor still reports its database healthy"
+fi
+
+# r3.
+[ -z "$app" ] || kubectl -n "$NS" apply -f - <<<"$app" >/dev/null
+new_server=$DB-restore-$(date +%s)
+jq --arg s "$server" --arg ns "$new_server" --arg p "$PLUGIN" --arg store "$store" '
+  { apiVersion, kind, metadata: { name: .metadata.name, labels: .metadata.labels },
+    spec: (.spec
+      | .bootstrap = { recovery: { source: "origin", database: .bootstrap.initdb.database // .bootstrap.recovery.database,
+                                   owner: .bootstrap.initdb.owner // .bootstrap.recovery.owner } }
+      | .externalClusters = [ { name: "origin", plugin: { name: $p, parameters: { barmanObjectName: $store, serverName: $s } } } ]
+      | .plugins[0].parameters.serverName = $ns) }
+  | .spec.bootstrap.recovery.secret.name = (.metadata.name + "-app")' <<<"$cluster_json" |
+  kubectl -n "$NS" apply -f - >/dev/null || fail "the recovered Cluster $DB was refused"
+db_ready() { kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$DB" --for=condition=Ready --timeout=5s >/dev/null 2>&1; }
+if eventually "$((TIMEOUT * 10))" db_ready; then
+  ok "a new Cluster $DB recovered from the backup in S3 (server $server) is Ready, its own WAL archived as $new_server"
+else
+  fail "the recovered Cluster $DB did not become Ready: $(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$DB" -o jsonpath='{.status.phase}: {.status.phaseReason}' 2>&1)"
+fi
+
+# r4.
+if eventually "$((TIMEOUT * 3))" healthy &&
+  [ "$(api GET "/api/v2.0/projects/$PROJECT/repositories/hello/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)" = "$before" ] &&
+  crane_pod harbor-restore-pull harbor-admin-login "$(jq -cn --arg tag "$REPO:1" '[["pull", "validate", "--remote", $tag]]')"; then
+  ok "after the restore Harbor is healthy, lists $REPO:1 with the digest it had ($before), and it pulls with every blob matching"
+else
+  fail "after the restore: Harbor healthy $(healthy && echo yes || echo no), $REPO:1 now '$(api GET "/api/v2.0/projects/$PROJECT/repositories/hello/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)', was '$before'"
+fi
+kubectl -n "$NS" delete pod harbor-restore-pull "backups.postgresql.cnpg.io/$bk" --ignore-not-found --wait=false >/dev/null 2>&1 || true

@@ -25,7 +25,8 @@
 # with a core pod and a registry pod deleted the image still pulls; 4a. the
 # job logs are in the database. In its harbor-ha scenario (charts/harbor
 # installed after harbor-config, C.4 step 4), besides:
-# charts/harbor-config/tests/chart-test/ha-checks.sh.
+# charts/harbor-config/tests/chart-test/ha-checks.sh; in its harbor-restore
+# scenario, charts/harbor-config/tests/chart-test/restore-checks.sh.
 # Exits 0 only if every case passes. Every name it makes is in the namespace
 # and fixed, so a second run passes too.
 set -Eeuo pipefail
@@ -349,6 +350,12 @@ fi
 if [ "${CHART_NAME:-}" = harbor-ha ]; then
   # shellcheck source=charts/harbor-config/tests/chart-test/ha-checks.sh
   . "$ROOT/charts/harbor-config/tests/chart-test/ha-checks.sh"
+fi
+# The harbor-restore scenario (the owner's key use case 3, on harbor-registry's
+# job): the database restored from its S3 backup under Harbor.
+if [ "${CHART_NAME:-}" = harbor-restore ]; then
+  # shellcheck source=charts/harbor-config/tests/chart-test/restore-checks.sh
+  . "$ROOT/charts/harbor-config/tests/chart-test/restore-checks.sh"
 fi
 
 # 5. The portal.
