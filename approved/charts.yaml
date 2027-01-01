@@ -17,3 +17,4 @@ charts:
     repository: ghcr.io/stakater/hardened/charts/harbor
     dmap:
       "sha256:578bdf3f0beef2e5727152d2948263422ffce58bb902d2a72ba28c2bc67b6aa4": ["0.1.0"]
+      "sha256:e909647f632d773361c3f08a700f6b3dfb6d9c545c11468a7253291dce168da6": ["0.1.1"]
