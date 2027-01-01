@@ -12042,6 +12042,7 @@ pc() { # <name> [VAR=value...]: run publish-chart.sh on charts/<name>
   local name=$1
   shift
   rm -f "$PCH/engine.log"
+  # shellcheck disable=SC2031 # the real engine, read here, is handed to the stub
   (cd "$PR_ROOT" && env REAL_ENGINE="${ENGINE:-docker}" ENGINE="$PE" STUB_LOG="$PCH/engine.log" STUB_TGZ="$name-0.1.0.tgz" \
     STUB_TAGS="" STUB_DIGEST="$D1" STUB_DEST_DIGEST="$D1" HARDENED_CHARTS=dst.example/charts REGISTRY_AUTH_FILE=/nonexistent \
     "$@" scripts/publish-chart.sh "charts/$name")
