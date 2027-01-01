@@ -227,6 +227,17 @@ section by section in parallel: `tests/sections.sh`).
   sweeps (`smoke-sweep.sh` skips), because the session's other members are
   running; the first member swept, and each job removes its own run.
 
+  **What a parallel run checks** (ADR-007 rev 8 rule 6, `SMOKE_SCOPE` of
+  `scripts/smoke-test.sh`, from `scripts/test-scope.sh`): `serial` keeps the
+  whole-cluster before/after check; `namespaced` runs the deploy, the pod,
+  the functional test and the cleanup as the project's ServiceAccount
+  `smoke-tester`, bound to `admin` there only (impersonated with
+  `kubectl --as`), fails unless it can create no cluster-scoped object, and
+  checks only what carries the run label; `scoped` keeps the whole-cluster
+  check of only what is attributable to the run (its run label, a name with
+  its project's, a Helm release, a subject or service in its project, a CRD
+  or custom resource of its groups).
+
   ⚠️ Not yet run on the cluster with cluster-admin: the first runs
   will show which images' tests need changes for restricted-v2, and which
   cluster-scoped objects OpenShift itself changes during a run (see
