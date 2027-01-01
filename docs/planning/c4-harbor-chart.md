@@ -267,6 +267,17 @@ Valkey and SeaweedFS's S3 as fixtures in the namespace
 1. **First publish**, private, of both charts at `hardened/charts/` (ADR-013,
    after DS.6's cutover).
 
+### Air-gapped Trivy (owner, 2026-12-31)
+
+`registry.stakater.io` reaches no internet, so its Trivy adapter takes both
+databases from a Stakater mirror: `charts/harbor`'s `trivy.dbRepository` and
+`trivy.javaDBRepository`, upstream's repositories by default, the mirror in
+`ci/airgap-values.yaml` and the chart's README ("Air-gapped"). The mirror
+itself (a scheduled copy of `ghcr.io/aquasecurity/trivy-db:2` and
+`trivy-java-db:1` to `registry.stakater.io/mirror/`) is **a follow-up story
+under DS.1**, not this one: it needs the registry to exist and a person to
+give the copy job its push credential. ⚠️ Nothing is mirrored yet.
+
 ## Checks (red first)
 
 - Steps 2 to 4: each new `check-chart.sh` rule starts as a failing case in
