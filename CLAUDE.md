@@ -368,6 +368,7 @@ scripts/published-release.sh   the newest published release of an image's curren
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
 scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
+scripts/site-pages.sh          the catalogue's static pages from site-data's JSON (story S.2): products/<id>/index.html with the ten sections, its markdown copy index.md, sitemap.xml, robots.txt, llms.txt; per page title, description, canonical, Open Graph, JSON-LD; never a GHCR address of ours (make site runs it)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation; products.json: which images are one product (versions or parts), its name and category, every other image a product of its own (story S.2)
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it
 scripts/report-findings.sh     one GitHub issue per image for its open findings

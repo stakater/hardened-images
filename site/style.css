@@ -281,3 +281,10 @@ table.history.daily th[scope="row"] { white-space: nowrap; }
 /* The one access line (story S.2): every artifact is private. */
 .access { padding: 14px 18px; border: 1px solid var(--line-soft); border-left: 3px solid var(--brand); border-radius: 10px; background: var(--surface); color: var(--ink-2); }
 .access a { font-weight: 700; white-space: nowrap; color: var(--accent-ink); }
+/* A product page (story S.2, scripts/site-pages.sh): static HTML. */
+.product .category { font-family: var(--mono); color: var(--accent-ink); font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }
+.product .toc { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.product .toc a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: 13px; color: var(--ink-2); background: var(--surface-2); }
+.product .toc a:hover { border-color: var(--brand); color: var(--ink); }
+.product .inner h3 { margin-bottom: 6px; }
+.product pre { white-space: pre-wrap; overflow-wrap: anywhere; }

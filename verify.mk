@@ -90,3 +90,5 @@ site: ## generate the catalogue site into _site/
 	# every page by glob: a new page then needs no change here
 	cp site/*.html site/*.js site/*.css site/*.svg "$(SITE_OUT)/"
 	ENGINE=$(ENGINE) scripts/site-data.sh "$(SITE_OUT)"
+	# the static product pages, sitemap.xml, robots.txt and llms.txt (story S.2)
+	scripts/site-pages.sh "$(SITE_OUT)"

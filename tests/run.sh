@@ -10232,6 +10232,147 @@ expect_pass "site: each release tag links to its own view, which says when nothi
 expect_pass "workflows: the site checks out the whole history, so it can read what changed between releases" \
   bash -c "grep -A5 'stakater/actions/checkout' .github/workflows/site.yaml | grep -q 'fetch-depth: 0'"
 
+# ------------------------------------------------------------ site-pages.sh
+# The static product pages (story S.2), from a fixture catalogue: product kv
+# (two images, one chart) with an online-like kv-1 (released, scanned clean,
+# passed on OpenShift and kind, a parity record) and kv-2 (two fixable
+# findings, no passing run); product bare, whose image nothing could be read
+# of (as offline). Its summary carries markup, which must come out escaped.
+PG="$TMP/site-pages"
+mkdir -p "$PG/out/details"
+pg_digest=sha256:$(printf '%064d' 1)
+cat >"$PG/out/catalog.json" <<JSON
+{ "generated": "2026-12-31T06:47:00Z", "commit": "0123456789abcdef0123456789abcdef01234567", "source": "https://github.com/stakater/hardened-images", "offline": false,
+  "products": [
+    { "id": "kv", "name": "KV <b>", "category": "Data store", "summary": "A <script>alert(1)</script> store", "images": ["kv-1", "kv-2"], "charts": ["kv"] },
+    { "id": "bare", "name": "Bare", "category": "Kubernetes component", "summary": null, "images": ["bare"], "charts": [] } ],
+  "images": [
+    { "name": "kv-1", "kind": "container", "summary": "KV 1", "visibility": "private", "repository": null,
+      "upstream": { "repo": "https://github.com/example/kv", "version": "1.0", "commit": "0123456789abcdef0123456789abcdef01234567", "license": "BSD-3-Clause" },
+      "deviations": [ { "reason": "r", "fixes": ["CVE-2026-0001"], "bumps": ["example.com/dep v1 -> v2"], "upstreamPR": "none yet" } ],
+      "base": { "image": "registry.access.redhat.com/ubi9/ubi-micro", "digest": "$pg_digest" },
+      "releases": [ { "tag": "1.0-2", "digest": "$pg_digest", "provenance": "verified" }, { "tag": "1.0-1", "digest": "$pg_digest", "provenance": "verified" } ],
+      "container": { "architecture": "amd64", "size": 1, "created": "2026-12-30T00:00:00Z" },
+      "scan": { "status": "scanned", "scanner": "trivy 1 and grype 1", "scanners": [ { "name": "trivy", "state": "read" }, { "name": "grype", "state": "read" } ],
+                "scannedAt": "2026-12-31T06:40:00Z", "total": 3, "bySeverity": { "HIGH": 1, "LOW": 2 }, "fixableCriticalHigh": 0 },
+      "exceptions": [], "findings": { "status": "none" }, "signature": "verified", "sbom": "verified",
+      "tests": { "status": "recorded", "passedOn": [
+        { "platform": "openshift", "version": "4.21.32", "kubernetes": "v1.34.9", "timestamp": 1798700000, "tag": "1.0-2" },
+        { "platform": "kind", "version": "v1.36.4", "kubernetes": "v1.36.4", "timestamp": 1798690000, "tag": "1.0-2" } ] },
+      "upstreamImage": "docker.io/example/kv:1.0", "noUpstreamImage": null,
+      "parity": [ { "difference": "entrypoint", "reason": "no shell wrapper" } ] },
+    { "name": "kv-2", "kind": "container", "summary": "KV 2", "visibility": "private", "repository": null,
+      "upstream": { "repo": "https://github.com/example/kv", "version": "2.0", "commit": "1123456789abcdef0123456789abcdef01234567", "license": "BSD-3-Clause" },
+      "deviations": [], "base": { "image": "registry.access.redhat.com/ubi9/ubi-minimal", "digest": "$pg_digest" },
+      "releases": [ { "tag": "2.0-1", "digest": "$pg_digest", "provenance": "verified" } ], "container": null,
+      "scan": { "status": "scanned", "scanner": "trivy 1 and grype 1", "scanners": [ { "name": "trivy", "state": "read" }, { "name": "grype", "state": "read" } ],
+                "scannedAt": "2026-12-31T06:41:00Z", "total": 2, "bySeverity": { "CRITICAL": 2 }, "fixableCriticalHigh": 2 },
+      "exceptions": [], "findings": { "status": "open", "url": "https://github.com/stakater/hardened-images/issues/1" }, "signature": "verified", "sbom": "verified",
+      "tests": { "status": "recorded", "passedOn": [] }, "upstreamImage": null, "noUpstreamImage": "upstream publishes none", "parity": [] },
+    { "name": "bare", "kind": "container", "summary": "Bare", "visibility": "private", "repository": null,
+      "upstream": { "repo": "https://github.com/example/bare", "version": "v0.1.0", "commit": "2123456789abcdef0123456789abcdef01234567", "license": "Apache-2.0" },
+      "deviations": [], "base": { "image": "registry.access.redhat.com/ubi9/ubi-minimal", "digest": "$pg_digest" },
+      "releases": [], "container": null, "scan": { "status": "unknown" }, "exceptions": [], "findings": { "status": "unknown" },
+      "signature": "unknown", "sbom": "unknown", "tests": { "status": "unknown" }, "upstreamImage": null, "noUpstreamImage": null, "parity": [] } ],
+  "charts": [ { "name": "kv", "source": "stakater", "chart": { "name": "kv", "version": "0.1.0", "appVersion": "1.0" }, "upstream": null,
+                "images": [ { "name": "kv-1" } ], "tests": [ { "image": "kv-1", "script": "scripts/chart-test.sh", "helmTest": true } ] } ] }
+JSON
+echo '{"container": {"architecture": "amd64", "os": "linux", "user": "1001", "entrypoint": ["/usr/bin/kv"], "ports": ["6379/tcp"], "created": "2026-12-30T00:00:00Z", "labels": {"a": "b"}},
+  "sbom": {"status": "verified", "files": [{"kind": "dependencies", "file": "sbom/kv-1.dependencies.spdx.json", "tool": "hermeto", "packages": 2}, {"kind": "image", "file": "sbom/kv-1.image.spdx.json", "tool": "syft", "packages": 3}]}}' >"$PG/out/details/kv-1.json"
+echo '{"container": null, "sbom": {"status": "verified", "files": []}}' >"$PG/out/details/kv-2.json"
+echo '{"container": null, "sbom": {"status": "unknown", "files": []}}' >"$PG/out/details/bare.json"
+pg_run() { SITE_BASE_URL=https://example.com/site "$ROOT/scripts/site-pages.sh" "$1"; }
+expect_pass "site-pages: writes a page and its markdown per product" \
+  bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/out' && for p in kv bare; do [ -s '$PG/out/products/'\$p/index.html ] && [ -s '$PG/out/products/'\$p/index.md ] || exit 1; done"
+pgh() { grep -q -- "$2" "$PG/out/products/$1/index.html"; } # pgh <product> <fixed-ish text>
+pgnot() { ! grep -q -- "$2" "$PG/out/products/$1/index.html"; }
+expect_pass "site-pages: a title, description, canonical URL, Open Graph and markdown link of its own" \
+  bash -c "f='$PG/out/products/kv/index.html'; grep -q '<title>KV &lt;b&gt; – hardened images and Helm chart · Stakater Hardened Artifacts</title>' \"\$f\" &&
+    grep -q '<meta name=\"description\" content=\"A &lt;script&gt;' \"\$f\" && grep -q '<link rel=\"canonical\" href=\"https://example.com/site/products/kv/\">' \"\$f\" &&
+    grep -q '<meta property=\"og:url\" content=\"https://example.com/site/products/kv/\">' \"\$f\" && grep -q 'property=\"og:title\"' \"\$f\" &&
+    grep -q '<link rel=\"alternate\" type=\"text/markdown\" href=\"index.md\">' \"\$f\""
+pg_jsonld() {
+  sed -n 's#.*<script type="application/ld+json">\(.*\)</script>.*#\1#p' "$PG/out/products/kv/index.html" |
+    jq -e '.["@type"] == "SoftwareApplication" and .url == "https://example.com/site/products/kv/" and .softwareVersion == "1.0-2"
+      and .license == "BSD-3-Clause" and (.isBasedOn | length == 2 and all(.["@type"] == "SoftwareSourceCode" and .codeRepository == "https://github.com/example/kv"))
+      and (has("offers") | not) and (has("aggregateRating") | not)' >/dev/null
+}
+expect_pass "site-pages: JSON-LD that parses, a SoftwareApplication based on upstream's source, nothing we cannot back" pg_jsonld
+pg_sections() {
+  local p s
+  for p in kv bare; do
+    for s in versions tested vulnerabilities evidence source install helm lifecycle sovereignty migration; do
+      grep -q "<section class=\"card\" id=\"$s\">" "$PG/out/products/$p/index.html" || { echo "$p: no section $s"; return 1; }
+    done
+  done
+}
+expect_pass "site-pages: every page has the ten sections the owner listed" pg_sections
+expect_pass "site-pages: every value is escaped" \
+  bash -c "! grep -rq --include='*.html' '<script>alert' '$PG/out/products' && ! grep -q '<b>' '$PG/out/products/kv/index.html' && grep -q 'A &lt;script&gt;alert(1)&lt;/script&gt; store' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: a platform only from a recorded passing run, with its version, date and release" \
+  pgh kv 'Passed on OpenShift 4.21.32 (Kubernetes v1.34.9) on 2026-12-31, release 1.0-2'
+expect_pass "site-pages: kind by its Kubernetes version" pgh kv 'Passed on Kubernetes v1.36.4 (kind) on 2026-12-31, release 1.0-2'
+expect_pass "site-pages: an image with no passing run says so" pgh kv 'No passing run recorded in the last 90 days.'
+expect_pass "site-pages: an unread history is not a passing result" pgh bare 'The test history could not be read'
+expect_pass "site-pages: no support, works-on or certification claim" \
+  bash -c "! grep -rqiE 'works on openshift|supported on|certified by|is certified|>certified' '$PG/out/products'"
+expect_pass "site-pages: clean only when clean, fixable findings counted, the date of the assessment" \
+  bash -c "[ \"\$(grep -o 'No fixable critical or high vulnerability' '$PG/out/products/kv/index.html' | wc -l | tr -d ' ')\" = 1 ] &&
+    grep -q '2 fixable critical or high vulnerabilities; 2 detected in all (2 critical)' '$PG/out/products/kv/index.html' &&
+    grep -q 'assessed 2026-12-31 06:40 UTC' '$PG/out/products/kv/index.html' && grep -q 'issues/1' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: an image that could not be scanned is never clean" \
+  bash -c "! grep -q 'No fixable critical' '$PG/out/products/bare/index.html' && grep -q 'could not be scanned' '$PG/out/products/bare/index.html'"
+expect_pass "site-pages: what has no data says not yet available or could not be checked" \
+  bash -c "grep -q 'No release could be read from the registry' '$PG/out/products/bare/index.html' && grep -q 'Signature: could not be checked' '$PG/out/products/bare/index.html' &&
+    grep -qE 'Upstream&(#39|apos);s image: not yet available' '$PG/out/products/bare/index.html' && grep -q 'End-of-support dates per version: not yet available.' '$PG/out/products/bare/index.html'"
+expect_pass "site-pages: the SBOM of the image first, linked for download" \
+  bash -c "grep -o 'sbom/kv-1\.[a-z]*\.spdx\.json' '$PG/out/products/kv/index.html' | head -n 1 | grep -q image"
+expect_pass "site-pages: installation by digest with credentials, never an address of ours" \
+  bash -c "grep -q 'podman pull &quot;\$IMAGE@$pg_digest&quot;' '$PG/out/products/kv/index.html' && grep -q 'imagePullSecrets' '$PG/out/products/kv/index.html' &&
+    grep -q 'Runs as: UID 1001' '$PG/out/products/kv/index.html' && ! grep -rq 'ghcr\.io/stakater' '$PG/out/products'"
+expect_pass "site-pages: the Helm chart of the product, or none yet" \
+  bash -c "grep -q 'Chart kv' '$PG/out/products/kv/index.html' && grep -q 'Chart test with kv-1, and its helm test' '$PG/out/products/kv/index.html' &&
+    grep -q 'No Helm chart from Stakater for this product yet' '$PG/out/products/bare/index.html'"
+expect_pass "site-pages: the lifecycle quotes the patch SLA (ADR-002 rule 4), no more" \
+  bash -c "grep -q 'Fixable CRITICAL vulnerabilities within 7 days, fixable HIGH within 30 days; upstream minor releases within 30 days.' '$PG/out/products/kv/index.html' &&
+    grep -q 'Fixable CRITICAL vulnerabilities within 7 days, fixable HIGH within 30 days; upstream minor releases within 30 days.' docs/adr/ADR-002-*.md"
+expect_pass "site-pages: migration names upstream's image and each recorded difference, or why there is none" \
+  bash -c "grep -q 'docker.io/example/kv:1.0' '$PG/out/products/kv/index.html' && grep -q 'Differs in entrypoint: no shell wrapper' '$PG/out/products/kv/index.html' &&
+    grep -q 'Upstream publishes no image: upstream publishes none' '$PG/out/products/kv/index.html' && grep -q 'Entrypoint here: /usr/bin/kv' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: the foundation is named from the base image" pgh kv 'Runtime base: UBI 9 Micro, UBI 9 Minimal, pinned by digest.'
+expect_pass "site-pages: each image's full evidence page is linked" pgh kv 'href="../../image.html?name=kv-1"'
+expect_pass "site-pages: the markdown copy has the same facts" \
+  bash -c "grep -q '^# KV <b>' '$PG/out/products/kv/index.md' && grep -q '^## Tested on Kubernetes and OpenShift' '$PG/out/products/kv/index.md' && grep -q 'Passed on OpenShift 4.21.32' '$PG/out/products/kv/index.md'"
+expect_pass "site-pages: the sitemap lists the pages and every product" \
+  bash -c "f='$PG/out/sitemap.xml'; head -n 1 \"\$f\" | grep -q '^<?xml' && grep -q '<loc>https://example.com/site/</loc>' \"\$f\" && grep -q '<loc>https://example.com/site/products/kv/</loc>' \"\$f\" &&
+    grep -q '<loc>https://example.com/site/products/bare/</loc>' \"\$f\" && grep -q '<lastmod>2026-12-31</lastmod>' \"\$f\""
+expect_pass "site-pages: robots.txt names the sitemap" grep -qx 'Sitemap: https://example.com/site/sitemap.xml' "$PG/out/robots.txt"
+expect_pass "site-pages: llms.txt has the site's name, a summary and a link to each product's markdown" \
+  bash -c "f='$PG/out/llms.txt'; head -n 1 \"\$f\" | grep -qx '# Stakater Hardened Artifacts' && grep -q '^> ' \"\$f\" && grep -q '^Base URL: https://example.com/site/' \"\$f\" &&
+    grep -q '^- \[KV <b>\](products/kv/index.md): Data store' \"\$f\" && grep -q '^- \[Bare\](products/bare/index.md)' \"\$f\" && grep -q 'stakater.com/contact' \"\$f\""
+mkdir -p "$PG/leak/details" && cp "$PG/out/details/"*.json "$PG/leak/details/" &&
+  jq '.images[0].upstreamImage = "ghcr.io/stakater/ubi/kv-1:1.0"' "$PG/out/catalog.json" >"$PG/leak/catalog.json"
+expect_fail "site-pages: a page that would name our GHCR address fails" "names a GHCR address" pg_run "$PG/leak"
+mkdir -p "$PG/noprod" && jq '.products = []' "$PG/out/catalog.json" >"$PG/noprod/catalog.json"
+expect_fail "site-pages: a catalogue without products fails" "no products" pg_run "$PG/noprod"
+mkdir -p "$PG/badid/details" && cp "$PG/out/details/"*.json "$PG/badid/details/" && jq '.products[1].id = "../x"' "$PG/out/catalog.json" >"$PG/badid/catalog.json"
+expect_fail "site-pages: a product id that is not a safe path fails" "not a safe path" pg_run "$PG/badid"
+# clean is site/app.js's clean(): scanned, nothing fixable critical or high,
+# both scanners ran, no temporary exception; and the clean words only beside it.
+# shellcheck disable=SC2016 # fixed strings of the script, not expansions
+site_pages_clean_guarded() {
+  local f=${1:-scripts/site-pages.sh}
+  grep -qF 'def clean($img): ($img.scan.status == "scanned") and ($img.scan.fixableCriticalHigh == 0) and allRan($img.scan) and (($img | temporary | length) == 0);' "$f" &&
+    grep -qF 'def allRan($s): (($s.scanners // []) | length) > 0 and all(($s.scanners // [])[]; .state != "failed") and ($s.grypeSources != false);' "$f" &&
+    ! grep -n 'No fixable critical or high' "$f" | grep -v 'clean('
+}
+expect_pass "site-pages: 'No fixable critical or high' only where clean() holds, and clean() is the pages' rule" site_pages_clean_guarded
+# shellcheck disable=SC2016 # a fixture of jq source, not an expansion
+printf 'def clean($img): true;\n"No fixable critical or high"\n' >"$PG/unguarded.sh"
+expect_fail "site-pages: an unguarded clean claim is caught" "" site_pages_clean_guarded "$PG/unguarded.sh"
+expect_pass "site-pages: make site runs it after site-data.sh" \
+  bash -c "make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -A3 'scripts/site-data.sh' | grep -q 'scripts/site-pages.sh'"
+
 # ------------------------------------------------- platform-info.sh
 # What a run ran on (T.2 step 6), from a stubbed kubectl and kind.
 PI="$TMP/platform"
