@@ -39,7 +39,7 @@ digest=${BATS_IMAGE##*@sha256:}
 cache="$ROOT/.ctx/bats/$digest"
 if [ ! -x "$cache/opt/bats/bin/bats" ]; then
   rm -rf "$cache" && mkdir -p "$cache/opt" "$cache/lib"
-  cid=$("$ENGINE" create "$BATS_IMAGE") || {
+  cid=$("$ENGINE" create "$(tool_ref "$BATS_IMAGE")") || {
     echo "bats.sh: could not get $BATS_IMAGE" >&2
     exit 1
   }
