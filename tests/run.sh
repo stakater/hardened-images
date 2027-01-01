@@ -12650,3 +12650,30 @@ pcw_approve() {
     grep -qF 'echo "$name ${REF##*@} $VERSION chart"' .github/workflows/publish-charts.yaml
 }
 expect_pass "publish-charts.yaml: the approve job hands each published chart to approved-pr.sh" pcw_approve
+
+# ------------------------------------------- tests/e2e/harbor/fixture.sh
+# The Harbor nightly suite's fixture (story C.4 step 6a) installs the pair as
+# the chart test does on kind: an arbitrary UID in group 0 for every pod
+# (TEST_RUN_AS_USER, which chart-postrender.sh and the fixtures read), and
+# charts/harbor through chart-postrender.sh. Without the UID, containerd
+# refused the S3 fixture ("user group 0 is specified without user", run
+# 53211636045). Stand-ins for ha.sh, helm and kubectl record what they get.
+HF="$TMP/harbor-fixture"
+hf_run() { # <env...>: the fixture in a copy of the repository, with stand-ins
+  rm -rf "$HF" && mkdir -p "$HF/tests/e2e/harbor" "$HF/scripts" "$HF/images/harbor-core" "$HF/charts/harbor-config/tests/chart-test" "$HF/bin"
+  cp tests/e2e/harbor/fixture.sh "$HF/tests/e2e/harbor/" && cp scripts/lib.sh "$HF/scripts/" && cp tools.env "$HF/"
+  : >"$HF/images/harbor-core/test-pins.env"
+  # shellcheck disable=SC2016 # the stand-ins' own text
+  printf '#!/usr/bin/env bash\necho "uid=${TEST_RUN_AS_USER:-}" >>"%s/ha.log"\n' "$HF" >"$HF/charts/harbor-config/tests/chart-test/ha.sh"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/helm.log"\n' "$HF" >"$HF/bin/helm"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$HF/bin/kubectl"
+  chmod +x "$HF/charts/harbor-config/tests/chart-test/ha.sh" "$HF/bin/"* "$HF/tests/e2e/harbor/fixture.sh"
+  env PATH="$HF/bin:$PATH" HELM="$HF/bin/helm" "$@" "$HF/tests/e2e/harbor/fixture.sh" >/dev/null 2>&1
+}
+hf_uid() { hf_run && grep -qx 'uid=1000680000' "$HF/ha.log"; }
+hf_postrender() { hf_run && grep -q -- '--post-renderer .*scripts/chart-postrender.sh' "$HF/helm.log"; }
+hf_stand_in() { hf_run E2E_HARBOR_STAND_IN=1 UBI_MINIMAL_IMAGE=registry.example/ubi9/ubi-minimal@sha256:abc && grep -q 'core.image.tag=stand-in' "$HF/helm.log" && ! grep -q -- '--wait' "$HF/helm.log"; }
+expect_pass "harbor fixture: the pair's pods run as an arbitrary UID in group 0, as the chart test's on kind" hf_uid
+expect_pass "harbor fixture: charts/harbor is installed through chart-postrender.sh" hf_postrender
+expect_pass "harbor fixture: the red run replaces the core with the stand-in and does not wait for it" hf_stand_in
