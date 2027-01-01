@@ -62,8 +62,8 @@ new_server=$DB-restore-$(date +%s)
 jq --arg s "$server" --arg ns "$new_server" --arg p "$PLUGIN" --arg store "$store" '
   { apiVersion, kind, metadata: { name: .metadata.name, labels: .metadata.labels },
     spec: (.spec
-      | .bootstrap = { recovery: { source: "origin", database: .bootstrap.initdb.database // .bootstrap.recovery.database,
-                                   owner: .bootstrap.initdb.owner // .bootstrap.recovery.owner } }
+      | .bootstrap = { recovery: { source: "origin", database: (.bootstrap.initdb.database // .bootstrap.recovery.database),
+                                   owner: (.bootstrap.initdb.owner // .bootstrap.recovery.owner) } }
       | .externalClusters = [ { name: "origin", plugin: { name: $p, parameters: { barmanObjectName: $store, serverName: $s } } } ]
       | .plugins[0].parameters.serverName = $ns) }
   | .spec.bootstrap.recovery.secret.name = (.metadata.name + "-app")' <<<"$cluster_json" |
