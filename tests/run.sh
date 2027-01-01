@@ -9976,7 +9976,7 @@ site_access_line() { # [<app.js>]
     body=$(sed -n "/^function $fn/,/^}/p" "$f")
     grep -q 'accessLine()' <<<"$body" || { echo "$f: $fn has no access line"; return 1; }
   done
-  grep -q 'Request access' "$f" && grep -q 'Pull with your Stakater credentials' "$f" || { echo "$f: wording"; return 1; }
+  if ! grep -q 'Request access' "$f" || ! grep -q 'Pull with your Stakater credentials' "$f"; then echo "$f: wording"; return 1; fi
 }
 expect_pass "site: one access line linking Stakater's contact page, no Customers only pill (S.2)" site_access_line
 printf 'const ACCESS_URL = "https://www.stakater.com/contact/";\nfunction renderCatalog() {\n  accessLine();\n  el("span", {}, "Customers only");\n}\n' >"$SX/pill.js"
