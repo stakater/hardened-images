@@ -105,7 +105,10 @@ section by section in parallel: `tests/sections.sh`).
   framework's `wait` and `conditions`; shared helpers are in
   `tests/e2e/internal`. Each test is shown once to fail against a broken image
   (`E2E_IMAGE_<NAME>` overrides an approved image for that). First test:
-  SCO's CloudNativePG upgrade, upstream 1.30.1 to the factory's 1.30.2.
+  SCO's CloudNativePG upgrade, upstream 1.30.1 to the factory's 1.30.2. The
+  factory's images are private: each node of the cluster pulls with the
+  engine's GHCR login (plain auths; CI's docker login), as `smoke-kind.sh`
+  does.
 - **charts/redis's nightly suite** (story C.3 step 5): `make e2e-redis`
   (`E2E_WORKERS=4`: kind with four workers) and job `redis-chart` of
   `e2e.yaml`. The chart's defaults (Sentinel) with a writer running: the
