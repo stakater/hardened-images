@@ -286,13 +286,6 @@ done
 # shellcheck disable=SC2016 # jq source, not shell
 CARDS_JQ='
 def h: tostring | @html;
-def foundation:
-  if . == null then null
-  elif test("/ubi[0-9]+/ubi-(micro|minimal)$") then (capture("/ubi(?<v>[0-9]+)/ubi-(?<k>micro|minimal)$") | "UBI \(.v) \(.k | (.[:1] | ascii_upcase) + .[1:])")
-  elif test("/ubi[0-9]+/ubi$") then (capture("/ubi(?<v>[0-9]+)/") | "UBI \(.v)")
-  elif test("/ubi[0-9]+/") then (capture("/ubi(?<v>[0-9]+)/") | "UBI \(.v)")
-  elif test("/hi/") then "Red Hat Hardened Images"
-  else . end;
 def temporary: [ (.exceptions // [])[] | select(.temporary) ];
 def allRan($s): (($s.scanners // []) | length) > 0 and all(($s.scanners // [])[]; .state != "failed") and ($s.grypeSources != false);
 def clean($img): ($img.scan.status == "scanned") and ($img.scan.fixableCriticalHigh == 0) and allRan($img.scan) and (($img | temporary | length) == 0);
@@ -318,33 +311,40 @@ def icon:
     "Helm chart": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 2v5M12 17v5M2 12h5M17 12h5" }[.]
   // "M21 8 12 3 3 8v8l9 5 9-5V8ZM3 8l9 5 9-5M12 13v8";
 def svg($d): "<svg aria-hidden=\"true\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"\($d)\"/></svg>";
-def shield: svg("M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3ZM9 12l2 2 4-4");
 .images as $all | .charts as $allCharts
 | [ .products[] | . as $p
     | [ $all[] | select(.name as $n | $p.images | index($n) != null) ] as $imgs
     | ($imgs | length) as $n | ($p.charts | length) as $c
-    | ((if $n == 1 then "Image" elif $n > 1 then "\($n) images" else "" end)
-       + (if $c > 0 then (if $n > 0 then " + " else "" end) + "Helm chart" else "" end)) as $avail
-    | ([ $imgs[].base.image | foundation | select(. != null) ] | unique | join(", ")) as $found
+    # The index is lean (owner, 2027-01-01): the name, what it is, the newest
+    # release (or how many images), and one status line. Evidence is said once
+    # for the site; a card flags only what could not be verified. Licence,
+    # foundation and every CVE are on the product page.
+    | ((if $n == 1 then "Latest \(($imgs[0].releases // [])[0].tag // "release not read")" elif $n > 1 then "\($n) images" else "" end)
+       + (if $c > 0 then (if $n > 0 then " · " else "" end) + "Helm chart" else "" end)) as $avail
     | (if $n == 0 then null
        elif all($imgs[]; .signature == "verified" and .sbom == "verified" and ((.releases // [])[0].provenance == "verified")) then "verified"
        elif any($imgs[]; .signature == "unknown" or .sbom == "unknown" or ((.releases // [])[0] == null) or ((.releases // [])[0].provenance == "unknown")) then "unknown"
        else "partial" end) as $ev
     | ([ $imgs[] | select(.scan.status == "scanned") | .scan.fixableCriticalHigh ] | add // 0) as $fix
+    | ([ $imgs[] | temporary[] | select((.expires // "") > $today) ]) as $held
+    | (if ($held | length) > 0 then " · \($held | length) excepted until \([ $held[].expires[:10] ] | min)" else "" end) as $exc
+    | (if any($imgs[]; (.deviations // []) | length > 0) then "<span class=\"chip\">Patched ahead of upstream</span>" else "" end) as $patched
     | ((if $n > 0 then ["image"] else [] end) + (if $c > 0 then ["chart"] else [] end) | join(" ")) as $kinds
     | ([ $p.name, $p.category, ($p.summary // ""), $p.images[], $p.charts[], ([ $imgs[] | (.tags // [])[] ] | unique | join(" ")), ([ $imgs[].upstream.repo ] | join(" ")) ] | join(" ") | ascii_downcase) as $text
     | "<a class=\"pcard\" href=\"products/\($p.id | @uri)/\" data-kind=\"\($kinds | h)\" data-search=\"\($text | h)\">"
       + "<span class=\"pcard-head\"><span class=\"picon\">\(svg($p.category | icon))</span><span><span class=\"pname\">\($p.name | h)</span><span class=\"pcat\">\($p.category | h)</span></span></span>"
       + "<span class=\"prule\"></span>"
       + "<span class=\"pline\">\($avail | h)</span>"
-      + (if $found != "" then "<span class=\"pline\">Foundation: \($found | h)</span>" else "" end)
-      + (if $ev == "verified" then "<span class=\"pev ok\">\(shield)SBOM · Signed · Provenance</span>"
-         elif $ev == "partial" then "<span class=\"pev bad\">Evidence not fully verified</span>"
+      # One line, never a list: how many are fixable, how many ship under a
+      # temporary exception and until when; a scan not read says so.
+      + "<span class=\"pstatus\">"
+      + (if $n == 0 then ""
+         elif any($imgs[]; .scan.status != "scanned") then "<span class=\"pvuln quiet\">Scan unavailable\($exc | h)</span>"
+         elif all($imgs[]; clean(.)) then "<span class=\"pvuln ok\">No fixable critical or high</span>"
+         else "<span class=\"pvuln bad\">\("\($fix) fixable critical or high\($exc)" | h)</span>" end)
+      + $patched + "</span>"
+      + (if $ev == "partial" then "<span class=\"pev bad\">Evidence not fully verified</span>"
          elif $ev == "unknown" then "<span class=\"pev quiet\">Evidence could not be read</span>" else "" end)
-      + (if $n > 0 and all($imgs[]; clean(.)) then "<span class=\"pvuln ok\">No fixable critical or high</span>"
-         elif $fix > 0 then "<span class=\"pvuln bad\">\($fix) fixable critical or high</span>"
-         elif $n > 0 and any($imgs[]; (temporary | length) > 0) then "<span class=\"pvuln bad\">Ships a known vulnerability under a temporary exception</span>"
-         else "" end)
       + "</a>" ]
 | join("\n")
 '
@@ -352,7 +352,7 @@ INDEX="$OUT/index.html"
 MARK='<!-- products: written by scripts/site-pages.sh -->'
 [ -f "$INDEX" ] || die "no $INDEX: make site copies site/index.html first"
 grep -qF "$MARK" "$INDEX" || die "$INDEX has no line '$MARK' for the product cards"
-jq -r "$CARDS_JQ" "$CATALOG" >"$work/cards.html"
+jq -r --arg today "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$CARDS_JQ" "$CATALOG" >"$work/cards.html"
 awk -v mark="$MARK" -v cards="$work/cards.html" '
   index($0, mark) { while ((getline line < cards) > 0) print line; next } { print }' "$INDEX" >"$work/index.html"
 mv "$work/index.html" "$INDEX"

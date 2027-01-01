@@ -10176,8 +10176,36 @@ site_private_no_pull() {
 expect_pass "site: a private image shows the customer notice, never a pull reference" site_private_no_pull
 printf 'const isPrivate = (image) => image.visibility !== "public";\n"Available to customers through Stakater"\nconst ref = image.repository + "@" + rel.digest;\n' >"$SX/private-pull.js"
 expect_fail "site: a pull reference that does not ask isPrivate() is caught" "repository" site_private_no_pull "$SX/private-pull.js"
+# Search is over the cards (story S.2): each card's search text holds the
+# product's name, summary, images, tags and upstream.
 expect_pass "site: search covers the name, the summary and the tags" \
-  bash -c "grep -qE 'i\.name\.toLowerCase\(\)\.includes\(q\).*i\.summary.*i\.tags' site/app.js"
+  bash -c "grep -qF '[ \$p.name, \$p.category, (\$p.summary // \"\"), \$p.images[], \$p.charts[], ([ \$imgs[] | (.tags // [])[] ] | unique | join(\" \"))' scripts/site-pages.sh && grep -q 'c.dataset.search.includes(w)' site/app.js"
+# The index is lean (owner, 2027-01-01): no table to scroll sideways, no list
+# of CVEs; each product's detail is on its page.
+site_lean_index() { # [<app.js>]
+  local f=${1:-site/app.js} body
+  body=$(sed -n '/^function renderCatalog/,/^}/p' "$f")
+  [ -n "$body" ] || { echo "$f: no renderCatalog"; return 1; }
+  if grep -qE 'el\("table"|exceptionNotes\(' <<<"$body"; then echo "$f: the catalogue renders a table or a list of exceptions"; return 1; fi
+  if grep -q '<table' site/index.html; then echo "site/index.html: a table"; return 1; fi
+}
+expect_pass "site: the index renders no table and no list of CVEs (owner 2027-01-01)" site_lean_index
+expect_pass "site: an image page's headline counts its exceptions; the ids are on its CVEs tab" \
+  bash -c "[ \"\$(grep -c 'exceptionSummary(image).map' site/app.js)\" = 2 ] && grep -q 'function exceptionSummary' site/app.js"
+printf 'function renderCatalog() {\n  el("table", {}, exceptionNotes(i));\n}\n' >"$SX/table.js"
+expect_fail "site: a catalogue with a table is caught" "a table" site_lean_index "$SX/table.js"
+# No table scrolls sideways (owner, 2027-01-01), the test-history grids aside:
+# no table has a minimum width, and on a narrow screen a row becomes a block
+# whose cells carry their column's name.
+site_no_sideways() { # [<css>]
+  local css=${1:-site/style.css}
+  if grep -nE '^[^{]*table[^{]*\{[^}]*min-width: *[1-9]' "$css" | grep -v 'history'; then echo "$css: a table with a minimum width"; return 1; fi
+  grep -q 'table:not(.history) td\[data-label\]::before' "$css" || { echo "$css: no stacked rows on a narrow screen"; return 1; }
+  grep -q 'cell.dataset.label = heads\[i\]' site/app.js || { echo "site/app.js: no labelTables"; return 1; }
+}
+expect_pass "site: no table scrolls sideways; narrow screens stack rows (owner 2027-01-01)" site_no_sideways
+printf 'table.wide { min-width: 1080px; }\ntable:not(.history) td[data-label]::before { content: attr(data-label); }\n' >"$SX/wide.css"
+expect_fail "site: a table with a minimum width is caught" "minimum width" site_no_sideways "$SX/wide.css"
 
 # The site is Stakater Hardened Artifacts, images and charts (owner,
 # 2026-12-23): every page's title and brand say so, and every page's header
@@ -10505,13 +10533,30 @@ expect_fail "site-pages: an unguarded clean claim is caught" "" site_pages_clean
 pgc() { grep -q -- "$1" "$PG/out/index.html"; }
 expect_pass "site-pages: index.html gets a card per product, linking its page, in place of the marker" \
   bash -c "[ \"\$(grep -c 'class=\"pcard\"' '$PG/out/index.html')\" = 2 ] && ! grep -q 'products: written by scripts/site-pages.sh' '$PG/out/index.html' && grep -q 'href=\"products/kv/\"' '$PG/out/index.html'"
-expect_pass "site-pages: a card says what is available, its foundation and its category, for the tabs and search" \
-  bash -c "grep -q '<span class=\"pline\">2 images + Helm chart</span><span class=\"pline\">Foundation: UBI 9 Micro, UBI 9 Minimal</span>' '$PG/out/index.html' &&
-    grep -q 'data-kind=\"image chart\"' '$PG/out/index.html' && grep -q '<span class=\"pcat\">Data store</span>' '$PG/out/index.html' && grep -q 'data-search=\"kv &lt;b&gt; data store' '$PG/out/index.html'"
-expect_pass "site-pages: SBOM · Signed · Provenance only when all three verified; what could not be read says so" \
-  bash -c "[ \"\$(grep -o 'SBOM · Signed · Provenance' '$PG/out/index.html' | wc -l | tr -d ' ')\" = 1 ] && pgc() { :; } && grep -q 'Evidence could not be read' '$PG/out/index.html'"
+expect_pass "site-pages: a card says what is available and its category, for the tabs and search; no licence or foundation (lean, 2027-01-01)" \
+  bash -c "grep -q '<span class=\"pline\">2 images · Helm chart</span>' '$PG/out/index.html' && grep -q '<span class=\"pline\">Latest release not read</span>' '$PG/out/index.html' &&
+    ! grep -q 'Foundation:' '$PG/out/index.html' && grep -q 'data-kind=\"image chart\"' '$PG/out/index.html' && grep -q '<span class=\"pcat\">Data store</span>' '$PG/out/index.html' && grep -q 'data-search=\"kv &lt;b&gt; data store' '$PG/out/index.html'"
+expect_pass "site-pages: evidence is said once for the site; a card flags only what could not be verified" \
+  bash -c "! grep -q 'SBOM · Signed · Provenance' '$PG/out/index.html' && [ \"\$(grep -o 'Evidence could not be read' '$PG/out/index.html' | wc -l | tr -d ' ')\" = 1 ] && grep -q 'Every release is published signed' '$PG/out/index.html'"
+expect_pass "site-pages: a patched product carries the chip inside its status" \
+  grep -q '2 fixable critical or high</span><span class="chip">Patched ahead of upstream</span></span>' "$PG/out/index.html"
 expect_pass "site-pages: a card is clean only if every image is clean; fixable findings are counted" \
   bash -c "! grep -q 'No fixable critical or high' '$PG/out/index.html' && grep -q '2 fixable critical or high' '$PG/out/index.html'"
+# The index is lean (owner, 2027-01-01: "the home/index page should be lean
+# with summary"): one short status per card, never a list of CVEs; the list is
+# on the product and image pages. kv-2 ships two vulnerabilities under
+# temporary exceptions; bare could not be scanned.
+mkdir -p "$PG/exc/details" && cp "$PG/out/details/"*.json "$PG/exc/details/" && cp site/index.html "$PG/exc/index.html"
+jq '(.images[] | select(.name == "kv-2")) |= (.scan.fixableCriticalHigh = 0 | .exceptions = [
+      {vulnerability: "CVE-2026-9001", temporary: true, expires: "2099-01-27T00:00:00Z"},
+      {vulnerability: "CVE-2026-9002", temporary: true, expires: "2099-02-01T00:00:00Z"}])' "$PG/out/catalog.json" >"$PG/exc/catalog.json"
+expect_pass "site-pages: the lean index writes with exceptions" pg_run "$PG/exc"
+expect_pass "site-pages: a card says how many are fixable and how many excepted until when, in one line" \
+  grep -q '<span class="pvuln bad">0 fixable critical or high · 2 excepted until 2099-01-27</span>' "$PG/exc/index.html"
+expect_pass "site-pages: a card with an image that could not be scanned says the scan is unavailable" \
+  grep -q '<span class="pvuln quiet">Scan unavailable</span>' "$PG/exc/index.html"
+expect_pass "site-pages: the index names no CVE; the product page lists them" \
+  bash -c "! grep -q 'CVE-' '$PG/exc/index.html' && grep -q 'CVE-2026-9001' '$PG/exc/products/kv/index.html'"
 mkdir -p "$PG/nomark/details" && cp "$PG/out/details/"*.json "$PG/nomark/details/" && cp "$PG/out/catalog.json" "$PG/nomark/" && echo '<main></main>' >"$PG/nomark/index.html"
 expect_fail "site-pages: an index.html without the marker fails; the grid is never left empty" "no line" pg_run "$PG/nomark"
 expect_pass "site-pages: make site runs it after site-data.sh" \

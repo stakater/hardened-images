@@ -85,6 +85,15 @@ const foundBy = (f) => ((f.by || []).length > 1 ? "both" : (f.by || [])[0] || "�
 const MERGE_RULE = "Each finding is counted once per vulnerability and package. It is fixable if either scanner says a fix exists, and it has the higher of the two severities: the build gate fails if either scanner reports one.";
 const severityText = (x) => (x.severity ? " (" + x.severity[0] + x.severity.slice(1).toLowerCase() + ")" : "");
 // What a page says about an image's temporary exceptions: nothing, or one line each for those in force and those run out.
+// The same, as counts only, for a headline: the ids are on the CVEs tab.
+function exceptionSummary(image) {
+  const held = inForce(image), over = ranOut(image);
+  const first = held.map((x) => day(x.expires)).sort()[0];
+  return [
+    held.length ? plural(held.length, "known vulnerability", "known vulnerabilities") + " under a temporary exception until " + first + (held.some((x) => day(x.expires) !== first) ? " or later" : "") : null,
+    over.length ? plural(over.length, "temporary exception has", "temporary exceptions have") + " run out" : null,
+  ].filter(Boolean);
+}
 function exceptionNotes(image) {
   const held = inForce(image), over = ranOut(image);
   const dates = [...new Set(held.map((x) => day(x.expires)))];
@@ -183,81 +192,10 @@ function wireFinder() {
 }
 
 function renderCatalog(data, root, foot) {
+  // The index is lean (owner, 2027-01-01): the product cards above say one
+  // line each; every image's detail is on its product page and its own page.
   wireFinder();
   root = document.getElementById("more") || root;
-  // view: which tile filters the table ("all", "patched", "listed"); also in the URL hash.
-  const VIEWS = { all: () => true, patched: (i) => i.deviations.length > 0, listed: (i) => i.redhat.status === "listed" };
-  const state = { query: "", view: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "all" };
-  const patched = data.images.filter((i) => i.deviations.length > 0).length;
-  const listed = data.images.filter((i) => i.redhat.status === "listed").length;
-
-  // Each tile is a button that filters the table below to what it counts.
-  const stats = el("div", { class: "stats", role: "group", "aria-label": "Show images" });
-  const tiles = [["all", "Images built here", data.images.length], ["patched", "Patched ahead of upstream", patched], ["listed", "Listed by Red Hat", listed]];
-
-  // Every image in one table, as before the product cards (S.1): each image's
-  // newest release, licence, vulnerabilities, patches and evidence.
-  const hero = el("section", { class: "hero", id: "table" },
-    el("div", {},
-      el("h2", {}, "Every image, in a table"),
-      el("p", { class: "soft" }, "Each image is built from a pinned upstream commit on Red Hat UBI with the network off, tested as a running pod, scanned, signed, and published with the evidence. Each image's page says what was verified and what was not. ", el("a", { href: "charts.html" }, "Helm charts"), " that run these images are listed on their own page.")),
-    stats);
-
-  const tbody = el("tbody", {});
-  const empty = el("p", { class: "quiet", hidden: true }, "No image matches.");
-
-  function draw() {
-    stats.replaceChildren(...tiles.map(([view, label, n]) => el("button", {
-      type: "button", class: "stat", "aria-pressed": String(state.view === view),
-      title: view === "all" ? "Show every image" : "Show only these images",
-      onclick: () => {
-        state.view = view;
-        history.replaceState(null, "", view === "all" ? location.pathname + location.search : "#" + view);
-        draw();
-        document.getElementById("table").scrollIntoView({ behavior: "smooth" });
-      },
-    }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-n" }, n))));
-    const q = state.query.trim().toLowerCase();
-    const rows = data.images.filter((i) =>
-      VIEWS[state.view](i) &&
-      (q === "" || i.name.toLowerCase().includes(q) || upstreamName(i).toLowerCase().includes(q) || (i.summary || "").toLowerCase().includes(q) || i.tags.some((t) => t.toLowerCase().includes(q))));
-    empty.hidden = rows.length > 0;
-    tbody.replaceChildren(...rows.map((i) => {
-      const rel = latest(i);
-      const n = modules(i);
-      const href = "image.html?name=" + encodeURIComponent(i.name);
-      const scan = i.scan && i.scan.status === "scanned" ? i.scan : null;
-      return el("tr", {},
-        el("th", { scope: "row" },
-          el("a", { class: "name", href }, i.name),
-          el("div", { class: "sub" }, upstreamName(i))),
-        el("td", {}, el("span", { class: "mono nowrap" }, rel ? rel.tag : "not published"),
-          i.container ? el("div", { class: "sub" }, megabytes(i.container.size) + " · " + i.container.architecture) : null),
-        el("td", {}, licenceCell(i)),
-        el("td", {},
-          scan
-            ? [clean(scan, i) ? ok("No fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("span", { class: "bad" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
-              missing(scan) ? el("div", { class: "bad" }, missing(scan)) : null,
-              el("div", { class: "sub" }, el("a", { href: href + "#cves" }, scan.total + " detected in all"))]
-            : el("span", { class: "quiet" }, i.scan && i.scan.status === "not-assessed" ? "Not assessed: no scanner could read it" : "Scan could not be read"),
-          exceptionNotes(i).map((note) => el("div", { class: "bad" }, note)),
-          i.findings.status === "open" ? el("div", {}, el("a", { class: "bad", href: i.findings.url }, "Open re-scan finding")) : null),
-        el("td", {}, n > 0 ? el("span", { class: "pill blue" }, plural(n, "module", "modules")) : el("span", { class: "quiet" }, "Not needed")),
-        el("td", {}, i.signature === "verified" && rel && rel.provenance === "verified" ? ok("Signed, provenance verified")
-          : i.signature === "unknown" || !rel || rel.provenance === "unknown" ? el("span", { class: "quiet" }, "Could not be read")
-          : el("span", { class: "bad" }, "Not fully verified")),
-        el("td", {}, redhatCell(i)));
-    }));
-  }
-
-  const search = el("input", { id: "tq", type: "search", placeholder: "Image, upstream project, summary or tag", oninput: (e) => { state.query = e.target.value; draw(); } });
-  const list = el("section", { id: "image-table", class: "stack" },
-    el("div", { class: "tools" }, el("div", { class: "search" }, el("label", { for: "tq" }, "Search the table"), search)),
-    el("div", { class: "table-box" }, el("table", { class: "wide" },
-      el("thead", {}, el("tr", {}, ["Image", "Latest release", "Licence", "Vulnerabilities", "Patched ahead of upstream", "Evidence", "Red Hat"].map((h) => el("th", { scope: "col" }, h)))),
-      tbody)),
-    empty,
-    el("p", { class: "small" }, "Vulnerabilities are from a scan of the newest release by trivy and grype, the build gate's two scanners, made when this page was generated. " + MERGE_RULE + " \"Fixable critical or high\" is what the build gate refuses; \"detected in all\" counts every severity, including ones with no fix available. A temporary exception is a vulnerability the release ships with until the date shown, accepted by a named owner; the image's page gives the reason. An image is certified only when Red Hat's catalogue lists it. The licence is the upstream project's; ", el("a", { href: LICENCE_GUIDE }, "what each licence lets you do"), "."));
 
   const stackCard = el("div", { class: "card", id: "stacks" },
     el("h2", {}, "Stacks: images tested together"),
@@ -283,9 +221,8 @@ function renderCatalog(data, root, foot) {
       x.more ? el("a", { href: x.more, style: "font-size:14px" }, "Details") : null);
     }));
 
-  root.replaceChildren(hero, list, el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
+  root.replaceChildren(el("section", { class: "pair" }, stackCard, data.external.length ? externalCard : null));
   foot.replaceChildren(...footer(data));
-  draw();
 }
 
 // ---------------------------------------------------------------- charts
@@ -798,10 +735,10 @@ function renderImage(data, details, name, root, foot, crumb) {
       ? [el("div", { class: "cve-count" }, plural(scan.total, "CVE detected", "CVEs detected")),
         clean(scan, image) ? el("div", { class: "strong" }, "None is a fixable critical or high") : scan.fixableCriticalHigh > 0 ? el("div", { class: "strong" }, scan.fixableCriticalHigh + " fixable critical or high") : null,
         missing(scan) ? el("div", { class: "strong" }, missing(scan)) : null,
-        exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
+        exceptionSummary(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, scan.scanner + " · last scanned " + when(scan.scannedAt))]
       : [el("div", { class: "cve-count" }, image.scan && image.scan.status === "not-assessed" ? "Not assessed" : "Not scanned"),
-        exceptionNotes(image).map((note) => el("div", { class: "strong" }, note)),
+        exceptionSummary(image).map((note) => el("div", { class: "strong" }, note)),
         el("div", { class: "small" }, notScannedText(image.scan))]);
 
   const head = el("section", { class: "stack" },
@@ -936,6 +873,18 @@ async function getJSON(path) {
   if (!response.ok) throw new Error(path + ": HTTP " + response.status);
   return response.json();
 }
+
+// Each cell is given its column's name, so that a narrow screen can show a
+// row as a block instead of scrolling the table sideways (owner, 2027-01-01).
+function labelTables(root) {
+  for (const table of root.querySelectorAll("table:not(.history)")) {
+    const heads = Array.from(table.querySelectorAll("thead th")).map((th) => th.textContent.trim());
+    for (const row of table.querySelectorAll("tbody tr")) {
+      Array.from(row.children).forEach((cell, i) => { if (heads[i] && cell.tagName === "TD") cell.dataset.label = heads[i]; });
+    }
+  }
+}
+new MutationObserver(() => labelTables(document)).observe(document.documentElement, { childList: true, subtree: true });
 
 async function main() {
   const root = document.getElementById("app");
