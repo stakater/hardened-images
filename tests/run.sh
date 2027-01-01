@@ -10113,7 +10113,8 @@ site_brand() { # [<css>] [<page>...]
   pages=("$@")
   [ "$#" -gt 0 ] || pages=(site/index.html site/image.html site/daily.html site/charts.html)
   [ -s site/logo.svg ] || { echo "no site/logo.svg"; return 1; }
-  make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/\*\.svg' || { echo "make site does not copy site/*.svg"; return 1; }
+  # A here-string, not a pipe into grep -q: under pipefail make's broken pipe would fail it (SA-10862).
+  grep -qE '^cp .*site/\*\.svg' <<<"$(make -n site SITE_OUT=/nonexistent 2>/dev/null)" || { echo "make site does not copy site/*.svg"; return 1; }
   if ! grep -qi -- '--ink: #1a0d32;' "$css" || ! grep -qi -- '--brand: #f25533;' "$css"; then echo "$css: not the Stakater colours"; return 1; fi
   for page in "${pages[@]}"; do
     sed -n '/<header/,/<\/header>/p' "$page" | grep -q '<img src="logo.svg"' || { echo "$page: no Stakater mark"; return 1; }
