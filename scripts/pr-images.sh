@@ -47,6 +47,8 @@
 #     a long-lived cluster's run fails on a leftover, or sweeps; a pull
 #     request's kind cluster only reports them (smoke-kind.sh), and make verify
 #     checks the file's lines and the sweep (tests/run.sh);
+#   - scripts/cluster-lock.sh: nothing. Only the self-hosted OpenShift jobs
+#     take the lock, and no pull request runs one (ADR-007 rev 3);
 #   - tools/<name>/, the source of a pipeline tool: nothing. Images are built
 #     with its published image, pinned in tools.env; that bump is what tests
 #     them. The tools workflow builds and self-tests the source;
@@ -202,7 +204,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" = scripts/smoke-sweep.sh || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" = scripts/smoke-sweep.sh || "$f" = scripts/cluster-lock.sh || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
       :
