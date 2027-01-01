@@ -5669,7 +5669,7 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   echo y >>scripts/smoke-test.sh && echo y >>images/b/Containerfile && git commit -qam "the smoke test and b" && git tag test-and-image
   echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
   echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
-  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/timed.sh
+  mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/smoke-sweep.sh && echo x >scripts/timed.sh
   echo x >.github/actionlint.yaml && echo x >.github/build-runners.yaml
   git add . && git commit -qm "what the cluster's owners apply, the leftovers list, the pilot's timer" && git tag deploy
   # notes: free text about the image, never a label (SA-10730, DX.6).
@@ -5755,7 +5755,7 @@ expect_pass "pr-images: the chart test's scripts re-test only the images that de
   pr_images charts-img chart-scripts '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
 expect_pass "pr-images: a chart the factory builds re-tests the images that deploy it (DX.4)" \
   pr_images chart-scripts chart-dir '{"dirs":[],"stacks":[],"retest":["images/h"],"retestStacks":[]}'
-expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
+expect_pass "pr-images: deploy/, scripts/leftovers-allowed.txt, scripts/smoke-sweep.sh, the pilot's timer, actionlint's config and the build runners' label file list nothing" \
   pr_images stack-pins deploy '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: the xpkg smoke scripts re-test only the Crossplane packages (kind: xpkg, DX.4)" \
   pr_images xpkg-img xpkg-scripts '{"dirs":[],"stacks":[],"retest":["images/x"],"retestStacks":[]}'
