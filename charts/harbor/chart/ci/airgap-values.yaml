@@ -1,0 +1,22 @@
+# The air-gapped scenario (scripts/check-chart.sh; README.md, "Air-gapped"):
+# registry.stakater.io reaches no internet, so the Trivy adapter takes its
+# vulnerability database and Java database from a Stakater mirror. The mirror
+# itself (copying ghcr.io/aquasecurity/trivy-db and trivy-java-db there on a
+# schedule) is a follow-up story, not this chart (docs/planning/
+# c4-harbor-chart.md). Updates stay on: the adapter pulls the mirror's newest.
+externalURL: https://registry.example.com
+database:
+  host: harbor-rw
+  existingSecret: harbor-app
+redis:
+  addr: harbor-valkey:6379
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: https://s3.openshift-storage.svc
+    existingSecret: harbor-bucket
+trivy:
+  dbRepository:
+    - registry.stakater.io/mirror/trivy-db
+  javaDBRepository:
+    - registry.stakater.io/mirror/trivy-java-db

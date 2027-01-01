@@ -306,6 +306,17 @@ differs from the design above, and why:
   `harbor-ha` (the cache through Sentinel; S3 for both images and backups),
   not scenarios of their own, to keep the chart test's time.
 
+### Air-gapped Trivy (owner, 2026-12-31)
+
+`registry.stakater.io` reaches no internet, so its Trivy adapter takes both
+databases from a Stakater mirror: `charts/harbor`'s `trivy.dbRepository` and
+`trivy.javaDBRepository`, upstream's repositories by default, the mirror in
+`ci/airgap-values.yaml` and the chart's README ("Air-gapped"). The mirror
+itself (a scheduled copy of `ghcr.io/aquasecurity/trivy-db:2` and
+`trivy-java-db:1` to `registry.stakater.io/mirror/`) is **a follow-up story
+under DS.1**, not this one: it needs the registry to exist and a person to
+give the copy job its push credential. ⚠️ Nothing is mirrored yet.
+
 ## Checks (red first)
 
 - Steps 2 to 4: each new `check-chart.sh` rule starts as a failing case in
