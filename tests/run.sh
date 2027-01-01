@@ -4751,7 +4751,7 @@ self_hosted_rules() {
       fi
       # A parallel job (story P.2l) waits on the cluster lock's session and
       # group Leases instead, which scripts/test-scope.sh names for its image.
-      if [ -z "$grp" ] && job_block "$f" "$job" | grep -q 'scripts/test-scope.sh --locks'; then
+      if [ -z "$grp" ] && grep -q 'scripts/test-scope.sh --locks' <<<"$(job_block "$f" "$job")"; then
         continue
       fi
       if [ "$grp" != openshift-smoke ]; then
