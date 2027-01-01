@@ -10,13 +10,20 @@
 # minimal image: the red run, where every Harbor test must fail.
 # Gets KUBECONFIG (the cluster from outside) and HELM from scripts/e2e.sh.
 set -Eeuo pipefail
-trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
+# On a failure: what the namespace's pods and events say, so the run explains itself.
+dump() {
+  echo "${0##*/}: failed at line $1 (exit $2); the namespace $TEST_NAMESPACE:" >&2
+  kubectl -n "$TEST_NAMESPACE" get pods -o wide >&2 || true
+  kubectl -n "$TEST_NAMESPACE" get events --sort-by=.lastTimestamp 2>&1 | tail -n 40 >&2 || true
+}
+trap 'dump $LINENO $?' ERR
 
+export TEST_NAMESPACE=harbor-e2e
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 # shellcheck source=scripts/lib.sh
 . "$ROOT/scripts/lib.sh"
 load_image_pins "$ROOT/images/harbor-core"
-export TEST_NAMESPACE=harbor-e2e CHART_RELEASE=ct-harbor-ha TEST_TIMEOUT=${TEST_TIMEOUT:-120}
+export CHART_RELEASE=ct-harbor-ha TEST_TIMEOUT=${TEST_TIMEOUT:-120}
 HELM=${HELM:?HELM must be set (scripts/e2e.sh)}
 export HELM
 
