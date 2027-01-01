@@ -48,3 +48,29 @@ line of user `harbor_registry_user` with that password), `tls.key` and
   pull with a core and a registry pod deleted, the job logs in the
   database), twice; and the same with the image under test replaced by one
   that does nothing, which must fail.
+
+## Air-gapped
+
+The Trivy adapter downloads two databases, Trivy's vulnerability database
+and its Java database, as OCI artifacts. By default (`trivy.dbRepository`,
+`trivy.javaDBRepository`) from upstream's repositories, `mirror.gcr.io`
+first, then `ghcr.io`: each is a list, tried in order (the adapter's
+`SCANNER_TRIVY_DB_REPOSITORY` and `SCANNER_TRIVY_JAVA_DB_REPOSITORY`,
+goharbor/harbor-scanner-trivy `pkg/etc/config.go` at v0.40.0, read
+2026-12-31). A cluster with no route to the internet takes both from a
+mirror it can reach (`ci/airgap-values.yaml`):
+
+```yaml
+trivy:
+  dbRepository:
+    - registry.stakater.io/mirror/trivy-db
+  javaDBRepository:
+    - registry.stakater.io/mirror/trivy-java-db
+```
+
+The mirror is kept current by copying `ghcr.io/aquasecurity/trivy-db:2` and
+`ghcr.io/aquasecurity/trivy-java-db:1` into it (for example with `oras copy`)
+at least daily (upstream publishes a new one several times a day). With
+no mirror at all, set `skipUpdate`, `skipJavaDBUpdate` and `offlineScan`, and
+the scans use what the adapter has, which goes stale.
+

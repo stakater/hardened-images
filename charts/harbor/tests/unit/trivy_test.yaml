@@ -58,6 +58,25 @@ tests:
     asserts:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@harbor-valkey:6379/5?idle_timeout_seconds=30" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_JOB_QUEUE_REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@harbor-valkey:6379/5?idle_timeout_seconds=30" } }
+  - it: by default the databases come from upstream's repositories, mirror.gcr.io first, then ghcr.io
+    template: templates/trivy.yaml
+    documentIndex: 0
+    set:
+      trivy.enabled: true
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_DB_REPOSITORY, value: "mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_JAVA_DB_REPOSITORY, value: "mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_SKIP_UPDATE, value: "false" } }
+  - it: air-gapped (README.md), both databases from a Stakater mirror, and nothing else
+    template: templates/trivy.yaml
+    documentIndex: 0
+    values:
+      - ../../chart/ci/airgap-values.yaml
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_DB_REPOSITORY, value: "registry.stakater.io/mirror/trivy-db" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_JAVA_DB_REPOSITORY, value: "registry.stakater.io/mirror/trivy-java-db" } }
+      - notMatchRegex: { path: 'spec.template.spec.containers[0].env[?(@.name == "SCANNER_TRIVY_DB_REPOSITORY")].value', pattern: 'ghcr.io|mirror.gcr.io' }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: SCANNER_TRIVY_SKIP_UPDATE, value: "false" } }
   - it: an air-gapped mirror of the database, and offline scans
     template: templates/trivy.yaml
     documentIndex: 0

@@ -43,9 +43,10 @@
 #   - .github/actionlint.yaml and .github/build-runners.yaml: nothing. The
 #     first configures the workflow linter, the second holds the build
 #     runners' label and maximum for tests/run.sh (ADR-007 rev 7);
-#   - scripts/leftovers-allowed.txt: nothing. Only a long-lived cluster's run
-#     fails on a leftover; a pull request's kind cluster only reports them
-#     (smoke-kind.sh), and make verify checks the file's lines;
+#   - scripts/leftovers-allowed.txt and scripts/smoke-sweep.sh: nothing. Only
+#     a long-lived cluster's run fails on a leftover, or sweeps; a pull
+#     request's kind cluster only reports them (smoke-kind.sh), and make verify
+#     checks the file's lines and the sweep (tests/run.sh);
 #   - tools/<name>/, the source of a pipeline tool: nothing. Images are built
 #     with its published image, pinned in tools.env; that bump is what tests
 #     them. The tools workflow builds and self-tests the source;
@@ -61,6 +62,8 @@
 #     whose image.yaml says kind: xpkg (smoke-test.sh hands only those to
 #     xpkg-smoke.sh), and the images and stacks that name it (SA-10771),
 #     re-tested;
+#   - the stack test (STACK_SCRIPTS): every stack, re-tested (it only runs
+#     images, built or published; it changes none);
 #   - charts/<name>/, a chart the factory builds: the images and stacks that
 #     name its directory, re-tested;
 #   - a pin in tools.env: the images and stacks that name its variable, or that
@@ -101,6 +104,7 @@ XPKG_SCRIPTS='xpkg-deps|xpkg-smoke|xpkg-smoke-cleanup'
 # the build runs calls one. xpkg-smoke and xpkg-smoke-cleanup are also
 # XPKG_SCRIPTS, which is matched first: a change to one re-tests the Crossplane
 # packages, not every image.
+STACK_SCRIPTS='stack-test'
 TEST_SCRIPTS='check-hygiene|check-labels|check-package|check-parity|platform-info|previous-release|published-release|retest-image|retest-resolve|smoke-kind|smoke-test|test-image|xpkg-smoke|xpkg-smoke-cleanup'
 # shellcheck source=scripts/change-kind-lib.sh
 . "$(dirname "$0")/change-kind-lib.sh"
@@ -198,7 +202,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" = scripts/smoke-sweep.sh || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/) ]]; then
       :
@@ -209,6 +213,8 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^scripts/($XPKG_SCRIPTS)\.sh$ ]]; then
       rt_images+="$(xpkg_images)"$'\n'
       rt_add "$(users "${BASH_REMATCH[1]}\.sh")"
+    elif [[ "$f" =~ ^scripts/($STACK_SCRIPTS)\.sh$ ]]; then
+      rt_stacks+="$all_stacks"$'\n'
     elif [[ "$f" =~ ^scripts/($TEST_SCRIPTS)\.sh$ ]]; then
       rt_all=1
     elif [[ "$f" =~ ^scripts/($CHART_SCRIPTS)\.sh$ ]]; then
