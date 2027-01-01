@@ -814,7 +814,19 @@ for cdir in "$CHARTS"/*/; do
   printf '%s' "$ledger" >"$work/c-ledger.json"
   printf '%s' "$wrapper" >"$work/c-wrapper.json"
   jq -s '.' "$work/chart-tests.jsonl" >"$work/c-tests.json"
+  # Its published versions (story DS.6), newest first: the SemVer tags of its
+  # repository, never cosign's sha256-... tags, and never the address or a
+  # digest (a chart is private). Only a publishable chart (publish: in its
+  # ledger) is asked for; offline, or before the first publish, none.
+  published='[]'
+  if [ "$offline" != true ] && printf '%s' "$ledger" | jq -e '.publish | type == "object"' >/dev/null; then
+    ctags=$("$ROOT/scripts/list-tags.sh" "${HARDENED_CHARTS:-ghcr.io/stakater/hardened/charts}/$cname" 2>/dev/null) ||
+      die "could not list the published versions of chart $cname"
+    published=$(printf '%s\n' "$ctags" | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } |
+      sort -t. -k1,1nr -k2,2nr -k3,3nr | jq -R . | jq -cs 'map(select(. != ""))')
+  fi
   jq -cn --slurpfile l "$work/c-ledger.json" --slurpfile w "$work/c-wrapper.json" --slurpfile t "$work/c-tests.json" \
+    --argjson published "$published" \
     --slurpfile images "$work/images.jsonl" --arg local "charts/$cname/chart" '
     $l[0] as $l | $w[0] as $w | ([ $images[].name ]) as $known |
     def str: if . == null then null else tostring end;
@@ -825,6 +837,7 @@ for cdir in "$CHARTS"/*/; do
       chart: { name: $w.name, version: ($w.version | str), appVersion: ($w.appVersion | str) },
       upstream: (if $ours then null else
         { chart: $l.upstream.chart, version: ($l.upstream.version | str), repo: $l.upstream.repo, license: $l.upstream.license } end),
+      published: $published,
       overrides: (($l.overrides // []) | length),
       images: [ ($l.images // [])[]
         | (.name as $n | if ($known | index($n)) != null then $n
