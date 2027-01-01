@@ -9952,6 +9952,28 @@ site_nav_charts() { # [<page>...]: Images, then Charts linking charts.html, in e
 expect_pass "site: every page's header has Charts after Images" site_nav_charts
 printf '<header><nav><a href="index.html">Images</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$SX/no-charts.html"
 expect_fail "site: a header without Charts is caught" "no Charts" site_nav_charts "$SX/no-charts.html"
+# Stakater's brand (owner, 2027-01-01): the Stakater mark in every header and
+# as the icon, shipped by make site; the brand colours in the stylesheet; no
+# inline style in a page, so the theme lives in one file.
+site_brand() { # [<css>] [<page>...]
+  local css=${1:-site/style.css} page pages
+  shift || true
+  pages=("$@")
+  [ "$#" -gt 0 ] || pages=(site/index.html site/image.html site/daily.html site/charts.html)
+  [ -s site/logo.svg ] || { echo "no site/logo.svg"; return 1; }
+  make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/\*\.svg' || { echo "make site does not copy site/*.svg"; return 1; }
+  if ! grep -qi -- '--ink: #1a0d32;' "$css" || ! grep -qi -- '--brand: #f25533;' "$css"; then echo "$css: not the Stakater colours"; return 1; fi
+  for page in "${pages[@]}"; do
+    sed -n '/<header/,/<\/header>/p' "$page" | grep -q '<img src="logo.svg"' || { echo "$page: no Stakater mark"; return 1; }
+    grep -q '<link rel="icon" type="image/svg+xml" href="logo.svg">' "$page" || { echo "$page: no icon"; return 1; }
+    ! grep -n 'style="' "$page" || { echo "$page: an inline style"; return 1; }
+  done
+}
+expect_pass "site: every page carries the Stakater mark and the brand stylesheet, no inline style" site_brand
+printf ':root { --ink: #12161c; --brand: #1d4ed8; }\n' >"$SX/blue.css"
+expect_fail "site: a stylesheet without the Stakater colours is caught" "not the Stakater colours" site_brand "$SX/blue.css"
+printf '<link rel="icon" type="image/svg+xml" href="logo.svg">\n<header><img src="logo.svg" alt=""><a style="padding:0">x</a></header>\n' >"$SX/inline.html"
+expect_fail "site: a page with an inline style is caught" "inline style" site_brand site/style.css "$SX/inline.html"
 expect_pass "site: the charts page says when there is no chart, and make site copies it" \
   bash -c "grep -q 'No charts published yet' site/app.js && make -n site SITE_OUT=/nonexistent 2>/dev/null | grep -qE '^cp .*site/(\\*|charts)\\.html' && grep -q 'data-page=\"charts\"' site/charts.html"
 site_charts_no_pull() { # [<app.js>]: renderCharts gives no address, pull or install command
