@@ -1,0 +1,9 @@
+# A good charts list (ADR-011 revision 3), for tests/run.sh.
+charts:
+  - name: harbor
+    purpose: Harbor, the chart the factory writes
+    source: factory
+    repository: ghcr.io/stakater/hardened/charts/harbor
+    dmap:
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": ["0.1.0"]
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": ["0.2.0"]

@@ -1,0 +1,13 @@
+# The approved list of the charts the factory writes and publishes (ADR-011
+# revision 3, story DS.6; the owner, 2027-01-01: "build approved/charts.yaml").
+#
+# The shape of approved/images.yaml: one entry per chart, what is approved is
+# a digest of ghcr.io/stakater/hardened/charts/<name> (ADR-013), the versions
+# beside it are labels for people. scripts/approved.sh lint checks it (rules
+# C1-C4), and check and newest answer for a chart as for an image. After a
+# chart is published, publish-charts.yaml adds its digest here through the
+# same rolling pull request as the images (scripts/approved-pr.sh); a person
+# reviews and merges it.
+#
+# Empty until the first chart is published.
+charts: []

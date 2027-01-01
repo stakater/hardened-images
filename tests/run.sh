@@ -10716,6 +10716,59 @@ add_twice() {
 }
 expect_pass "approved-add: a second run changes nothing" add_twice
 
+# ADR-011 revision 3 (story DS.6): the charts the factory publishes are on
+# approved/charts.yaml, with rules C1-C4; check and newest answer for them.
+APC="$FIX/approved/charts.yaml"
+charts_with() { # <case> <sed expression>: the good charts list, changed
+  sed "$2" "$APC" >"$APD/charts-$1.yaml"
+  echo "$APD/charts-$1.yaml"
+}
+apc_lint() { APPROVED_CHARTS="$1" scripts/approved.sh lint "$APL" "$APU"; }
+expect_pass "approved: lint passes on a good charts list" apc_lint "$APC"
+expect_fail "approved: lint fails when the charts list cannot be read" "cannot read" apc_lint "$APD/no-charts.yaml"
+expect_fail "approved: a chart entry elsewhere than hardened/charts/<name> fails (C2)" "C2: harbor: a chart entry must be ghcr.io/stakater/hardened/charts/harbor" \
+  apc_lint "$(charts_with elsewhere 's#hardened/charts/harbor#ubi/harbor#')"
+expect_fail "approved: a chart entry with no charts/<name> here fails (C2)" "C2: nosuch: a chart entry needs charts/nosuch" \
+  apc_lint "$(charts_with nosuch 's#harbor#nosuch#g')"
+expect_fail "approved: a chart entry that is not source factory fails (C2)" "C2: harbor: a chart entry is source factory" \
+  apc_lint "$(charts_with source 's#source: factory#source: stakater#')"
+expect_fail "approved: a chart entry with no digest fails (C3)" "C3: harbor: no approved digest" \
+  apc_lint "$(charts_with nodigest '/sha256:/d')"
+expect_fail "approved: a chart version latest fails (C4)" "C4: harbor: tag latest" \
+  apc_lint "$(charts_with latest 's#\["0.2.0"\]#["latest"]#')"
+expect_fail "approved: two entries for one chart fail (C1)" "C1: harbor: more than one entry" \
+  apc_lint "$(cat "$APC" >"$APD/charts-dup.yaml"; sed -n '/^  - name: harbor/,$p' "$APC" >>"$APD/charts-dup.yaml"; echo "$APD/charts-dup.yaml")"
+expect_pass "approved: an empty charts list passes" apc_lint "$(printf 'charts: []\n' >"$APD/charts-empty.yaml"; echo "$APD/charts-empty.yaml")"
+expect_pass "approved: check approves a chart at an approved digest" \
+  env APPROVED_LIST="$APL" APPROVED_CHARTS="$APC" scripts/approved.sh check "ghcr.io/stakater/hardened/charts/harbor@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+expect_fail "approved: check refuses a chart at a digest not approved" "digest not approved for harbor" \
+  env APPROVED_LIST="$APL" APPROVED_CHARTS="$APC" scripts/approved.sh check "ghcr.io/stakater/hardened/charts/harbor@$OTHER_DIGEST"
+expect_pass "approved: newest names a chart's newest approved digest" \
+  bash -c "[ \"\$(APPROVED_LIST='$APL' APPROVED_CHARTS='$APC' scripts/approved.sh newest harbor)\" = 'ghcr.io/stakater/hardened/charts/harbor@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' ]"
+# approved-add.sh --chart: a published chart's digest, the same way.
+add_chart_first() {
+  local f="$APD/add-chart-first.yaml"
+  printf '# a comment that stays\ncharts: []\n' >"$f"
+  APPROVED_CHARTS="$f" scripts/approved-add.sh --chart harbor "$NEW_DIGEST" 0.1.0 >/dev/null || return 1
+  grep -q '^# a comment that stays$' "$f" &&
+    scripts/yaml-to-json.sh "$f" | jq -e --arg d "$NEW_DIGEST" --arg p "$(scripts/yaml-to-json.sh charts/harbor/chart.yaml | jq -r .summary)" '
+      .charts == [{ name: "harbor", purpose: $p, source: "factory",
+        repository: "ghcr.io/stakater/hardened/charts/harbor", dmap: { ($d): ["0.1.0"] } }]' >/dev/null &&
+    APPROVED_CHARTS="$f" scripts/approved.sh lint >/dev/null
+}
+expect_pass "approved-add --chart: the first chart turns the empty list into its entry, and the list passes lint" add_chart_first
+add_chart_more() {
+  local f="$APD/add-chart-more.yaml" once
+  cp "$APC" "$f"
+  APPROVED_CHARTS="$f" scripts/approved-add.sh --chart harbor "$NEW_DIGEST" 0.3.0 >/dev/null || return 1
+  once=$(cat "$f")
+  APPROVED_CHARTS="$f" scripts/approved-add.sh --chart harbor "$NEW_DIGEST" 0.3.0 >/dev/null && [ "$(cat "$f")" = "$once" ] &&
+    scripts/yaml-to-json.sh "$f" | jq -e --arg d "$NEW_DIGEST" '.charts[0].dmap | length == 3 and .[$d] == ["0.3.0"]' >/dev/null
+}
+expect_pass "approved-add --chart: a new digest is added beside the old ones, and twice is once" add_chart_more
+expect_fail "approved-add --chart: a chart this repository does not write is refused" "no charts/nosuch/chart.yaml" \
+  env APPROVED_CHARTS="$APC" scripts/approved-add.sh --chart nosuch "$NEW_DIGEST" 0.1.0
+
 # SA-9930: a publish adds its digests to ONE rolling pull request, on
 # auto/approved, never one per run; parallel runs never lose a digest. A bare
 # repository plays GitHub's, a stub gh its pull requests (AR_PRS).
@@ -10817,6 +10870,20 @@ ar_refused() {
   ar_run "$r" "$AR/one" >/dev/null 2>&1 && ar_has "$r" "$D1" && [ -f "$AR/refused-once" ]
 }
 expect_pass "approved-pr: a refused push is fetched and retried, and no digest is lost" ar_refused
+# ADR-011 revision 3: a chart publish ("<name> <digest> <version> chart")
+# goes into approved/charts.yaml on the same rolling branch.
+mkdir -p "$AR/chart"
+echo "harbor $D1 0.1.0 chart" >"$AR/chart/chart-harbor"
+ar_chart() {
+  local r w
+  r=$(ar_remote chart) && w="$AR/chart.seed"
+  printf 'charts: []\n' >"$w/approved/charts.yaml"
+  git -C "$w" add . && git -C "$w" -c user.name=t -c user.email=t@example.com commit -q -m charts && git -C "$w" push -q "$r" main || return 1
+  ar_run "$r" "$AR/chart" >/dev/null || return 1
+  git --git-dir="$r" show auto/approved:approved/charts.yaml | grep -qF "\"$D1\": [\"0.1.0\"]" &&
+    ! ar_has "$r" "$D1"
+}
+expect_pass "approved-pr: a published chart's digest goes into approved/charts.yaml on the rolling branch" ar_chart
 expect_pass "approved-pr: a run that published nothing does nothing" \
   bash -c "AR_LOG='$AR/none.log' PATH='$AR/bin:$PATH' REMOTE_URL='$AR/nowhere.git' scripts/approved-pr.sh '$AR/none' | grep -q 'nothing was published' && [ ! -f '$AR/none.log' ]"
 
@@ -12136,3 +12203,12 @@ expect_pass "publish-charts.yaml: check, push by digest, private, test result, s
 # shellcheck disable=SC2016 # literal text of the workflow
 pcw_changed() { grep -qF 'scripts/changed-charts.sh "$BEFORE" "$AFTER"' <<<"$(job_block "$PCW" changed)"; }
 expect_pass "publish-charts.yaml: a merge publishes what changed-charts.sh lists" pcw_changed
+# ADR-011 revision 3: each published chart is handed to the rolling approved-list pull request.
+# shellcheck disable=SC2016 # literal text of the workflow
+pcw_approve() {
+  local job
+  job=$(job_block .github/workflows/publish-charts.yaml approve)
+  in_order "$job" 'pattern: published-chart-*' 'scripts/approved-pr.sh "$RUNNER_TEMP/published"' &&
+    grep -qF 'echo "$name ${REF##*@} $VERSION chart"' .github/workflows/publish-charts.yaml
+}
+expect_pass "publish-charts.yaml: the approve job hands each published chart to approved-pr.sh" pcw_approve
