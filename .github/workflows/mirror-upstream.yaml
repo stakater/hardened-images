@@ -7,6 +7,10 @@
 # "TOOMANYREQUESTS: Data limit exceeded"). Run it once per upstream version,
 # after the version bump merges:
 #   gh workflow run mirror-upstream.yaml -f image=amazon-eks-pod-identity-webhook
+# Or a tool pin of tools.env, by its name, once per digest a bump brings: the
+# OpenShift runner takes its Docker Hub tools from the copy, since Docker Hub
+# refuses its anonymous pulls with 429 (SA-11043; tool_ref in scripts/lib.sh):
+#   gh workflow run mirror-upstream.yaml -f image=HELM_IMAGE
 # The summary names the copy. Nothing here writes to the git repository.
 name: mirror-upstream
 
@@ -14,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: Image name (the directory under images/), e.g. amazon-eks-pod-identity-webhook
+        description: Image name (the directory under images/), e.g. amazon-eks-pod-identity-webhook, or a tools.env pin's name, e.g. HELM_IMAGE
         required: true
         type: string
 
@@ -53,11 +57,14 @@ jobs:
         env:
           IMAGE: ${{ inputs.image }}
         run: |
-          if ! [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || [ ! -f "images/$IMAGE/image.yaml" ]; then
-            echo "::error::No such image: $IMAGE"
+          if [[ "$IMAGE" =~ ^[A-Z0-9_]+_IMAGE$ ]] && grep -q "^$IMAGE=" tools.env; then
+            ref=$(scripts/mirror-upstream.sh "$IMAGE")
+          elif [[ "$IMAGE" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && [ -f "images/$IMAGE/image.yaml" ]; then
+            ref=$(scripts/mirror-upstream.sh "images/$IMAGE")
+          else
+            echo "::error::No such image or tools.env pin: $IMAGE"
             exit 1
           fi
-          ref=$(scripts/mirror-upstream.sh "images/$IMAGE")
           echo "### $IMAGE: upstream's image mirrored as \`$ref\`" >>"$GITHUB_STEP_SUMMARY"
           # A new package gets the organisation's default visibility, which a
           # workflow cannot set (ADR-002 rev 23: every package is private).

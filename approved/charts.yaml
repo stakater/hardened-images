@@ -10,4 +10,10 @@
 # reviews and merges it.
 #
 # Empty until the first chart is published.
-charts: []
+charts:
+  - name: harbor
+    purpose: "Harbor on the factory's Harbor images by approved digest: two of each part, object storage, no fixed UID, read-only root, NetworkPolicy on"
+    source: factory
+    repository: ghcr.io/stakater/hardened/charts/harbor
+    dmap:
+      "sha256:578bdf3f0beef2e5727152d2948263422ffce58bb902d2a72ba28c2bc67b6aa4": ["0.1.0"]

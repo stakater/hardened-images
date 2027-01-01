@@ -2021,6 +2021,54 @@ xr_same_org() {
 expect_pass "xpkg-smoke render: with a dependency, the package under test is named in the dependency's registry and org (family RBAC)" xr_same_org
 expect_fail "xpkg-smoke render: a dependency with no pin fails before anything is applied" "PROVIDER_NOTHING_HERE_IMAGE" xr "$PKG/dep-no-pin.yaml"
 
+# -------------------------------------------------------- test-scope.sh
+# Story P.2l, ADR-007 rev 8 rules 5 and 7: whether an image's test can collide
+# with another on the OpenShift test cluster, derived from its files, and the
+# locks it takes; image.yaml may be more careful (check-image rule 44).
+scoped_fixture() { # <name> <sed on image.yaml> [<file under the image> <content>]
+  local dir
+  dir=$(mutate "scope-$1" image.yaml "$2")
+  if [ -n "${3:-}" ]; then
+    mkdir -p "$dir/$(dirname "$3")"
+    printf '%s\n' "$4" >"$dir/$3"
+  fi
+  echo "$dir"
+}
+# shellcheck disable=SC2016 # a sed address: drop charts: to the end of image.yaml
+NO_CHARTS='/^charts:/,$d'
+scope_is() { # <want> <dir>
+  local got
+  got=$(scripts/test-scope.sh "$2") || return 1
+  [ "$got" = "$1" ] || { echo "got $got, want $1"; return 1; }
+}
+expect_pass "test-scope: a test that deploys nothing outside its project is namespaced" \
+  scope_is namespaced "$(scoped_fixture plain "$NO_CHARTS")"
+expect_pass "test-scope: a test that deploys a chart is scoped" \
+  scope_is scoped "$(scoped_fixture chart 's/^x-none$//')"
+expect_pass "test-scope: a test that declares CRD groups is scoped" \
+  scope_is scoped "$(scoped_fixture groups "$NO_CHARTS" smoke/crd-groups.txt 'example.com  # its CRDs')"
+expect_pass "test-scope: a smoke fixture that is a ClusterRole makes it scoped" \
+  scope_is scoped "$(scoped_fixture crole "$NO_CHARTS" smoke/rbac.yaml 'kind: ClusterRole')"
+expect_pass "test-scope: a declared serial is kept" \
+  scope_is serial "$(scoped_fixture serial 's/^test:$/test:\n  cluster: serial\n  clusterReason: it restarts a node/')"
+expect_fail "test-scope: a declared namespaced for a test that installs CRDs is refused" "less careful" \
+  scripts/test-scope.sh "$(scoped_fixture less 's/^test:$/test:\n  cluster: namespaced/' smoke/crd-groups.txt 'example.com')"
+scope_locks() { # the real images: a subgroup shares the lock of the shortest declared group
+  [ "$(scripts/test-scope.sh --locks images/provider-aws-ec2)" = "--shared --group upbound.io --group crossplane.io" ] &&
+    [ "$(scripts/test-scope.sh --locks images/kubectl)" = "--shared" ]
+}
+expect_pass "test-scope: --locks gives --shared, and one --group per declared group reduced to the shortest any image declares" scope_locks
+scope_no_locks() { [ -z "$(scripts/test-scope.sh --locks "$1")" ]; }
+expect_pass "test-scope: --locks of a serial test is nothing: the whole cluster, alone" \
+  scope_no_locks "$TMP/scope-serial/image-good"
+expect_fail "check-image: rule 44 refuses an unknown test.cluster" "rule 44:.*namespaced, scoped or serial" \
+  scripts/check-image.sh "$(scoped_fixture bogus 's/^test:$/test:\n  cluster: parallel/')"
+expect_fail "check-image: rule 44 refuses serial without a reason" "rule 44:.*clusterReason" \
+  scripts/check-image.sh "$(scoped_fixture noreason 's/^test:$/test:\n  cluster: serial/')"
+expect_fail "check-image: rule 44 refuses a test.cluster less careful than the test" "rule 44:.*less careful" \
+  scripts/check-image.sh "$TMP/scope-less/image-good"
+expect_pass "check-image: rule 44 accepts serial with a reason" scripts/check-image.sh "$TMP/scope-serial/image-good"
+
 # ---------------------------------------------------------- check-tool.sh
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
@@ -3613,6 +3661,49 @@ mirror_copy() { # <argument>: mirror-upstream.sh on it, with the stand-in crane
 expect_pass "mirror-upstream: an image directory's upstream image is copied by its digest, to the same digest" mirror_copy "$dir"
 expect_pass "mirror-upstream: a reference by digest is copied to the same digest" mirror_copy "example.com/example@$D1"
 expect_fail "mirror-upstream: a reference without a digest is refused" "by digest" mirror_copy "example.com/example:1.2.3"
+# A tool pin of tools.env (SA-11043): the OpenShift runner's anonymous Docker
+# Hub pulls are refused with 429, so its Docker Hub tools (helm, bats) are
+# taken from our mirror. The pin's digest is mirrored, its tag dropped.
+printf 'EXAMPLE_IMAGE=example.com/example:1.2.3@%s\n' "$D1" >"$PA/tools-mirror.env"
+expect_pass "mirror-upstream: a tools.env pin's name mirrors its digest, its tag dropped (SA-11043)" \
+  env MIRROR_TOOLS_ENV="$PA/tools-mirror.env" bash -c "$(declare -f mirror_copy); PA='$PA' D1='$D1'; mirror_copy EXAMPLE_IMAGE"
+expect_fail "mirror-upstream: a tools.env name that is not pinned there is refused" "not pinned" \
+  env MIRROR_TOOLS_ENV="$PA/tools-mirror.env" scripts/mirror-upstream.sh NOT_THERE_IMAGE
+# tool_ref (scripts/lib.sh): on the OpenShift runner (TOOLS_FROM_MIRROR=1),
+# a Docker Hub tool comes from our mirror's copy of the same digest, when the
+# mirror has it; otherwise, and everywhere else, from the pin itself.
+cat >"$PA/engine-toolref" <<'ENGINE'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+case "$* " in
+  "pull -q mirror.example/m/helm@"*) [ "${STUB_HAS:-}" = 1 ] || { echo "manifest unknown" >&2; exit 1; } ;;
+  *) exit 1 ;;
+esac
+ENGINE
+chmod +x "$PA/engine-toolref"
+toolref() { # [VAR=value...] <ref>: tool_ref's answer, and the engine calls in $PA/toolref.log
+  local ref=${*: -1}
+  : >"$PA/toolref.log"
+  # shellcheck disable=SC2016 # expanded by the inner bash, not here
+  env ENGINE="$PA/engine-toolref" STUB_LOG="$PA/toolref.log" UPSTREAM_MIRROR=mirror.example/m "${@:1:$#-1}" \
+    bash -c '. scripts/lib.sh; tool_ref "$0"' "$ref" 2>"$PA/toolref.err"
+}
+HELM_REF="docker.io/alpine/helm:3.22.1@$D1"
+tr_mirror() { [ "$(toolref TOOLS_FROM_MIRROR=1 STUB_HAS=1 "$HELM_REF")" = "mirror.example/m/helm@$D1" ]; }
+expect_pass "tool_ref: on the OpenShift runner a Docker Hub tool comes from the mirror's copy of its digest (SA-11043)" tr_mirror
+tr_fallback() {
+  [ "$(toolref TOOLS_FROM_MIRROR=1 "$HELM_REF")" = "$HELM_REF" ] && grep -q 'not in our mirror' "$PA/toolref.err"
+}
+expect_pass "tool_ref: ... not yet in the mirror, the pin itself, and it says so" tr_fallback
+tr_elsewhere() { [ "$(toolref "$HELM_REF")" = "$HELM_REF" ] && [ ! -s "$PA/toolref.log" ]; }
+expect_pass "tool_ref: anywhere else the pin itself, with nothing pulled" tr_elsewhere
+tr_not_hub() { [ "$(toolref TOOLS_FROM_MIRROR=1 "registry.k8s.io/kubectl:v1@$D1")" = "registry.k8s.io/kubectl:v1@$D1" ] && [ ! -s "$PA/toolref.log" ]; }
+expect_pass "tool_ref: a tool from another registry is taken from it, the mirror not asked" tr_not_hub
+# A here-string, not job_block | grep -q: under pipefail grep's early exit
+# at its match would kill job_block (SIGPIPE) and fail the case (SA-10862).
+os_tools_mirror() { local b; b=$(job_block ".github/workflows/$1" openshift); grep -qE '^      TOOLS_FROM_MIRROR: "1"$' <<<"$b"; }
+expect_pass "retest: the OpenShift re-test takes Docker Hub tools from our mirror (SA-11043)" os_tools_mirror retest.yaml
+expect_pass "build-certify: the publish run's OpenShift job does too (SA-11043)" os_tools_mirror build-certify.yaml
 # A registry that rate-limits anonymous reads (SA-10785: public.ecr.aws
 # answered "TOOMANYREQUESTS: Data limit exceeded" to every image job of the
 # PRs that rebuilt all images). Only a rate-limit answer is waited out, with

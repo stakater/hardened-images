@@ -3,6 +3,7 @@
 # SA-10785):
 #   scripts/mirror-upstream.sh images/<name>
 #   scripts/mirror-upstream.sh <registry/repository@sha256:...>
+#   scripts/mirror-upstream.sh <NAME_IMAGE>      a tool pin of tools.env (SA-11043)
 # stdout: the mirror's reference, <UPSTREAM_MIRROR>/<registry/repository>@sha256:...
 #
 # OUTWARD-FACING: it pushes to our registry. Only the manual workflow
@@ -30,7 +31,7 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 [ $# -eq 1 ] || {
-  echo "usage: mirror-upstream.sh images/<name> | <registry/repository@sha256:digest>" >&2
+  echo "usage: mirror-upstream.sh images/<name> | <registry/repository@sha256:digest> | <NAME_IMAGE of tools.env>" >&2
   exit 2
 }
 
@@ -52,6 +53,18 @@ if [ -f "${1%/}/image.yaml" ]; then
   }
   echo "mirror-upstream: $tagged is $digest" >&2
   SRC=${tagged%:*}@$digest
+elif [[ "$1" =~ ^[A-Z0-9_]+_IMAGE$ ]]; then
+  # A tool pin of tools.env (SA-11043): its digest, its tag dropped. The
+  # OpenShift runner takes its Docker Hub tools from this copy (tool_ref in
+  # scripts/lib.sh), since Docker Hub refuses its anonymous pulls with 429.
+  pin=$(sed -n "s/^$1=//p" "${MIRROR_TOOLS_ENV:-$ROOT/tools.env}" | head -n1)
+  [ -n "$pin" ] || {
+    echo "mirror-upstream: $1 is not pinned in tools.env" >&2
+    exit 1
+  }
+  repo=${pin%%@*}
+  case "${repo##*/}" in *:*) repo=${repo%:*} ;; esac
+  SRC=$repo@${pin##*@}
 else
   SRC=$1
 fi
