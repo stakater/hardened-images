@@ -48,7 +48,7 @@ have no answer yet.
 
 ## Prior art
 
-`docs/references.md` §44 (added with this story): Chainguard's image
+`docs/references.md` §45 (added with this story): Chainguard's image
 directory (tabs Tags, Overview, Comparison, Provenance, Specifications, SBOM,
 Vulnerabilities, Advisories; a "Compatibility Notes" and a "Migrating to"
 section on the overview), Docker Hardened Images on Docker Hub (Overview,

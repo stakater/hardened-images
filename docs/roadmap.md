@@ -425,6 +425,48 @@ it, so that images blocked by those leftovers can be tested on OpenShift.*
 - **Prior art:** kube-janitor's rules with ids and its dry-run mode, Boskos's
   janitor (`docs/references.md` §21).
 
+**Story P.2l — the OpenShift test runs clear their own leftovers, and run in parallel where they cannot collide** 👍 *(approved by the owner 2026-12-31: "this is horrible! 15 hrs ... we need to be smarter here as I believe 90% of these can be run in parallel! its just that we need to have some sensible mechanism to define if there is something which can collide with someone else! otherwise go in parallel and finish!" and "i hate this that we have to involve someone to fix this! before next run the first thing should be that it runs and does the cleanup"; Jira: to file; planning: [p2l-openshift-clean-and-parallel](planning/p2l-openshift-clean-and-parallel.md); decision: ADR-007 revision 8)*
+*As the factory team, I want every OpenShift test run to start by clearing
+what earlier runs of ours left stuck on the test cluster, without a person,
+and the daily re-test to run every test that cannot collide with another at
+the same time, so that one dead finalizer does not fail 26 images for days,
+and the re-test finishes in hours, not 15 of them.*
+- **Why:** on 2026-12-31 the daily re-test took about 15 hours (146
+  OpenShift jobs, one at a time: `max-parallel: 1`, one concurrency group,
+  one cluster lock), and 26 images failed because four CRDs of ours
+  (`locks.pkg.crossplane.io`, `providerrevisions.pkg.crossplane.io`,
+  `providerconfigs.aws.m.upbound.io`,
+  `grafanadashboards.grafana.integreatly.org`) and two `smoke-*` namespaces
+  were stuck terminating behind custom resources whose controller had gone
+  with its test. The sweep said "a person must clear them" every night
+  (janitor run 52893476773). Most tests touch nothing outside their own
+  project, yet wait for every other test.
+- **Shape:** (1) the sweep, at the start of every OpenShift job and in the
+  nightly janitor, removes the finalizers of a custom resource that holds a
+  terminating object of ours (a `smoke-*` namespace, or a CRD a run of ours
+  labelled or whose group a test declares), once no pod is running that
+  could release it, and logs each object it clears and why; never an object
+  without our mark. (2) Each image declares in `image.yaml` whether its test
+  is `namespaced` (touches nothing outside its project), `scoped` (installs
+  CRDs of the groups in `smoke/crd-groups.txt`, and other cluster-scoped
+  objects attributable to its run) or `serial` (anything else). Namespaced
+  tests run in parallel, each with an identity that cannot write anything
+  cluster-scoped; scoped tests take one Lease per CRD group, so tests of
+  different groups run in parallel too; serial tests take the whole cluster,
+  as every test does today. Other repositories keep the whole-cluster lock
+  of P.2h, which a parallel session holds for us.
+- **Done:** red-first unit cases with a stub kubectl (a stuck custom
+  resource of ours is cleared; a foreign one, or one whose controller still
+  runs, is not; named locks exclude overlapping groups and admit others; a
+  whole-cluster taker waits for a parallel session and a session waits for
+  it; a namespaced test cannot write a cluster-scoped object); check-image
+  rule for the declaration; the janitor, run by hand on `main`, clears the
+  four CRDs and two namespaces; a manual re-test measured before and after.
+- **Prior art:** the Kubernetes e2e suite's `[Serial]` and `[Disruptive]`
+  labels, and Ginkgo's parallel processes with `Serial` specs run at the end
+  on process 1 (`docs/references.md` §44); Kubernetes' finalizer guidance
+  (remove one only when its purpose is understood and done another way).
+
 **Story P.2j — one Red Hat registry key per component, in its own GitHub environment** ✅ *(approved by the owner 2026-12-08; Jira SA-10202; decision: ADR-002 rev 15; planning: [p2j-registry-key-per-component](planning/p2j-registry-key-per-component.md))*
 *As the factory team, I want each Red Hat-hosted component's registry key in
 its own place, so that the keys of 40 and more components fit, and a publish
