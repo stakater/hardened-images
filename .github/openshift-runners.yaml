@@ -1,0 +1,9 @@
+# How many OpenShift test jobs of the daily re-test run at once (story P.2l,
+# ADR-007 rev 8 rule 7). The runners are the openshift-smoke runner scale set,
+# in the organisation's runner configuration, outside this repository; its
+# maximum caps what this can reach. tests/run.sh: every matrix on the
+# openshift-smoke label has max-parallel at most this. Whoever changes it
+# measures the re-test's duration and the cluster's load again.
+# ⚠️ The runner scale set's maximum was not read (2027-01-01): if it is lower,
+# that is how many run; to verify, read the scale set's maxRunners.
+maxParallel: 4

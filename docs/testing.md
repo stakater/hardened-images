@@ -178,10 +178,11 @@ section by section in parallel: `tests/sections.sh`).
   OpenShift" in that image's job and its summary, and opens no issue. One
   does today: traefik, which needs Gateway API v1.7.0 where OpenShift's
   Ingress Operator owns the Gateway API CRDs (rule 2). The daily OpenShift
-  re-test is one job per image (story P.2f), one at a time: every job on the
-  cluster, in every workflow, shares the concurrency group `openshift-smoke`
-  and waits in line (`queue: max`), so a waiting job is never cancelled by
-  the next. A concurrency group orders one repository's jobs only, and other
+  re-test is one job per image (story P.2f), run in parallel where they
+  cannot collide (story P.2l, below). Every other job on the cluster (the
+  janitor, cluster hygiene, build-certify's level 2) shares the concurrency
+  group `openshift-smoke` and waits in line (`queue: max`), so a waiting job
+  is never cancelled by the next. A concurrency group orders one repository's jobs only, and other
   repositories test on the same cluster, so each job also runs its cluster
   step through **the cluster lock** (story P.2h,
   `scripts/cluster-lock.sh run -- <cmd>`). A job that finds it held waits,
@@ -224,7 +225,12 @@ section by section in parallel: `tests/sections.sh`).
   new member once the session is 45 minutes old). A whole-cluster taker sees
   the Lease held and waits, as before. `--group <g>` also takes the exclusive
   Lease `openshift-test-group-<g>`, in sorted order, after the session. The
-  contract above is unchanged for a caller without options. The command gets
+  contract above is unchanged for a caller without options. The daily
+  re-test's OpenShift jobs have no concurrency group: each runs through the
+  lock with the options `scripts/test-scope.sh --locks` gives its image, at
+  most `maxParallel` (`.github/openshift-runners.yaml`) at once, with
+  `SMOKE_SCOPE` from `scripts/test-scope.sh`. The janitor, cluster hygiene
+  and build-certify's level 2 keep the group and the whole-cluster lock. The command gets
   `CLUSTER_LOCK_MODE` (`exclusive`, `first` or `member`); a `member` never
   sweeps (`smoke-sweep.sh` skips), because the session's other members are
   running; the first member swept, and each job removes its own run.
