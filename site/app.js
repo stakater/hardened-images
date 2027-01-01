@@ -290,7 +290,9 @@ function renderCharts(data, root, foot) {
       el("span", { class: "name" }, c.name),
       el("div", { class: "sub" }, c.summary || "")),
     el("td", {}, el("span", { class: "mono nowrap" }, [(c.chart || {}).name || c.name, (c.chart || {}).version].filter(Boolean).join(" ")),
-      (c.chart || {}).appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null),
+      (c.chart || {}).appVersion ? el("div", { class: "sub" }, "app " + c.chart.appVersion) : null,
+      // The versions published at the registry (story DS.6), never an address.
+      el("div", { class: "sub" }, (c.published || []).length ? "Published: " + c.published.join(", ") : "Not published yet")),
     ours(c)
       ? el("td", {}, el("a", { href: data.source + "/tree/" + data.commit + "/charts/" + encodeURIComponent(c.name) }, "Written by Stakater"),
           el("div", { class: "sub" }, "No upstream chart: the factory's own"),
