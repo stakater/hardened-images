@@ -41,6 +41,15 @@ trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 # shellcheck source=scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 
+# A job that joined a live shared session (scripts/cluster-lock.sh) never
+# sweeps: every smoke- project and run label then includes the session's
+# other members, still running. The session's first member swept; each job
+# still removes its own run (ADR-007 rev 8, clarification of 2027-01-01).
+if [ "${CLUSTER_LOCK_MODE:-}" = member ]; then
+  echo "smoke-sweep: skipped: this job joined a live shared session, whose first member swept; this run still removes its own objects"
+  exit 0
+fi
+
 LABEL=stakater.com/smoke-run
 # webhooks_serving <ERE>: the webhook configurations (kubectl names) with a
 # webhook whose service is in a namespace matching <ERE>. One a controller

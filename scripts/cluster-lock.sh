@@ -46,6 +46,12 @@
 # that long plus the members' runs. --group <g> (repeatable) also takes one
 # exclusive Lease openshift-test-group-<g> per group, in sorted order, after
 # the session, by the same contract as the whole-cluster lock.
+#
+# The command gets CLUSTER_LOCK_MODE: exclusive (the whole cluster), first
+# (it started the shared session) or member (it joined a live one). A member
+# never sweeps (scripts/smoke-sweep.sh): the sweep would delete the projects of
+# the session's other members while they run (ADR-007 rev 8, clarification of
+# 2027-01-01).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -168,6 +174,7 @@ acquire() {
         if [ "$mode" = shared ]; then jq --arg me "$ME" --arg t "$t" "$JQ_LOCK"'set_members({($me): $t})'; else cat; fi)" \
         -n "$NS" create -f - || rc=$?
       [ "$rc" = 3 ] && continue
+      LOCK_MODE=first
       return "$rc"
     fi
     holder=$(holder_of "$lease")
@@ -184,6 +191,7 @@ acquire() {
         kc "$(jq --arg me "$ME" --arg t "$t" "$JQ_LOCK"'set_members(members + {($me): $t}) | .spec.renewTime = $t' <<<"$lease")" \
           -n "$NS" replace -f - || rc=$?
         [ "$rc" = 3 ] && continue
+        LOCK_MODE=member
         return "$rc"
       fi
       holder="$SESSION (no new member: the session began over $SESSION_MAX s ago)"
@@ -197,6 +205,7 @@ acquire() {
         if [ "$mode" = shared ]; then jq --arg me "$ME" --arg t "$t" "$JQ_LOCK"'set_members({($me): $t})'; else cat; fi)" \
         -n "$NS" replace -f - || rc=$?
       [ "$rc" = 3 ] && continue
+      LOCK_MODE=first
       return "$rc"
     fi
     since="held by $holder since $(jq -r '.spec.acquireTime // "unknown"' <<<"$lease"), renewed $(jq -r '.spec.renewTime // "never"' <<<"$lease")"
@@ -313,14 +322,21 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+LOCK_MODE=""
 if [ -n "$SHARED" ]; then
   acquire "$NAME" shared
   HELD="$NAME:shared"
-  say "joined the shared session on the cluster lock (lease $NAME in $NS) as $ME"
+  if [ "$LOCK_MODE" = first ]; then
+    say "started a shared session on the cluster lock (lease $NAME in $NS) as $ME"
+  else
+    say "joined the shared session on the cluster lock (lease $NAME in $NS) as $ME"
+  fi
+  export CLUSTER_LOCK_MODE=$LOCK_MODE
 else
   acquire "$NAME"
   HELD="$NAME:exclusive"
   say "took the cluster lock (lease $NAME in $NS) as $ME"
+  export CLUSTER_LOCK_MODE=exclusive
 fi
 for g in $GROUPS_WANTED; do
   acquire "openshift-test-group-$g"
