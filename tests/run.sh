@@ -6191,6 +6191,12 @@ cat >"$FN/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$KLOG"
 case "$*" in
+  # The project's smoke-tester (a namespaced run, kubectl --as).
+  '--as='*' auth can-i create '*)
+    echo "${STUB_TESTER_CANI:-no}"
+    [ "${STUB_TESTER_CANI:-no}" = yes ]
+    exit
+    ;;
   'auth can-i create '*)
     echo "${STUB_CANI:-no}"
     [ "${STUB_CANI:-no}" = yes ]
@@ -6443,6 +6449,42 @@ no_sweep_when_throwaway() {
   ! grep -q '^delete clusterrole' "$FN/nosweep.log"
 }
 expect_pass "smoke-test: on a throwaway cluster (report) nothing is swept" no_sweep_when_throwaway
+# Story P.2l, ADR-007 rev 8 rule 6. SMOKE_SCOPE=namespaced: the deploy, the
+# pod and the tests run as the project's smoke-tester (impersonated), which
+# must be unable to write outside the project; only what carries the run label
+# is checked, and no whole-cluster listing is taken (other tests run beside).
+scope_namespaced() {
+  fixed_smoke "$FN/ns-scope.log" STUB_CANI=yes SMOKE_SCOPE=namespaced >/dev/null 2>&1 || return 1
+  grep -q -- '-n smoke-image-good-[0-9]* create serviceaccount smoke-tester' "$FN/ns-scope.log" &&
+    grep -q -- '--clusterrole=admin --serviceaccount=smoke-image-good-[0-9]*:smoke-tester' "$FN/ns-scope.log" &&
+    grep -q -- '^--as=system:serviceaccount:smoke-image-good-[0-9]*:smoke-tester .* -n smoke-image-good-[0-9]* apply -f -' "$FN/ns-scope.log" &&
+    ! grep -q '^get namespaces,.* -o json$' "$FN/ns-scope.log"
+}
+expect_pass "smoke-test: a namespaced run applies the pod as the project's smoke-tester, and lists no whole cluster" scope_namespaced
+expect_fail "smoke-test: a namespaced run fails if its tester may create a cluster-scoped object" "may create clusterroles" \
+  fixed_smoke "$FN/ns-cani.log" STUB_CANI=yes STUB_TESTER_CANI=yes SMOKE_SCOPE=namespaced
+expect_fail "smoke-test: a namespaced run fails on an object left with its run label" "carrying this run's label are still there" \
+  fixed_smoke "$FN/ns-left.log" STUB_CANI=yes SMOKE_SCOPE=namespaced STUB_RUN_OBJS='clusterrole.rbac.authorization.k8s.io/left'
+# SMOKE_SCOPE=scoped: only what is attributable to the run is checked, so a
+# new object of another test beside it does not fail this one; one of its
+# own declared groups does.
+mkdir -p "$FN/image-scoped/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-scoped/"
+echo 'example.com  # its CRDs' >"$FN/image-scoped/smoke/crd-groups.txt"
+scoped_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-scoped"
+}
+expect_pass "smoke-test: a scoped run is not failed by a new object no mark ties to it" \
+  scoped_smoke "$FN/sc-other.log" SMOKE_SCOPE=scoped STUB_AFTER='clusterrole.rbac.authorization.k8s.io/beside'
+expect_fail "smoke-test: ... which a serial run fails on" "still there after its cleanup: clusterrole.rbac.authorization.k8s.io/beside" \
+  scoped_smoke "$FN/sc-serial.log" STUB_AFTER='clusterrole.rbac.authorization.k8s.io/beside'
+expect_fail "smoke-test: a scoped run fails on a CRD of its own groups left after it" "still there after its cleanup: customresourcedefinition.apiextensions.k8s.io/widgets.example.com" \
+  scoped_smoke "$FN/sc-own.log" SMOKE_SCOPE=scoped STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/widgets.example.com'
+expect_fail "smoke-test: an unknown SMOKE_SCOPE is refused" "SMOKE_SCOPE must be" fixed_smoke "$FN/sc-bad.log" SMOKE_SCOPE=parallel
 sweep_projects() {
   : >"$FN/sweep-p.log"
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-p.log" STUB_PROJECTS=1 STUB_NAMESPACES='namespace/smoke-x-1' scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1

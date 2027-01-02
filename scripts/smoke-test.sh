@@ -77,6 +77,18 @@
 # So does one an earlier run of ours left that is still being deleted after
 # the sweep: a finalizer holds it, and a person must clear it.
 # Every run fails if a CRD appeared of a group the file does not list.
+# SMOKE_SCOPE       what the test may collide with (scripts/test-scope.sh,
+#                    ADR-007 rev 8 rules 5 and 6): serial (the default) keeps
+#                    the whole-cluster check above; namespaced runs the deploy,
+#                    the pod, the functional test and the cleanup as the
+#                    ServiceAccount smoke-tester of the project, bound to admin
+#                    there only (impersonated: kubectl --as), so the API server
+#                    refuses any write outside the project, and checks only
+#                    what carries the run label; scoped keeps the whole-cluster
+#                    check but only of what is attributable to the run (its
+#                    run label, a name with its project's, a Helm release, a
+#                    subject or service in its project, a CRD or custom resource
+#                    of its groups). Not with SMOKE_NAMESPACE: serial there.
 # SMOKE_LEFTOVER_TIMEOUT  seconds to wait for deletions to finish (default 180)
 # SMOKE_DEPLOY, SMOKE_CLEANUP  a deploy and cleanup script to use instead of
 #                    smoke/deploy.sh and smoke/cleanup.sh (scripts/chart-test.sh)
@@ -306,6 +318,17 @@ case "$LEFTOVERS" in
     ;;
 esac
 ALLOWED=${SMOKE_LEFTOVERS_ALLOWED:-$(dirname "$0")/leftovers-allowed.txt}
+SCOPE=${SMOKE_SCOPE:-serial}
+case "$SCOPE" in
+  serial | scoped | namespaced) ;;
+  *)
+    echo "smoke-test: SMOKE_SCOPE must be serial, scoped or namespaced, not '$SCOPE'" >&2
+    exit 1
+    ;;
+esac
+# A fixed namespace is not the run's own project: nothing to scope it by.
+[ -z "$FIXED_NS" ] || SCOPE=serial
+TESTER_BIN="" SCOPE_GROUPS='[]' # set once the project is made (namespaced), and once the groups are read (scoped)
 STATE=$(mktemp -d)
 checking="" cluster_kinds="" # set once the cluster was listed before the run
 EXTRAS=$(mktemp -d)
@@ -314,12 +337,44 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # deploy script may use it, for example for upstream's own chart.
 SOURCE=${SMOKE_SOURCE:-$ROOT/.ctx/$NAME/src}
 test_env() { # runs a script of the image with what it may know
-  TEST_NAMESPACE="$NS" TEST_IMAGE="${MUTANT:-$REF}" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
+  PATH="${TESTER_BIN:+$TESTER_BIN:}$PATH" TEST_NAMESPACE="$NS" TEST_IMAGE="${MUTANT:-$REF}" TEST_TIMEOUT="${TEST_TIMEOUT:-90}" \
     TEST_RUN_AS_USER="$RUN_AS_USER" TEST_SOURCE="$SOURCE" TEST_RUN_ID="$RUN_ID" \
     TEST_NAME="$NAME" TEST_PACKAGE_TYPE="$(printf '%s' "$JSON" | jq -r '.package.type // ""')" \
     TEST_PACKAGE_VERSION="$(printf '%s' "$JSON" | jq -r '.upstream.version // ""')" \
     TEST_WRITABLE="$(printf '%s' "$JSON" | jq -c '.smoke.writable // []')" \
     TEST_SECURITY_PROFILE="$PROFILE" TEST_NO_INTERNET_INIT="$(no_internet_init)" "$@"
+}
+# as_tester <cmd...>: as the project's smoke-tester in a namespaced run, else
+# as the runner.
+as_tester() { PATH="${TESTER_BIN:+$TESTER_BIN:}$PATH" "$@"; }
+# tester_setup: the ServiceAccount smoke-tester, admin of the project and of
+# nothing else, and kubectl and helm that act as it (impersonation: the
+# runner may impersonate, and the API server authorizes as the ServiceAccount).
+# Fails unless it really cannot create a cluster-scoped object.
+tester_setup() {
+  local who="system:serviceaccount:$NS:smoke-tester" real ans k
+  kubectl -n "$NS" create serviceaccount smoke-tester >/dev/null || fail "could not create the ServiceAccount smoke-tester"
+  kubectl -n "$NS" create rolebinding smoke-tester-admin --clusterrole=admin --serviceaccount="$NS:smoke-tester" >/dev/null ||
+    fail "could not bind smoke-tester to admin in $NS"
+  TESTER_BIN="$STATE/tester-bin"
+  mkdir -p "$TESTER_BIN"
+  real=$(command -v kubectl)
+  printf '#!/usr/bin/env bash
+exec %q --as=%q --as-group=system:serviceaccounts --as-group=%q --as-group=system:authenticated "$@"
+' \
+    "$real" "$who" "system:serviceaccounts:$NS" >"$TESTER_BIN/kubectl"
+  if real=$(command -v helm 2>/dev/null); then
+    printf '#!/usr/bin/env bash
+exec %q --kube-as-user=%q --kube-as-group=system:serviceaccounts --kube-as-group=%q --kube-as-group=system:authenticated "$@"
+' \
+      "$real" "$who" "system:serviceaccounts:$NS" >"$TESTER_BIN/helm"
+  fi
+  chmod +x "$TESTER_BIN"/*
+  for k in clusterroles.rbac.authorization.k8s.io customresourcedefinitions.apiextensions.k8s.io namespaces; do
+    ans=$(as_tester kubectl auth can-i create "$k" 2>/dev/null || true)
+    [ "$ans" = no ] || fail "the tester smoke-tester may create $k (answer: ${ans:-none}): a namespaced run must not be able to write outside its project (ADR-007 rev 8 rule 6)"
+  done
+  echo "ok   - the deploy, the pod and the tests run as $who, admin of $NS only: it can create no cluster-scoped object"
 }
 # A fixed namespace outlives the test: remove what a run leaves in it, except
 # the ConfigMaps the cluster manages there. RoleBindings this test did not
@@ -352,7 +407,20 @@ snapshot() {
   }
   sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$ALLOWED" >"$patterns"
   # Two passes: the first sorts the keys, the second keeps that order.
-  jq -S -c '.items[] | [ ((.kind | ascii_downcase)
+  # A scoped run sees only what is attributable to it (ADR-007 rev 8 rule 6).
+  jq -S -c --arg scope "$SCOPE" --arg ns "$NS" --arg run "$RUN_ID" --argjson groups "$SCOPE_GROUPS" '
+    def grp: (.apiVersion // "v1") | if test("/") then sub("/[^/]*$"; "") else "" end;
+    def ingroups: . as $x | any($groups[]; $x == . or ($x | endswith("." + .)));
+    def attributable:
+      (.metadata.labels["stakater.com/smoke-run"] // "") == $run
+      or ((.metadata.name // "") | contains($ns))
+      or (.metadata.annotations["meta.helm.sh/release-namespace"] // "") == $ns
+      or any(.subjects[]?; (.namespace // "") == $ns)
+      or any(.webhooks[]?; (.clientConfig.service.namespace // "") == $ns)
+      or (.spec.service.namespace? // "") == $ns
+      or ((.kind | ascii_downcase) == "customresourcedefinition" and (.metadata.name | sub("^[^.]*\\."; "") | ingroups))
+      or (grp | ingroups);
+    .items[] | select($scope != "scoped" or attributable) | [ ((.kind | ascii_downcase)
       + (if ((.apiVersion // "v1") | test("/")) then "." + (.apiVersion | sub("/[^/]*$"; "")) else "" end)
       + "/" + .metadata.name),
     del(.status, .metadata.resourceVersion, .metadata.managedFields, .metadata.generation) ]' "$STATE/raw" |
@@ -433,6 +501,13 @@ leftover_setup() {
     "$(dirname "$0")/smoke-sweep.sh" || fail "could not sweep what earlier runs left on this cluster"
   fi
   cluster_kinds=$(printf '%s\n' "$kinds" | paste -sd, -)
+  if [ "$SCOPE" = namespaced ]; then
+    # Nothing to list: the tester can write nothing outside the project
+    # (tester_setup proves it); only what carries the run label is checked.
+    echo "ok   - namespaced run: the test can write nothing outside its project, so only what carries its run label is checked after it"
+    return 0
+  fi
+  [ "$SCOPE" != scoped ] || SCOPE_GROUPS=$(crd_groups all | jq -R . | jq -cs .)
   snapshot >"$STATE/before" || fail "could not list the cluster-scoped objects before the run"
   cut -f1 "$STATE/before" >"$STATE/before.names"
   checking=1
@@ -458,7 +533,28 @@ mark_new() {
 }
 # After cleanup: the cluster must be as the run found it. Deletion takes a
 # moment (a namespace, a volume), so wait for it.
+# A namespaced run: what carries its run label, but its project, must be gone.
+check_run_labelled() {
+  [ "$SCOPE" = namespaced ] && [ -n "$cluster_kinds" ] || return 0
+  local deadline left
+  deadline=$(($(date +%s) + LEFTOVER_TIMEOUT))
+  while :; do
+    left=$(kubectl get "$cluster_kinds" -l "$RUN_LABEL=$RUN_ID" -o name 2>/dev/null) || {
+      echo "FAIL - could not list what carries this run's label after it, so what it left behind is unknown" >&2
+      return 1
+    }
+    left=$(printf '%s\n' "$left" | { grep -vxF -e "namespace/$NS" -e '' || true; } | paste -sd' ' -)
+    [ -n "$left" ] && [ "$(date +%s)" -lt "$deadline" ] || break
+    sleep 3
+  done
+  if [ -n "$left" ]; then
+    echo "FAIL - objects carrying this run's label are still there after its cleanup: $left" >&2
+    return 1
+  fi
+  echo "ok   - nothing carrying this run's label is left outside its project"
+}
 check_leftovers() {
+  check_run_labelled || return 1
   [ -n "$checking" ] || return 0
   local deadline left="" changed="" gone="" touched rc=0
   deadline=$(($(date +%s) + LEFTOVER_TIMEOUT))
@@ -659,6 +755,8 @@ if [ -n "$PROFILE" ] && [ -n "${SMOKE_REQUIRE_SCC:-}" ]; then
   profile_scc || fail "could not make the run's SCC for the declared security profile"
 fi
 
+[ "$SCOPE" != namespaced ] || tester_setup
+
 # No route to the internet for the image under test. A policy takes a moment
 # to apply to a new pod, and an image that fetches something in its first
 # second would slip through (seen with a fixture, 2026-11-29). So the pod
@@ -709,7 +807,7 @@ if [ "${#extras[@]}" -gt 0 ]; then
       fail "the cluster already has $existing, which $DIR/smoke/ would apply and delete after the run: a test touches only what it created (ADR-007 rev 6, rule 1)"
     fi
   fi
-  kubectl -n "$NS" apply -f "$EXTRAS/" >/dev/null ||
+  as_tester kubectl -n "$NS" apply -f "$EXTRAS/" >/dev/null ||
     fail "could not apply the extra manifests in $DIR/smoke/${FIXED_NS:+ (in a fixed namespace they must be namespaced: no ClusterRole, ClusterRoleBinding or Namespace)}"
   # Wait for any dependency the extras deploy, so the image under test is not
   # failed for starting before it.
@@ -728,7 +826,7 @@ if [ "$custom" = true ]; then
   check_profile
   require_scc
 else
-  if ! out=$(render | kubectl -n "$NS" apply -f - 2>&1); then
+  if ! out=$(render | as_tester kubectl -n "$NS" apply -f - 2>&1); then
     printf '%s\n' "$out" >&2
     fail "the cluster rejected the pod (pod security or admission)"
   fi
@@ -878,7 +976,7 @@ if [ -d "$DIR/functional" ]; then
   elif [ "$custom" = false ]; then
     # The generic pod is gone after the shutdown check: run it again, same
     # spec, with the stand-in.
-    (REF=$MUTANT render) | kubectl -n "$NS" apply -f - >/dev/null || fail "mutation: could not start the stand-in pod"
+    (REF=$MUTANT render) | as_tester kubectl -n "$NS" apply -f - >/dev/null || fail "mutation: could not start the stand-in pod"
   else
     # Every pod and workload in the namespace that runs the image under test
     # gets the stand-in instead; pods a controller owns follow their
