@@ -18,7 +18,13 @@
 #
 # RETEST_TIMEOUT (seconds, default 1200): a smoke test still running then is
 # stopped (scripts/lib.sh run_with_limit), so that its own failure dump and
-# cleanup run, and the result is failed (story P.2f). When the result is not
+# cleanup run, and the result is failed (story P.2f).
+# RETEST_CHART_TIMEOUT (seconds, default 0) is added to it for each chart the
+# image declares (charts: in image.yaml, story T.3): each chart scenario is a
+# deploy and a functional test of its own, run after the smoke test within the
+# same limit. On OpenShift one takes 3 to 9 minutes, and redis-8-12 and valkey
+# (three and four scenarios) outran 1200 s with every step passing (issues
+# #964, #1037). When the result is not
 # passed, the last 200 lines of test.log go to stderr, so the job's log shows
 # why without opening an artifact.
 #
@@ -133,8 +139,13 @@ if [ "${RETEST_UPGRADE:-}" = 1 ]; then
   fi
 fi
 
+limit=${RETEST_TIMEOUT:-1200}
+if [ "${RETEST_CHART_TIMEOUT:-0}" != 0 ]; then
+  charts=$("$ROOT/scripts/yaml-to-json.sh" "$DIR/image.yaml" | jq '.charts // [] | length')
+  limit=$((limit + charts * RETEST_CHART_TIMEOUT))
+fi
 run_test() {
-  run_with_limit "${RETEST_TIMEOUT:-1200}" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_PREVIOUS_IMAGE="$previous" \
+  run_with_limit "$limit" env SMOKE_SOURCE="$OUT/src" SMOKE_PLATFORM_OUT="$OUT/platform.json" SMOKE_PREVIOUS_IMAGE="$previous" \
     "${smoke[@]}" >"$OUT/test.log" 2>&1
 }
 # An outside outage (a registry's or signature server's 5xx, rate limiting, a

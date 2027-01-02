@@ -340,3 +340,12 @@ table.history.daily th[scope="row"] { white-space: nowrap; }
 /* One status line per card (owner, 2027-01-01: the index is lean). */
 .pstatus { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 2px; }
 .chip { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-bg); color: var(--accent-ink); white-space: nowrap; }
+/* The changes to upstream's source (What this build adds): the short columns
+   keep a readable width on a wide screen; under 760 px the rows stack. */
+@media (min-width: 761px) {
+  table.changes td:nth-child(1) { width: 11ch; }
+  table.changes td:nth-child(2) { width: 26ch; }
+  table.changes td:nth-child(4) { width: 16ch; }
+  table.changes td:nth-child(6) { width: 20ch; }
+  table.changes td { overflow-wrap: break-word; }
+}

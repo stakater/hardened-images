@@ -1,0 +1,9 @@
+# The default scenario (scripts/check-chart.sh renders every rule with it): three
+# instances backed up to S3 behind a private CA.
+backup:
+  destinationPath: s3://app-backups/db
+  endpointURL: https://s3.openshift-storage.svc
+  existingSecret: app-backups
+  endpointCA:
+    name: service-ca
+    key: service-ca.crt

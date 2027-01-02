@@ -114,9 +114,17 @@ charts:
   # charts/harbor-config/tests/chart-test/ha-checks.sh. On OpenShift the same
   # scenario is also the plan's tls-route (step 7): Routes, TLS from the test's
   # CA, a pull through the router (h5).
+  # Case 5 (the chart's upgrade): the published and approved 0.1.0 is
+  # installed first with this image, an image is pushed (ha-upgrade-data.sh
+  # write), then helm upgrade to the chart in this commit, and the image must
+  # still pull with its digest (check).
   - name: harbor-ha
     local: charts/harbor/chart
     version: "0.1.1"
+    upgradeFrom: "0.1.0"
+    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/harbor
+    upgradeFromDigest: sha256:578bdf3f0beef2e5727152d2948263422ffce58bb902d2a72ba28c2bc67b6aa4
+    upgradeData: charts/ha-upgrade-data.sh
     values: charts/ha-values.yaml
     preInstall: charts/ha-pre-install.sh
     cleanup: charts/ha-cleanup.sh
