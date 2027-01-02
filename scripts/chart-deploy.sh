@@ -211,6 +211,18 @@ diagnose() {
 values=()
 v=$(field values)
 [ -z "$v" ] || values=(--values "$DIR/$v")
+# openshiftValues: a second values file, only where the cluster serves the
+# Route API (OpenShift), for what the chart can make only there: its Route
+# (charts/harbor, story C.4). On kind it is left out, and the log says so.
+ov=$(field openshiftValues)
+if [ -n "$ov" ]; then
+  if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
+    values+=(--values "$DIR/$ov")
+    echo "ok   - OpenShift (the Route API is served): $CHART_NAME also takes $ov"
+  else
+    echo "skip - $ov: the cluster serves no Route API (not OpenShift), so $CHART_NAME installs without it"
+  fi
+fi
 
 # preInstall: what the chart's own defaults need to exist before it installs -
 # the users secret for a chart whose defaults enable authentication and read the
