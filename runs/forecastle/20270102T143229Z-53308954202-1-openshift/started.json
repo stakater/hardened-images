@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798900349,
+  "image": "forecastle",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/forecastle@sha256:f25242fa6c3995cf5ef2441ef8f61cae6b3423a9827ba7c05d2255da79c9847d",
+  "tag": "v2.0.3-1",
+  "commit": "26e0b28837d6a4d3a584a59b72c19de350ba8274",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53308954202"
+}
