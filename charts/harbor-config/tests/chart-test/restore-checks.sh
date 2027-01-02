@@ -8,7 +8,7 @@
 # $RELEASE-config-db, backed up to S3 by the Barman Cloud plugin.
 #   r1. a base backup taken after the functional test's push completes;
 #   r2. the database is lost: the Cluster is deleted, with its volumes.
-#       Control: Harbor then cannot list its projects;
+#       Control: Harbor then cannot make a project;
 #   r3. a new Cluster of the same name is recovered from that backup in S3
 #       (bootstrap.recovery through the plugin; its own WAL archived under a
 #       new serverName, as CloudNativePG requires an empty archive), with the
@@ -76,11 +76,17 @@ app=$(kubectl -n "$NS" get secret "$DB-app" -o json 2>/dev/null |
   jq -c '{ apiVersion: "v1", kind: "Secret", type: .type, metadata: { name: .metadata.name }, data: .data }' 2>/dev/null || true)
 kubectl -n "$NS" delete "clusters.postgresql.cnpg.io/$DB" --wait=true --timeout="$((TIMEOUT * 3))s" >/dev/null 2>&1 ||
   fail "the Cluster $DB could not be deleted"
-no_db() { ! out=$(api GET /api/v2.0/projects 2>/dev/null) || [ "$(status_of "$out")" != 200 ]; }
+# Harbor serves its project list from its cache, so a read can still answer
+# with the database gone (PR #1059's run); a write cannot.
+probe=restore-probe-$(date +%s)
+no_db() {
+  out=$(api POST /api/v2.0/projects "{\"project_name\": \"$probe\", \"metadata\": {\"public\": \"false\"}}" 2>/dev/null) || return 0
+  [ "$(status_of "$out")" != 201 ]
+}
 if eventually "$((TIMEOUT * 2))" no_db; then
-  ok "control: with the Cluster $DB deleted, Harbor cannot list its projects (no database)"
+  ok "control: with the Cluster $DB deleted, Harbor cannot make a project (no database)"
 else
-  fail "control: with the Cluster $DB deleted, Harbor still lists its projects"
+  fail "control: with the Cluster $DB deleted, Harbor still made the project $probe"
 fi
 
 # r3.

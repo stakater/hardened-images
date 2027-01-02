@@ -35,9 +35,9 @@ registry:
 # the namespace has no route to the internet, as registry.stakater.io). Plain
 # HTTP in the namespace: insecure.
 trivy:
-  insecure: true
-  dbRepository:
-    - harbor-trivydb:5000/trivy-db
-  javaDBRepository:
-    - harbor-trivydb:5000/trivy-java-db
-
+  enabled: false
+# The restore is about the database: Harbor's scanner and exporter are off
+# here (the harbor-ha scenario tests both), so the install and the recovery
+# fit in the re-test's 1200 s (PR #1070's run was stopped at it).
+exporter:
+  enabled: false
