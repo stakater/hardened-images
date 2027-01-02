@@ -70,10 +70,6 @@ test:
 # restricted pod security. functional/test.sh then has it deploy kcp from our
 # own kcp image (KCP_IMAGE in tools.env), in a second namespace (see above),
 # and remove it again.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-02: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO: its kcp-operator chart (issue #116)
 

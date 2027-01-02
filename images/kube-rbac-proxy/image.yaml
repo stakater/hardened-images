@@ -63,11 +63,6 @@ test:
 # on 127.0.0.1 only), with a service account allowed to create TokenReviews and
 # SubjectAccessReviews (smoke/rbac.yaml). functional/test.sh then sends
 # requests with an authorized token, an unauthorized one and none.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of Apache-2.0 software on UBI, which SCO on vanilla
-# Kubernetes must be able to pull without credentials.
-staging:
-  visibility: public
 
 consumers:
   - stakater-cloud-orchestrator # group-sync-operator's metrics sidecar (issue #134, #121)

@@ -1110,6 +1110,29 @@ if [ "$(get '.upstream | has("licenseChoice")')" = "true" ]; then
   esac
 fi
 
+# rule 45: a public image (ADR-002 rev 29). Every factory image is private but
+# one a shipped Stakater product installs on customer clusters without registry
+# credentials, by the owner's decision for that image, recorded under
+# staging.public: the product (one of the image's consumers), the reason, the
+# date and who decided. Only for a licence docs/licences.yaml calls 'allowed'.
+# A record on an image that is not public is stale and fails too.
+if [ "$visibility" = public ]; then
+  if [ "$(get '.staging.public | type')" != "object" ]; then
+    err 45 "staging.visibility public needs the owner's decision under staging.public (product, reason, decided, by; ADR-002 rev 29)"
+  else
+    product=$(get .staging.public.product)
+    [[ " $(printf '%s' "$JSON" | jq -r '(.consumers // []) | join(" ")') " == *" $product "* ]] && [ -n "$product" ] ||
+      err 45 "staging.public.product '$product' must be one of the image's consumers: the product that pulls it without credentials"
+    [ -n "$(get .staging.public.reason)" ] || err 45 "staging.public must say why the product pulls it without credentials (reason)"
+    [[ "$(get .staging.public.decided)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || err 45 "staging.public must have the date of the decision (decided: YYYY-MM-DD)"
+    [ -n "$(get .staging.public.by)" ] || err 45 "staging.public must name who decided (by), the owner"
+  fi
+  [ "$group" = allowed ] ||
+    err 45 "upstream.license '$license' is not 'allowed' in docs/licences.yaml: only an 'allowed' licence may be public (ADR-002 rev 29)"
+elif [ "$(get '(.staging // {}) | has("public")')" = "true" ]; then
+  err 45 "staging.public is set but the image is not public (staging.visibility '$visibility'): remove the record"
+fi
+
 # rule 40: a Python application's dependencies (ADR-003 decision 19, story
 # Y.1). Two hashed requirements files in pip/, written by scripts/pip-lock.sh:
 # requirements.txt (what is installed) and requirements-build.txt (every

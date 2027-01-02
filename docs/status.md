@@ -33,7 +33,7 @@ Why images are not distributed or certified through Red Hat, what stays from Red
 
 | Address | What it is |
 |---|---|
-| `ghcr.io/stakater/ubi/<name>` | Our registry. Every build that passes the checks, signed, with SBOMs. Private (the images still public go private under story DS.3); customers get the images from Stakater, with credentials |
+| `ghcr.io/stakater/ubi/<name>` | Our registry. Every build that passes the checks, signed, with SBOMs. Private, but for the images a shipped product pulls without credentials, each by the owner's decision (ADR-002 rev 29; today only opencost, public since 2027-01-02); customers get the images from Stakater, with credentials |
 | `registry.stakater.io` | Later: Stakater's own registry (Harbor, story DS.1), the one customer address. Until it is available the images are private on GHCR only (owner, 2026-12-28) |
 
 No image is distributed through Red Hat (ADR-002 revision 27). The owner removes the images' Partner Connect components; what Red Hat already copied was copied by digest, so the same digest is on GHCR. A release tag is never deleted from GHCR (ADR-002 rule 3).

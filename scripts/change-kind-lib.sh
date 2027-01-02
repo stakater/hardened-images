@@ -29,11 +29,14 @@ publishing_images() { # <before> <after>: one image directory per line
   # what is tested, not the image (owner, 2026-12-04, ADR-007 rev 5), so does a
   # parity record or a declared chart; a consumer says only who uses it, and
   # notes is free text about the image, never a label (SA-10730, DX.6).
+  # staging.visibility and staging.public say who may pull the package, never
+  # what is built (ADR-002 rev 29); only those two paths, and a staging left
+  # empty by them: any other staging field picks the package and publishes.
   # Comments and layout are not compared. Deleted by path, not by stripping
   # lines: a value over several lines left text that was not YAML (SA-10767).
   # Fails if yq cannot run or a file does not parse, and then the image is
   # listed: unknown means publish, never skip.
-  local NOT_THE_IMAGE='del(.test.functionalWaiver, .test.openshiftWaiver, .chartsWaiver, .consumers, .upstream.image, .upstream.noImage, .parity, .charts, .notes, .redhat)'
+  local NOT_THE_IMAGE='del(.test.functionalWaiver, .test.openshiftWaiver, .chartsWaiver, .consumers, .upstream.image, .upstream.noImage, .parity, .charts, .notes, .redhat, .staging.visibility, .staging.public) | del(.staging | select(type == "!!map" and length == 0))'
   local here
   here=$(dirname "${BASH_SOURCE[0]}")
   # shellcheck source=scripts/lib.sh
