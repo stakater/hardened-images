@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798880396,
+  "image": "group-sync-operator",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/group-sync-operator@sha256:cf9316ab0821fa8631c6c66d88a3495b18abf2db8f32fc57b3a5bd7574944c06",
+  "tag": "v0.1.3-11",
+  "commit": "d8fbd7577e73626c58d1535444fd01cb8bb6bb99",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53256325942"
+}
