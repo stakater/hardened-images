@@ -108,9 +108,6 @@ test:
 # functional/test.sh then encrypts and decrypts files in that pod with age
 # and PGP keys made for the run, with controls.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no Helm chart deploys sops; upstream publishes none.
 chartsWaiver:
   reason: "No chart deploys sops: it is a command-line tool for CI jobs and scripts, upstream publishes no chart, and it is admitted to the catalogue with no product deploying it (SA-10918). Declare one here when a chart deploys it."

@@ -2,7 +2,7 @@
 # Test a built image before anything else looks at it:
 #   scripts/test-image.sh <image-ref> images/<name>
 #
-# Checks what Red Hat certification and OpenShift need, and that the image
+# Checks what Red Hat's container policy and OpenShift need, and that the image
 # actually starts: labels match image.yaml, /licenses is populated, the user is
 # not root, the architecture is amd64, and the container exits 0 for
 # image.yaml's test.command, both as its own user and as an arbitrary UID in

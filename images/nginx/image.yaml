@@ -123,11 +123,6 @@ smoke:
   path: /
   writable: ["/tmp"]
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "TODO"
-
 # Admitted to the catalogue by the owner's decision (admission.catalogue):
 # no Stakater product deploys it yet. Staged to ghcr.io/stakater/ubi/nginx,
 # private. Never public: customers get it from the distribution channel

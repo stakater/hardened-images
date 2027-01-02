@@ -86,9 +86,6 @@ test:
 # namespace and has the provider create a folder in it and delete it again;
 # a folder under a ProviderConfig with a wrong login must never be made.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/provider-grafana, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

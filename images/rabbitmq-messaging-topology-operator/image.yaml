@@ -114,9 +114,6 @@ test:
 # RabbitmqCluster describes) and has it declare a queue and an exchange, then
 # delete them.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36.
 chartsWaiver:
   reason: "No chart deploys rabbitmq-messaging-topology-operator yet: upstream publishes none (it installs from its release manifests, messaging-topology-operator.yaml and messaging-topology-operator-with-certmanager.yaml), and it is admitted to the catalogue with no product deploying it (SA-10602). Declare one here when a chart deploys it."

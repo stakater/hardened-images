@@ -99,6 +99,29 @@ created=1
 kind create cluster --name "$CLUSTER" ${config[@]+"${config[@]}"} --wait 180s >/dev/null
 kind get kubeconfig --internal --name "$CLUSTER" >"$work/kubeconfig"
 
+# E2E_FIXTURE=<script in this repository>: run on this machine before the
+# tests, against the cluster from outside (KUBECONFIG), with the pinned Helm
+# (HELM), for a suite whose setup needs helm and the host's network (Harbor's:
+# the operators and charts of tests/e2e/harbor/fixture.sh, story C.4 step 6).
+# A fixture that fails fails the run.
+if [ -n "${E2E_FIXTURE:-}" ]; then
+  [ -x "$ROOT/$E2E_FIXTURE" ] || {
+    echo "e2e: E2E_FIXTURE=$E2E_FIXTURE is not an executable file in this repository" >&2
+    exit 1
+  }
+  kind get kubeconfig --name "$CLUSTER" >"$work/kubeconfig-host"
+  if [ "$(uname -s)" = Linux ]; then
+    mkdir -p "$work/bin" && pinned_helm "$work/bin" && helm_bin="$work/bin/helm"
+  else
+    helm_bin=$(command -v helm) || {
+      echo "e2e: helm is required for E2E_FIXTURE" >&2
+      exit 1
+    }
+  fi
+  echo "e2e: fixture $E2E_FIXTURE" >&2
+  KUBECONFIG="$work/kubeconfig-host" HELM="$helm_bin" "$ROOT/$E2E_FIXTURE"
+fi
+
 # Only the environment the tests read is passed in.
 envs=(-e KUBECONFIG=/kubeconfig -e REDIS_RENDER_DIR=/redis -e GOTOOLCHAIN=local -e "POSTGRESQL_IMAGE=$POSTGRESQL_IMAGE" -e "UBI_MINIMAL_IMAGE=$UBI_MINIMAL_IMAGE")
 while IFS= read -r v; do

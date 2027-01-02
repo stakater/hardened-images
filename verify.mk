@@ -18,7 +18,7 @@ CHART_DIRS      ?= $(patsubst %/chart.yaml,%,$(wildcard charts/*/chart.yaml))
 
 RUN = $(ENGINE) run --rm -v "$(CURDIR)":/work:ro -w /work
 
-.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-charts check-public check-scripts e2e e2e-redis test site
+.PHONY: verify lint lint-containerfiles lint-shell lint-workflows lint-workflows-security lint-go check-renovate check-images check-tools check-approved check-charts check-public check-scripts e2e e2e-redis e2e-harbor test site
 
 verify: lint check-renovate check-images check-tools check-approved check-charts check-public check-scripts test ## run every check
 	@echo "verify: all checks passed"
@@ -59,7 +59,10 @@ lint-go: ## gofmt and go vet on the Go tests (tests/e2e, ADR-010 decision 10)
 	  $(GO_IMAGE) sh -c 'if [ "$$GOFMT" = 1 ] && [ -n "$$(gofmt -l .)" ]; then echo "gofmt: not formatted: $$(gofmt -l .)" >&2; exit 1; fi; go vet ./...'
 
 e2e: ## payload and upgrade tests on a throwaway kind cluster (scripts/e2e.sh), all but charts/redis's
-	ENGINE=$(ENGINE) scripts/e2e.sh -skip '^TestRedis'
+	ENGINE=$(ENGINE) scripts/e2e.sh -skip '^(TestRedis|TestHarbor)'
+
+e2e-harbor: ## charts/harbor and harbor-config's nightly suite on kind with 3 workers (C.4 step 6; E2E_HARBOR_STAND_IN=1 for the red run)
+	ENGINE=$(ENGINE) E2E_WORKERS=3 E2E_TIMEOUT=60m E2E_FIXTURE=tests/e2e/harbor/fixture.sh scripts/e2e.sh -run '^TestHarbor'
 
 e2e-redis: ## charts/redis's nightly suite: failover, partition, durability, upgrade, on kind with 4 workers (E2E_REDIS_VALUES=<file> for a red run)
 	ENGINE=$(ENGINE) E2E_WORKERS=4 E2E_TIMEOUT=50m scripts/e2e.sh -run '^TestRedis'

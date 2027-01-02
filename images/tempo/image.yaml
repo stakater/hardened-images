@@ -121,9 +121,6 @@ test:
 # OTLP/HTTP and Zipkin, reads them back by ID, searches them with TraceQL, and
 # checks they survive a clean restart and being killed.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no chart is declared yet. Upstream's repository no
 # longer carries one: tempo and tempo-distributed moved to
 # grafana-community/helm-charts (operations/helm/readme.md at v3.1.2).

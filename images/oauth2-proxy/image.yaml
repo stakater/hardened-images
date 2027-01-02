@@ -97,9 +97,6 @@ test:
 # functional/test.sh then logs a user in, and sends requests with no
 # credentials, a valid token, forged tokens and a forged cookie.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's Helm chart (oauth2-proxy/manifests) is
 # declared in its own pull request, in the rollout order of
 # docs/planning/t3-images-in-their-charts.md.

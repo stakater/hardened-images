@@ -10,7 +10,8 @@
 # release (DX.4), and the daily re-test runs them on the published release, so a
 # merge need not publish a new release of the same software (T.2, owner's
 # decision 2026-12-03). Nor is one whose only change is image.yaml's notes,
-# free text that is never built into the image (SA-10730, DX.6).
+# free text that is never built into the image (SA-10730, DX.6), or whose
+# only change is its redhat: block, which ADR-002 rev 27 removes (story DS.5).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 

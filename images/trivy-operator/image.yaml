@@ -84,9 +84,6 @@ test:
 # starts scan jobs or needs a download off. functional/test.bats then has it
 # audit Deployments there.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/trivy-operator, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 # No product deploys it yet: admitted to the catalogue by decision (above).

@@ -93,9 +93,6 @@ test:
 # internet.
 # functional/test.sh then proves a snapshot is taken and deleted.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/csi-snapshot-controller, private. Never public: customers get it
 # from the distribution channel (ADR-002 rev 23).
 consumers:

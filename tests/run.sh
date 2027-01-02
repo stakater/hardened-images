@@ -85,7 +85,6 @@ mutate() {
 PROFILE_OK='{"runAsUser": 0, "capabilities": ["CHOWN", "DAC_READ_SEARCH"], "reason": "opens files by handle", "decided": "2026-12-15"}'
 NA='"vulnerability":{"name":"CVE-0000-00001"},"status":"not_affected","justification":"vulnerable_code_not_in_execute_path","impact_statement":"not reachable","x-stakater-owner":"a@stakater.com"'
 THIS='"products":[{"@id":"pkg:oci/image-good?tag=v1.2.3-1"}]'
-CID=0123456789abcdef01234567
 # A stub engine that stands in for crane: STUB_OUT is what it prints, STUB_RC
 # its exit status.
 STUB_ENGINE="$TMP/stub-engine"
@@ -485,16 +484,14 @@ expect_fail "maven-lockfile unpack: a link fails" "plain files" scripts/maven-lo
 expect_fail "maven-lockfile unpack: a lockfile without a checksum fails" "org.x:lib:1.0" scripts/maven-lockfile.sh unpack "$TMP/ml-nosum.tar" "$TMP/ml-src2"
 
 # -------------------------------------------------------------- secrets
-# One Partner Connect API key for every component (ADR-002 rule 5). A
-# per-image variant would have to be created and rotated for each image.
-no_per_image_pyxis_token() {
-  ! grep -rnE 'RH_PYXIS_TOKEN_|RH_PYXIS_TOKEN[^ `]*(SUFFIX|\{0\})' \
-    .github/workflows scripts images README.md CLAUDE.md docs/setup.md
+# No Red Hat secret (ADR-002 rev 27, story DS.5): nothing goes to Red Hat,
+# so no workflow or script reads the Partner Connect API key.
+no_pyxis_token() {
+  ! grep -rn 'RH_PYXIS_TOKEN' .github/workflows scripts
 }
-expect_pass "secrets: the Pyxis API key is one shared secret, never per image" no_per_image_pyxis_token
+expect_pass "secrets: no workflow or script reads RH_PYXIS_TOKEN (ADR-002 rev 27)" no_pyxis_token
 # No repository secret is named per image, and none is read by a computed
-# name: that hands the job every secret (zizmor overprovisioned-secrets). A
-# component's registry login comes from Red Hat's API (ADR-002 rev 21).
+# name: that hands the job every secret (zizmor overprovisioned-secrets).
 no_per_image_secrets() {
   ! grep -rnE 'RH_REGISTRY_(USER|PASSWORD)_|secretSuffix|secrets\[format' \
     .github/workflows scripts images README.md CLAUDE.md docs/setup.md .claude/skills
@@ -1377,22 +1374,14 @@ publish_os_prepares() {
     grep -q 'SMOKE_SOURCE="$RUNNER_TEMP/openshift/src"' <<<"$job"
 }
 expect_pass "build-certify: the publish OpenShift job fetches the source and pulls the image before the test" publish_os_prepares
-# The publish passes the pipeline the two secrets it needs by name, and the
-# Red Hat job logs in with the API key. A component with an ID and no login
-# fails the job: a green job must mean the image went to Red Hat (14 images
-# were once reported as published that never were, run 48340974688).
+# The publish passes the pipeline the one secret it needs by name, and no
+# Red Hat key (ADR-002 rev 27, story DS.5).
 publish_secrets() {
   ! grep -q 'secrets: inherit' .github/workflows/publish.yaml &&
-    grep -qE '^      RH_PYXIS_TOKEN: \$\{\{ secrets\.RH_PYXIS_TOKEN \}\}$' .github/workflows/publish.yaml
+    grep -qE '^      SLACK_WEBHOOK_URL: \$\{\{ secrets\.SLACK_WEBHOOK_URL \}\}$' .github/workflows/publish.yaml &&
+    ! grep -q 'RH_PYXIS_TOKEN' .github/workflows/publish.yaml
 }
-expect_pass "publish: the pipeline gets its secrets by name, Red Hat's API key among them" publish_secrets
-no_key_fails() {
-  local step
-  step=$(awk '/- name: Log in to Red Hat.s partner registry/ { on = 1 } on && /- name: Copy the staged digest to Red Hat/ { exit } on' .github/workflows/build-certify.yaml)
-  grep -q '::error title=Not published to Red Hat::' <<<"$step" && ! grep -q 'ready=false' <<<"$step" &&
-    grep -qE 'RH_PYXIS_TOKEN: \$\{\{ secrets\.RH_PYXIS_TOKEN \}\}' <<<"$step"
-}
-expect_pass "build-certify: a component with an ID and no registry login fails the Red Hat job, it does not skip" no_key_fails
+expect_pass "publish: the pipeline gets its one secret by name, and no Red Hat key" publish_secrets
 rt_os_record() { ls "$RT/records/image-good/"*/finished.json >/dev/null 2>&1 && grep -qx 'result=failed' "$RT/os/image-good.env"; }
 expect_pass "retest-openshift: a failing image still writes its record and its result" rt_os_record
 # SA-10986: the packages are private (story DS.3), and on the OpenShift runner
@@ -1430,6 +1419,17 @@ expect_pass "retest-openshift: the OpenShift re-test logs in to GHCR, readable b
 # shellcheck disable=SC2016 # the workflow's own text, not expanded here
 expect_pass "build-certify: the publish run's OpenShift job logs in to GHCR the same way before it pulls the staged digest (SA-10986)" \
   os_logs_in build-certify.yaml openshift 'docker pull --platform linux/amd64 "$REF"'
+# A stack built in a pull request runs pinned factory images beside its own
+# (Harbor's Valkey): since every package went private, the job logs in first.
+stack_logs_in() {
+  local b
+  b=$(job_block .github/workflows/images.yaml stack)
+  grep -qE '^      packages: read( |$)' <<<"$b" || { echo "no packages: read"; return 1; }
+  # shellcheck disable=SC2016 # the workflow's own text, not expanded here
+  in_order "$b" 'name: Log in to GHCR' 'uses: stakater/actions/docker-login@' 'registry: ghcr.io' \
+    'password: ${{ secrets.GITHUB_TOKEN }}' 'make stack STACK_DIR='
+}
+expect_pass "images.yaml: the stack build job logs in to GHCR before it runs the stack (private packages)" stack_logs_in
 # The login reaches crane on the OpenShift path: retest-openshift.sh runs
 # ENGINE=docker, and a stand-in docker answers crane ls only when the login
 # file in DOCKER_CONFIG is mounted (as GHCR does for a private package), then
@@ -1608,7 +1608,7 @@ expect_fail "check-image: a bad-configuration check without a command fails rule
 xpkg() { # <case-name>: the good fixture turned into a good xpkg
   local dir
   dir=$(mutate "$1" image.yaml 's/^kind: container/kind: xpkg/')
-  sed -i.bak -e '/^smoke:/,/^redhat:/{/^redhat:/!d;}' "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
+  sed -i.bak -e '/^smoke:/,/^consumers:/{/^consumers:/!d;}' "$dir/image.yaml" && rm -f "$dir/image.yaml.bak"
   printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
   printf 'COPY --from=build /out/package.yaml /package.yaml\n' >>"$dir/Containerfile"
   echo "$dir"
@@ -4309,14 +4309,13 @@ expect_pass "next-release: a snapshot name counts its own releases, not its base
 expect_pass "next-release: a base release does not count a snapshot's releases" \
   next_release v1.4.0 2 v1.4.0-1 v1.4.0_git20261215.ea27121-9
 
-# ------------------------------------------------------- Red Hat credentials
-# Stubs: curl answers with STUB_BODY and STUB_CODE and records its arguments;
-# docker records its arguments and what it was given on stdin.
+# -------------------------------------------------------- notify-slack.sh
+# Stub: curl answers with STUB_BODY and STUB_CODE and records its arguments.
 RH="$TMP/rh"
 mkdir -p "$RH/bin"
 cat >"$RH/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-cat >/dev/null # the request config, with the API key, arrives on stdin
+cat >/dev/null # the request config, with the webhook, arrives on stdin
 printf '%s\n' "$*" >>"$RH_LOG/curl.args"
 out=""
 while [ $# -gt 0 ]; do
@@ -4326,38 +4325,11 @@ done
 [ -n "$out" ] && printf '%s' "$STUB_BODY" >"$out"
 printf '%s' "$STUB_CODE"
 STUB
-cat >"$RH/bin/docker" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"$RH_LOG/docker.args"
-cat >"$RH_LOG/docker.stdin"
-exit "${STUB_DOCKER_RC:-0}"
-STUB
-chmod +x "$RH/bin/curl" "$RH/bin/docker"
+chmod +x "$RH/bin/curl"
 rh() { # runs a script with the stubs first on PATH and a fresh log dir
   rm -rf "$RH/log" && mkdir -p "$RH/log"
   RH_LOG="$RH/log" ENGINE=docker PATH="$RH/bin:$PATH" "$@"
 }
-
-# rh-component-info.sh: asks Red Hat how a component is distributed, so the
-# pipeline knows whether to push to Red Hat (A) or only submit from GHCR (B).
-info() { rh env RH_PYXIS_TOKEN=tok-INFOSECRET STUB_CODE="$1" STUB_BODY="$2" scripts/rh-component-info.sh "$CID"; }
-info_has() { # <code> <body> <expected line>
-  local out
-  out=$(info "$1" "$2" 2>/dev/null) || return 1
-  grep -qx -- "$3" <<<"$out"
-}
-B_BODY='{"container":{"hosted_registry":false,"registry":"ghcr.io","repository_namespace":"stakater","repository_name":"example","distribution_method":"rhcc"}}'
-A_BODY='{"container":{"hosted_registry":true,"registry":null,"repository_namespace":"stakater","repository_name":"example","distribution_method":"rhcc"}}'
-expect_pass "rh-component-info: a component Red Hat does not host is reported hosted=false" info_has 200 "$B_BODY" "hosted=false"
-expect_pass "rh-component-info: a Red Hat-hosted component is reported hosted=true" info_has 200 "$A_BODY" "hosted=true"
-expect_pass "rh-component-info: it reports the repository customers pull" info_has 200 "$B_BODY" "pull_repository=registry.connect.redhat.com/stakater/example"
-expect_fail "rh-component-info: an answer without the hosting flag fails, it is not guessed" "hosted_registry" info 200 '{"container":{}}'
-expect_fail "rh-component-info: a refused request fails" "401" info 401 '{"title":"Unauthorized","detail":"no"}'
-expect_fail "rh-component-info: a component distributed from our own registry is refused for now" "distribution" \
-  info 200 '{"container":{"hosted_registry":false,"distribution_method":"external","repository_namespace":"stakater","repository_name":"example"}}'
-expect_pass "rh-component-info: the API key is not passed on curl's command line" \
-  bash -c "$(declare -f rh info); RH='$RH' CID=$CID; info 200 '$B_BODY' >/dev/null 2>&1; ! grep -q INFOSECRET '$RH/log/curl.args'"
-expect_fail "rh-component-info: refuses to run without the API key" "RH_PYXIS_TOKEN" rh scripts/rh-component-info.sh "$CID"
 
 # notify-slack.sh: tells a Slack channel an image was published (story N.1).
 # The webhook address is a secret: whoever has it can post to the channel.
@@ -4383,129 +4355,6 @@ expect_pass "notify-slack: the message names the image, the release and the dige
 expect_pass "notify-slack: the message links the image's page on the catalogue site" \
   bash -c "$(declare -f payload); REF_='$REF_'; payload | jq -e '.text | contains(\"https://stakater.github.io/hardened-images/image.html?name=example\")' >/dev/null"
 expect_fail "notify-slack: a reference that is not by digest is refused" "digest" scripts/notify-slack.sh --print example v1.2.3-4 ghcr.io/stakater/ubi/example:v1.2.3-4
-
-# pyxis-probe.sh: shows what the API returns, never the values.
-probe_out() { rh env RH_PYXIS_TOKEN=tok-PROBESECRET STUB_CODE="$1" STUB_BODY="$2" scripts/pyxis-probe.sh "$CID" 2>&1; }
-BODY='{"registry_credentials":{"username":"robot-user","password":"hunter2-SECRETVALUE"},"_id":"x"}'
-expect_pass "pyxis-probe: reports the HTTP status" bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '$BODY' | grep -q 'HTTP 200'"
-expect_pass "pyxis-probe: lists the field names it got back" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '$BODY' | grep -q 'registry_credentials.password'"
-expect_pass "pyxis-probe: never prints a value from the response" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; ! probe_out 200 '$BODY' | grep -qE 'SECRETVALUE|robot-user'"
-expect_pass "pyxis-probe: never prints the API key" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; ! probe_out 200 '$BODY' | grep -q PROBESECRET"
-expect_pass "pyxis-probe: the API key is not passed on curl's command line" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '$BODY' >/dev/null; ! grep -q PROBESECRET '$RH/log/curl.args'"
-# When the API refuses, its own explanation is what a person needs. That text is
-# an error message, not a secret; the key is scrubbed from it all the same.
-ERR='{"detail":"Invalid API key: tok-PROBESECRET is not recognised","status":401,"title":"Unauthorized","trace_id":"abc","type":"about:blank"}'
-expect_pass "pyxis-probe: on a refusal it shows the API's own explanation" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 401 '$ERR' | grep -q 'Unauthorized.*Invalid API key'"
-expect_pass "pyxis-probe: and scrubs the API key out of that explanation" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; ! probe_out 401 '$ERR' | grep -q PROBESECRET"
-expect_pass "pyxis-probe: on success it still shows no values" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; ! probe_out 200 '$BODY' | grep -qE 'SECRETVALUE|robot-user'"
-# An answer with no fields must say so, and say what kind of thing it is.
-expect_pass "pyxis-probe: an empty object is reported as empty, not as nothing" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '{}' | grep -q 'empty object'"
-expect_pass "pyxis-probe: an empty list is reported as empty" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '[]' | grep -q 'empty array'"
-expect_pass "pyxis-probe: an empty body is reported as empty" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '' | grep -q 'empty body'"
-expect_pass "pyxis-probe: fields that hold nothing are still listed" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '{\"registry_credentials\":{},\"docker_config_json\":null}' | grep -q 'registry_credentials  (object, empty)'"
-# A few settings describe the component and are not secrets. Their values help
-# check it was created correctly. Everything else stays names-only.
-SETTINGS='{"name":"Reloader (operator) container","certification_status":"In Progress","container":{"repository_namespace":"stakater","repository_name":"reloader","repository":"stakater/ubi/reloader","os_content_type":"Red Hat Universal Base Image (UBI)","distribution_method":"rhcc","password":"hunter2-SECRETVALUE"},"contacts":[{"email_address":"person@example.com"}]}'
-expect_pass "pyxis-probe: shows the component's non-secret settings" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '$SETTINGS' | grep -q 'container.repository_name = reloader'"
-expect_pass "pyxis-probe: shows where Red Hat thinks the image lives" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; probe_out 200 '$SETTINGS' | grep -q 'container.repository = stakater/ubi/reloader'"
-expect_pass "pyxis-probe: shows nothing outside that short list" \
-  bash -c "$(declare -f rh probe_out); RH='$RH' CID=$CID; ! probe_out 200 '$SETTINGS' | grep -qE 'SECRETVALUE|person@example.com'"
-expect_fail "pyxis-probe: refuses to run without the API key" "RH_PYXIS_TOKEN" rh scripts/pyxis-probe.sh "$CID"
-expect_fail "pyxis-probe: refuses a malformed component ID" "component" rh env RH_PYXIS_TOKEN=t scripts/pyxis-probe.sh not-an-id
-
-# rh-registry-login.sh (ADR-002 rev 21): a component's registry username and
-# password come from Red Hat's API, with the one shared API key. No key is
-# stored per component any more (RH_REGISTRY_KEY, and before it
-# RH_REGISTRY_KEYS): Red Hat stopped accepting those on 2026-12-16 (SA-10394).
-CREDS() { printf '{"registry_credentials":{"username":"%s","password":"%s"}}' "$1" "${2-pw-REGSECRET}"; }
-GOOD_CREDS=$(CREDS "redhat-isv-containers+$CID-robot")
-login() { rh env RH_PYXIS_TOKEN=tok-PYXISSECRET STUB_CODE="${2:-200}" STUB_BODY="$1" scripts/rh-registry-login.sh "$CID"; }
-expect_pass "rh-registry-login: logs in with the credentials Red Hat's API gives for the component" login "$GOOD_CREDS"
-expect_pass "rh-registry-login: the username is the API's, at Red Hat's registry" \
-  bash -c "grep -q -- '-u redhat-isv-containers+$CID-robot' '$RH/log/docker.args' && grep -q 'quay.io' '$RH/log/docker.args'"
-expect_pass "rh-registry-login: the password goes to the engine on stdin, not the command line" \
-  bash -c "grep -q 'pw-REGSECRET' '$RH/log/docker.stdin' && ! grep -q REGSECRET '$RH/log/docker.args'"
-expect_pass "rh-registry-login: the API key is not passed on curl's command line" bash -c "! grep -q PYXISSECRET '$RH/log/curl.args'"
-login_quiet() { ! login "$GOOD_CREDS" 2>&1 | grep -qE 'REGSECRET|PYXISSECRET'; }
-expect_pass "rh-registry-login: prints neither the password nor the API key" login_quiet
-login_masks() { # in GitHub's log the password is masked before anything else uses it
-  rh env GITHUB_ACTIONS=true RH_PYXIS_TOKEN=tok STUB_CODE=200 STUB_BODY="$GOOD_CREDS" scripts/rh-registry-login.sh "$CID" 2>/dev/null | head -n 1 | grep -qx '::add-mask::pw-REGSECRET'
-}
-expect_pass "rh-registry-login: on GitHub it masks the password first" login_masks
-expect_fail "rh-registry-login: credentials of another component are refused" "another component" login "$(CREDS redhat-isv-containers+ffffffffffffffffffffffff-robot)"
-expect_fail "rh-registry-login: an answer without a password is a failure" "no registry credentials" login "$(CREDS "redhat-isv-containers+$CID-robot" "")"
-expect_fail "rh-registry-login: an answer without credentials is a failure" "no registry credentials" login '{}'
-expect_fail "rh-registry-login: a refusal by the API is a failure that shows its status" "HTTP 403" login '{"title":"Forbidden","detail":"no"}' 403
-expect_fail "rh-registry-login: no API key is a failure" "RH_PYXIS_TOKEN" rh scripts/rh-registry-login.sh "$CID"
-expect_fail "rh-registry-login: a malformed component ID is refused" "component" rh env RH_PYXIS_TOKEN=t scripts/rh-registry-login.sh not-an-id
-expect_fail "rh-registry-login: a login the registry refuses is a failure" "refused" env STUB_DOCKER_RC=1 bash -c "$(declare -f rh login); RH='$RH' CID=$CID; login '$GOOD_CREDS'"
-no_stored_keys() { ! grep -rnE 'RH_REGISTRY_KEYS?|environment: rh-' .github/workflows scripts; }
-expect_pass "secrets: no workflow or script reads a stored registry key or opens an rh- environment" no_stored_keys
-rh_login_check() { # dispatch-only, logs in, pushes nothing
-  local f=.github/workflows/rh-login-check.yaml triggers
-  [ -f "$f" ] || { echo "$f is missing"; return 1; }
-  triggers=$(awk '/^on:/ { on = 1; next } on && /^[^ #]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$f")
-  [ "$triggers" = 'workflow_dispatch:' ] &&
-    grep -q 'scripts/rh-registry-login.sh' "$f" &&
-    ! grep -qE 'docker push|copy-image|preflight-submit|cosign' "$f"
-}
-expect_pass "rh-login-check: dispatched by hand only, logs in and pushes nothing" rh_login_check
-
-# ------------------------------------------------------ preflight-submit.sh
-# OUTWARD-FACING in real life; here a stub engine stands in for preflight and
-# prints STUB_OUT as its results. What is tested: the script's own decisions.
-SUB="$TMP/submit"
-mkdir -p "$SUB/bin"
-cat >"$SUB/bin/docker" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"$SUB_LOG/args"
-printf '%s' "$STUB_OUT"
-exit "${STUB_RC:-0}"
-STUB
-chmod +x "$SUB/bin/docker"
-submit() { # <token> <results json> <ref> <component> [auth file]
-  rm -rf "$SUB/log" && mkdir -p "$SUB/log"
-  SUB_LOG="$SUB/log" ENGINE="$SUB/bin/docker" PFLT_PYXIS_API_TOKEN="$1" STUB_OUT="$2" \
-    PREFLIGHT_OUT="$SUB/out" REGISTRY_AUTH_FILE="${5:-/nonexistent}" \
-    scripts/preflight-submit.sh "$3" "$4"
-}
-PASSED='{"passed":true,"results":{"passed":[{"name":"HasLicense"}],"failed":[],"errors":[]}}'
-FAILED='{"passed":false,"results":{"passed":[],"failed":[{"name":"HasLicense"}],"errors":[]}}'
-SREF=ghcr.io/stakater/ubi/example:v1.2.3-1
-expect_pass "preflight-submit: a public source image needs no registry login" submit tok-SUBMITSECRET "$PASSED" "$SREF" "$CID"
-expect_pass "preflight-submit: it submits to the component it was given" \
-  bash -c "grep -q -- '--submit' '$SUB/log/args' && grep -q -- '--certification-component-id $CID' '$SUB/log/args' && grep -q '$SREF' '$SUB/log/args'"
-expect_pass "preflight-submit: the API key is passed by name, never by value" \
-  bash -c "grep -q -- '-e PFLT_PYXIS_API_TOKEN' '$SUB/log/args' && ! grep -q SUBMITSECRET '$SUB/log/args'"
-expect_pass "preflight-submit: no --docker-config when there is no login" bash -c "! grep -q -- '--docker-config' '$SUB/log/args'"
-touch "$SUB/auth.json"
-expect_pass "preflight-submit: a registry login, when present, is passed on" \
-  bash -c "$(declare -f submit); SUB='$SUB'; submit tok '$PASSED' '$SREF' '$CID' '$SUB/auth.json' >/dev/null 2>&1 && grep -q -- '--docker-config' '$SUB/log/args'"
-# The engine rejects a relative path as a volume, and the pipeline passes one.
-rel_out() {
-  rm -rf "$SUB/log" && mkdir -p "$SUB/log" "$SUB/cwd"
-  (cd "$SUB/cwd" && SUB_LOG="$SUB/log" ENGINE="$SUB/bin/docker" PFLT_PYXIS_API_TOKEN=tok STUB_OUT="$PASSED" \
-    PREFLIGHT_OUT=".ctx/example/evidence/preflight-submit" REGISTRY_AUTH_FILE=/nonexistent \
-    "$ROOT/scripts/preflight-submit.sh" "$SREF" "$CID") >/dev/null 2>&1 || return 1
-  grep -qE -- '-v /[^ ]*/\.ctx/example/evidence/preflight-submit:/artifacts' "$SUB/log/args"
-}
-expect_pass "preflight-submit: a relative output folder is mounted by its absolute path" rel_out
-expect_fail "preflight-submit: checks that did not pass fail the run" "did not pass" submit tok "$FAILED" "$SREF" "$CID"
-expect_fail "preflight-submit: refuses to run without the API key" "PFLT_PYXIS_API_TOKEN" submit "" "$PASSED" "$SREF" "$CID"
-expect_fail "preflight-submit: refuses a malformed component ID" "component" submit tok "$PASSED" "$SREF" not-an-id
 
 # ------------------------------------------------------------ previous-release.sh
 # The upgrade test's previous release is read from a private package: both
@@ -4864,10 +4713,10 @@ site_deploys_queue() {
     grep -qxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}"
 }
 expect_pass "workflows: the site's deploys on main queue, only pull-request runs cancel each other" site_deploys_queue
-redhat_waits_for_openshift() {
-  grep -A3 '^  redhat:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, release, openshift\]'
+openshift_result_waits() {
+  grep -A3 '^  openshift-result:$' .github/workflows/build-certify.yaml | grep -q 'needs: \[build, release, openshift\]'
 }
-expect_pass "workflows: the redhat job needs the openshift job, so a failed smoke test stops promotion" redhat_waits_for_openshift
+expect_pass "workflows: the OpenShift result is attested only after the openshift job" openshift_result_waits
 expect_fail "list-tags: success with output that is not a list of tags is an error" "could not list tags" \
   list_tags 0 'Error: something went wrong'
 
@@ -4883,11 +4732,13 @@ expect_fail "assert-tag-free: if the tags cannot be listed, it refuses" "could n
   scripts/assert-tag-free.sh registry.example/repo v1.2.3-1
 
 # ---------------------------------------------------------- publish-plan.sh
-# plan_image <case> <componentId>
-plan_image() {
+# What a publish does with an image (ADR-002 rev 27): where it is staged,
+# its version, its visibility, and whether it runs on OpenShift. Nothing about
+# Red Hat.
+plan_image() { # <case>: the good fixture
   local dir="$TMP/plan/$1/image-good"
   mkdir -p "$dir"
-  sed -e "s/componentId: .*/componentId: \"$2\"/" "$FIX/image-good/image.yaml" >"$dir/image.yaml"
+  cp "$FIX/image-good/image.yaml" "$dir/image.yaml"
   echo "$dir"
 }
 plan_has() { # capture first: see hook_runs for why not to pipe into grep -q
@@ -4895,34 +4746,32 @@ plan_has() { # capture first: see hook_runs for why not to pipe into grep -q
   out=$(scripts/publish-plan.sh "$1") || return 1
   grep -qx -- "$2" <<<"$out"
 }
-d=$(plan_image placeholder TODO-PARTNER-CONNECT-COMPONENT-ID)
-expect_pass "publish-plan: a placeholder component ID is not publishable" plan_has "$d" "publishable=false"
-expect_pass "publish-plan: and it says why" bash -c "out=\$(scripts/publish-plan.sh '$d') && printf '%s\n' \"\$out\" | grep -q '^reason=.*componentId'"
-d=$(plan_image real 0123456789abcdef01234567)
-expect_pass "publish-plan: a real component ID is publishable" plan_has "$d" "publishable=true"
-expect_pass "publish-plan: repository is Red Hat's partner registry path" \
-  plan_has "$d" "repository=quay.io/redhat-isv-containers/0123456789abcdef01234567"
+d=$(plan_image good)
 expect_pass "publish-plan: version comes from image.yaml" plan_has "$d" "version=v1.2.3"
-expect_pass "publish-plan: the registry username is derived from the component ID" \
-  plan_has "$d" "registry_username=redhat-isv-containers+0123456789abcdef01234567-robot"
-d=$(plan_image malformed not-an-id)
-expect_fail "publish-plan: a malformed component ID fails" "componentId" scripts/publish-plan.sh "$d"
-
-# staging registry (ADR-002 rev 5): every image, component ID or not
-d=$(plan_image placeholder TODO-PARTNER-CONNECT-COMPONENT-ID)
-expect_pass "publish-plan: an image without a component ID still has a staging repository" \
-  plan_has "$d" "staging_repository=ghcr.io/stakater/ubi/image-good"
-d=$(plan_image real 0123456789abcdef01234567)
-expect_pass "publish-plan: an image with a component ID has the same staging repository" \
-  plan_has "$d" "staging_repository=ghcr.io/stakater/ubi/image-good"
-# An image in staging has passed our checks, not Red Hat's.
+expect_pass "publish-plan: the staging repository is on GHCR" plan_has "$d" "staging_repository=ghcr.io/stakater/ubi/image-good"
+# An image in staging has passed our checks; nothing is certified.
 staging_not_called_certified() {
   local out
   out=$(scripts/publish-plan.sh "$d") || return 1
   ! printf '%s\n' "$out" | grep '^staging_repository=' | grep -qi certified
 }
 expect_pass "publish-plan: the staging path does not say 'certified'" staging_not_called_certified
-d=$(plan_image placeholder TODO-PARTNER-CONNECT-COMPONENT-ID)
+no_red_hat_in_plan() { # <dir>
+  local out
+  out=$(scripts/publish-plan.sh "$1") || return 1
+  ! grep -nE '^(publishable|reason|component_id|repository|registry_username)=|redhat' <<<"$out"
+}
+expect_pass "publish-plan: prints nothing about Red Hat (ADR-002 rev 27)" no_red_hat_in_plan "$d"
+ds=$(plan_image stale)
+printf 'redhat:\n  componentId: "0123456789abcdef01234567"\n' >>"$ds/image.yaml"
+expect_pass "publish-plan: a stale redhat: block changes nothing" no_red_hat_in_plan "$ds"
+expect_pass "publish-plan: an image runs on OpenShift when it is published" plan_has "$d" "openshift=true"
+dw=$(plan_image waived)
+sed -i.bak 's/^test:/test:\
+  openshiftWaiver:\
+    reason: "vanilla Kubernetes only"\
+    until: 2027-01-20/' "$dw/image.yaml" && rm -f "$dw/image.yaml.bak"
+expect_pass "publish-plan: an image with test.openshiftWaiver does not (as the daily re-test)" plan_has "$dw" "openshift=false"
 expect_pass "publish-plan: staging is private unless image.yaml says otherwise" plan_has "$d" "staging_visibility=private"
 printf 'staging:\n  visibility: public\n' >>"$d/image.yaml"
 expect_pass "publish-plan: a declared public image is reported as public" plan_has "$d" "staging_visibility=public"
@@ -5065,13 +4914,6 @@ expect_pass "promote-image: an existing tag whose digest cannot be read is refus
 expect_pass "promote-image: an existing tag whose digest is not a digest is refused" \
   promote_refuses 'Refusing to overwrite' 'v1.2.3-1' ''
 # shellcheck disable=SC2016 # literal text of the workflows
-copy_by_digest_in_workflow() { # the Red Hat stage copies by digest, signs, attests, and only then tags and submits
-  local job
-  job=$(job_block .github/workflows/build-certify.yaml redhat)
-  in_order "$job" 'scripts/copy-image.sh "$STAGED" "$REPOSITORY")' 'scripts/sign-image.sh "$REF"' \
-    'stakater/actions/attest@' 'scripts/promote-image.sh "$REF" "$REPOSITORY" "$TAG"' 'scripts/preflight-submit.sh "$REPOSITORY:$TAG"'
-}
-expect_pass "workflows: the Red Hat stage copies by digest, signs and attests, then tags, then submits (ADR-002 rev 17)" copy_by_digest_in_workflow
 
 # ------------------------------------------------ no tag before the signature
 # ADR-002 rev 17 (story P.2k): publish run 48767719087 (2026-12-11) pushed
@@ -5100,12 +4942,12 @@ later_jobs_need_the_tag() {
   local f=.github/workflows/build-certify.yaml
   # Captured first: under pipefail, grep -q exits at its match and awk then
   # dies of SIGPIPE, which failed this case at random (SA-10320).
-  local os rh
-  os=$(job_block "$f" openshift) && rh=$(job_block "$f" redhat) &&
+  local os res
+  os=$(job_block "$f" openshift) && res=$(job_block "$f" openshift-result) &&
     grep -qx '    needs: \[build, release\]' <<<"$os" &&
-    grep -qx '    needs: \[build, release, openshift\]' <<<"$rh"
+    grep -qx '    needs: \[build, release, openshift\]' <<<"$res"
 }
-expect_pass "build-certify: the OpenShift run and Red Hat need the tagged release" later_jobs_need_the_tag
+expect_pass "build-certify: the OpenShift run and its attested result need the tagged release" later_jobs_need_the_tag
 # SA-10320: a job block longer than a pipe's buffer, matched near its top, must
 # still pass: piping it into grep -q killed awk with SIGPIPE under pipefail.
 jb_big() {
@@ -5358,26 +5200,30 @@ expect_fail "cosign-retry: no cosign on the PATH is an error, not a skip" "cosig
 cosign_in_workflows() { # every signature and attestation a workflow makes goes through the retry
   ! grep -nE '(^|[^/a-z-])cosign (sign|attest)' .github/workflows/*.yaml &&
     [ "$(grep -c 'scripts/cosign-retry.sh ' .github/workflows/build-certify.yaml)" = 1 ] &&
-    [ "$(grep -c 'scripts/sign-image.sh ' .github/workflows/build-certify.yaml)" = 2 ] &&
+    [ "$(grep -c 'scripts/sign-image.sh ' .github/workflows/build-certify.yaml)" = 1 ] &&
     ! grep -nE '(^|[^/a-z-])cosign ' scripts/sign-image.sh &&
     grep -q 'scripts/cosign-retry.sh sign' .github/workflows/tools.yaml
 }
 expect_pass "workflows: every cosign sign and attest goes through cosign-retry.sh" cosign_in_workflows
 
-dir=$(mutate component-id-malformed image.yaml 's/componentId: .*/componentId: "not-an-id"/')
-expect_fail "check-image: a malformed component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
-dir=$(mutate component-id-real image.yaml 's/componentId: .*/componentId: "0123456789abcdef01234567"/')
-expect_pass "check-image: a 24-hex component ID passes" scripts/check-image.sh "$dir"
-# An image that is not for Red Hat says so, with a reason (traefik, SA-10274);
-# a component ID that is simply missing still fails.
-dir=$(mutate component-none image.yaml 's/componentId: .*/none: "vanilla Kubernetes only"/')
-expect_pass "check-image: redhat.none with a reason passes rule 13" scripts/check-image.sh "$dir"
-expect_pass "publish-plan: redhat.none is not publishable, and its reason is given" bash -c "out=\$(scripts/publish-plan.sh '$dir') && printf '%s\n' \"\$out\" | grep -qx 'publishable=false' && printf '%s\n' \"\$out\" | grep -qx 'reason=not for Red Hat: vanilla Kubernetes only'"
-dir=$(mutate component-missing image.yaml '/componentId: .*/d')
-expect_fail "check-image: a missing component ID without redhat.none fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
-dir=$(mutate component-none-and-id image.yaml 's/^consumers:/  none: "x"\
-consumers:/')
-expect_fail "check-image: redhat.none next to a component ID fails rule 13" "rule 13:" scripts/check-image.sh "$dir"
+# rule 13 (ADR-002 rev 27, story DS.5): no image goes to Red Hat, so an
+# image.yaml has no redhat: block, with a component ID, the placeholder or
+# redhat.none. The good fixture has none, and passes.
+rh_block() { # <case> <yaml of the block>
+  local dir
+  dir=$(mutate "$1" image.yaml 's/^consumers:/consumers:/')
+  printf '%b' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+expect_pass "check-image: an image with no redhat: block passes rule 13" scripts/check-image.sh "$(mutate no-redhat image.yaml 's/^consumers:/consumers:/')"
+expect_fail "check-image: a redhat: block with a component ID fails rule 13" "rule 13:.*redhat" \
+  scripts/check-image.sh "$(rh_block rh-real 'redhat:\n  componentId: "0123456789abcdef01234567"\n')"
+expect_fail "check-image: a redhat: block with the placeholder fails rule 13" "rule 13:.*redhat" \
+  scripts/check-image.sh "$(rh_block rh-todo 'redhat:\n  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"\n')"
+expect_fail "check-image: redhat.none fails rule 13 too" "rule 13:.*redhat" \
+  scripts/check-image.sh "$(rh_block rh-none 'redhat:\n  none: "vanilla Kubernetes only"\n')"
+expect_fail "check-image: an empty redhat: block fails rule 13" "rule 13:.*redhat" \
+  scripts/check-image.sh "$(rh_block rh-empty 'redhat: {}\n')"
 
 # fix-go-deps.sh bumps the Go module the image builds, which build.prefetch
 # names: cert-manager builds cmd/<name>, its own module, and a bump of the
@@ -5498,7 +5344,7 @@ cp scripts/changed-images.sh scripts/change-kind-lib.sh scripts/freshness-lib.sh
   git add . && git commit -q -m "name a consumer"
   sed -i.bak 's/- sco/- stakater-cloud-orchestrator/' images/a/image.yaml && rm images/a/image.yaml.bak
   git add . && git commit -q -m "rename it"
-  printf 'redhat:\n  componentId: x\n' >>images/a/image.yaml
+  printf 'summary: x\n' >>images/a/image.yaml
   git add . && git commit -q -m "a field after consumers"
 ) >/dev/null 2>&1
 CW_HEAD=$(git -C "$CW" rev-parse HEAD~3)
@@ -5545,18 +5391,24 @@ UPI='upstream:\n  version: v1\n  image: r/a:{version}\n  license: MIT\n'
 PAR='parity:\n  - difference: cmd\n    reason: >-\n      why\n'
 expect_pass "changed-images: naming upstream's image and recording a difference lists nothing" parity_change "$UPY" "$UPI$PAR" '[]'
 expect_pass "changed-images: a version bump next to them lists the image" parity_change "$UPI$PAR" "${UPI/v1/v2}$PAR" '["images/a"]'
-expect_pass "changed-images: a field after the parity records lists the image" parity_change "$UPI$PAR" "$UPI${PAR}redhat:\n  componentId: x\n" '["images/a"]'
+expect_pass "changed-images: a field after the parity records lists the image" parity_change "$UPI$PAR" "$UPI${PAR}summary: x\n" '["images/a"]'
 # Nor are the charts the chart test installs, or their waiver (story T.3).
 CHW='chartsWaiver:\n  reason: >-\n    later\n  until: 2027-01-18\n'
 CHS='charts:\n  - name: a\n    source: deploy/helm/a\n    version: 1.0.0\n    image:\n      repository: image.repository\n'
 expect_pass "changed-images: adding a charts waiver lists nothing" parity_change "$UPI" "$UPI$CHW" '[]'
 expect_pass "changed-images: replacing the waiver with declared charts lists nothing" parity_change "$UPI$CHW" "$UPI$CHS" '[]'
-expect_pass "changed-images: a field after the charts lists the image" parity_change "$UPI$CHS" "$UPI${CHS}redhat:\n  componentId: x\n" '["images/a"]'
+expect_pass "changed-images: a field after the charts lists the image" parity_change "$UPI$CHS" "$UPI${CHS}summary: x\n" '["images/a"]'
 # Nor is notes: free text about the image, never a label (SA-10730, DX.6).
 # Compared parsed, with notes deleted on both sides.
 NOTE='notes: >-\n  Tested against our own b.\n  Not for Red Hat.\n'
 expect_pass "changed-images: adding notes lists nothing" parity_change "$UPI" "$NOTE$UPI" '[]'
-expect_pass "changed-images: changing notes lists nothing" parity_change "$UPI${NOTE}redhat: {}\n" "${UPI}notes: one line now\nredhat: {}\n" '[]'
+expect_pass "changed-images: changing notes lists nothing" parity_change "$UPI${NOTE}summary: x\n" "${UPI}notes: one line now\nsummary: x\n" '[]'
+# Nor is removing the redhat: block (ADR-002 rev 27, story DS.5): it never
+# reached the image, and removing it from every image.yaml must not publish
+# a release of each.
+RHB='redhat:\n  # Partner Connect component\n  componentId: "0123456789abcdef01234567"\n'
+expect_pass "changed-images: removing the redhat: block lists nothing" parity_change "$UPI$RHB" "$UPI" '[]'
+expect_pass "changed-images: removing it with a version bump lists the image" parity_change "$UPI$RHB" "${UPI/v1/v2}" '["images/a"]'
 expect_pass "changed-images: notes and a waiver together list nothing" parity_change "$UPI" "$UPI$NOTE$CHW" '[]'
 expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
 expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
@@ -9809,7 +9661,8 @@ expect_fail "test-gate: a control that failed with no package in the reports say
 # The catalogue site's data (story S.1). Offline: no registry, GitHub or Red
 # Hat lookups. Three images: one public with a deviation, one not declared
 # public (private: listed, with no address that pulls without credentials;
-# ADR-002 rev 24), one public with a real component ID.
+# ADR-002 rev 24), one public with a stale redhat: block, which the site
+# ignores (ADR-002 rev 27).
 SD="$TMP/site-data"
 mkdir -p "$SD/images/pub/patches" "$SD/images/priv" "$SD/images/listed" "$SD/stacks/pair" "$SD/out"
 # The products (story S.2): pub and priv are one product; listed is its own.
@@ -9827,7 +9680,7 @@ sed -i.bak "s|^test:|test:\\
   securityProfile: $PROFILE_OK|" "$SD/images/pub/image.yaml" && rm -f "$SD/images/pub/image.yaml.bak"
 sd_image priv ''
 sd_image listed 'staging:\n  visibility: public\n'
-sed -i.bak 's/TODO-PARTNER-CONNECT-COMPONENT-ID/0123456789abcdef01234567/' "$SD/images/listed/image.yaml" && rm -f "$SD/images/listed/image.yaml.bak"
+printf 'redhat:\n  componentId: "0123456789abcdef01234567"\n' >>"$SD/images/listed/image.yaml"
 printf 'pub\nlisted\n' >"$SD/stacks/pair/images"
 printf '[{"name":"external-db","address":"registry.example/db","status":"Not assessed by our CVE gate","note":"n"}]\n' >"$SD/external.json"
 # One chart the factory builds (ADR-012 rev 4, rule 21): charts/kv/chart.yaml,
@@ -9908,10 +9761,8 @@ sd_no_ref_at_all() { ! grep -rq 'ghcr\.io/stakater/ubi/\(pub\|priv\|listed\)' "$
 expect_pass "site-data: no generated file names any image's GHCR address (S.2)" sd_no_ref_at_all
 expect_pass "site-data: the base image and its digest come from the Containerfile" \
   sdq '.images[] | select(.name=="pub") | (.base.image | test("ubi")) and (.base.digest | test("^sha256:[a-f0-9]{64}$"))'
-expect_pass "site-data: a placeholder component ID means not submitted to Red Hat" \
-  sdq '.images[] | select(.name=="pub") | .redhat.status == "not-submitted"'
-expect_pass "site-data: a real component ID with no answer from Red Hat is unknown, never certified" \
-  sdq '.images[] | select(.name=="listed") | .redhat.status == "unknown"'
+expect_pass "site-data: no image has a Red Hat status, not even one with a stale component ID (ADR-002 rev 27)" \
+  sdq '[.images[] | has("redhat")] | any | not'
 expect_pass "site-data: offline, no release is listed and none is marked verified" \
   sdq '[.images[] | .releases | length] == [0,0,0] and ([.images[].releases[]? | select(.provenance == "verified")] | length == 0)'
 expect_pass "site-data: the stacks an image is in are named" sdq '.images[] | select(.name=="pub") | .stacks == ["pair"]'
@@ -11936,6 +11787,54 @@ stack_none() { local d; d=$(kst none '') && ! grep -q -- '--config' "$d/kind.log
 expect_pass "stack-test: a GHCR login in plain auths is mounted for the kubelet" stack_mounts
 expect_pass "stack-test: no login file, no mount" stack_none
 
+# ------------------------------- no Red Hat distribution (story DS.5)
+# ADR-002 rev 27 (owner, 2026-12-28): no factory image is copied, submitted,
+# listed or certified at Red Hat. The publish ends at GHCR; the OpenShift run
+# is for every published image, and its result is attested there.
+rh_gone() {
+  local f
+  for f in scripts/rh-component-info.sh scripts/rh-registry-login.sh scripts/preflight-submit.sh scripts/pyxis-probe.sh \
+    .github/workflows/rh-submit.yaml .github/workflows/rh-login-check.yaml .github/workflows/pyxis-probe.yaml; do
+    [ ! -e "$f" ] || { echo "still here: $f"; return 1; }
+  done
+}
+expect_pass "DS.5: the Red Hat scripts and manual workflows are gone" rh_gone
+no_redhat_job() {
+  local f=.github/workflows/build-certify.yaml
+  ! grep -nE '^  redhat:|preflight-submit|rh-registry-login|rh-component-info|redhat-isv-containers|component_id|PFLT_PYXIS' "$f" .github/workflows/publish.yaml
+}
+expect_pass "DS.5: no job copies or submits to Red Hat" no_redhat_job
+# shellcheck disable=SC2016 # literal text of the workflow
+openshift_for_every_publish() {
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml openshift)
+  grep -qF "if: \${{ inputs.publish && needs.build.outputs.openshift == 'true' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}" <<<"$job" &&
+    ! grep -q 'outputs.redhat' <<<"$job"
+}
+expect_pass "DS.5: the OpenShift run is for every published image, unless it is waived" openshift_for_every_publish
+# shellcheck disable=SC2016 # literal text of the workflow
+openshift_result_attested() {
+  local job
+  job=$(job_block .github/workflows/build-certify.yaml openshift-result)
+  in_order "$job" 'needs: [build, release, openshift]' 'stakater/actions/setup-cosign@' \
+    'scripts/test-result.sh "$IMAGE_DIR" .ctx-openshift "$RUN_URL"' \
+    'scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"' &&
+    ! grep -nE 'sign-image|promote-image|copy-image' <<<"$job"
+}
+expect_pass "DS.5: openshift-result attests the OpenShift test result on the GHCR release, and nothing else" openshift_result_attested
+site_never_certifies() {
+  ! grep -nE 'Certified|\.redhat\b|redhatText|redhatCell|Listed by Red Hat|registry\.connect\.redhat\.com' site/app.js scripts/site-data.sh
+}
+expect_pass "DS.5: the site shows no Red Hat status and calls nothing certified" site_never_certifies
+no_rh_package_dependency() {
+  ! grep -n 'registry.connect.redhat.com' scripts/check-package.sh
+}
+expect_pass "DS.5: a Crossplane package may depend only on our GHCR packages, not on Red Hat's address" no_rh_package_dependency
+no_image_has_redhat_block() {
+  ! grep -lE '^redhat:' images/*/image.yaml scripts/new-image.sh "$FIX/image-good/image.yaml"
+}
+expect_pass "DS.5: no image.yaml, and nothing new-image.sh writes, has a redhat: block" no_image_has_redhat_block
+
 # -------------------------------------------------------- check-public.sh
 # This repository is public: it may cite Jira keys, never a private
 # repository by name (owner, 2026-12-06). The pattern is split so this file
@@ -12710,3 +12609,30 @@ pcw_approve() {
     grep -qF 'echo "$name ${REF##*@} $VERSION chart"' .github/workflows/publish-charts.yaml
 }
 expect_pass "publish-charts.yaml: the approve job hands each published chart to approved-pr.sh" pcw_approve
+
+# ------------------------------------------- tests/e2e/harbor/fixture.sh
+# The Harbor nightly suite's fixture (story C.4 step 6a) installs the pair as
+# the chart test does on kind: an arbitrary UID in group 0 for every pod
+# (TEST_RUN_AS_USER, which chart-postrender.sh and the fixtures read), and
+# charts/harbor through chart-postrender.sh. Without the UID, containerd
+# refused the S3 fixture ("user group 0 is specified without user", run
+# 53211636045). Stand-ins for ha.sh, helm and kubectl record what they get.
+HF="$TMP/harbor-fixture"
+hf_run() { # <env...>: the fixture in a copy of the repository, with stand-ins
+  rm -rf "$HF" && mkdir -p "$HF/tests/e2e/harbor" "$HF/scripts" "$HF/images/harbor-core" "$HF/charts/harbor-config/tests/chart-test" "$HF/bin"
+  cp tests/e2e/harbor/fixture.sh "$HF/tests/e2e/harbor/" && cp scripts/lib.sh "$HF/scripts/" && cp tools.env "$HF/"
+  : >"$HF/images/harbor-core/test-pins.env"
+  # shellcheck disable=SC2016 # the stand-ins' own text
+  printf '#!/usr/bin/env bash\necho "uid=${TEST_RUN_AS_USER:-}" >>"%s/ha.log"\n' "$HF" >"$HF/charts/harbor-config/tests/chart-test/ha.sh"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s/helm.log"\n' "$HF" >"$HF/bin/helm"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$HF/bin/kubectl"
+  chmod +x "$HF/charts/harbor-config/tests/chart-test/ha.sh" "$HF/bin/"* "$HF/tests/e2e/harbor/fixture.sh"
+  env PATH="$HF/bin:$PATH" HELM="$HF/bin/helm" "$@" "$HF/tests/e2e/harbor/fixture.sh" >/dev/null 2>&1
+}
+hf_uid() { hf_run && grep -qx 'uid=1000680000' "$HF/ha.log"; }
+hf_postrender() { hf_run && grep -q -- '--post-renderer .*scripts/chart-postrender.sh' "$HF/helm.log"; }
+hf_stand_in() { hf_run E2E_HARBOR_STAND_IN=1 UBI_MINIMAL_IMAGE=registry.example/ubi9/ubi-minimal@sha256:abc && grep -q 'core.image.tag=stand-in' "$HF/helm.log" && ! grep -q -- '--wait' "$HF/helm.log"; }
+expect_pass "harbor fixture: the pair's pods run as an arbitrary UID in group 0, as the chart test's on kind" hf_uid
+expect_pass "harbor fixture: charts/harbor is installed through chart-postrender.sh" hf_postrender
+expect_pass "harbor fixture: the red run replaces the core with the stand-in and does not wait for it" hf_stand_in

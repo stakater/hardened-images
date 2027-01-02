@@ -1,15 +1,12 @@
 # Publishes images. OUTWARD-FACING.
-#   Stage 1, every image: push to GHCR (ghcr.io/stakater/ubi/<name>) by digest,
-#   sign, attest, then tag (ADR-002 rule 3, rev 17).
-#   Stage 2, when the image is ready for it: copy the same digest to Red Hat's
-#   partner registry, sign, attest, tag, submit for certification.
+#   Every image: push to GHCR (ghcr.io/stakater/ubi/<name>) by digest, sign,
+#   attest, then tag (ADR-002 rule 3, rev 17); then the tagged release runs on
+#   OpenShift and its result is attested. Nothing goes to Red Hat (ADR-002
+#   rev 27, story DS.5).
 #
 # Runs when a merge to main touches an image, for the images it touched. Run it
 # by hand for one image when the pipeline itself changed and the image needs a
 # new release (ADR-002 rule 3).
-#
-# An image without a Partner Connect component ID, or whose Red Hat secrets are
-# missing, is staged to GHCR only; the run says so (ADR-002 rev 5).
 name: publish
 
 on:
@@ -94,9 +91,8 @@ jobs:
     with:
       image-dir: ${{ matrix.dir }}
       publish: true
-    # Named, so the pipeline gets these two and nothing else.
+    # Named, so the pipeline gets this one and nothing else.
     secrets:
-      RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   # Adds each published release's test record to the history branch

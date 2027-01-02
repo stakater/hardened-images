@@ -6,7 +6,7 @@
 # and scans it with trivy by the build gate's rule: fixable CRITICAL and HIGH,
 # with the image's VEX file given to trivy. Unlike the gate it does not run
 # grype, and does not set temporary exceptions aside or check their expiry
-# (ADR-008 section 6, known limits). The GHCR digest is the digest Red Hat has.
+# (ADR-008 section 6, known limits).
 #
 # Writes <output-dir>/trivy.json and <output-dir>/findings.jsonl, and prints
 # key=value lines: published, tag, ref, findings. Exits 0 whether or not there

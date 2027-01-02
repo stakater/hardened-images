@@ -78,10 +78,6 @@ test:
 # create and delete a group and a setup key in it, with a ProviderConfig whose
 # token is wrong as the control.
 
-redhat:
-  # Partner Connect component ID: a person fills it in (add-image step 6).
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/netbird-crossplane-provider, private. Never
 # public: customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

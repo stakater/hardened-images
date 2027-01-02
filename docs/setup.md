@@ -1,15 +1,15 @@
 # First-time setup and first publish
 
 What a person has to do, in order, to take the factory from "builds on pull
-requests" to "publishes certified images". Steps 1 to 3 and 6a are once per
-repository. The rest are once per image.
+requests" to "publishes signed, tested images". Most steps are once per
+repository.
 
-Staging to GHCR needs none of the Red Hat steps: it works as soon as the
-pipeline is merged (step 1) and is checked in step 1a. Steps 4 to 9 are only
-for publishing to Red Hat.
+No image goes to Red Hat (ADR-002 revision 27, owner 2026-12-28, story DS.5):
+there is no Partner Connect component, export questionnaire or Red Hat secret
+per image any more. Step 4 says what the owner removes.
 
-Nothing here can be done by an agent: it needs repository admin rights, a Red
-Hat Partner Connect login, or a credential.
+Nothing here can be done by an agent: it needs repository admin rights, a
+Partner Connect login, or a credential.
 
 **Rule for every secret below:** type or paste the value only into GitHub's
 secret form or the `gh secret set` prompt. Never into a file, a commit, a PR,
@@ -25,26 +25,21 @@ an issue or a chat.
 | 1c | Start `scanner-db` once on `main`, make sure `tools/scanner-db` is private, before the scans read it (story DX.7) | Factory owner, org admin | GitHub | once |
 | 2 | Enable Renovate | Repo admin | GitHub | repo |
 | 3 | Protect `main`, add `CODEOWNERS` | Repo admin | GitHub | repo |
-| 4 | Create the component, get its ID | Partner Connect user | Red Hat Partner Connect | image |
-| 5 | Submit the export questionnaire | Partner Connect user | Red Hat Partner Connect | image (can be batched) |
-| 6a | Add the shared API key `RH_PYXIS_TOKEN` | Repo admin | GitHub | repo |
-| 6b | Run `rh-login-check` with the image and its component ID | Factory team | GitHub | image |
-| 7 | Set the component ID in `image.yaml`, merge | Factory team | GitHub | image |
-| 8 | Check the publish run and Partner Connect | Factory team | GitHub, Partner Connect | publish |
+| 4 | Once, after DS.5 merges: remove the images' components in Partner Connect; decide on `RH_PYXIS_TOKEN` | Factory owner | Red Hat Partner Connect, GitHub | once |
+| 8 | Check the publish run | Factory team | GitHub | publish |
 | 9 | Verify from outside CI, record the result | Factory team | Your own machine | first publish |
 | 10 | Add the Slack webhook `SLACK_WEBHOOK_URL`; optionally the variable `SLACK_FAILURE_MENTION` (daily report) and subscribe the channel to `upstream-bump` pull requests | Slack admin, repo admin | Slack, GitHub | repo |
 | 11 | Turn on the advisory reviewer: the secret `AI_REVIEW_API_KEY` and the variable `AI_REVIEW_MODEL` | Factory owner, repo admin | the provider (OpenRouter by default), GitHub | repo |
 | 12 | Before the packages go private: give the OpenShift test cluster a GHCR read login (story DS.3) | Cluster owner, factory owner | GitHub, the OpenShift test cluster | repo |
 
-Steps 6 and 7 can be done in either order. If the component ID is set but
-`RH_PYXIS_TOKEN` is missing, the run stages
-the image to GHCR, skips the Red Hat stage and says so. The first run with both in place publishes to
-Red Hat.
+Steps 5 to 7 are retired (ADR-002 revision 27); their numbers are kept so
+the later steps keep theirs.
 
 ## 1. Merge the pipeline
 
 The publish workflow must be on `main` before anything else matters. Merging it
-publishes nothing: an image is only published once it has a component ID.
+publishes nothing: an image is published by a merge that touches it, or by
+hand (step 1a).
 
 ## 1a. First staging publish to GHCR
 
@@ -230,106 +225,26 @@ Recommended: Settings → Environments → create `publish` with required
 reviewers. ⚠️ The workflow does not use an environment yet; say when you have
 created one and the publish job will be put behind it.
 
-## 4. Create the Partner Connect component
+## 4. Red Hat Partner Connect: retired (story DS.5)
 
-**Create new components as Red Hat-hosted (setup A).** That is the route that has
-been seen to deliver an image to a customer. The choice is made when the
-component is created and, as far as we know, cannot be changed afterwards. The
-sign you got it right: the component's "Set up Preflight" page shows a
-registry login. The pipeline reads it from Red Hat's API (step 6b).
+No image is distributed, listed or certified through Red Hat (ADR-002
+revision 27, owner 2026-12-28). Once, by the owner, after DS.5's
+implementation merges (before it, a publish of an image whose component is
+gone fails its `to Red Hat` job):
 
-In Red Hat Partner Connect, under the Stakater product the image ships with:
+1. **Remove the images' components** in Partner Connect (59 had one on
+   2026-12-28). This repository never calls Red Hat to remove anything.
+2. **`RH_PYXIS_TOKEN`**: no workflow reads it. Delete the repository secret
+   (`gh secret delete RH_PYXIS_TOKEN --repo stakater/hardened-images`) and
+   revoke the API key in Partner Connect, unless the product's own
+   certification uses the same key; then delete only the secret here.
+3. **The `rh-<image>` GitHub environments** (unused since 2026-12-16) may be
+   deleted.
+4. **The export questionnaire** no longer applies to images.
 
-1. Add component → **Container image**.
-2. Base image: **Red Hat Universal Base Image (UBI)**.
-3. Distribution: **Red Hat Container Registry**.
-4. Name it after the image, e.g. `opencost`. It will be published as
-   `stakater/<name>`.
-
-Copy the **component ID** from the component's URL or overview page. It is 24
-hexadecimal characters. It is an identifier, not a secret.
-
-## 5. Export questionnaire
-
-Submit the export compliance questionnaire for the component. Several new
-components can go in one submission (ADR-002 rule 5). Certification does not
-complete without it.
-
-## 6. Add the secrets
-
-**One repository secret, however many images there are.** No secret is named
-per image (ADR-002).
-
-| Secret | Needed for | What it is |
-|---|---|---|
-| `RH_PYXIS_TOKEN` | every component | Partner Connect (Pyxis) API key. Submits certification results, and reads each component's registry login |
-
-### 6a. `RH_PYXIS_TOKEN` — once
-
-Partner Connect → account → API keys → generate. ⚠️ Page name from memory.
-
-One key covers every component: the key belongs to a Partner Connect account,
-and the component is chosen by the ID the pipeline passes to preflight.
-
-**Create it from a dedicated Stakater certification account, not a personal
-one.** The key is tied to the user who creates it. If that person's account
-changes, or the key is revoked, every publish fails at "Submit to Red Hat".
-
-**Rotation.** Generate a new key from the same account, run
-`gh secret set RH_PYXIS_TOKEN` again, re-run the failed publish. Nothing in the
-repository changes. Record who holds the account and when the key was last
-rotated wherever the team keeps its runbooks.
-
-### 6b. Check the component's registry login
-
-Red Hat's API gives each component's registry username and password for the
-key above (ADR-002 rev 21), so there is nothing to copy. Check a new component
-before its ID is merged: GitHub → Actions → **`rh-login-check`** → Run workflow
-→ the image name and its component ID. It logs in to Red Hat's registry, logs
-out, and pushes nothing.
-
-Until 2026-12-16 each key was stored by hand, in an environment `rh-<image>`.
-Red Hat stopped accepting those that day (SA-10394); nothing reads them now,
-and a person may delete the environments.
-
-`pyxis-probe` (Actions → Run workflow → the image name) shows a component's
-settings as Red Hat has them: name, status, base type and repository name. It
-is the quickest way to check that a new component was created correctly.
-
-### Where they go
-
-GitHub → `stakater/hardened-images` → Settings → Secrets and variables →
-Actions → **Repository secrets** → New repository secret, for
-`RH_PYXIS_TOKEN`. Not a Dependabot secret, not a variable.
-
-Or from a terminal. It prompts for the value, so it never appears in
-your shell history:
-
-```
-gh secret set RH_PYXIS_TOKEN  --repo stakater/hardened-images
-```
-
-Check they exist (this lists names only):
-
-```
-gh secret list --repo stakater/hardened-images
-```
-
-## 7. Set the component ID and merge
-
-Open a PR that changes one line in `images/<name>/image.yaml`:
-
-```yaml
-redhat:
-  componentId: "<the 24-hex component ID>"
-```
-
-`make verify` checks the format. An image that will never go to Red Hat
-carries `none: "<reason>"` under `redhat:` instead of a component ID (traefik:
-it cannot pass the OpenShift run that promotion needs); it is published to
-GHCR only. The PR's CI run still publishes nothing. When
-the PR is merged, the `publish` workflow runs for that image: it stages to
-GHCR, and if the secrets from step 6 exist it also publishes to Red Hat.
+Steps 5 to 7 (export questionnaire, Red Hat secrets, component ID) are
+retired with it. Their old text is in this file's history and in
+`docs/adr/archive/ADR-002-certified-ubi-rebuilds.v26.md`.
 
 ## 8. Check the publish run
 
@@ -338,52 +253,35 @@ In GitHub → Actions → `publish`, the run's summary shows the tag
 
 | It fails at | Likely cause |
 |---|---|
-| "Log in to Red Hat's partner registry" | The step says which: Red Hat's API refused the key or has no login for the component, or the registry refused the login. Run `rh-login-check` to try it alone |
-| "Promote the staged digest to Red Hat" | The robot account cannot push, the tag already exists there **with another digest** (never overwritten), Red Hat's registry could not be read, or the digest changed in transit. A tag that already holds the staged digest is not a failure: the step says "already promoted: resuming" |
 | "Release number" | GHCR refused to list the staging repository's tags |
-| "Sign and attest the Red Hat image" | The job lacks `id-token: write`, or Sigstore did not answer four times in a row. Re-run the failed job: it resumes |
-| "Submit to Red Hat for certification" | `RH_PYXIS_TOKEN` is missing, revoked or wrong, the component ID is wrong, or the image failed a certification check (the log names it) |
+| "Sign and attest" (release job) | The job lacks `id-token: write`, or Sigstore did not answer four times in a row. Re-run the failed job: it resumes on the same digest |
+| "Smoke test on OpenShift" | The release failed level 2; the log names the stage. The release stays published; the image's issue and the daily re-test follow it |
+| "Attest the OpenShift test result" (OpenShift result job) | Sigstore did not answer, or the OpenShift evidence artifact expired (14 days). Re-run the failed job |
 
 A failed run can be re-run. What a re-run does depends on the job:
 
 - **The build job** ("images/<name>") after a successful push to GHCR takes
   the next release number. The tag the failed attempt pushed stays on GHCR,
   unsigned; nothing refers to it, and it is never deleted.
-- **The "to Red Hat" job** resumes the same release. It gets the tag and the
-  staged digest from the build job, which is not run again. If the tag is
-  already at Red Hat with that digest, `scripts/promote-image.sh` carries on
-  to signing and submission; if it holds any other digest the job fails and
-  writes nothing. Signing and attesting again adds a second signature and a
-  second copy of each attestation to the digest, which changes nothing a
-  consumer verifies. Submitting again is what preflight is written for: it
-  finds the image Red Hat already has and adds test results to it.
-  ⚠️ Read in preflight 1.23.0's source (`internal/pyxis/submit.go`), not
-  yet seen on a real second submission.
+- **The release job** resumes the same digest: it signs, attests and only
+  then tags; a tag that already holds the digest is "already promoted:
+  resuming" (`scripts/promote-image.sh`).
+- **The OpenShift result job** attests the same OpenShift run again;
+  attesting twice adds a second copy, which changes nothing a consumer
+  verifies.
 
-Resume within 14 days: after that the build job's evidence artifact, which
-the "to Red Hat" job attests, has expired.
-
-GitHub re-runs a job with **the workflow and the scripts of the run's own
-commit**, not `main`'s. A run of a commit that has no `promote-image.sh`
-(before the fix of 2026-12-11) cannot resume: its "to Red Hat" job stops at
-"the tag already exists". Finish such a release with a new one: Actions →
-`publish` → Run workflow, with the image, which builds the next release
-number. The tag left at Red Hat stays, unsigned and not submitted. It is
-never deleted.
-
-Then in Partner Connect: the component's Images tab should show the image, its
-certification test results, and a health grade. Publish it there if it is not
-set to publish automatically.
+Resume within 14 days: after that the evidence artifacts have expired.
 
 ## 9. Verify from outside CI
 
 On your own machine, with `cosign` and `gh` installed, run the commands in the
-README's "Verify (customers)" section against the **public** pull spec
-(`registry.connect.redhat.com/stakater/<name>@sha256:<digest>`).
+README's "Verify (customers)" section against the GHCR pull spec
+(`ghcr.io/stakater/ubi/<name>@sha256:<digest>`; log in first if the package
+is private).
 
 Record in the PR or an issue, for each command: passed or failed, and the
 output if it failed. This answers ADR-008 open question 1 (are signatures
-reachable from the public registry?). Whatever the answer, it is then written
+reachable from where customers pull?). Whatever the answer, it is then written
 into ADR-008 and the README.
 
 After that, the consuming product pins the digest in its CSV `relatedImages`
@@ -479,5 +377,5 @@ image (`tools/build-runner`), the label and maximum
 
 ## For the next image
 
-Steps 4, 5, 6b and 7 to 9 again. The API key is already there. Steps 4 and 5 can start as soon
-as the image is admitted; they do not depend on its PR.
+Merge its pull request; step 8 for the first publish. Nothing is needed at
+Red Hat (ADR-002 revision 27).
