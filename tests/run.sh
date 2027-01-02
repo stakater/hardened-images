@@ -9853,6 +9853,14 @@ expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
 expect_pass "site-data: deviations are carried over; the products that use an image are not (owner, 2026-12-18)" \
   sdq '.images[] | select(.name=="pub") | (has("consumers") | not) and .deviations[0].fixes == ["CVE-2026-0001"] and .deviations[0].upstreamPR == "none yet"'
+# What a build adds on top of upstream (owner, 2027-01-02: "what exactly that
+# build includes like what did we add on top"): each deviation's kind, patch
+# and files; the build stages with the image and digest each comes from; the
+# extra sources, and which are compiled in.
+expect_pass "site-data: a deviation carries its kind, its patch and the files it changes" \
+  sdq '.images[] | select(.name=="pub") | .deviations[0].kind == "dependency" and .deviations[0].patch == "patches/0001-bump.patch" and .deviations[0].reason == "a fix upstream has not released" and .deviations[0].files == []'
+expect_pass "site-data: the build stages are named with the image and digest each comes from, from the Containerfile" \
+  sdq '.images[] | select(.name=="pub") | .buildStages == [{name: "build", ref: "docker.io/library/golang:1.27.3@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}] and .extraSources == []'
 expect_pass "site-data: a declared security profile is carried over, and none is null" \
   sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
     and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'
@@ -10259,6 +10267,8 @@ expect_pass "site-data scan: an image without compiled-in sources says nothing a
 expect_pass "site-data scan: a scanner that did not run is said not to have run; the other's result is shown, not called complete" \
   sxd half '.scan.status == "scanned" and (.scan.scanners | map(.name + ":" + .state) == ["trivy:read", "grype:failed"]) and (.scan.scanner | test("^trivy [0-9.]+ \\(grype [0-9.]+ did not run\\)$")) and (.scan.byScanner | has("grype") | not) and (.scan.findings | all(.by == ["trivy"]))'
 expect_pass "site-data scan: a sources list that could not be read from the image is said not to have been given to grype" sxd half '.scan.grypeSources == false'
+expect_pass "site-data scan: an extra source is listed, and whether it is compiled in" \
+  sxq '.images[] | select(.name == "hum") | .extraSources == [{path: "_sources/lz4", repo: null, version: null, commit: null, compiledIn: true}]'
 expect_pass "site-data scan: the catalogue carries the same numbers and scanners, without the findings" \
   sxq '.images[] | select(.name == "hum") | .scan.fixableCriticalHigh == 2 and (.scan.scanner | test("^grype")) and (.scan.scanners | length == 2) and (.scan | has("findings") | not)'
 # A fixable finding under a temporary exception in force is counted as such
@@ -10392,6 +10402,21 @@ site_lean_index() { # [<app.js>]
   if grep -q '<table' site/index.html; then echo "site/index.html: a table"; return 1; fi
 }
 expect_pass "site: the index renders no table and no list of CVEs (owner 2027-01-01)" site_lean_index
+# The image page says what the build adds on top of upstream, in a tab of its
+# own (owner, 2027-01-02): every deviation with its kind, reason, fixes,
+# offer upstream and patch; the differences from upstream's image; the build
+# inputs by digest, and the extra sources.
+site_what_we_add() { # [<app.js>]
+  local f=${1:-site/app.js} body
+  grep -q '\["build", "What this build adds", () => buildTab(image, data)\]' "$f" || { echo "$f: no What this build adds tab"; return 1; }
+  body=$(sed -n '/^function buildTab/,/^}/p' "$f")
+  for want in 'd.reason' 'd.kind' 'd.patch' 'd.upstreamPR' 'image.parity' 'image.upstreamImage' 'image.noUpstreamImage' 'image.buildStages' 'image.extraSources' 'image.base.digest'; do
+    grep -qF "$want" <<<"$body" || { echo "$f: buildTab does not show $want"; return 1; }
+  done
+}
+expect_pass "site: the image page shows what the build adds on top of upstream (owner 2027-01-02)" site_what_we_add
+printf 'const tabs = [["build", "What this build adds", () => buildTab(image, data)]];\nfunction buildTab(image) {\n  return d.bumps;\n}\n' >"$SX/no-reason.js"
+expect_fail "site: a build tab without the reasons is caught" "does not show d.reason" site_what_we_add "$SX/no-reason.js"
 expect_pass "site: an image page links the guide to what each licence lets you do" \
   bash -c "grep -q 'LICENCE_GUIDE' <<<\"\$(sed -n '/^function licenceCell/,/^}/p' site/app.js)\""
 # Nothing on the site is certified (CLAUDE.md; ADR-002 rev 27, DS.5): no
@@ -10799,6 +10824,12 @@ jq '(.images[] | select(.name == "kv-2")) |= (.scan.fixableCriticalHighExcepted 
       {vulnerability: "CVE-2026-9001", temporary: true, expires: "2099-01-27T00:00:00Z"}, {vulnerability: "CVE-2026-9002", temporary: true, expires: "2099-01-27T00:00:00Z"}])' "$PG/out/catalog.json" >"$PG/exc2/catalog.json"
 expect_pass "site-pages: fixable findings a temporary exception covers are counted as excepted, not fixable" \
   bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/exc2' 2>/dev/null && grep -q '>0 fixable critical or high · 2 excepted until 2099-01-27<' '$PG/exc2/index.html'"
+# Each image on a product page links its own page, and each release its
+# changes there (owner, 2027-01-02: "why can't I click the individual image").
+expect_pass "site-pages: each image of a product links its own page, and each release its changes" \
+  bash -c "grep -q '<h3 class=\"mono\"><a href=\"../../image.html?name=kv-1\">kv-1</a></h3>' '$PG/out/products/kv/index.html' &&
+    grep -q '<a href=\"../../image.html?name=kv-1#release-1.0-1\">1.0-1</a>' '$PG/out/products/kv/index.html' &&
+    grep -q '(../../image.html?name=kv-1)' '$PG/out/products/kv/index.md'"
 # What the S.1 index showed and the lean index does not (the audit of
 # 2027-01-02), back on the detail pages: each image's size, and the guide to
 # what each licence lets you do; and on the index one summary line.
