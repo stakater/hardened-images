@@ -7,15 +7,30 @@
 # The case (rule 35): a CloudNativePG PostgreSQL instance, the instance chart
 # of the CloudNativePG operator (the internal handbook's ADR-0087 kinds), for
 # any product's database: Harbor's first. Moved from harbor-config's database
-# templates and their tests. ⚠️ Upstream's own cluster chart
-# (cloudnative-pg/charts, "cluster") is not yet surveyed against rule 44's bar
-# (images by digest, the Barman Cloud plugin): read it before the first
-# publish, and record why it is not wrapped, or wrap it.
+# templates and their tests.
 #
-# State: written in the split's second step. Not publishable: a person adds
-# publish: (story DS.6) when the plan says it is ready.
-# Trademark (rule 43): PostgreSQL and CloudNativePG are not in the name as a
-# product's; ⚠️ not yet read at the source, before publish:.
+# Upstream's own chart (rule 44), read 2027-01-02 at
+# https://github.com/cloudnative-pg/charts/tree/main/charts/cluster: cluster
+# 0.9.0, Apache-2.0, last changed 2026-12-21. It takes imageName by digest
+# (<image>:<tag>@sha256:...), provisions the Barman Cloud plugin's ObjectStore
+# (backups.method plugin), recovers from a plugin backup (recovery.method
+# plugin), three instances, primaryUpdateMethod switchover. So the reason
+# this chart was written (no digest, no plugin) does not hold: wrapping it
+# (ADR-012's second case) may pass the bar. ⚠️ Not checked: rule 10's pod
+# rules on its render, and its other defaults. The owner decides: wrap it,
+# or keep this chart and record why not.
+#
+# State: not publishable.
+# Trademark (rule 43), read 2027-01-02 at
+# https://www.postgresql.org/about/policies/trademarks/ (last updated
+# 2024-11-20): Postgres and PostgreSQL are registered marks of the
+# PostgreSQL Community Association of Canada; "if you want to use our marks
+# (or some variant of them) in your company name, product name or domain
+# name, you must obtain prior approval", at the Association's discretion;
+# saying software "runs on, with, or is derived from PostgreSQL" needs none.
+# So the name cloudnative-postgres-instance needs the Association's prior
+# approval (board@lists.postgres.ca), or a name without the mark. ⚠️ Whether
+# CloudNativePG or cnpg is a mark of its own is not read yet.
 kind: chart
 name: cloudnative-postgres-instance
 source: stakater
