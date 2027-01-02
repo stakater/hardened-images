@@ -294,8 +294,12 @@ jq -n --arg crane "$CRANE" --arg uid "$UID_" '{ apiVersion: "v1", kind: "List", 
     spec: { automountServiceAccountToken: false, enableServiceLinks: false,
       securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
-      containers: [ { name: "registry", image: $crane, args: ["registry", "serve", "--address", ":5000"],
+      # Blobs on disk, not in memory: held in memory, the database layers
+      # (hundreds of MB) killed the registry mid-push (PR #1059, its kind run).
+      volumes: [ { name: "data", emptyDir: { sizeLimit: "2Gi" } } ],
+      containers: [ { name: "registry", image: $crane, args: ["registry", "serve", "--address", ":5000", "--disk", "/data"],
         ports: [ { containerPort: 5000 } ], readinessProbe: { tcpSocket: { port: 5000 }, periodSeconds: 2 },
+        volumeMounts: [ { name: "data", mountPath: "/data" } ],
         resources: { limits: { memory: "512Mi" } },
         securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } },
   { apiVersion: "v1", kind: "Service", metadata: { name: "harbor-trivydb" },
