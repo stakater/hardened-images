@@ -1,7 +1,7 @@
-# What the chart refuses, and says how to fix (story C.4 step 4).
+# What the chart refuses, and says how to fix (story C.4).
 suite: Validation
 templates:
-  - templates/bootstrap.yaml
+  - templates/providerconfig.yaml
 release:
   name: hc
   namespace: ns
@@ -25,16 +25,11 @@ tests:
       robotAccounts: [ { name: a, permissions: [ { namespace: products, access: [ { resource: repository, action: pull } ] } ] } ]
     asserts:
       - failedTemplate: {}
-  - it: a robot whose permissions take different access is refused (the Job's limit)
+  - it: the provider's credentials Secret is required
     set:
-      robotAccounts:
-        - name: a
-          permissions:
-            - { namespace: products, access: [ { resource: repository, action: pull } ] }
-            - { namespace: docs, access: [ { resource: repository, action: push } ] }
-          secretRef: { name: s }
+      harbor.credentialsSecret.name: ""
     asserts:
-      - failedTemplate: { errorPattern: "every permission takes the same access" }
+      - failedTemplate: { errorPattern: "harbor.credentialsSecret.name is required" }
   - it: a permission of another kind than project is refused (schema)
     set:
       robotAccounts: [ { name: a, permissions: [ { kind: system, namespace: "/", access: [ { resource: repository, action: pull } ] } ], secretRef: { name: s } } ]

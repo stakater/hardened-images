@@ -5,38 +5,36 @@ Story C.4 (`docs/planning/c4-harbor-chart.md` in
 "The split"). The design choices are in the ledger, `charts/harbor-config/chart.yaml`.
 
 This is Harbor's config chart (the internal handbook's ADR-0087): what you
-configure inside a running Harbor, applied by a Job through Harbor's API. It
-installs nothing Harbor runs on. Those are their own releases, installed
-first:
+configure inside a running Harbor, as the resources of Harbor's Crossplane
+provider, `crossplane-contrib/provider-upjet-harbor` (the factory's build;
+the owner, 2027-01-02: "move harbor-config to CRs"). The provider applies
+them through Harbor's API. This chart installs nothing Harbor runs on, and no
+pod of its own. Install first:
 
-| What | Chart |
+| What | Chart or package |
 |---|---|
 | PostgreSQL | `charts/cnpg-cluster` (database `registry`, owner `harbor`) |
 | The cache | `charts/redis`, `image.flavor: valkey`, Sentinel, `sentinel.anonymousDiscovery: true` |
 | Harbor, its Route or Ingress and certificate | `charts/harbor` (`expose.type`, `tls`) |
+| Crossplane and `provider-upjet-harbor` | the factory's builds (`ghcr.io/stakater/ubi/crossplane`, `ghcr.io/stakater/ubi/provider-upjet-harbor`) |
 
-## What it applies
+## What it makes
 
-- `projects`: each project, private unless `public: true`.
-- `robotAccounts`: system robot accounts that never expire, each with its
-  permissions (project, resource and action; pull only is
-  `{ resource: repository, action: pull }`), and its secret from a Secret you
-  own (`secretRef`), so Harbor generates none and a second run changes
-  nothing. Every permission of one robot takes the same access.
-
-The keys follow the resources of Harbor's Crossplane provider
-(`crossplane-contrib/provider-upjet-harbor`, upjet on goharbor's Terraform
-provider: `Project`, `RobotAccount`), which is not admitted in the factory
-yet. A later
-switch to it changes the engine, not these values.
-
-The Job logs in as admin from the harbor chart's `<fullname>-internal` Secret
-(or `harbor.adminSecret`), waits for Harbor to be healthy
-(`bootstrap.waitSeconds`), and runs again for each new configuration.
+- A `ProviderConfig` (`harbor.m.crossplane.io`) with Harbor's address
+  (`harbor.url`, default `http://<harbor.fullname>-core`) and the provider's
+  login, a Secret of yours (`harbor.credentialsSecret`) holding
+  `{"username": "admin", "password": "..."}`.
+- A `Project` per entry of `projects`, private unless `public: true`.
+- A robot `Account` (`robot.harbor.m.crossplane.io`) per entry of
+  `robotAccounts`: system level, never expiring, its permissions per project
+  with their own access, and its secret from a Secret you own (`secretRef`),
+  so Harbor generates none.
 
 ```yaml
 harbor:
   fullname: harbor
+  credentialsSecret:
+    name: harbor-provider
 projects:
   - name: products
 robotAccounts:

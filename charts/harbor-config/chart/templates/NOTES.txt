@@ -1,7 +1,3 @@
-harbor-config {{ .Chart.Version }}: Harbor's day-2 configuration, applied into the harbor release {{ .Values.harbor.fullname }}.
-{{- if .Values.bootstrap.enabled }}
-
-The Job waits up to {{ .Values.bootstrap.waitSeconds }}s for Harbor to be healthy, then applies
-{{ len .Values.projects }} project(s) and {{ len .Values.robotAccounts }} robot account(s):
-  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=bootstrap
-{{- end }}
+harbor-config {{ .Chart.Version }}: Harbor's day-2 configuration as provider-upjet-harbor's resources, for {{ include "hc.url" . }}:
+{{ len .Values.projects }} project(s) and {{ len .Values.robotAccounts }} robot account(s), under the ProviderConfig {{ include "hc.fullname" . }}.
+  kubectl -n {{ .Release.Namespace }} get projects.harbor.m.crossplane.io,accounts.robot.harbor.m.crossplane.io

@@ -1,9 +1,11 @@
 # harbor-config in the chart test's harbor-ha scenario (ha.sh): day-2
-# configuration applied into the release under test (harbor.fullname, set by
-# ha.sh): a private and a public project, and a pull-only robot whose secret
-# ha.sh makes.
-bootstrap:
-  waitSeconds: 1200
+# configuration as provider-upjet-harbor's resources, applied into the release
+# under test (harbor.fullname, set by ha.sh) with the login ha.sh makes
+# (harbor-provider, from the admin Secret it gives the harbor chart): a
+# private and a public project, and a pull-only robot whose secret ha.sh makes.
+harbor:
+  credentialsSecret:
+    name: harbor-provider
 projects:
   - name: products
   - name: public-docs

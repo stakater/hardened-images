@@ -30,28 +30,24 @@ kind: chart
 name: harbor-config
 source: stakater
 displayName: Stakater Harbor configuration chart
-summary: "Harbor's day-2 configuration through its API: projects and robot accounts, each robot's secret from a Secret of yours, in the shape of Harbor's Crossplane provider"
+summary: "Harbor's day-2 configuration as the resources of Harbor's Crossplane provider: projects and robot accounts, each robot's secret from a Secret of yours"
 license: Apache-2.0
 consumers:
   - Stakater's own registry, registry.stakater.io (story DS.1), which customers pull Stakater's products from (owner, 2026-12-30)
   - a customer buying hardened images who wants Harbor itself (SA-10325)
 
 # Rule 7: the same list as chart/Chart.yaml's helm.sh/images, by digest only.
-images:
-  - name: ubi-minimal
-    image: registry.access.redhat.com/ubi9/ubi-minimal@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
+images: []
 
 decisions:
-  - what: "Day-2 configuration only: projects and system robot accounts, applied into a running Harbor by a Job through its API"
-    why: "The owner's split (2027-01-02): a config chart is stateless configuration of a running product (ADR-0087); Harbor's database, cache, Route and certificate are their own releases or charts/harbor's"
-  - what: "The values follow Harbor's Crossplane provider's resources (Project: name, public; RobotAccount: name, permissions of kind project with resource and action, the secret by reference)"
-    why: "Read 2027-01-02: crossplane-contrib/provider-upjet-harbor (Apache-2.0, v1.5.0 of 2026-12-19, upjet on goharbor/terraform-provider-harbor) is maintained but not admitted; globallogicuki/provider-harbor has had no code change since 2025-11-23. Until the owner admits a provider, the chart is the engine, and a switch changes the engine, not the values"
-  - what: "Every permission of one robot takes the same access"
-    why: "The Job applies one access list per robot (files/bootstrap.sh); the chart refuses what it cannot apply, rather than apply part of it"
-  - what: "The Job sets each robot's secret from a Secret the customer owns (Harbor's PATCH /robots/{id} with a secret); idempotent; a new Job for each new configuration (a checksum in its name)"
-    why: "Nothing Harbor generates has to be read back, and a second run changes nothing (files/bootstrap.sh)"
-  - what: "The Job logs in as admin from the harbor chart's own <fullname>-internal Secret, through a curl config file, never a command line; no service-account token"
-    why: "Secrets by reference, and nothing on a process's command line"
+  - what: "Day-2 configuration as provider-upjet-harbor's resources: a ProviderConfig (Harbor's address and the credentials Secret by reference), a Project per project, a system robot Account per robot; the chart runs no pod of its own"
+    why: "The owner, 2027-01-02: \"yes admit provider-upjet-harbor and move harbor-config to CRs!\". crossplane-contrib/provider-upjet-harbor is admitted as a factory package (PR #1074); it replaces the Job that called Harbor's API, with the values unchanged (they were shaped for it)"
+  - what: "The provider is installed first, by the operator, not by this chart (no dependency, rule 37): Crossplane and the factory's provider-upjet-harbor"
+    why: "A Crossplane package is installed by Crossplane; the chart declares what it needs in README.md, and the chart test installs both before it"
+  - what: "Each robot's secret from a Secret the customer owns (the Account's secretSecretRef); every permission keeps its own access"
+    why: "Nothing Harbor generates has to be read back, and a second apply changes nothing; the provider takes access per permission, so the Job's one-list limit is gone"
+  - what: "The provider's login is a Secret of the customer's (harbor.credentialsSecret: JSON username and password), required"
+    why: "Secrets by reference: the chart reads no Secret and builds none; the harbor chart's admin password can come from the same place (its admin.existingSecret)"
 
 # Rule 6: parts off in the defaults because their image is not built yet. None.
 off: []

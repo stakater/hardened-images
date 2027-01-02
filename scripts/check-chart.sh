@@ -278,7 +278,11 @@ norm_refs() { # stdin: one reference per line -> repository@digest, tag dropped
 }
 digest_only='^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$'
 list=$(jq -r '.annotations["helm.sh/images"] // ""' <<<"$C" | yq_json | jq -r '.[0] // [] | .[].image' | sort -u)
-[ -n "$list" ] || err "Chart.yaml has no helm.sh/images annotation listing the chart's images (rule 7)"
+# The annotation is always there; an empty list ([]) only for a chart whose
+# renders start no image (harbor-config, made of a provider's resources):
+# the checks below still find any image a render runs that it does not list.
+jq -e '.annotations // {} | has("helm.sh/images")' <<<"$C" >/dev/null ||
+  err "Chart.yaml has no helm.sh/images annotation listing the chart's images (rule 7; [] for a chart that runs none)"
 ledger_list=$(jq -r '.images // [] | .[].image' <<<"$L" | sort -u)
 [ "$list" = "$ledger_list" ] || err "the ledger's images and Chart.yaml's helm.sh/images differ (rule 7: one list): ledger [$(tr "\n" " " <<<"$ledger_list")], helm.sh/images [$(tr "\n" " " <<<"$list")]"
 # A CloudNativePG Cluster's imageName is an image the chart runs, as a pod's

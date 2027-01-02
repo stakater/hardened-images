@@ -4250,6 +4250,23 @@ d=$(cu_led noversion "upstream:\n  chart: example\n  sha256: \"$(printf '0%.0s' 
 expect_fail "chart-upstream: an upstream with no version is refused" "no upstream.version" cu "$d" "$CC/up-noversion-out"
 d=$(cc_copy not-listed) && cc_sed 's/^      containers:$/      initContainers:\n        - name: extra\n          image: ghcr.io\/stakater\/ubi\/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [ALL]\n      containers:/' "$d/chart/templates/deployment.yaml"
 expect_fail "check-chart: an image in the render that helm.sh/images does not list fails" "3333 is rendered but not in helm.sh/images" cc "$d"
+# A chart that starts no image (harbor-config, made of a provider's
+# resources, story C.4): helm.sh/images is there and empty, and passes; with
+# the annotation gone it still fails.
+cc_no_images() { # <name>: the fixture with its Deployment a ConfigMap, and no image listed
+  local d
+  d=$(cc_copy "$1") || return 1
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}\ndata: {}\n' >"$d/chart/templates/deployment.yaml"
+  rm -f "$d/tests/unit/deployment_test.yaml"
+  printf 'suite: config\ntemplates: [templates/deployment.yaml]\ntests:\n  - it: a ConfigMap\n    asserts:\n      - isKind: { of: ConfigMap }\n' >"$d/tests/unit/config_test.yaml"
+  awk '/^  helm.sh\/images: \|/ { print "  helm.sh/images: \"[]\""; skip = 1; next } skip && /^    / { next } { skip = 0; print }' "$d/chart/Chart.yaml" >"$d/chart/Chart.yaml.new" && mv "$d/chart/Chart.yaml.new" "$d/chart/Chart.yaml"
+  awk '/^images:/ { print "images: []"; skip = 1; next } skip && /^  / { next } { skip = 0; print }' "$d/chart.yaml" >"$d/chart.yaml.new" && mv "$d/chart.yaml.new" "$d/chart.yaml"
+  echo "$d"
+}
+d=$(cc_no_images no-images)
+expect_pass "check-chart: a chart that starts no image passes with helm.sh/images: [] (C.4, harbor-config on a provider)" cc "$d"
+d=$(cc_no_images no-images-annotation) && cc_sed '/helm.sh\/images/d' "$d/chart/Chart.yaml"
+expect_fail "check-chart: ... and without the annotation it fails" "no helm.sh/images annotation" cc "$d"
 d=$(cc_copy not-rendered) && printf '    - name: other\n      image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart/Chart.yaml" &&
   printf '  - name: other\n    image: ghcr.io/stakater/ubi/pushgateway@sha256:3333333333333333333333333333333333333333333333333333333333333333\n' >>"$d/chart.yaml"
 expect_fail "check-chart: a helm.sh/images entry the default render does not use fails" "3333 is listed in helm.sh/images but not rendered" cc "$d"

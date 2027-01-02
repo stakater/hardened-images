@@ -1,0 +1,72 @@
+# Harbor's day-2 configuration as provider-upjet-harbor's resources (the
+# owner, 2027-01-02: "move harbor-config to CRs"): a ProviderConfig, a Project
+# per project, a robot Account per robot, secrets by reference.
+suite: Resources
+templates:
+  - templates/providerconfig.yaml
+  - templates/projects.yaml
+  - templates/robots.yaml
+release:
+  name: hc
+  namespace: ns
+values:
+  - ../../chart/ci/default-values.yaml
+tests:
+  - it: a ProviderConfig with Harbor's address and the credentials Secret by reference
+    template: templates/providerconfig.yaml
+    asserts:
+      - isKind: { of: ProviderConfig }
+      - equal: { path: apiVersion, value: harbor.m.crossplane.io/v1beta1 }
+      - equal: { path: spec.url, value: http://harbor-core }
+      - equal: { path: spec.credentials, value: { source: Secret, secretRef: { namespace: ns, name: harbor-provider, key: credentials } } }
+  - it: another address when given
+    template: templates/providerconfig.yaml
+    set:
+      harbor.url: https://registry.example.com
+    asserts:
+      - equal: { path: spec.url, value: https://registry.example.com }
+  - it: one Project per project, private by default, under the ProviderConfig
+    template: templates/projects.yaml
+    set:
+      projects: [ { name: products }, { name: public-docs, public: true } ]
+    asserts:
+      - hasDocuments: { count: 2 }
+      - equal: { path: spec.forProvider, value: { name: products, public: false } }
+        documentIndex: 0
+      - equal: { path: spec.forProvider, value: { name: public-docs, public: true } }
+        documentIndex: 1
+      - equal: { path: spec.providerConfigRef, value: { name: hc, kind: ProviderConfig } }
+        documentIndex: 1
+  - it: a system robot Account that never expires, its permissions as given, its secret from your Secret
+    template: templates/robots.yaml
+    asserts:
+      - isKind: { of: Account }
+      - equal: { path: apiVersion, value: robot.harbor.m.crossplane.io/v1alpha1 }
+      - equal:
+          path: spec.forProvider
+          value:
+            name: customer-a
+            level: system
+            permissions: [ { kind: project, namespace: products, access: [ { resource: repository, action: pull } ] } ]
+            secretSecretRef: { name: customer-a-robot, key: secret }
+  - it: each permission keeps its own access (the provider's, not one list per robot)
+    template: templates/robots.yaml
+    set:
+      robotAccounts:
+        - name: ci
+          permissions:
+            - { namespace: products, access: [ { resource: repository, action: pull } ] }
+            - { namespace: docs, access: [ { resource: repository, action: pull }, { resource: repository, action: push } ] }
+          secretRef: { name: ci-robot, key: token }
+    asserts:
+      - equal: { path: 'spec.forProvider.permissions[1].access', value: [ { resource: repository, action: pull }, { resource: repository, action: push } ] }
+      - equal: { path: spec.forProvider.secretSecretRef, value: { name: ci-robot, key: token } }
+  - it: no projects, no robots, no resources but the ProviderConfig
+    set:
+      projects: []
+      robotAccounts: []
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: templates/projects.yaml
+      - hasDocuments: { count: 0 }
+        template: templates/robots.yaml

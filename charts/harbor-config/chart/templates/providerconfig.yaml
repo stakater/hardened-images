@@ -1,0 +1,18 @@
+{{- include "hc.validate" . -}}
+# The provider's login to this Harbor: its address and the credentials Secret
+# by reference (namespaced, harbor.m.crossplane.io).
+apiVersion: harbor.m.crossplane.io/v1beta1
+kind: ProviderConfig
+metadata:
+  name: {{ include "hc.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "hc.labels" . | nindent 4 }}
+spec:
+  url: {{ include "hc.url" . | quote }}
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: {{ .Release.Namespace | quote }}
+      name: {{ .Values.harbor.credentialsSecret.name | quote }}
+      key: {{ .Values.harbor.credentialsSecret.key | quote }}

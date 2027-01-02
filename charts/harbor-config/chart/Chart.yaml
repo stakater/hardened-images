@@ -5,7 +5,7 @@
 # why. No dependencies (rule 37).
 apiVersion: v2
 name: harbor-config
-description: Harbor's day-2 configuration, applied into a running Harbor through its API - projects and robot accounts, secrets by reference, in the shape of Harbor's Crossplane provider
+description: Harbor's day-2 configuration as the resources of Harbor's Crossplane provider - a ProviderConfig, projects and robot accounts, secrets by reference
 type: application
 # SemVer of the chart's own (rule 40); appVersion is the Harbor it configures.
 version: 0.1.0
@@ -22,9 +22,6 @@ maintainers:
     url: https://github.com/stakater
 annotations:
   # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
-  # Digests only (rule 7); the same list as ../chart.yaml's images, and exactly
-  # the images the defaults render (scripts/check-chart.sh checks both; the
-  # bootstrap Job's).
-  helm.sh/images: |
-    - name: ubi-minimal
-      image: registry.access.redhat.com/ubi9/ubi-minimal@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
+  # The chart starts no image: its renders are the provider's resources
+  # (rule 7: the same, empty, list as ../chart.yaml's images).
+  helm.sh/images: "[]"

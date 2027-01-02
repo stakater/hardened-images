@@ -26,6 +26,9 @@ app.kubernetes.io/part-of: harbor
 {{/* Every value the templates cannot do without, with what to set. */}}
 {{- define "hc.validate" -}}
 {{- $v := .Values -}}
+{{- if not $v.harbor.credentialsSecret.name -}}
+{{- fail "harbor.credentialsSecret.name is required: the Secret with the provider's login to Harbor (JSON username and password)" -}}
+{{- end -}}
 {{- $projects := list -}}
 {{- range $v.projects -}}
 {{- if has .name $projects -}}
@@ -43,14 +46,20 @@ app.kubernetes.io/part-of: harbor
 {{- if not $r.permissions -}}
 {{- fail (printf "robotAccounts: %s needs its permissions" $r.name) -}}
 {{- end -}}
-{{- $first := toJson (index $r.permissions 0).access -}}
 {{- range $r.permissions -}}
 {{- if ne (default "project" .kind) "project" -}}
-{{- fail (printf "robotAccounts: %s: permission kind %s: only project permissions are applied" $r.name .kind) -}}
-{{- end -}}
-{{- if ne (toJson .access) $first -}}
-{{- fail (printf "robotAccounts: %s: every permission takes the same access (the Job's limit)" $r.name) -}}
+{{- fail (printf "robotAccounts: %s: permission kind %s: only project permissions are made here" $r.name .kind) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* Harbor's address for the provider. */}}
+{{- define "hc.url" -}}
+{{- default (printf "http://%s-core" .Values.harbor.fullname) .Values.harbor.url -}}
+{{- end -}}
+
+{{/* A Kubernetes name for a Harbor name. */}}
+{{- define "hc.k8sName" -}}
+{{- . | lower | replace "_" "-" | replace "." "-" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

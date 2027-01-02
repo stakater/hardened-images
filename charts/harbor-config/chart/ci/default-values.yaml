@@ -1,5 +1,9 @@
 # The default scenario (scripts/check-chart.sh renders every rule with it): one
-# project and one pull-only robot, applied into the release harbor.
+# project and one pull-only robot, applied into the release harbor by the
+# provider with the credentials Secret harbor-provider.
+harbor:
+  credentialsSecret:
+    name: harbor-provider
 projects:
   - name: products
 robotAccounts:

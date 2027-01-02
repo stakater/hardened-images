@@ -5,3 +5,4 @@
 # harbor-ha scenario (C.4 step 4) brings up harbor-config's operators.
 cnpg.io  # CloudNativePG and the Barman Cloud plugin's ObjectStore
 cert-manager.io  # the cert-manager the plugin needs
+crossplane.io  # Crossplane and provider-upjet-harbor (harbor-config's resources, scripts/xpkg-smoke.sh)

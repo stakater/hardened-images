@@ -1,5 +1,8 @@
-# Harbor's day-2 configuration (story C.4, the split of 2027-01-02): applied
-# into a running Harbor, through its API, by a Job. Nothing here is a
+# Harbor's day-2 configuration (story C.4, the split of 2027-01-02), as the
+# resources of Harbor's Crossplane provider (crossplane-contrib/provider-
+# upjet-harbor, the factory's build, installed in the cluster first): the
+# provider applies them into a running Harbor through its API (the owner,
+# 2027-01-02: "move harbor-config to CRs"). Nothing here is a
 # dependency of Harbor's: its database, cache, Route and certificate are their
 # own releases (charts/cnpg-cluster, charts/redis) or
 # charts/harbor's. The keys follow the resources of Harbor's Crossplane
@@ -12,22 +15,24 @@ harbor:
   # The harbor chart's fullname (its release name, unless it overrides it):
   # its Services are <fullname>-core and <fullname>-portal.
   fullname: harbor
-  # The admin password the bootstrap Job logs in with: by default the one the
-  # harbor chart generated and keeps in <fullname>-internal.
-  adminSecret:
+  # Harbor's address for the provider. Default: http://<fullname>-core.
+  url: ""
+  # The provider's login: a Secret of yours with, under key, the JSON
+  # {"username": "admin", "password": "..."} (the provider's credentials
+  # format). Required.
+  credentialsSecret:
     name: ""
-    key: HARBOR_ADMIN_PASSWORD
+    key: credentials
 
 # Projects, as the provider's Project: name, public.
 #   - name: products
 #     public: false
 projects: []
 
-# System robot accounts, as the provider's RobotAccount: name, permissions
-# (kind project, namespace the project, access as resource and action), and
-# the robot's secret from a Secret of yours (8 to 128 characters, an upper
-# and a lower case letter and a digit). Every permission of one robot takes
-# the same access (the Job's limit; the provider's is per permission).
+# System robot accounts that never expire, as the provider's robot Account:
+# name, permissions (kind project, namespace the project, access as resource
+# and action), and the robot's secret from a Secret of yours (8 to 128
+# characters, an upper and a lower case letter and a digit).
 #   - name: customer-a
 #     permissions:
 #       - kind: project
@@ -38,21 +43,3 @@ projects: []
 #       name: customer-a-robot
 #       key: secret
 robotAccounts: []
-
-# The Job that applies it: once Harbor is healthy, the projects and robot
-# accounts above.
-# A new configuration is a new Job (its name carries a checksum of it).
-bootstrap:
-  enabled: true
-  image:
-    registry: registry.access.redhat.com
-    repository: ubi9/ubi-minimal
-    digest: sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
-  # Default: http://<harbor.fullname>-core.
-  harborURL: ""
-  # How long to wait for Harbor to be healthy.
-  waitSeconds: 1800
-  backoffLimit: 6
-  resources:
-    requests: { cpu: 10m, memory: 32Mi }
-    limits: { memory: 64Mi }

@@ -13,5 +13,8 @@ HELM=${HELM:-helm}
 case "$HELM" in */*) PATH="$(dirname "$HELM"):$PATH" ;; esac
 export PATH
 "$HELM" uninstall "$RELEASE-config" --namespace "$NS" --wait --timeout 180s >/dev/null 2>&1 || true
+# The provider and Crossplane after harbor-config's resources are gone (their
+# finalizers need the provider), before the operators.
+TEST_NAMESPACE="$NS" TEST_NAME=provider-upjet-harbor "$ROOT/scripts/xpkg-smoke-cleanup.sh"
 "$HELM" uninstall "$RELEASE-cache" --namespace "$NS" --wait --timeout 180s >/dev/null 2>&1 || true
 TEST_NAMESPACE="$NS" "$ROOT/images/plugin-barman-cloud/smoke/cleanup.sh"

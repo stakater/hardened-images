@@ -1,0 +1,33 @@
+{{- include "hc.validate" . -}}
+{{- $root := . }}
+{{- range .Values.robotAccounts }}
+apiVersion: robot.harbor.m.crossplane.io/v1alpha1
+kind: Account
+metadata:
+  name: {{ include "hc.k8sName" .name }}
+  namespace: {{ $root.Release.Namespace | quote }}
+  labels:
+    {{- include "hc.labels" $root | nindent 4 }}
+spec:
+  providerConfigRef:
+    name: {{ include "hc.fullname" $root }}
+    kind: ProviderConfig
+  forProvider:
+    name: {{ .name | quote }}
+    # A system robot that never expires (no duration).
+    level: system
+    permissions:
+      {{- range .permissions }}
+      - kind: project
+        namespace: {{ .namespace | quote }}
+        access:
+          {{- range .access }}
+          - resource: {{ .resource | quote }}
+            action: {{ .action | quote }}
+          {{- end }}
+      {{- end }}
+    secretSecretRef:
+      name: {{ .secretRef.name | quote }}
+      key: {{ default "secret" .secretRef.key | quote }}
+---
+{{- end }}

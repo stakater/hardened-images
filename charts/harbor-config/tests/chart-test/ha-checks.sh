@@ -4,8 +4,9 @@
 # harbor-ha, after its own cases, with its helpers (api, crane_pod,
 # auth_secret, step_log, ok, fail) and its variables (NS, REG, RELEASE,
 # TIMEOUT). harbor-config is the release $RELEASE-config (ha.sh).
-#   h1. the bootstrap Job ran to completion: the project products is private,
-#       public-docs public, and the robot customer-a exists;
+#   h1. harbor-config's resources, applied by provider-upjet-harbor (control:
+#       none is Ready before the provider has a login): the project products
+#       is private, public-docs public, and the robot customer-a exists;
 #   h2. the robot, with the secret from its Secret, pulls from products
 #       (every blob checked); controls: it may not push there, and may not pull
 #       from a project it was given nothing on (functional);
@@ -24,24 +25,43 @@
 CONFIG=$RELEASE-config
 DB=$RELEASE-db
 
-# h1.
-job=$(kubectl -n "$NS" get jobs -l "app.kubernetes.io/instance=$CONFIG,app.kubernetes.io/component=bootstrap" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -n "$job" ] && kubectl -n "$NS" wait "job/$job" --for=condition=Complete --timeout="$((TIMEOUT * 6))s" >/dev/null 2>&1; then
-  ok "harbor-config's bootstrap Job $job ran to completion"
+# h1. harbor-config's resources, applied by provider-upjet-harbor.
+#   control: before the provider's login exists, no Project is Ready (the
+#   resources are what make the projects, not something else);
+#   then the login Secret (harbor-provider, JSON username and password, from
+#   the admin password charts/harbor generated), and every Project and the
+#   robot Account become Ready.
+cr_ready() { # <kind>: every object of that kind of harbor-config's is Ready and Synced
+  kubectl -n "$NS" get "$1" -l "app.kubernetes.io/instance=$CONFIG" -o json 2>/dev/null |
+    jq -e '(.items | length) > 0 and all(.items[]; [.status.conditions[]? | select((.type == "Ready" or .type == "Synced") and .status == "True")] | length == 2)' >/dev/null
+}
+if kubectl -n "$NS" get secret harbor-provider >/dev/null 2>&1; then
+  echo "skip - control: the provider's login is there from an earlier run"
+elif ! cr_ready projects.harbor.m.crossplane.io; then
+  ok "control: with no login for the provider, no Project of harbor-config's is Ready"
 else
-  fail "harbor-config's bootstrap Job ${job:-(none)} did not complete: $(kubectl -n "$NS" logs "job/${job:-none}" --tail=10 2>&1 | tr '\n' ' ')"
+  fail "control: a Project is Ready before the provider has a login"
+fi
+admin_pw=$(kubectl -n "$NS" get secret "$RELEASE-internal" -o jsonpath='{.data.HARBOR_ADMIN_PASSWORD}' | base64 -d)
+jq -n --arg pw "$admin_pw" '{ apiVersion: "v1", kind: "Secret", metadata: { name: "harbor-provider" },
+  stringData: { credentials: ({ username: "admin", password: $pw } | tojson) } }' | kubectl -n "$NS" apply -f - >/dev/null
+unset admin_pw
+if eventually "$((TIMEOUT * 6))" cr_ready projects.harbor.m.crossplane.io && eventually "$((TIMEOUT * 4))" cr_ready accounts.robot.harbor.m.crossplane.io; then
+  ok "provider-upjet-harbor applied harbor-config's Projects and robot Account (Ready and Synced)"
+else
+  fail "harbor-config's resources are not Ready: $(kubectl -n "$NS" get projects.harbor.m.crossplane.io,accounts.robot.harbor.m.crossplane.io -o json 2>/dev/null | jq -c '[.items[] | {(.metadata.name): [.status.conditions[]? | "\(.type)=\(.status) \(.message // "" | .[0:120])"]}]')"
 fi
 visibility() { api GET "/api/v2.0/projects/$1" | sed '$d' | jq -r '.metadata.public // empty' 2>/dev/null; }
 if [ "$(visibility products)" = false ] && [ "$(visibility public-docs)" = true ]; then
-  ok "the bootstrap made the project products private and public-docs public"
+  ok "harbor-config made the project products private and public-docs public"
 else
-  fail "the bootstrap's projects: products public=$(visibility products), public-docs public=$(visibility public-docs)"
+  fail "harbor-config's projects: products public=$(visibility products), public-docs public=$(visibility public-docs)"
 fi
 robots=$(api GET '/api/v2.0/robots?q=name%3Dcustomer-a' | sed '$d')
 if jq -e 'length == 1 and .[0].name == "robot$customer-a" and .[0].level == "system" and .[0].duration == -1' <<<"$robots" >/dev/null 2>&1; then
-  ok "the bootstrap made the system robot robot\$customer-a, never expiring"
+  ok "harbor-config made the system robot robot\$customer-a, never expiring"
 else
-  fail "the bootstrap's robot: $(head -c 300 <<<"$robots")"
+  fail "harbor-config's robot: $(head -c 300 <<<"$robots")"
 fi
 
 # h2.

@@ -17,9 +17,10 @@
 #   4. the database, <release>-db: charts/cnpg-cluster
 #      (db-values.yaml), a CloudNativePG Cluster of three on the factory's
 #      PostgreSQL 17, WAL and a base backup to S3 by the plugin;
-#   5. harbor-config, <release>-config (ha-values.yaml): day-2 only, the
-#      bootstrap of a private and a public project and a pull-only robot,
-#      whose secret is made here.
+#   5. Crossplane and provider-upjet-harbor (scripts/xpkg-smoke.sh);
+#   6. harbor-config, <release>-config (ha-values.yaml): day-2 only, as the
+#      provider's resources: a private and a public project and a pull-only
+#      robot, whose secret is made here.
 # (The split of 2027-01-02: the database is its own release, the Route and
 # certificate are charts/harbor's.)
 # HARBOR_DB_INSTANCES sets the database's instances (harbor-restore: one, so a
@@ -123,12 +124,37 @@ if ! kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$RELEASE-db" --for=condi
 fi
 echo "ok   - the database $RELEASE-db is Ready: charts/cnpg-cluster on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/cnpg-cluster/chart/values.yaml" | jq -r '.image | "\(.repository):\(.tag)"')"
 
-# 5. harbor-config: day-2 configuration (ha-values.yaml), applied into Harbor
-# by its Job, which waits for Harbor to be healthy: Harbor itself is the chart
+# HARBOR_NO_CONFIG=1 (harbor-restore): no Crossplane, provider or
+# harbor-config; the scenario is the database's, and its time is the
+# re-test's limit.
+if [ -n "${HARBOR_NO_CONFIG:-}" ]; then
+  echo "ok   - harbor-config and its provider left out (HARBOR_NO_CONFIG: the restore scenario)"
+  exit 0
+fi
+
+# 5. Crossplane and provider-upjet-harbor, the factory's builds, in the
+# namespace, as the provider's own smoke test installs them
+# (scripts/xpkg-smoke.sh: Crossplane from its pinned chart, the package
+# through a registry in the namespace, run restricted). ha-cleanup.sh removes
+# them.
+prov=$("$ROOT/scripts/approved.sh" newest provider-upjet-harbor) || die "no approved provider-upjet-harbor"
+pver=$("$ROOT/scripts/yaml-to-json.sh" "$ROOT/images/provider-upjet-harbor/image.yaml" | jq -r '.upstream.version')
+"$ENGINE" pull "$prov" >/dev/null 2>&1 || die "could not pull $prov"
+(
+  load_image_pins "$ROOT/images/provider-upjet-harbor"
+  TEST_IMAGE=$prov TEST_NAME=provider-upjet-harbor TEST_PACKAGE_TYPE=provider TEST_PACKAGE_VERSION=$pver \
+    "$ROOT/scripts/xpkg-smoke.sh"
+) 2>&1 | sed 's/$/ (harbor-config fixture)/' || die "Crossplane and provider-upjet-harbor did not come up"
+echo "ok   - Crossplane and provider-upjet-harbor ($prov) are installed"
+
+# 6. harbor-config: day-2 configuration (ha-values.yaml) as the provider's
+# resources, which the provider applies once Harbor answers and its login
+# Secret (harbor-provider) exists: the functional test makes it from the
+# admin password charts/harbor generates (h1). Harbor itself is the chart
 # under test, installed next by chart-deploy.sh.
 secret_once customer-a-robot "secret=Rb$(rand 22)9"
 "$HELM" upgrade --install "$RELEASE-config" "$ROOT/charts/harbor-config/chart" --namespace "$NS" \
   --values "$HERE/ha-values.yaml" --set-string harbor.fullname="$RELEASE" \
   --post-renderer "$ROOT/scripts/chart-postrender.sh" --timeout "$((TIMEOUT * 2))s" >/dev/null ||
   die "harbor-config did not install"
-echo "ok   - harbor-config is installed: its Job applies the projects and robot once Harbor is healthy"
+echo "ok   - harbor-config is installed: a ProviderConfig, two Projects and a robot Account"
