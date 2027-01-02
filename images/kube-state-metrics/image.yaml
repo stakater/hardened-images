@@ -52,10 +52,6 @@ smoke:
   path: /healthz
   # Only the kinds smoke/rbac.yaml grants; by default it watches some thirty.
   args: ["--resources=configmaps,namespaces,nodes,pods,services,daemonsets,deployments,replicasets,statefulsets"]
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-28: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - multi-tenant-operator # MTO, stated by the owner 2026-11-27
 deviations:

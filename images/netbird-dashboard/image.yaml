@@ -94,12 +94,6 @@ smoke:
     NETBIRD_MGMT_API_ENDPOINT: https://management.smoke.invalid
   writable: [/tmp]
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-05: a rebuild of open-source (AGPL-3.0) software on UBI, like the
-# NetBird servers.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO: NetBird's web UI (owner, 2026-12-04; issue #123)
 

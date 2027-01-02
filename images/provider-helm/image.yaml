@@ -66,11 +66,6 @@ smoke:
   # is read-only, so the pod gets /tmp as an empty volume.
   writable: ["/tmp"]
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-29: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
 

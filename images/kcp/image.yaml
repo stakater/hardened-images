@@ -43,10 +43,6 @@ test:
 # the generic smoke pod has neither of. smoke/deploy.sh runs it as one pod
 # under restricted pod security with an emptyDir for its data, and waits for
 # /readyz. functional/test.sh then creates a workspace and uses it.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-28: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO, stated by the owner 2026-11-28
 deviations:

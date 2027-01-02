@@ -98,11 +98,6 @@ smoke:
           username: user
           userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-27: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - multi-tenant-operator   # ⚠️ assumed from the roadmap; confirm which product deploys Dex
 

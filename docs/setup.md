@@ -375,6 +375,38 @@ admin, the cluster's owners and the owner. This repository holds the runner
 image (`tools/build-runner`), the label and maximum
 (`.github/build-runners.yaml`) and the pilot (`runner-pilot.yaml`).
 
+## 14. Making a package public (ADR-002 rev 29)
+
+Only for an image whose `image.yaml` declares `staging.visibility: public`
+with the owner's `staging.public` record (check-image rule 45), once that
+pull request has merged. The organisation does not allow public packages
+("Setting is disabled by organization administrators"), and no workflow can
+change a package's visibility, so a person does it, each time:
+
+1. An organisation owner: Organization settings → Packages → Package
+   creation → allow **Public**
+   (https://github.com/organizations/stakater/settings/packages).
+2. The package (`ghcr.io/stakater/ubi/<name>`, and its copy under any other
+   path it is published to, e.g. `ghcr.io/stakater/hardened/images/<name>`
+   once story DS.6 moves the path: a new package starts private): Package
+   settings → Change visibility → **Public**.
+3. Back in the organisation's package settings: disallow **Public** again, so
+   no other package is created public.
+4. Check from a machine with no login, by digest:
+
+   ```sh
+   p=stakater/ubi/<name>
+   t=$(curl -s "https://ghcr.io/token?scope=repository:$p:pull" | jq -r .token)
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $t" \
+     -H 'Accept: application/vnd.oci.image.index.v1+json' \
+     "https://ghcr.io/v2/$p/manifests/sha256:<digest>"   # 200
+   ```
+
+   `scripts/assert-visibility.sh` then passes it as declared on every publish;
+   until the flip it warns that the package is still private.
+
+Done for opencost on 2027-01-02 (anonymous pull checked the same day).
+
 ## For the next image
 
 Merge its pull request; step 8 for the first publish. Nothing is needed at

@@ -120,8 +120,7 @@ chartsWaiver:
   reason: "Upstream's chart (production/helm/loki) needs values for a single-binary, filesystem-storage install under restricted pod security before the chart test can run it; to be declared in its own pull request (SA-10512)."
   until: 2027-01-19
 
-# Staged to ghcr.io/stakater/ubi/loki, private by default. To make it public,
-# add 'staging: {visibility: public}' in a reviewed PR (ADR-002 rev 6).
+# Staged to ghcr.io/stakater/ubi/loki, private (ADR-002 rev 29).
 # No product deploys it yet: admitted to the catalogue by decision (above).
 consumers: []
 notes: >-

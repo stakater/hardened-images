@@ -78,11 +78,6 @@ smoke:
     AWS_ACCESS_KEY_ID: functional-test
     AWS_SECRET_ACCESS_KEY: functional-test-only-secret
 
-# The owner's decision, 2026-12-16 (ADR-002 rev 6): an open-source rebuild, its
-# package is public.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO: an S3 endpoint, one bucket per organisation for audit logs
 

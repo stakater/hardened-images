@@ -109,9 +109,6 @@ test:
 
 # Smoke test: smoke/deploy.sh (PostgreSQL, then Keycloak in production mode).
 
-staging:
-  visibility: public   # owner, 2026-12-13: SCO on vanilla Kubernetes pulls it
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-12-06; Jira SA-10081)
 

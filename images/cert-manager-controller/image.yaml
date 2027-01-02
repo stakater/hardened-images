@@ -81,11 +81,6 @@ test:
 # functional/test.bats then proves the controller's job. stacks/cert-manager runs
 # our three images together.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO on vanilla Kubernetes (owner, 2026-12-02; Jira SA-9831)
 

@@ -60,11 +60,19 @@ smoke:
   # 2026-11-29; upstream's image behaves the same. A product that deploys this
   # image must mount a writable volume at /var/configs.
   writable: ["/var/configs"]
-# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
-# owner on 2026-11-26: this is a rebuild of Apache-2.0 software on UBI, which
-# may be redistributed. Images of Stakater's own code must stay private.
+# Public on GHCR (ADR-002 rev 29, check-image rule 45): the one factory image
+# a shipped product pulls without registry credentials. First decided by the
+# owner on 2026-11-26 (Apache-2.0, may be redistributed), again on 2027-01-02.
+# The package was made public by a person the same day (docs/setup.md).
 staging:
   visibility: public
+  public:
+    product: multi-tenant-operator
+    reason: >-
+      MTO's tenant enforcement installs OpenCost on customer clusters, and
+      customers must pull it without registry credentials, for now.
+    decided: 2027-01-02
+    by: Rasheed Amir
 consumers:
   - multi-tenant-operator # CSV relatedImages + RELATED_IMAGE_OPENCOST, by digest
 

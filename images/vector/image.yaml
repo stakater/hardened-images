@@ -103,11 +103,6 @@ test:
 # pod security with no route to the internet. functional/test.bats sends it
 # events and reads them back from the store.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of MPL-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-12-02)
 
