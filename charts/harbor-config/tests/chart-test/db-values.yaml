@@ -1,0 +1,18 @@
+# Harbor's database in the chart test's harbor-ha and harbor-restore scenarios
+# (ha.sh): a release of charts/cnpg-cluster, <release>-db,
+# the chart's defaults but for what a one-node kind cluster cannot have (one
+# instance per node, preferred here), small, and backed up to the test's S3.
+database: registry
+owner: harbor
+parameters:
+  max_connections: "500"
+storage:
+  size: 1Gi
+podAntiAffinityType: preferred
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { memory: 1Gi }
+backup:
+  destinationPath: s3://harbor-backups/db
+  endpointURL: http://harbor-s3:8333
+  existingSecret: harbor-s3

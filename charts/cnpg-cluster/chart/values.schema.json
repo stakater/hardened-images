@@ -192,6 +192,9 @@
             "bzip2",
             "snappy"
           ]
+        },
+        "serverName": {
+          "type": "string"
         }
       }
     },
@@ -218,6 +221,21 @@
     },
     "fullnameOverride": {
       "type": "string"
+    },
+    "recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "serverName": {
+          "type": "string"
+        },
+        "objectStore": {
+          "type": "string"
+        }
+      }
     }
   }
 }

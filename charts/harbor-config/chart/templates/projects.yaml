@@ -1,0 +1,19 @@
+{{- include "hc.validate" . -}}
+{{- $root := . }}
+{{- range .Values.projects }}
+apiVersion: harbor.m.crossplane.io/v1alpha1
+kind: Project
+metadata:
+  name: {{ include "hc.k8sName" .name }}
+  namespace: {{ $root.Release.Namespace | quote }}
+  labels:
+    {{- include "hc.labels" $root | nindent 4 }}
+spec:
+  providerConfigRef:
+    name: {{ include "hc.fullname" $root }}
+    kind: ProviderConfig
+  forProvider:
+    name: {{ .name | quote }}
+    public: {{ default false .public }}
+---
+{{- end }}

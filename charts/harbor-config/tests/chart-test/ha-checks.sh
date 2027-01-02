@@ -4,8 +4,9 @@
 # harbor-ha, after its own cases, with its helpers (api, crane_pod,
 # auth_secret, step_log, ok, fail) and its variables (NS, REG, RELEASE,
 # TIMEOUT). harbor-config is the release $RELEASE-config (ha.sh).
-#   h1. the bootstrap Job ran to completion: the project products is private,
-#       public-docs public, and the robot customer-a exists;
+#   h1. harbor-config's resources, applied by provider-upjet-harbor (control:
+#       none is Ready before the provider has a login): the project products
+#       is private, public-docs public, and the robot customer-a exists;
 #   h2. the robot, with the secret from its Secret, pulls from products
 #       (every blob checked); controls: it may not push there, and may not pull
 #       from a project it was given nothing on (functional);
@@ -19,37 +20,56 @@
 #       anonymous push);
 #   h6. the Valkey master killed: Sentinel promotes another, Harbor is
 #       healthy, push and pull work;
-#   h7. scanning with the database from a registry in the namespace (control:
-#       with it empty the scan ends in Error).
+#   (scanning, once h7 here, is harbor-trivy-adapter's chart test now:
+#   charts/harbor/tests/chart-test/scan-checks.sh.)
 CONFIG=$RELEASE-config
-DB=$CONFIG-db
+DB=$RELEASE-db
 # The functional test runs twice on one install (the smoke test's second
-# pass). The disruptive and slow cases (h4 switchover, h6 cache failover, h7
-# scanning) run on the first pass only, and the second says so: both passes
-# of all of them did not fit in the re-test's 1200 s on kind (PR #1080's
-# harbor-core run, stopped after h6). The marker is a ConfigMap this file
+# pass). The disruptive and slow cases (h4 switchover, h6 cache failover)
+# run on the first pass only, and the second says so: with
+# Crossplane and the provider, both passes of all of them did not fit in
+# the re-test's time (PR #1078's run). The marker is a ConfigMap this file
 # makes when the first pass ends.
 first_pass=1
 kubectl -n "$NS" get configmap harbor-ha-first-pass >/dev/null 2>&1 && first_pass=""
 
-# h1.
-job=$(kubectl -n "$NS" get jobs -l "app.kubernetes.io/instance=$CONFIG,app.kubernetes.io/component=bootstrap" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -n "$job" ] && kubectl -n "$NS" wait "job/$job" --for=condition=Complete --timeout="$((TIMEOUT * 6))s" >/dev/null 2>&1; then
-  ok "harbor-config's bootstrap Job $job ran to completion"
+# h1. harbor-config's resources, applied by provider-upjet-harbor.
+#   control: before the provider's login exists, no Project is Ready (the
+#   resources are what make the projects, not something else);
+#   then the login Secret (harbor-provider, JSON username and password, from
+#   the admin password charts/harbor generated), and every Project and the
+#   robot Account become Ready.
+cr_ready() { # <kind>: every object of that kind of harbor-config's is Ready and Synced
+  kubectl -n "$NS" get "$1" -l "app.kubernetes.io/instance=$CONFIG" -o json 2>/dev/null |
+    jq -e '(.items | length) > 0 and all(.items[]; [.status.conditions[]? | select((.type == "Ready" or .type == "Synced") and .status == "True")] | length == 2)' >/dev/null
+}
+if kubectl -n "$NS" get secret harbor-provider >/dev/null 2>&1; then
+  echo "skip - control: the provider's login is there from an earlier run"
+elif ! cr_ready projects.harbor.m.crossplane.io; then
+  ok "control: with no login for the provider, no Project of harbor-config's is Ready"
 else
-  fail "harbor-config's bootstrap Job ${job:-(none)} did not complete: $(kubectl -n "$NS" logs "job/${job:-none}" --tail=10 2>&1 | tr '\n' ' ')"
+  fail "control: a Project is Ready before the provider has a login"
+fi
+admin_pw=$(kubectl -n "$NS" get secret "$RELEASE-internal" -o jsonpath='{.data.HARBOR_ADMIN_PASSWORD}' | base64 -d)
+jq -n --arg pw "$admin_pw" '{ apiVersion: "v1", kind: "Secret", metadata: { name: "harbor-provider" },
+  stringData: { credentials: ({ username: "admin", password: $pw } | tojson) } }' | kubectl -n "$NS" apply -f - >/dev/null
+unset admin_pw
+if eventually "$((TIMEOUT * 6))" cr_ready projects.harbor.m.crossplane.io && eventually "$((TIMEOUT * 4))" cr_ready accounts.robot.harbor.m.crossplane.io; then
+  ok "provider-upjet-harbor applied harbor-config's Projects and robot Account (Ready and Synced)"
+else
+  fail "harbor-config's resources are not Ready: $(kubectl -n "$NS" get projects.harbor.m.crossplane.io,accounts.robot.harbor.m.crossplane.io -o json 2>/dev/null | jq -c '[.items[] | {(.metadata.name): [.status.conditions[]? | "\(.type)=\(.status) \(.message // "" | .[0:120])"]}]')"
 fi
 visibility() { api GET "/api/v2.0/projects/$1" | sed '$d' | jq -r '.metadata.public // empty' 2>/dev/null; }
 if [ "$(visibility products)" = false ] && [ "$(visibility public-docs)" = true ]; then
-  ok "the bootstrap made the project products private and public-docs public"
+  ok "harbor-config made the project products private and public-docs public"
 else
-  fail "the bootstrap's projects: products public=$(visibility products), public-docs public=$(visibility public-docs)"
+  fail "harbor-config's projects: products public=$(visibility products), public-docs public=$(visibility public-docs)"
 fi
 robots=$(api GET '/api/v2.0/robots?q=name%3Dcustomer-a' | sed '$d')
 if jq -e 'length == 1 and .[0].name == "robot$customer-a" and .[0].level == "system" and .[0].duration == -1' <<<"$robots" >/dev/null 2>&1; then
-  ok "the bootstrap made the system robot robot\$customer-a, never expiring"
+  ok "harbor-config made the system robot robot\$customer-a, never expiring"
 else
-  fail "the bootstrap's robot: $(head -c 300 <<<"$robots")"
+  fail "harbor-config's robot: $(head -c 300 <<<"$robots")"
 fi
 
 # h2.
@@ -104,7 +124,7 @@ fi
 
 # h4. A switchover: the primary moves to a replica; Harbor follows the -rw Service.
 if [ -z "$first_pass" ]; then
-  echo "skip - h4, h6, h7 ran on the first pass on this install (harbor-ha-first-pass); this second pass checks the rest"
+  echo "skip - h4 and h6 ran on the first pass on this install (harbor-ha-first-pass); this second pass checks the rest"
 else
 primary=$(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$DB" -o jsonpath='{.status.currentPrimary}' 2>/dev/null || true)
 target=$(kubectl -n "$NS" get pods -l "cnpg.io/cluster=$DB,cnpg.io/instanceRole=replica" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -132,16 +152,16 @@ fi
 # manifest of products/hello:1 (h2's image) reads back through the Route, with
 # an admin token, with the same digest as from the core's Service. kind has no router: there this says so.
 if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
-  sel="app.kubernetes.io/instance=$CONFIG"
+  sel="app.kubernetes.io/instance=$RELEASE"
   HOST=$(kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o jsonpath='{.items[0].spec.host}' 2>/dev/null || true)
   admitted() {
     kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o json 2>/dev/null |
       jq -e '(.items | length) >= 5 and all(.items[]; any(.status.ingress[]?.conditions[]?; .type == "Admitted" and .status == "True"))' >/dev/null
   }
   if [ -n "$HOST" ] && eventually "$((TIMEOUT * 2))" admitted; then
-    ok "OpenShift: harbor-config's Routes for $HOST (the portal and the core's paths) are admitted by the router"
+    ok "OpenShift: charts/harbor's Routes for $HOST (the portal and the core's paths) are admitted by the router"
   else
-    fail "OpenShift: harbor-config's Routes are not all admitted: $(kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o json 2>/dev/null | jq -c '[.items[] | {(.metadata.name): [.status.ingress[]?.conditions[]? | "\(.type)=\(.status) \(.message // "")"]}]')"
+    fail "OpenShift: charts/harbor's Routes are not all admitted: $(kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o json 2>/dev/null | jq -c '[.items[] | {(.metadata.name): [.status.ingress[]?.conditions[]? | "\(.type)=\(.status) \(.message // "")"]}]')"
   fi
   # A client with the test's CA mounted (its Secret, key ca.crt), under the
   # same restrictions as the functional test's own client. One left by a
@@ -297,77 +317,6 @@ if [ -n "$old_master" ] && [ -n "$down_ms" ] && [ "$(vcli "$old_master" redis 63
 else
   fail "could not read the cache's master and Sentinel's timings, or the master does not report role master ('${old_master:-none}', down-after '${down_ms:-?}')"
 fi
-
-# h7. Scanning (plan, "key use cases" 2): the namespace reaches no internet,
-# so Harbor's Trivy takes its database from a registry in the namespace,
-# harbor-trivydb (ha-values.yaml), as registry.stakater.io will from its
-# mirror. Each run starts that registry empty and restarts the scanner, so no
-# database is left from an earlier run. An image (UBI minimal, by digest) is
-# pushed to functional/ubi.
-#   control: scanned with the registry empty, the scan ends in Error, with no
-#   report;
-#   then the database is mirrored in (ghcr.io/aquasecurity/trivy-db:2, pulled
-#   over verified TLS, its digest printed), and the same scan ends in Success,
-#   its report from Trivy.
-# The Java database is not mirrored: no Java in the image, and 700 MB.
-TRIVYDB=harbor-trivydb
-kubectl -n "$NS" delete pod "$TRIVYDB" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || true
-jq -n --arg crane "$CRANE" --arg uid "$UID_" '{ apiVersion: "v1", kind: "List", items: [
-  { apiVersion: "v1", kind: "Pod", metadata: { name: "harbor-trivydb", labels: { "stakater.com/fixture": "trivydb" } },
-    spec: { automountServiceAccountToken: false, enableServiceLinks: false,
-      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
-        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
-      # Blobs on disk, not in memory: held in memory, the database layers
-      # (hundreds of MB) killed the registry mid-push (PR #1059, its kind run),
-      # and it still keeps an upload in memory until it is done: 2Gi.
-      volumes: [ { name: "data", emptyDir: { sizeLimit: "2Gi" } } ],
-      containers: [ { name: "registry", image: $crane, args: ["registry", "serve", "--address", ":5000", "--disk", "/data"],
-        ports: [ { containerPort: 5000 } ], readinessProbe: { tcpSocket: { port: 5000 }, periodSeconds: 2 },
-        volumeMounts: [ { name: "data", mountPath: "/data" } ],
-        resources: { limits: { memory: "2Gi" } },
-        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } },
-  { apiVersion: "v1", kind: "Service", metadata: { name: "harbor-trivydb" },
-    spec: { selector: { "stakater.com/fixture": "trivydb" }, ports: [ { port: 5000 } ] } } ] }' |
-  kubectl -n "$NS" apply -f - >/dev/null
-kubectl -n "$NS" wait --for=condition=Ready "pod/$TRIVYDB" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 ||
-  fail "the scanner's database registry $TRIVYDB did not start"
-# The scanner keeps a database it downloaded in an emptyDir: a new pod has none.
-kubectl -n "$NS" delete pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=trivy" --wait=true --timeout=120s >/dev/null 2>&1 || true
-kubectl -n "$NS" rollout status "deployment/$RELEASE-trivy" --timeout="$((TIMEOUT * 3))s" >/dev/null 2>&1 ||
-  fail "the scanner did not come back after its restart"
-SCAN=$REG/functional/ubi:1
-CRANE_INSECURE=0 crane_pod harbor-scan-image harbor-admin-login \
-  "$(jq -cn --arg src "$UBI" --arg dst "$SCAN" '[["pull", "pull", "--format=oci", $src, "/work/img"], ["push", "push", "--insecure", "/work/img", $dst]]')" ||
-  fail "could not push $UBI to functional/ubi: $(step_log harbor-scan-image push | tail -n 2 | tr '\n' ' ')"
-scan_status() { api GET "/api/v2.0/projects/functional/repositories/ubi/artifacts/1?with_scan_overview=true" | sed '$d' |
-  jq -r '[.scan_overview // {} | .[] | .scan_status] | first // empty' 2>/dev/null; }
-scan_done() { case "$(scan_status)" in Error | Success | Stopped) return 0 ;; *) return 1 ;; esac; }
-scan() { api POST /api/v2.0/projects/functional/repositories/ubi/artifacts/1/scan >/dev/null 2>&1 || true; sleep 2; eventually "$((TIMEOUT * 4))" scan_done; }
-scan || true
-first=$(scan_status)
-if [ "$first" = Error ]; then
-  ok "control: with no vulnerability database in reach, the scan of functional/ubi ends in Error"
-else
-  fail "control: with the database registry empty the scan ended '${first:-never}', not Error"
-fi
-# By the Service's cluster IP: crane speaks plain HTTP to a private address
-# of its own accord, so no --insecure weakens the pull from ghcr.io.
-dbip=$(kubectl -n "$NS" get service "$TRIVYDB" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)
-CRANE_INSECURE=0 crane_pod harbor-trivydb-copy "" \
-  "$(jq -cn --arg dst "$dbip:5000/trivy-db:2" '[["digest", "digest", "ghcr.io/aquasecurity/trivy-db:2"], ["copy", "copy", "ghcr.io/aquasecurity/trivy-db:2", $dst]]')" ||
-  fail "could not mirror the vulnerability database to $dbip: $(step_log harbor-trivydb-copy copy | tail -n 3 | tr '\n' ' ')"
-db=$(step_log harbor-trivydb-copy digest | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1)
-scan || true
-second=$(scan_status)
-report=$(api GET "/api/v2.0/projects/functional/repositories/ubi/artifacts/1?with_scan_overview=true" | sed '$d' |
-  jq -c '[.scan_overview // {} | .[] | {scanner: .scanner.name, total: .summary.total}] | first' 2>/dev/null || true)
-if [ "$second" = Success ] && jq -e '.scanner == "Trivy" and (.total | type) == "number"' <<<"$report" >/dev/null 2>&1; then
-  ok "with the database mirrored into the namespace (trivy-db ${db:-?}), the scan of functional/ubi succeeds and Trivy reports $(jq -r .total <<<"$report") vulnerabilities"
-else
-  fail "with the database mirrored (trivy-db ${db:-?}) the scan ended '${second:-never}': $report"
-fi
-api DELETE /api/v2.0/projects/functional/repositories/ubi >/dev/null 2>&1 || true
-kubectl -n "$NS" delete pod harbor-scan-image harbor-trivydb-copy --ignore-not-found --wait=false >/dev/null 2>&1 || true
 
 fi
 kubectl -n "$NS" create configmap harbor-ha-first-pass >/dev/null 2>&1 || true

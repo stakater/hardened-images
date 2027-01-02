@@ -148,13 +148,7 @@ The new shape:
   first publish, 0.1.0, after the split merges.
 - **The Crossplane provider.** A Crossplane provider would apply Harbor's
   day-2 configuration as custom resources, the way the owner's products do.
-  The only one is `globallogicuki/provider-harbor`: its last code change on
-  2025-11-23, no release, one maintainer. It fails admission condition (c)
-  (ADR-002 rule 1), so it is not chosen. `harbor-config`'s values are shaped
-  to map one to one onto that provider's resources (`Project`,
-  `RobotAccount`, `Registry`, `Replication`), so a later switch changes the
-  engine, not the interface. ⚠️ The provider's facts above are as relayed on
-  2027-01-02; read its repository before relying on them.
+  Read on 2027-01-02, correcting the facts first relayed: `crossplane-contrib/provider-upjet-harbor` is maintained (Apache-2.0, upjet on `goharbor/terraform-provider-harbor`, v1.5.0 on 2026-12-19, commits to 2026-12-29). It is not admitted; admission is the owner's, through `/add-image`. `globallogicuki/provider-harbor`, the one first named, has had no code change since 2025-11-23. `harbor-config`'s values follow the provider's resources (`Project`, `RobotAccount`), so a later switch changes the engine, not the interface.
 - **Cases 1 to 4 keep working through the split.** They are the owner's key
   use cases (Route end to end, scanning, restore, cache failover), in the
   chart test's `harbor-ha` and `harbor-restore` scenarios; each step below
@@ -172,6 +166,48 @@ Steps of the split, one pull request each:
    provider's shape; `ha.sh` installs the instance chart and the cache, the
    chart test installs Harbor, and `harbor-config` is applied after it, in
    the scenarios' checks; the nightly suite's fixture the same.
+
+### The split, as built (2027-01-02)
+
+- **Step 2** (#1067): `charts/cloudnative-postgres-instance`.
+- **Step 3** (#1068): `charts/harbor` 0.2.0 with its Route, Ingress and certificate. 0.2.1 (this step) adds `expose.host`, the Route's or Ingress's host when `externalURL` is another address (the chart test's pods use the core's Service).
+- **Step 4** (this step):
+  - `harbor-config` is day-2 only: `projects` and `robotAccounts` in the Crossplane provider's shape, applied by its Job. Every permission of one robot takes the same access, which is the Job's limit.
+  - `ha.sh` installs the database as its own release, `<release>-db`, and harbor-config after it; its Job waits for Harbor.
+  - The harbor-ha entry's new `openshiftValues` (rule 36, `chart-deploy.sh`) gives charts/harbor its Route only on OpenShift, and only to the chart under test, not to an older release it upgrades from.
+  - Cases 1 to 4 follow: h5 reads the harbor release's Routes, and the restore the `<release>-db` Cluster.
+- **Upgrade:** `charts/harbor` 0.1.x → 0.2.x is in place, since expose is off by default. harbor-ha upgrades from the published 0.1.0 (#1066). The database moving to its own chart needs no migration, because harbor-config was never published.
+
+### The database chart is `cnpg-cluster` (owner, 2027-01-02)
+
+`charts/cloudnative-postgres-instance` became `charts/cnpg-cluster`. It was never published, so no migration is needed. The owner's words: "yes keep our chart as cnpg-cluster".
+
+- **Why not upstream's chart:** its always-rendered `ping.yaml` test Job fails rules 6, 7 and 10, and only a post-render, which rule 12 forbids, could fix it. The ledger records this, along with the trademark reading.
+- **Scope:** minimal by intent. The Cluster, its ObjectStore and ScheduledBackup, and `recovery` from a backup; nothing more.
+- **No upstream pull request for now** (the owner).
+
+### harbor-config moves to the provider's resources (owner, 2027-01-02)
+
+The owner's words: "yes admit provider-upjet-harbor and move harbor-config to CRs!".
+
+The order:
+1. #1059 and #1070 land as they are, harbor-config with its Job, so Harbor ships.
+1. `crossplane-contrib/provider-upjet-harbor` is admitted as a factory package (kind xpkg), in its own pull request.
+1. harbor-config then renders the provider's resources instead of the Job, with its values unchanged:
+   - a ProviderConfig pointing at Harbor, with a credentials Secret by reference;
+   - the projects and robot accounts;
+   - retention and immutability, when asked for.
+   It declares the provider as something installed before it (dependsOn-style, not a subchart).
+1. The harbor-ha scenario installs Crossplane and the provider (the factory's builds, as `scripts/xpkg-smoke.sh` does). It checks that the projects and robots exist through Harbor's API, with a control.
+
+### Step 6, trimmed (owner, 2027-01-02: avoid over-engineering)
+
+The nightly suite keeps only:
+- the harness (6a);
+- failover under load (6b);
+- the chart upgrade.
+
+Soak and replication with cosign signatures are deferred until registry.stakater.io needs them (DS.1). TLS end to end and backup/restore are already covered by the chart test's harbor-ha (h5) and harbor-restore scenarios, on kind and on OpenShift.
 
 ## Governing constraints
 

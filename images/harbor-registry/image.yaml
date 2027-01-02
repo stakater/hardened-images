@@ -109,7 +109,7 @@ charts:
   # charts/harbor-config/tests/chart-test/restore-checks.sh.
   - name: harbor-restore
     local: charts/harbor/chart
-    version: "0.2.0"
+    version: "0.2.1"
     values: charts/restore-values.yaml
     preInstall: charts/restore-pre-install.sh
     cleanup: charts/restore-cleanup.sh

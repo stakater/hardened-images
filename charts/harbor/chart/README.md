@@ -11,7 +11,7 @@ digest, with no fixed UID, a read-only root filesystem and a NetworkPolicy.
 It runs no database or cache of its own; from 0.2.0 it makes its own
 address, a Route or Ingress with its TLS certificate (below). The rest comes
 from their own releases (story C.4, the split of 2027-01-02):
-`charts/cloudnative-postgres-instance` for PostgreSQL, `charts/redis` on
+`charts/cnpg-cluster` for PostgreSQL, `charts/redis` on
 Valkey for the cache; or from you:
 
 | What | Values | From |
@@ -27,7 +27,7 @@ Every password is read from a Secret you name; none is taken in values.
 ## The address: Route or Ingress, and TLS
 
 `expose.type`: `route` (OpenShift), `ingress`, or `none` (the default: you
-expose Harbor). The host is `externalURL`'s, which must be `https://`: TLS
+expose Harbor). The host is `expose.host`, else `externalURL`'s, which must then be `https://`: TLS
 ends at the edge, and HTTP is redirected. The core's paths (`/api/`,
 `/service/`, `/v2/`, `/c/`) go to the core, the rest to the portal, with a
 30-minute request timeout for a large layer.

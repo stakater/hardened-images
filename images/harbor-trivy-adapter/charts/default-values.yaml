@@ -22,7 +22,15 @@ networkPolicy:
     - podSelector: {}
 core:
   gcTimeWindowHours: 0
+# The scanner takes its database from harbor-trivydb, a registry in the
+# namespace the functional test fills (charts/harbor/tests/chart-test/
+# scan-checks.sh): the namespace reaches no internet. Plain HTTP: insecure.
 trivy:
+  insecure: true
+  dbRepository:
+    - harbor-trivydb:5000/trivy-db
+  javaDBRepository:
+    - harbor-trivydb:5000/trivy-java-db
   image:
     digest: ""
     allowTagOnly: true

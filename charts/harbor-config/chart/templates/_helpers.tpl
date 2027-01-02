@@ -17,61 +17,49 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/part-of: harbor
 {{- end -}}
 
-{{- define "hc.tlsSecret" -}}
-{{- default (printf "%s-tls" (include "hc.fullname" .)) .Values.tls.secretName -}}
-{{- end -}}
-
-{{- define "hc.cluster" -}}{{ include "hc.fullname" . }}-db{{- end -}}
-{{- define "hc.objectStore" -}}{{ include "hc.fullname" . }}-db-backup{{- end -}}
-
 {{/* <registry>/<repository>[:<tag>]@<digest> */}}
 {{- define "hc.image" -}}
 {{- $i := . -}}
 {{- printf "%s/%s" $i.registry $i.repository -}}{{- if $i.tag -}}:{{ $i.tag }}{{- end -}}@{{ $i.digest }}
 {{- end -}}
 
-{{/* The paths Harbor's core serves; every other path is the portal's. */}}
-{{- define "hc.corePaths" -}}
-{{- list "/api/" "/service/" "/v2/" "/c/" | toJson -}}
-{{- end -}}
-
 {{/* Every value the templates cannot do without, with what to set. */}}
 {{- define "hc.validate" -}}
 {{- $v := .Values -}}
-{{- if not $v.host -}}
-{{- fail "host is required: the host clients use, e.g. registry.example.com" -}}
+{{- if not $v.harbor.credentialsSecret.name -}}
+{{- fail "harbor.credentialsSecret.name is required: the Secret with the provider's login to Harbor (JSON username and password)" -}}
 {{- end -}}
-{{- if and (eq $v.tls.source "routerDefault") (ne $v.expose.type "route") -}}
-{{- fail "tls.source routerDefault is only for expose.type route: an Ingress needs a certificate (certManager or secret)" -}}
-{{- end -}}
-{{- if and (eq $v.tls.source "certManager") (ne $v.expose.type "none") (not $v.tls.certManager.issuerRef.name) -}}
-{{- fail "tls.source certManager needs tls.certManager.issuerRef.name" -}}
-{{- end -}}
-{{- if and (eq $v.tls.source "secret") (not $v.tls.secretName) -}}
-{{- fail "tls.source secret needs tls.secretName, a kubernetes.io/tls Secret of yours" -}}
-{{- end -}}
-{{- if and $v.database.enabled $v.database.backup.enabled -}}
-{{- if not $v.database.backup.destinationPath -}}
-{{- fail "database.backup.destinationPath is required (s3://<bucket>/<path>), or set database.backup.enabled false" -}}
-{{- end -}}
-{{- if not $v.database.backup.existingSecret -}}
-{{- fail "database.backup.existingSecret is required: the Secret with the object store's keys" -}}
-{{- end -}}
-{{- end -}}
-{{- if $v.bootstrap.enabled -}}
 {{- $projects := list -}}
-{{- range $v.bootstrap.projects -}}
+{{- range $v.projects -}}
 {{- if has .name $projects -}}
-{{- fail (printf "bootstrap.projects: %s is listed twice" .name) -}}
+{{- fail (printf "projects: %s is listed twice" .name) -}}
 {{- end -}}
 {{- $projects = append $projects .name -}}
 {{- end -}}
 {{- $robots := list -}}
-{{- range $v.bootstrap.robots -}}
-{{- if has .name $robots -}}
-{{- fail (printf "bootstrap.robots: %s is listed twice" .name) -}}
+{{- range $v.robotAccounts -}}
+{{- $r := . -}}
+{{- if has $r.name $robots -}}
+{{- fail (printf "robotAccounts: %s is listed twice" $r.name) -}}
 {{- end -}}
-{{- $robots = append $robots .name -}}
+{{- $robots = append $robots $r.name -}}
+{{- if not $r.permissions -}}
+{{- fail (printf "robotAccounts: %s needs its permissions" $r.name) -}}
+{{- end -}}
+{{- range $r.permissions -}}
+{{- if ne (default "project" .kind) "project" -}}
+{{- fail (printf "robotAccounts: %s: permission kind %s: only project permissions are made here" $r.name .kind) -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Harbor's address for the provider. */}}
+{{- define "hc.url" -}}
+{{- default (printf "http://%s-core" .Values.harbor.fullname) .Values.harbor.url -}}
+{{- end -}}
+
+{{/* A Kubernetes name for a Harbor name. */}}
+{{- define "hc.k8sName" -}}
+{{- . | lower | replace "_" "-" | replace "." "-" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

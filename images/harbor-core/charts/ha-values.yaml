@@ -9,9 +9,9 @@
 # the build by tag only; scripts/chart-deploy.sh sets it).
 externalURL: http://ct-harbor-ha-core
 database:
-  host: ct-harbor-ha-config-db-rw
+  host: ct-harbor-ha-db-rw
   sslmode: require
-  existingSecret: ct-harbor-ha-config-db-app
+  existingSecret: ct-harbor-ha-db-app
 redis:
   addr: "ct-harbor-ha-cache-sentinel-0.ct-harbor-ha-cache-sentinel-headless:26379,ct-harbor-ha-cache-sentinel-1.ct-harbor-ha-cache-sentinel-headless:26379,ct-harbor-ha-cache-sentinel-2.ct-harbor-ha-cache-sentinel-headless:26379"
   sentinelMasterSet: mymaster
@@ -32,14 +32,4 @@ core:
   image:
     digest: ""
     allowTagOnly: true
-# Harbor's scanner takes its vulnerability database from a registry in the
-# test's namespace, harbor-trivydb, which the functional test fills (case h7:
-# the namespace has no route to the internet, as registry.stakater.io). Plain
-# HTTP in the namespace: insecure.
-trivy:
-  insecure: true
-  dbRepository:
-    - harbor-trivydb:5000/trivy-db
-  javaDBRepository:
-    - harbor-trivydb:5000/trivy-java-db
 

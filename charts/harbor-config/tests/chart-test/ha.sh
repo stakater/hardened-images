@@ -14,13 +14,18 @@
 #      Valkey (image.flavor valkey), Sentinel, anonymous discovery for Harbor,
 #      its NetworkPolicy admitting Harbor's pods (the release's instance label),
 #      its users Secret made here (admin, app, probe, replication, sentinel);
-#   4. harbor-config, <release>-config (values ha-values.yaml beside this):
-#      a CloudNativePG Cluster of three on the factory's PostgreSQL 17, WAL
-#      and a base backup to S3 by the plugin, and the bootstrap of a private
-#      and a public project and a pull-only robot, whose secret is made here.
-#      On OpenShift, also the tls-route scenario's Routes (step 4 below).
+#   4. the database, <release>-db: charts/cnpg-cluster
+#      (db-values.yaml), a CloudNativePG Cluster of three on the factory's
+#      PostgreSQL 17, WAL and a base backup to S3 by the plugin;
+#   5. Crossplane and provider-upjet-harbor (scripts/xpkg-smoke.sh);
+#   6. harbor-config, <release>-config (ha-values.yaml): day-2 only, as the
+#      provider's resources: a private and a public project and a pull-only
+#      robot, whose secret is made here.
+# (The split of 2027-01-02: the database is its own release, the Route and
+# certificate are charts/harbor's.)
 # HARBOR_DB_INSTANCES sets the database's instances (harbor-restore: one, so a
-# recovery fits in the re-test's time). Waits for the database to be healthy. harbor itself is the chart under test
+# recovery fits in the re-test's time). Waits for the database to be healthy.
+# harbor itself is the chart under test
 # (chart-deploy.sh installs it after this). ha-cleanup.sh undoes 1.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -77,14 +82,11 @@ valkey=$("$ROOT/scripts/approved.sh" newest valkey) || die "no approved valkey"
   die "the cache (charts/redis on Valkey, Sentinel) did not come up"
 echo "ok   - the cache is up: charts/redis on $valkey, three Sentinels"
 
-# 4. harbor-config. On OpenShift (the Route API is served), the plan's
-# tls-route scenario too: harbor-config's Routes on the host <namespace>.harbor.test,
-# edge TLS with a certificate cert-manager issues from the test's own CA (a
-# self-signed Issuer, then a CA Issuer, all in the namespace), which the
-# router reads by externalCertificate (OpenShift 4.19 and later). kind has no
-# router: there harbor-config exposes nothing (ha-values.yaml).
-secret_once customer-a-robot "secret=Rb$(rand 22)9"
-route=()
+# 4. Harbor's database: a release of charts/cnpg-cluster,
+# <release>-db (db-values.yaml): three instances, WAL and a base backup to S3
+# by the plugin. On OpenShift, the test's own CA too (a self-signed Issuer,
+# then a CA Issuer, in the namespace): charts/harbor's Route takes its
+# certificate from it (the entry's openshiftValues).
 if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
   kubectl -n "$NS" apply -f - >/dev/null <<YAML || die "could not make the test's own CA"
 apiVersion: cert-manager.io/v1
@@ -109,18 +111,50 @@ spec: { ca: { secretName: $RELEASE-test-ca } }
 YAML
   kubectl -n "$NS" wait "certificates.cert-manager.io/$RELEASE-test-ca" --for=condition=Ready --timeout="$((TIMEOUT * 2))s" >/dev/null ||
     die "the test's own CA ($RELEASE-test-ca) was not issued"
-  route=(--set expose.type=route --set-string host="$NS.harbor.test" --set tls.source=certManager
-    --set-string tls.certManager.issuerRef.name="$RELEASE-test-ca" --set-string tls.certManager.issuerRef.kind=Issuer)
-  echo "ok   - OpenShift: harbor-config exposes Harbor through Routes on $NS.harbor.test, TLS from the test's own CA"
+  echo "ok   - OpenShift: the test's own CA $RELEASE-test-ca is issued, for Harbor's Route"
 fi
+"$HELM" upgrade --install "$RELEASE-db" "$ROOT/charts/cnpg-cluster/chart" --namespace "$NS" \
+  --values "$HERE/db-values.yaml" --set-string "inheritedMetadata.labels.stakater\.com/no-internet=true" \
+  ${HARBOR_DB_INSTANCES:+--set instances=$HARBOR_DB_INSTANCES} \
+  --post-renderer "$ROOT/scripts/chart-postrender.sh" --timeout "$((TIMEOUT * 2))s" >/dev/null ||
+  die "the database chart (charts/cnpg-cluster) did not install"
+if ! kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout="$((TIMEOUT * 8))s" >/dev/null 2>&1; then
+  kubectl -n "$NS" get clusters.postgresql.cnpg.io,pods -o wide >&2 || true
+  die "the database ($RELEASE-db) did not become Ready"
+fi
+echo "ok   - the database $RELEASE-db is Ready: charts/cnpg-cluster on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/cnpg-cluster/chart/values.yaml" | jq -r '.image | "\(.repository):\(.tag)"')"
+
+# HARBOR_NO_CONFIG=1 (harbor-restore): no Crossplane, provider or
+# harbor-config; the scenario is the database's, and its time is the
+# re-test's limit.
+if [ -n "${HARBOR_NO_CONFIG:-}" ]; then
+  echo "ok   - harbor-config and its provider left out (HARBOR_NO_CONFIG: the restore scenario)"
+  exit 0
+fi
+
+# 5. Crossplane and provider-upjet-harbor, the factory's builds, in the
+# namespace, as the provider's own smoke test installs them
+# (scripts/xpkg-smoke.sh: Crossplane from its pinned chart, the package
+# through a registry in the namespace, run restricted). ha-cleanup.sh removes
+# them.
+prov=$("$ROOT/scripts/approved.sh" newest provider-upjet-harbor) || die "no approved provider-upjet-harbor"
+pver=$("$ROOT/scripts/yaml-to-json.sh" "$ROOT/images/provider-upjet-harbor/image.yaml" | jq -r '.upstream.version')
+"$ENGINE" pull "$prov" >/dev/null 2>&1 || die "could not pull $prov"
+(
+  load_image_pins "$ROOT/images/provider-upjet-harbor"
+  TEST_IMAGE=$prov TEST_NAME=provider-upjet-harbor TEST_PACKAGE_TYPE=provider TEST_PACKAGE_VERSION=$pver \
+    "$ROOT/scripts/xpkg-smoke.sh"
+) 2>&1 | sed 's/$/ (harbor-config fixture)/' || die "Crossplane and provider-upjet-harbor did not come up"
+echo "ok   - Crossplane and provider-upjet-harbor ($prov) are installed"
+
+# 6. harbor-config: day-2 configuration (ha-values.yaml) as the provider's
+# resources, which the provider applies once Harbor answers and its login
+# Secret (harbor-provider) exists: the functional test makes it from the
+# admin password charts/harbor generates (h1). Harbor itself is the chart
+# under test, installed next by chart-deploy.sh.
+secret_once customer-a-robot "secret=Rb$(rand 22)9"
 "$HELM" upgrade --install "$RELEASE-config" "$ROOT/charts/harbor-config/chart" --namespace "$NS" \
-  --values "$HERE/ha-values.yaml" --set-string harbor.fullname="$RELEASE" ${route[@]+"${route[@]}"} \
-  --set-string "database.inheritedMetadata.labels.stakater\.com/no-internet=true" \
-  ${HARBOR_DB_INSTANCES:+--set database.instances=$HARBOR_DB_INSTANCES} \
+  --values "$HERE/ha-values.yaml" --set-string harbor.fullname="$RELEASE" \
   --post-renderer "$ROOT/scripts/chart-postrender.sh" --timeout "$((TIMEOUT * 2))s" >/dev/null ||
   die "harbor-config did not install"
-if ! kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$RELEASE-config-db" --for=condition=Ready --timeout="$((TIMEOUT * 8))s" >/dev/null 2>&1; then
-  kubectl -n "$NS" get clusters.postgresql.cnpg.io,pods -o wide >&2 || true
-  die "the database ($RELEASE-config-db, three instances) did not become Ready"
-fi
-echo "ok   - harbor-config is installed: the database $RELEASE-config-db is Ready, three instances on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/harbor-config/chart/values.yaml" | jq -r '.database.image | "\(.repository):\(.tag)"')"
+echo "ok   - harbor-config is installed: a ProviderConfig, two Projects and a robot Account"

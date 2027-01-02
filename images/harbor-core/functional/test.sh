@@ -351,6 +351,13 @@ if [ "${CHART_NAME:-}" = harbor-ha ]; then
   # shellcheck source=charts/harbor-config/tests/chart-test/ha-checks.sh
   . "$ROOT/charts/harbor-config/tests/chart-test/ha-checks.sh"
 fi
+# harbor-trivy-adapter's chart test: scanning, the database from a registry
+# in the namespace (the owner's key use case 2).
+if [ -n "${CHART_NAME:-}" ] && [ "${TEST_NAME:-}" = harbor-trivy-adapter ]; then
+  # shellcheck source=charts/harbor/tests/chart-test/scan-checks.sh
+  . "$ROOT/charts/harbor/tests/chart-test/scan-checks.sh"
+fi
+
 # The harbor-restore scenario (the owner's key use case 3, on harbor-registry's
 # job): the database restored from its S3 backup under Harbor.
 if [ "${CHART_NAME:-}" = harbor-restore ]; then
