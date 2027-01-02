@@ -10293,6 +10293,8 @@ site_lean_index() { # [<app.js>]
   if grep -q '<table' site/index.html; then echo "site/index.html: a table"; return 1; fi
 }
 expect_pass "site: the index renders no table and no list of CVEs (owner 2027-01-01)" site_lean_index
+expect_pass "site: an image page links the guide to what each licence lets you do" \
+  bash -c "grep -q 'LICENCE_GUIDE' <<<\"\$(sed -n '/^function licenceCell/,/^}/p' site/app.js)\""
 # Nothing on the site is certified (CLAUDE.md; ADR-002 rev 27, DS.5): no
 # "certified" claim, no Red Hat status tile, column or pill, no address at Red
 # Hat. What may stay: a negative statement, and the old repository name and
@@ -10543,7 +10545,7 @@ cat >"$PG/out/catalog.json" <<JSON
       "deviations": [ { "reason": "r", "fixes": ["CVE-2026-0001"], "bumps": ["example.com/dep v1 -> v2"], "upstreamPR": "none yet" } ],
       "base": { "image": "registry.access.redhat.com/ubi9/ubi-micro", "digest": "$pg_digest" },
       "releases": [ { "tag": "1.0-2", "digest": "$pg_digest", "provenance": "verified" }, { "tag": "1.0-1", "digest": "$pg_digest", "provenance": "verified" } ],
-      "container": { "architecture": "amd64", "size": 1, "created": "2026-12-30T00:00:00Z" },
+      "container": { "architecture": "amd64", "size": 1048576, "created": "2026-12-30T00:00:00Z" },
       "scan": { "status": "scanned", "scanner": "trivy 1 and grype 1", "scanners": [ { "name": "trivy", "state": "read" }, { "name": "grype", "state": "read" } ],
                 "scannedAt": "2026-12-31T06:40:00Z", "total": 3, "bySeverity": { "HIGH": 1, "LOW": 2 }, "fixableCriticalHigh": 0 },
       "exceptions": [], "findings": { "status": "none" }, "signature": "verified", "sbom": "verified",
@@ -10698,6 +10700,13 @@ jq '(.images[] | select(.name == "kv-2")) |= (.scan.fixableCriticalHighExcepted 
       {vulnerability: "CVE-2026-9001", temporary: true, expires: "2099-01-27T00:00:00Z"}, {vulnerability: "CVE-2026-9002", temporary: true, expires: "2099-01-27T00:00:00Z"}])' "$PG/out/catalog.json" >"$PG/exc2/catalog.json"
 expect_pass "site-pages: fixable findings a temporary exception covers are counted as excepted, not fixable" \
   bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/exc2' 2>/dev/null && grep -q '>0 fixable critical or high · 2 excepted until 2099-01-27<' '$PG/exc2/index.html'"
+# What the S.1 index showed and the lean index does not (the audit of
+# 2027-01-02), back on the detail pages: each image's size, and the guide to
+# what each licence lets you do; and on the index one summary line.
+expect_pass "site-pages: a product page gives each image's size and links the licence guide" \
+  bash -c "grep -q '<li>Size: 1 MB</li>' '$PG/out/products/kv/index.html' && grep -q 'What each licence lets you do: https://github.com/stakater/hardened-images/blob/main/docs/licences-tldr.md' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: the index says how many images, products and patched images there are, in one line" \
+  bash -c "grep -q '<p class=\"summary\">3 images in 2 products; 1 patched ahead of upstream.</p>' '$PG/out/index.html'"
 mkdir -p "$PG/nomark/details" && cp "$PG/out/details/"*.json "$PG/nomark/details/" && cp "$PG/out/catalog.json" "$PG/nomark/" && echo '<main></main>' >"$PG/nomark/index.html"
 expect_fail "site-pages: an index.html without the marker fails; the grid is never left empty" "no line" pg_run "$PG/nomark"
 expect_pass "site-pages: make site runs it after site-data.sh" \

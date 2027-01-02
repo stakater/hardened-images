@@ -120,7 +120,7 @@ function licenceCell(image) {
   const open = PERMISSIVE.includes(id);
   return [
     el("span", { class: open ? "pill" : "pill warn" }, id),
-    el("div", { class: "sub" }, open ? "Permissive" : "Share-alike: source must stay available"),
+    el("div", { class: "sub" }, open ? "Permissive" : "Share-alike: source must stay available", " · ", el("a", { href: LICENCE_GUIDE }, "what it lets you do")),
   ];
 }
 
