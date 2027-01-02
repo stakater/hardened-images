@@ -23,7 +23,7 @@
 #   - when the Account and the Project are deleted, the provider deletes the
 #     robot account and the project in Harbor.
 # Controls: Harbor knows neither before the provider acts; a wrong robot
-# secret is refused by the token service; and a Project under a
+# secret is granted nothing by the token service; and a Project under a
 # ProviderConfig with a wrong password is never made: Harbor refuses the
 # provider, the Project reports Synced=False, never Ready.
 #
@@ -232,9 +232,16 @@ granted() {
   assert_output 200
   run granted "$out"
   assert_output "pull,push"
-  # Control: a wrong secret for the same robot is refused.
-  run status_of "$(token "robot\$$PROJECT_NAME+$ROBOT_NAME:not-the-secret")"
-  assert_output 401
+  # Control: a wrong secret for the same robot is granted nothing. Harbor's
+  # token service answers a failed login as an anonymous one, 200 with a
+  # token (seen in this test's first CI run, 2027-01-02), and an anonymous
+  # caller may do nothing on a private project.
+  out=$(token "robot\$$PROJECT_NAME+$ROBOT_NAME:not-the-secret")
+  run status_of "$out"
+  assert_output 200
+  run granted "$out"
+  assert_success
+  assert_output ""
 }
 
 @test "deleting the Account and the Project deleted the robot account and the project in Harbor" {
