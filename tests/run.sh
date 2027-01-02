@@ -10853,17 +10853,17 @@ expect_pass "site-pages: fixable findings a temporary exception covers are count
 # page's links start with ../../.
 site_header_of() { sed -n '/<header/,/<\/header>/p' "$1" | sed -e 's# aria-current="page"##' -e 's#\.\./\.\./##g'; }
 site_one_header() { # <product page> [<page>...]
-  local product=$1 ref page cur want
+  local product=$1 ref page p cur want head
   shift
   ref=$(site_header_of site/index.html)
   grep -q '<a href="index.html#redhat">Used from Red Hat</a>' <<<"$ref" || { echo "site/index.html: no 'Used from Red Hat' in the header"; return 1; }
   for page in "${@:-site/index.html site/image.html site/charts.html site/daily.html}" "$product"; do
     for p in $page; do
       [ "$(site_header_of "$p")" = "$ref" ] || { echo "$p: a header other than the index's"; diff <(site_header_of "$p") <(echo "$ref") | head -5; return 1; }
-      cur=$(sed -n '/<header/,/<\/header>/p' "$p" | grep -c 'aria-current="page"')
+      head=$(sed -n '/<header/,/<\/header>/p' "$p")
+      cur=$(grep -c 'aria-current="page"' <<<"$head")
       case "$p" in *charts.html) want=Charts ;; *daily.html) want="Daily tests" ;; *) want=Images ;; esac
-      [ "$cur" = 1 ] && sed -n '/<header/,/<\/header>/p' "$p" | grep -q "aria-current=\"page\"[^>]*>$want</a>" ||
-        { echo "$p: not one current item, $want"; return 1; }
+      if [ "$cur" != 1 ] || ! grep -q "aria-current=\"page\"[^>]*>$want</a>" <<<"$head"; then echo "$p: not one current item, $want"; return 1; fi
     done
   done
 }
