@@ -10443,7 +10443,7 @@ site_lean_index() { # [<app.js>]
 }
 expect_pass "site: the index renders no table and no list of CVEs (owner 2027-01-01)" site_lean_index
 expect_pass "site: an image page links the guide to what each licence lets you do" \
-  bash -c "sed -n '/^function licenceCell/,/^}/p' site/app.js | grep -q 'LICENCE_GUIDE'"
+  bash -c "grep -q 'LICENCE_GUIDE' <<<\"\$(sed -n '/^function licenceCell/,/^}/p' site/app.js)\""
 # Nothing on the site is certified (CLAUDE.md; ADR-002 rev 27, DS.5): no
 # "certified" claim, no Red Hat status tile, column or pill, no address at Red
 # Hat. What may stay: a negative statement, and the old repository name and
