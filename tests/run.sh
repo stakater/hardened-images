@@ -1246,6 +1246,37 @@ rt_hang() {
   grep -q 'did not finish within 2 s' "$RT/stderr" || { echo "the job log does not show it: $(cat "$RT/stderr")"; return 1; }
 }
 expect_pass "retest-image: a smoke test that hangs fails at RETEST_TIMEOUT, and the log says so" rt_hang
+# Issues #964 and #1037: redis-8-12 and valkey run three and four chart
+# scenarios after the smoke test (story T.3), each its own deploy and
+# functional test, and on OpenShift they outran the 1200 s budget with every
+# step passing. RETEST_CHART_TIMEOUT is added once per chart the image
+# declares (image-good declares one).
+printf '#!/usr/bin/env bash\nsleep 4\necho "ok   - slow but done"\n' >"$RT/slow.sh"
+chmod +x "$RT/slow.sh"
+rt_chart_budget() {
+  local got
+  got=$(rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RT/slow.sh" RETEST_TIMEOUT=2 RETEST_CHART_TIMEOUT=8 \
+    scripts/retest-image.sh "$FIX/image-good" "$RT/out-charts" 2>/dev/null) || { echo "exit $?: $got"; return 1; }
+  grep -qx 'result=passed' <<<"$got" || { echo "got: $got; test.log: $(cat "$RT/out-charts/test.log")"; return 1; }
+}
+expect_pass "retest-image: each chart the image declares adds RETEST_CHART_TIMEOUT to the time limit (#964, #1037)" rt_chart_budget
+# The OpenShift job's own limit (timeout-minutes) must outlast the test's:
+# 120 minutes for the cluster lock, RETEST_TIMEOUT plus RETEST_CHART_TIMEOUT
+# for the image with the most charts, and 2 for the stopped test's cleanup.
+# Otherwise GitHub kills the job first, with no failure dump and no cleanup.
+os_job_limit() { # <workflow> <images dir>
+  local minutes base per most
+  minutes=$(awk '/^  openshift:/ { o = 1 } o && /^    timeout-minutes:/ { print $2; exit }' "$1")
+  base=$(awk '/^  openshift:/ { o = 1 } o && /RETEST_TIMEOUT:/ { gsub(/"/, "", $2); print $2; exit }' "$1")
+  per=$(awk '/^  openshift:/ { o = 1 } o && /RETEST_CHART_TIMEOUT:/ { gsub(/"/, "", $2); print $2; exit }' "$1")
+  most=$(for f in "$2"/*/image.yaml; do sed -n '/^charts:/,/^[a-zA-Z]/p' "$f" | grep -c '^  - name:'; done | sort -n | tail -1)
+  [ -n "$minutes" ] && [ -n "$base" ] && [ -n "$per" ] || { echo "could not read the openshift job's limits: '$minutes' '$base' '$per'"; return 1; }
+  [ $((120 + (base + most * per) / 60 + 2)) -le "$minutes" ] ||
+    { echo "timeout-minutes $minutes < 120 + ($base + $most x $per) / 60 + 2"; return 1; }
+}
+expect_pass "retest.yaml: the OpenShift job's time limit outlasts the test's, for the image with the most charts" os_job_limit .github/workflows/retest.yaml images
+printf 'jobs:\n  openshift:\n    timeout-minutes: 150\n    env:\n      RETEST_TIMEOUT: "1200"\n      RETEST_CHART_TIMEOUT: "900"\n' >"$RT/short-job.yaml"
+expect_fail "retest.yaml: a job limit shorter than the test's is refused" "timeout-minutes 150" os_job_limit "$RT/short-job.yaml" images
 # A failing image's job is red and still writes its record.
 rt_os_fail() {
   rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RT/fail.sh" RUN_URL=https://example.test/run RUN_ID=1-1-openshift \
