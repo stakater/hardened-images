@@ -1,0 +1,169 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-11090. Admission (ADR-002 rule 1), checked 2027-01-02:
+#   (a) no Red Hat image of this project: registry.access.redhat.com/hi/ingressmonitorcontroller
+#       and hi/ingress-monitor-controller answer 404, and the Red Hat
+#       Ecosystem Catalog (API, repository ~ "ingress" and ~ "monitor", and
+#       vendor_label ~ "stakater", 79 repositories) lists no IngressMonitorController;
+#   (b) Apache-2.0: LICENSE at v2.2.14 (the full Apache License 2.0 text, in
+#       the tree since 2018, blob f49a4e16), one Go module at the root;
+#       go.sum is committed;
+#   (c) maintained: v2.2.14 released 2026-10-27, the newest release; not
+#       archived;
+#   (d) by the owner's decision: admission.catalogue below.
+# Stakater's own open-source operator: the owner decided on 2026-12-30 to
+# harden it here from source like any upstream (SA-11090). Upstream's own
+# image and OLM bundle stay as they are.
+kind: container
+name: ingressmonitorcontroller
+displayName: Stakater build of IngressMonitorController
+summary: "IngressMonitorController, which creates uptime monitors for Kubernetes endpoints in external uptime services, rebuilt from source on Red Hat UBI"
+description: >-
+  IngressMonitorController (IMC) is Stakater's Kubernetes operator that watches EndpointMonitor resources and creates, updates and deletes matching monitors in uptime services such as UptimeRobot, Pingdom, StatusCake, Updown, Uptime.com, Google Cloud Monitoring, Azure Application Insights and Grafana Synthetic Monitoring. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [ingressmonitorcontroller, imc, uptime, monitoring, operator, kubernetes, openshift]
+
+admission:
+  # ADR-002 rule 1 (d) by decision (revision 22): the owner's words and date,
+  # from SA-11090 ("Admission (d): admission.catalogue (in the Stakater
+  # Hardened Artifacts catalogue as a product of its own; the owner's
+  # standing decision for catalogue products)", 2026-12-30).
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-30, SA-11090: harden Stakater's own open-source operators in the image factory, built from source like any upstream); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-30
+
+upstream:
+  repo: https://github.com/stakater/IngressMonitorController
+  # renovate: datasource=github-tags depName=stakater/IngressMonitorController
+  version: v2.2.14
+  commit: 1ff4c05774a8a059c4f30df260bba81920be89c1   # lightweight tag; tag must point at this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one its chart deploys by default (charts/ingressmonitorcontroller/values.yaml).
+  image: ghcr.io/stakater/ingressmonitorcontroller:v{version}
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only. One module at the
+  # root (github.com/stakater/IngressMonitorController/v2).
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Deviations from upstream (ADR-002 rule 2): dependency bumps that fix a
+# vulnerability in the patch SLA. Remove each one when upstream ships the fix.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: >-
+      Fixable CRITICAL and HIGH vulnerabilities in Go modules linked into the
+      manager binary at v2.2.14, the newest release (OSV, queried 2027-01-02
+      for the modules "go list -deps ./cmd" names for linux/amd64). Made with
+      "go get" of exactly grpc v1.83.2, the otel modules v1.47.0,
+      grpc-gateway v2.30.0, x/crypto v0.60.0, x/net v0.64.0 and x/oauth2
+      v0.36.0 (no "go mod tidy"); the other bumps are what those require.
+      The manager builds with it (go build ./cmd, linux/amd64, -mod=readonly),
+      and OSV then reports only MODERATE advisories for the linked modules.
+    fixes: [CVE-2026-37236, CVE-2026-24051, CVE-2026-39883, CVE-2026-42508, CVE-2026-39831, CVE-2026-39832, CVE-2026-39833, CVE-2026-46597, CVE-2026-39834, CVE-2026-39830, CVE-2026-39829, CVE-2026-46595, CVE-2025-22868, CVE-2026-56852, CVE-2026-84445, GHSA-hrxh-6v49-42gf, CVE-2026-33186, CVE-2026-84304, CVE-2026-78669, CVE-2026-78661, CVE-2026-97044, CVE-2026-97047]
+    bumps:
+      - cloud.google.com/go/auth (new) -> v0.18.2
+      - cloud.google.com/go/auth/oauth2adapt (new) -> v0.2.8
+      - cloud.google.com/go/compute/metadata v0.5.0 -> v0.9.0
+      - cloud.google.com/go/monitoring v1.16.3 -> v1.24.3
+      - github.com/cenkalti/backoff/v5 (new) -> v5.0.3
+      - github.com/felixge/httpsnoop v1.0.4 -> v1.1.0
+      - github.com/go-logr/logr v1.4.2 -> v1.4.4
+      - github.com/go-openapi/jsonpointer v0.19.6 -> v1.0.0
+      - github.com/go-openapi/jsonreference v0.20.2 -> v1.0.0
+      - github.com/go-openapi/swag v0.22.4 -> v0.28.0
+      - github.com/go-openapi/swag/cmdutils (new) -> v0.28.0
+      - github.com/go-openapi/swag/conv (new) -> v0.28.0
+      - github.com/go-openapi/swag/fileutils (new) -> v0.28.0
+      - github.com/go-openapi/swag/jsonutils (new) -> v0.28.0
+      - github.com/go-openapi/swag/loading (new) -> v0.28.0
+      - github.com/go-openapi/swag/mangling (new) -> v0.28.0
+      - github.com/go-openapi/swag/netutils (new) -> v0.28.0
+      - github.com/go-openapi/swag/pools (new) -> v0.28.0
+      - github.com/go-openapi/swag/stringutils (new) -> v0.28.0
+      - github.com/go-openapi/swag/typeutils (new) -> v0.28.0
+      - github.com/go-openapi/swag/yamlutils (new) -> v0.28.0
+      - github.com/google/go-cmp v0.6.0 -> v0.7.0
+      - github.com/google/s2a-go v0.1.7 -> v0.1.9
+      - github.com/googleapis/enterprise-certificate-proxy v0.3.2 -> v0.3.11
+      - github.com/googleapis/gax-go/v2 v2.12.0 -> v2.17.0
+      - github.com/grpc-ecosystem/grpc-gateway/v2 v2.20.0 -> v2.30.0
+      - github.com/stretchr/testify v1.10.0 -> v1.12.1
+      - go.opentelemetry.io/auto/sdk (new) -> v1.2.1
+      - go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc (new) -> v0.70.0
+      - go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.53.0 -> v0.70.0
+      - go.opentelemetry.io/otel v1.28.0 -> v1.47.0
+      - go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.28.0 -> v1.47.0
+      - go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.27.0 -> v1.47.0
+      - go.opentelemetry.io/otel/log (new) -> v1.47.0
+      - go.opentelemetry.io/otel/metric v1.28.0 -> v1.47.0
+      - go.opentelemetry.io/otel/sdk v1.28.0 -> v1.47.0
+      - go.opentelemetry.io/otel/trace v1.28.0 -> v1.47.0
+      - go.opentelemetry.io/proto/otlp v1.3.1 -> v1.11.0
+      - go.yaml.in/yaml/v3 (new) -> v3.0.5
+      - golang.org/x/crypto v0.45.0 -> v0.60.0
+      - golang.org/x/net v0.47.0 -> v0.64.0
+      - golang.org/x/oauth2 v0.22.0 -> v0.36.0
+      - golang.org/x/sync v0.18.0 -> v0.25.0
+      - golang.org/x/sys v0.38.0 -> v0.50.0
+      - golang.org/x/term v0.37.0 -> v0.48.0
+      - golang.org/x/text v0.31.0 -> v0.44.0
+      - golang.org/x/time v0.3.0 -> v0.14.0
+      - google.golang.org/api v0.149.0 -> v0.264.0
+      - google.golang.org/genproto v0.0.0-20231211222908-989df2bf70f3 -> v0.0.0-20260128011058-8636f8732409
+      - google.golang.org/genproto/googleapis/api v0.0.0-20241118233622-e639e219e697 -> v0.0.0-20260928230214-8a89bd6388cc
+      - google.golang.org/genproto/googleapis/rpc v0.0.0-20241113202542-65e8d215514f -> v0.0.0-20260928230214-8a89bd6388cc
+      - google.golang.org/grpc v1.67.1 -> v1.83.2
+      - google.golang.org/protobuf v1.35.2 -> v1.36.12
+    upstreamPR: none yet   # upstream is Stakater's own repository; opening one is a human step
+
+# Differences from upstream's image (built from its Dockerfile on distroless
+# static), on purpose: UBI minimal, USER 1001 in place of 65532:65532. The
+# binary is at upstream's path, /manager, and is the entrypoint as upstream's.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  # ⚠️ It cannot at v2.2.14: the binary decides whether it runs on OpenShift
+  # during package initialisation (pkg/kube/kube.go, IsOpenshift =
+  # isOpenshift()) and exits 1 when it finds no kubeconfig and no in-cluster
+  # config, before it parses any flag. scripts/test-image.sh runs this with
+  # no network, no environment and no files, so the Image test fails. Not
+  # worked around; reported as SA-11196 for the owner.
+  command: ["--help"]
+  version:
+    none: >-
+      The binary has no version flag or command, and upstream's Dockerfile
+      compiles no version in (cmd/main.go and Dockerfile at v2.2.14, read
+      2027-01-02).
+  # IMC's job is to create monitors in hosted uptime services (UptimeRobot,
+  # Pingdom, StatusCake, Updown, Uptime.com, Google Cloud, Azure App
+  # Insights, Grafana Cloud Synthetic Monitoring). None runs in the test
+  # namespace, and the test has no route to the internet. SA-11197.
+  functionalWaiver:
+    reason: "Every IngressMonitorController provider at v2.2.14 is a hosted SaaS (UptimeRobot, Pingdom, Pingdom transactions, StatusCake, Updown, Uptime.com, Google Cloud Monitoring, Azure Application Insights, Grafana Cloud Synthetic Monitoring); there is no self-hosted provider such as Uptime Kuma and no generic HTTP provider, so no monitor can be created from a test namespace with no route to the internet. The owner's options are in SA-11197."
+    until: 2027-01-31
+
+# Smoke test: smoke/deploy.sh installs the EndpointMonitor CRD and upstream's
+# rules (as Roles in the test namespace, with WATCH_NAMESPACE set to it) from
+# the pinned source, a configuration Secret with no provider, and one pod
+# under restricted pod security; it passes when the operator is Ready.
+
+# Story T.3, rule 36. Upstream's chart (ingressmonitorcontroller 2.2.14, at
+# https://stakater.github.io/stakater-charts) deploys this image, but the
+# chart test runs after the start-up test and the smoke test, which cannot
+# pass until SA-11196 is settled, and it needs the configuration Secret the
+# chart does not create.
+chartsWaiver:
+  reason: "Upstream's chart (ingressmonitorcontroller 2.2.14, https://stakater.github.io/stakater-charts) is to be declared once the image passes the start-up test: the chart test runs after it and the smoke test, and the start-up test cannot pass at v2.2.14 (SA-11196)."
+  until: 2027-01-31
+
+# Staged to ghcr.io/stakater/ubi/ingressmonitorcontroller, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+consumers: []
+notes: >-
+  Stakater's own IngressMonitorController, rebuilt from source; SA-11090.
+  Admitted to the catalogue by the owner's decision; no Stakater product
+  deploys it yet. Its start-up test cannot pass at v2.2.14 (SA-11196), and it
+  has no functional test yet because every provider is a hosted service
+  (SA-11197).
