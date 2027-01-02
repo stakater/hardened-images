@@ -16,7 +16,7 @@ tests:
         documentIndex: 0
       - isKind: { of: Job }
         documentIndex: 1
-  - it: the lists the script reads, a project's visibility private by default and a robot pull-only by default
+  - it: the lists the script reads, from the provider-shaped values, a project private by default
     documentIndex: 0
     asserts:
       - equal: { path: data.projects, value: "products false\n" }
@@ -25,17 +25,21 @@ tests:
   - it: several projects and robots, with their access, in order
     documentIndex: 0
     set:
-      bootstrap.projects: [ { name: products }, { name: docs, public: true } ]
-      bootstrap.robots:
-        - { name: customer-a, projects: [products], secretName: a }
-        - { name: ci, projects: [products, docs], access: ["repository:pull", "repository:push"], secretName: ci }
+      projects: [ { name: products }, { name: docs, public: true } ]
+      robotAccounts:
+        - { name: customer-a, permissions: [ { kind: project, namespace: products, access: [ { resource: repository, action: pull } ] } ], secretRef: { name: a } }
+        - name: ci
+          permissions:
+            - { kind: project, namespace: products, access: [ { resource: repository, action: pull }, { resource: repository, action: push } ] }
+            - { kind: project, namespace: docs, access: [ { resource: repository, action: pull }, { resource: repository, action: push } ] }
+          secretRef: { name: ci }
     asserts:
       - equal: { path: data.projects, value: "products false\ndocs true\n" }
       - equal: { path: data.robots, value: "customer-a products repository:pull\nci products,docs repository:pull,repository:push\n" }
   - it: the Job's name changes with its configuration, so a new configuration runs again
     documentIndex: 1
     set:
-      bootstrap.projects: [ { name: products }, { name: more } ]
+      projects: [ { name: products }, { name: more } ]
     asserts:
       - notEqual: { path: metadata.name, value: hc-bootstrap-00000000 }
       - matchRegex: { path: metadata.name, pattern: '^hc-bootstrap-[a-f0-9]{8}$' }
@@ -71,9 +75,9 @@ tests:
   - it: each robot's secret from its own Secret, by reference, at /robots/<name>
     documentIndex: 1
     set:
-      bootstrap.robots:
-        - { name: customer-a, projects: [products], secretName: a }
-        - { name: ci, projects: [products], secretName: ci-robot, secretKey: token }
+      robotAccounts:
+        - { name: customer-a, permissions: [ { namespace: products, access: [ { resource: repository, action: pull } ] } ], secretRef: { name: a } }
+        - { name: ci, permissions: [ { namespace: products, access: [ { resource: repository, action: pull } ] } ], secretRef: { name: ci-robot, key: token } }
     asserts:
       - contains:
           path: spec.template.spec.volumes
@@ -86,7 +90,7 @@ tests:
   - it: with no robots, an empty directory instead
     documentIndex: 1
     set:
-      bootstrap.robots: []
+      robotAccounts: []
     asserts:
       - contains: { path: spec.template.spec.volumes, content: { name: robots, emptyDir: { sizeLimit: 1Mi } } }
   - it: restricted - no token, non-root, RuntimeDefault, read-only root, nothing escalated, all capabilities dropped, no fixed UID

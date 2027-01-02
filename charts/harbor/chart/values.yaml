@@ -22,6 +22,9 @@ externalURL: ""
 # the core, everything else to the portal, as upstream's nginx did.
 expose:
   type: none
+  # The Route's or Ingress's host. Default: externalURL's, which must then be
+  # https://. Set it when externalURL is another address than this one.
+  host: ""
   # The router's or ingress controller's timeout for one request: a large
   # layer's upload is one request.
   timeout: 30m

@@ -2,12 +2,19 @@
 {{- if .Values.bootstrap.enabled }}
 {{- $bs := .Values.bootstrap }}
 {{- $projects := "" }}
-{{- range $bs.projects }}
+{{- range .Values.projects }}
 {{- $projects = printf "%s%s %t\n" $projects .name (default false .public) }}
 {{- end }}
+{{- /* The script's lines: <name> <projects,> <resource:action,>, from the
+provider-shaped robotAccounts (hc.validate: one access for all of a robot's
+permissions). */}}
 {{- $robots := "" }}
-{{- range $bs.robots }}
-{{- $robots = printf "%s%s %s %s\n" $robots .name (join "," .projects) (join "," (default (list "repository:pull") .access)) }}
+{{- range .Values.robotAccounts }}
+{{- $ns := list }}
+{{- range .permissions }}{{ $ns = append $ns .namespace }}{{ end }}
+{{- $acc := list }}
+{{- range (index .permissions 0).access }}{{ $acc = append $acc (printf "%s:%s" .resource .action) }}{{ end }}
+{{- $robots = printf "%s%s %s %s\n" $robots .name (join "," $ns) (join "," $acc) }}
 {{- end }}
 {{- $script := .Files.Get "files/bootstrap.sh" }}
 {{- $sum := printf "%s\n%s\n%s\n%s" $script $projects $robots (include "hc.image" $bs.image) | sha256sum | trunc 8 }}
@@ -92,14 +99,14 @@ spec:
               - key: {{ .Values.harbor.adminSecret.key | quote }}
                 path: password
         - name: robots
-          {{- if $bs.robots }}
+          {{- if .Values.robotAccounts }}
           projected:
             sources:
-              {{- range $bs.robots }}
+              {{- range .Values.robotAccounts }}
               - secret:
-                  name: {{ .secretName | quote }}
+                  name: {{ .secretRef.name | quote }}
                   items:
-                    - key: {{ default "secret" .secretKey | quote }}
+                    - key: {{ default "secret" .secretRef.key | quote }}
                       path: {{ .name | quote }}
               {{- end }}
           {{- else }}

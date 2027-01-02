@@ -47,9 +47,27 @@ spec:
   primaryUpdateStrategy: {{ $d.primaryUpdateStrategy }}
   primaryUpdateMethod: {{ $d.primaryUpdateMethod }}
   bootstrap:
+    {{- if $d.recovery.enabled }}
+    # A new Cluster from a base backup and the WAL in object storage (the
+    # Barman Cloud plugin), in place of initdb.
+    recovery:
+      source: origin
+      database: {{ $d.database | quote }}
+      owner: {{ $d.owner | quote }}
+    {{- else }}
     initdb:
       database: {{ $d.database | quote }}
       owner: {{ $d.owner | quote }}
+    {{- end }}
+  {{- if $d.recovery.enabled }}
+  externalClusters:
+    - name: origin
+      plugin:
+        name: {{ $b.plugin | quote }}
+        parameters:
+          barmanObjectName: {{ default (include "cpi.objectStore" .) $d.recovery.objectStore | quote }}
+          serverName: {{ $d.recovery.serverName | quote }}
+  {{- end }}
   postgresql:
     parameters:
       {{- range $k, $v := $d.parameters }}
@@ -99,6 +117,9 @@ spec:
       isWALArchiver: true
       parameters:
         barmanObjectName: {{ include "cpi.objectStore" . }}
+        {{- with $b.serverName }}
+        serverName: {{ . | quote }}
+        {{- end }}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup

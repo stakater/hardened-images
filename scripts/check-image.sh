@@ -1048,6 +1048,7 @@ else
        else empty end),
       (if .helmTest != null and (.helmTest | type) != "boolean" then "\($n): helmTest is true or false, got \(.helmTest)" else empty end),
       (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
+      (if .openshiftValues != null and ((.openshiftValues | type) != "string" or .openshiftValues == "") then "\($n): openshiftValues, when set, is a values file in the image directory, added only on OpenShift" else empty end),
       (if .cleanup != null and ((.cleanup | type) != "string" or .cleanup == "") then "\($n): cleanup, when set, is a script in the image directory, run after the chart is uninstalled, for what preInstall made outside the namespace" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
       (if .upgradeFrom != null and (.chart != null or .local != null) and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
@@ -1062,12 +1063,13 @@ else
     case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
     [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
     # A preInstall, cleanup or upgradeData script is executed, so it must be executable.
-    if [ "$cfield" != values ] && [ ! -x "$DIR/$cpath" ]; then
+    if [ "$cfield" != values ] && [ "$cfield" != openshiftValues ] && [ ! -x "$DIR/$cpath" ]; then
       err 36 "$cname: the $cfield script $cpath is not executable"
     fi
   done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
     (if .values != null then [$n, "values", .values] | @tsv else empty end),
     (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end),
+    (if .openshiftValues != null then [$n, "openshiftValues", .openshiftValues] | @tsv else empty end),
     (if .cleanup != null then [$n, "cleanup", .cleanup] | @tsv else empty end),
     (if (.upgradeData | type) == "string" and .upgradeData != "" then [$n, "upgradeData", .upgradeData] | @tsv else empty end)')
   # A local chart's earlier version is one the factory published: its digest

@@ -1,0 +1,14 @@
+# harbor-ha on OpenShift only (the entry's openshiftValues; kind has no Route
+# API): charts/harbor's own Routes on a host of the test's, edge TLS with a
+# certificate cert-manager issues from the test's own CA (ha.sh makes the
+# Issuer). externalURL stays the core's Service, the address the test's pods
+# use; expose.host names the Route's.
+expose:
+  type: route
+  host: ct-harbor-ha.harbor.test
+tls:
+  source: certManager
+  certManager:
+    issuerRef:
+      name: ct-harbor-ha-test-ca
+      kind: Issuer

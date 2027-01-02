@@ -211,6 +211,21 @@ diagnose() {
 values=()
 v=$(field values)
 [ -z "$v" ] || values=(--values "$DIR/$v")
+# openshiftValues: a second values file, only where the cluster serves the
+# Route API (OpenShift), for what the chart can make only there: its Route
+# (charts/harbor, story C.4). On kind it is left out, and the log says so.
+# Only the chart under test takes it: an upgradeFrom release may predate the
+# keys it sets.
+ovalues=()
+ov=$(field openshiftValues)
+if [ -n "$ov" ]; then
+  if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
+    ovalues=(--values "$DIR/$ov")
+    echo "ok   - OpenShift (the Route API is served): $CHART_NAME also takes $ov"
+  else
+    echo "skip - $ov: the cluster serves no Route API (not OpenShift), so $CHART_NAME installs without it"
+  fi
+fi
 
 # preInstall: what the chart's own defaults need to exist before it installs -
 # the users secret for a chart whose defaults enable authentication and read the
@@ -286,7 +301,7 @@ args=()
 while IFS= read -r a; do args+=("$a"); done < <(image_args "$IMAGE")
 verb=install
 [ -z "$upgrade_from" ] || verb=upgrade
-if ! "$HELM" "$verb" "$RELEASE" "$new" --namespace "$NS" ${values[@]+"${values[@]}"} "${args[@]}" "${render[@]}" "${wait_[@]}" >"$work/install.log" 2>&1; then
+if ! "$HELM" "$verb" "$RELEASE" "$new" --namespace "$NS" ${values[@]+"${values[@]}"} ${ovalues[@]+"${ovalues[@]}"} "${args[@]}" "${render[@]}" "${wait_[@]}" >"$work/install.log" 2>&1; then
   diagnose
   die "$CHART_NAME: helm $verb of chart $(field version) failed: $(tail -n 5 "$work/install.log")"
 fi

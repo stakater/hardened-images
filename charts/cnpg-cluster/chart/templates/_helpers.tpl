@@ -1,4 +1,4 @@
-{{/* cloudnative-postgres-instance's names and labels. */}}
+{{/* cnpg-cluster's names and labels. */}}
 {{- define "cpi.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
@@ -28,6 +28,14 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{/* Every value the templates cannot do without, with what to set. */}}
 {{- define "cpi.validate" -}}
 {{- $b := .Values.backup -}}
+{{- if .Values.recovery.enabled -}}
+{{- if not .Values.recovery.serverName -}}
+{{- fail "recovery.serverName is required: the name the backup was archived as (the source Cluster's, unless it set backup.serverName)" -}}
+{{- end -}}
+{{- if and $b.enabled (or (not $b.serverName) (eq $b.serverName .Values.recovery.serverName)) -}}
+{{- fail "recovery with backups on needs backup.serverName, a name other than recovery.serverName: CloudNativePG archives only into an empty path" -}}
+{{- end -}}
+{{- end -}}
 {{- if $b.enabled -}}
 {{- if not $b.destinationPath -}}
 {{- fail "backup.destinationPath is required (s3://<bucket>/<path>), or set backup.enabled false" -}}

@@ -218,10 +218,10 @@ read-only root filesystem (upstream's install_cert.sh copies into /etc/pki).
 {{- end -}}
 
 {{/* What the chart refuses, checked by every template that renders a workload. */}}
-{{/* The host clients use: externalURL's (story C.4, the split: the Route or
-Ingress and its certificate are Harbor's own). */}}
+{{/* The host of the Route or Ingress: expose.host, else externalURL's (story
+C.4, the split: the Route or Ingress and its certificate are Harbor's own). */}}
 {{- define "harbor.host" -}}
-{{- (urlParse .Values.externalURL).host -}}
+{{- default (urlParse .Values.externalURL).host .Values.expose.host -}}
 {{- end -}}
 
 {{- define "harbor.tlsSecret" -}}
@@ -236,8 +236,8 @@ Ingress and its certificate are Harbor's own). */}}
 {{- define "harbor.validate" -}}
 {{- $x := .Values.expose -}}
 {{- if ne $x.type "none" -}}
-{{- if not (hasPrefix "https://" .Values.externalURL) -}}
-{{- fail (printf "expose.type %s terminates TLS at the edge: externalURL must be https://<host>, got %s" $x.type .Values.externalURL) -}}
+{{- if and (not $x.host) (not (hasPrefix "https://" .Values.externalURL)) -}}
+{{- fail (printf "expose.type %s terminates TLS at the edge: externalURL must be https://<host>, got %s (or name the host in expose.host)" $x.type .Values.externalURL) -}}
 {{- end -}}
 {{- if and (eq .Values.tls.source "routerDefault") (ne $x.type "route") -}}
 {{- fail "tls.source routerDefault is only for expose.type route: an Ingress needs a certificate (certManager or secret)" -}}

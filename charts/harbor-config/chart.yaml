@@ -4,13 +4,15 @@
 # scripts/check-chart.sh checks this file against the chart.
 #
 # The case (rule 35): Harbor's config chart, the internal handbook's ADR-0087
-# kind: what exists because Harbor exists and comes from other products (the
-# address with TLS, the PostgreSQL database, the bootstrap of projects and
-# robot accounts), beside the product chart charts/harbor. No upstream chart
-# does this: goharbor/harbor-helm runs single-pod PostgreSQL and Redis and
-# says to bring HA ones yourself (docs/High Availability.md at v1.20.0).
+# kind: stateless day-2 configuration applied into a running Harbor
+# (projects, robot accounts), by the owner's split of 2027-01-02 ("yes
+# restructure harbor charts"). Its first shape also held Harbor's database,
+# Route and certificate; those are charts/cnpg-cluster's and
+# charts/harbor's now. No upstream chart configures Harbor; its Crossplane
+# provider, crossplane-contrib/provider-upjet-harbor, is not admitted (yet).
 #
-# State: step 4 of the plan. Not published (step 7).
+# State: reshaped in the split's fourth step. Not publishable yet: its first
+# publish, 0.1.0, is a person's publish: block after the split merges.
 # Trademark (rule 43), read 2027-01-01: "Harbor" is a Linux Foundation mark
 # (https://www.linuxfoundation.org/legal/trademarks, "Harbor™", pending or in
 # use). CNCF's guidelines defer to the LF's (https://www.cncf.io/brand-guidelines/).
@@ -28,7 +30,7 @@ kind: chart
 name: harbor-config
 source: stakater
 displayName: Stakater Harbor configuration chart
-summary: "What the Harbor chart needs: TLS at a Route or Ingress, a three-instance CloudNativePG PostgreSQL backed up to S3, and the bootstrap of projects and pull-only robot accounts"
+summary: "Harbor's day-2 configuration through its API: projects and robot accounts, each robot's secret from a Secret of yours, in the shape of Harbor's Crossplane provider"
 license: Apache-2.0
 consumers:
   - Stakater's own registry, registry.stakater.io (story DS.1), which customers pull Stakater's products from (owner, 2026-12-30)
@@ -36,32 +38,20 @@ consumers:
 
 # Rule 7: the same list as chart/Chart.yaml's helm.sh/images, by digest only.
 images:
-  - name: postgresql-17
-    image: ghcr.io/stakater/ubi/postgresql-17@sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e
   - name: ubi-minimal
     image: registry.access.redhat.com/ubi9/ubi-minimal@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
 
 decisions:
-  - what: "No dependency: the cache is its own release of charts/redis (image.flavor valkey, Sentinel, sentinel.anonymousDiscovery), installed beside this one; README.md gives its values"
-    why: "Rule 37: a chart the factory writes has no dependencies; the plan's 'a dependency on charts/redis' would break it, and a release of charts/redis is the same chart its own tests prove"
-  - what: "The Route or Ingress routes /api/, /service/, /v2/ and /c/ to Harbor's core and everything else to the portal, as upstream's nginx; edge TLS, HTTP redirected, a 30m request timeout"
-    why: "Harbor's charts/harbor runs no nginx (its ledger); a large layer is one request, which the router's 30 s default would cut"
-  - what: "TLS terminates at the edge, not reencrypt to the core"
-    why: "charts/harbor's core serves HTTP inside the cluster (its NetworkPolicy admits it); reencrypt needs internal TLS, a later change of both charts (Jira follow-up)"
-  - what: "The certificate from cert-manager (a Certificate for host, ECDSA, the key rotated at each renewal) or a Secret of yours; a Route reads it by externalCertificate, and the router may read that one Secret and nothing else"
-    why: "Secrets by reference: a Route's inline key would be a key in values; externalCertificate is GA from OpenShift 4.19 (its release notes); OpenShift's docs give the router a Role on the Secret"
-  - what: "PostgreSQL: a CloudNativePG Cluster of three instances on the factory's postgresql-17 by tag and digest, one per node (required anti-affinity), spread over zones, the primary switched over on an update"
-    why: "Harbor's HA guide: bring a highly available PostgreSQL (upstream's internal one is one pod); CloudNativePG reads the major from the tag"
-  - what: "Backups by the Barman Cloud plugin to object storage (WAL continuously, a base backup daily and once at install), the keys from a Secret by name, a private CA by reference, 30 days kept"
-    why: "Upstream's chart backs nothing up; its docs/Upgrade.md says to back the database up before an upgrade, which cannot be rolled back; the plugin is the factory's (plugin-barman-cloud)"
-  - what: "The database's Secret is CloudNativePG's own <cluster>-app: no password in values or in this chart"
-    why: "Secrets by reference; the operator generates and rotates it"
-  - what: "The bootstrap Job: once Harbor is healthy, creates the projects and system robot accounts of values, sets each robot's permissions and its secret from a Secret you own; idempotent; a new Job for each new configuration (a checksum in its name)"
-    why: "Harbor generates a robot's secret unless told one: taking it from a Secret keeps it in the customer's secret store and makes a second run change nothing (files/bootstrap.sh)"
-  - what: "The bootstrap logs in as admin from the harbor chart's own <fullname>-internal Secret, through a curl config file, never a command line; no service-account token"
+  - what: "Day-2 configuration only: projects and system robot accounts, applied into a running Harbor by a Job through its API"
+    why: "The owner's split (2027-01-02): a config chart is stateless configuration of a running product (ADR-0087); Harbor's database, cache, Route and certificate are their own releases or charts/harbor's"
+  - what: "The values follow Harbor's Crossplane provider's resources (Project: name, public; RobotAccount: name, permissions of kind project with resource and action, the secret by reference)"
+    why: "Read 2027-01-02: crossplane-contrib/provider-upjet-harbor (Apache-2.0, v1.5.0 of 2026-12-19, upjet on goharbor/terraform-provider-harbor) is maintained but not admitted; globallogicuki/provider-harbor has had no code change since 2025-11-23. Until the owner admits a provider, the chart is the engine, and a switch changes the engine, not the values"
+  - what: "Every permission of one robot takes the same access"
+    why: "The Job applies one access list per robot (files/bootstrap.sh); the chart refuses what it cannot apply, rather than apply part of it"
+  - what: "The Job sets each robot's secret from a Secret the customer owns (Harbor's PATCH /robots/{id} with a secret); idempotent; a new Job for each new configuration (a checksum in its name)"
+    why: "Nothing Harbor generates has to be read back, and a second run changes nothing (files/bootstrap.sh)"
+  - what: "The Job logs in as admin from the harbor chart's own <fullname>-internal Secret, through a curl config file, never a command line; no service-account token"
     why: "Secrets by reference, and nothing on a process's command line"
-  - what: "host is required, no default"
-    why: "The address is the customer's; charts/harbor's externalURL must match it"
 
 # Rule 6: parts off in the defaults because their image is not built yet. None.
 off: []

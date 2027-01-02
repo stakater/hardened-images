@@ -1190,6 +1190,12 @@ dir=$(mutate chart-preinstall-missing image.yaml 's/^    helmTest: true/    preI
 expect_fail "check-image: a preInstall script that is not in the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(mutate chart-preinstall-not-executable image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod -x "$dir/charts/pre.sh"
 expect_fail "check-image: a preInstall script that is not executable fails rule 36" "rule 36:.*executable" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# rule 36, openshiftValues (story C.4): a values file added only on OpenShift;
+# a file, not a script.
+dir=$(mutate chart-openshift-values image.yaml 's/^    helmTest: true/    openshiftValues: charts\/os.yaml/') && mkdir -p "$dir/charts" && : >"$dir/charts/os.yaml"
+expect_pass "check-image: a chart with its openshiftValues file (not executable) passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-openshift-values-missing image.yaml 's/^    helmTest: true/    openshiftValues: charts\/nothing.yaml/')
+expect_fail "check-image: an openshiftValues file that is not in the image directory fails rule 36" "rule 36:.*openshiftValues" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 # rule 36, cleanup: a script run after the uninstall, for what a preInstall
 # made outside the namespace (C.4 step 4: the operators harbor-config needs).
 dir=$(mutate chart-cleanup image.yaml 's/^    helmTest: true/    cleanup: charts\/clean.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/clean.sh" && chmod +x "$dir/charts/clean.sh"
@@ -3995,6 +4001,7 @@ STUB
 cat >"$CHT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}${CHT_TERMINATING:-}" ] || exit 1; exit 0 ;; esac
+case "$*" in 'get --raw /apis/route.openshift.io/v1') [ -n "${CHT_OPENSHIFT:-}" ] || exit 1; echo '{}'; exit 0 ;; esac
 ready=True
 [ -z "${CHT_NOT_READY:-}" ] || ready=False
 cond="\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"$ready\"}]}"
@@ -4022,6 +4029,13 @@ dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.co
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
 expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
 expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+# openshiftValues (story C.4): a second values file, only on OpenShift.
+dir=$(ct_image oci-ov "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    openshiftValues: os.yaml\n    image:\n      registry: server.image.registry\n      repository: server.image.repository\n      tag: server.image.tag\n")
+: >"$dir/os.yaml"
+expect_pass "chart-deploy: openshiftValues is added where the Route API is served" \
+  bash -c "$(declare -f ct_deploy); CHT='$CHT'; CHT_OPENSHIFT=1 ct_deploy '$dir' app >/dev/null && grep -qx '$dir/os.yaml' '$CHT/args'"
+expect_pass "chart-deploy: ... and left out, saying so, where it is not (kind)" \
+  bash -c "$(declare -f ct_deploy); CHT='$CHT'; out=\$(ct_deploy '$dir' app) && ! grep -qx '$dir/os.yaml' '$CHT/args' && grep -q 'serves no Route API' <<<\"\$out\""
 # PR #1070's run: after an upgrade a pod of the old ReplicaSet, being
 # deleted and never Ready, failed the readiness wait with every live pod Ready.
 expect_pass "chart-deploy: a pod being deleted (an upgrade's old ReplicaSet) does not fail the readiness wait" ct_deploy_terminating "$dir" app

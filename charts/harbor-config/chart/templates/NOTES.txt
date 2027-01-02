@@ -1,19 +1,7 @@
-harbor-config {{ .Chart.Version }}: what Harbor needs, for the harbor release {{ .Values.harbor.fullname }}.
-
-Give the harbor chart:
-  externalURL: https://{{ .Values.host }}
-{{- if .Values.database.enabled }}
-  database:
-    host: {{ include "hc.cluster" . }}-rw
-    username: {{ .Values.database.owner }}
-    coreDatabase: {{ .Values.database.database }}
-    existingSecret: {{ include "hc.cluster" . }}-app
-{{- end }}
-  redis: the Sentinels of your charts/redis release (README.md, "The cache").
-
+harbor-config {{ .Chart.Version }}: Harbor's day-2 configuration, applied into the harbor release {{ .Values.harbor.fullname }}.
 {{- if .Values.bootstrap.enabled }}
 
-The bootstrap Job waits up to {{ .Values.bootstrap.waitSeconds }}s for Harbor to be healthy, then makes
-{{ len .Values.bootstrap.projects }} project(s) and {{ len .Values.bootstrap.robots }} robot account(s):
+The Job waits up to {{ .Values.bootstrap.waitSeconds }}s for Harbor to be healthy, then applies
+{{ len .Values.projects }} project(s) and {{ len .Values.robotAccounts }} robot account(s):
   kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=bootstrap
 {{- end }}

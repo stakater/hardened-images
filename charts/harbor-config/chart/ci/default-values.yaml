@@ -1,23 +1,13 @@
-# The default scenario (scripts/check-chart.sh renders every rule with it): an
-# Ingress with a cert-manager certificate, the CloudNativePG cluster backed up
-# to S3, and one project with one pull-only robot.
-host: registry.example.com
-tls:
-  certManager:
-    issuerRef:
-      name: letsencrypt
-database:
-  backup:
-    destinationPath: s3://harbor-backups/db
-    endpointURL: https://s3.openshift-storage.svc
-    existingSecret: harbor-backups
-    endpointCA:
-      name: service-ca
-      key: service-ca.crt
-bootstrap:
-  projects:
-    - name: products
-  robots:
-    - name: customer-a
-      projects: [products]
-      secretName: customer-a-robot
+# The default scenario (scripts/check-chart.sh renders every rule with it): one
+# project and one pull-only robot, applied into the release harbor.
+projects:
+  - name: products
+robotAccounts:
+  - name: customer-a
+    permissions:
+      - kind: project
+        namespace: products
+        access:
+          - { resource: repository, action: pull }
+    secretRef:
+      name: customer-a-robot
