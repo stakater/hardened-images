@@ -1,0 +1,39 @@
+# The chart test's harbor-restore scenario of charts/harbor (story C.4, the
+# owner's key use case 3): the harbor-ha setup (images/harbor-core/charts/
+# ha-values.yaml, the same values for release ct-harbor-restore), on this
+# image under test by tag, and the restore of Harbor's database from its S3
+# backup (charts/harbor-config/tests/chart-test/restore-checks.sh). On the
+# registry's job, so the restore has a re-test of its own (RETEST_TIMEOUT).
+externalURL: http://ct-harbor-restore-core
+database:
+  host: ct-harbor-restore-config-db-rw
+  sslmode: require
+  existingSecret: ct-harbor-restore-config-db-app
+redis:
+  addr: "ct-harbor-restore-cache-sentinel-0.ct-harbor-restore-cache-sentinel-headless:26379,ct-harbor-restore-cache-sentinel-1.ct-harbor-restore-cache-sentinel-headless:26379,ct-harbor-restore-cache-sentinel-2.ct-harbor-restore-cache-sentinel-headless:26379"
+  sentinelMasterSet: mymaster
+  username: app
+  existingSecret: ct-harbor-restore-cache-users
+  existingSecretKey: app
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: http://harbor-s3:8333
+    secure: false
+    existingSecret: harbor-s3
+networkPolicy:
+  metricsFrom:
+    - podSelector: {}
+core:
+  gcTimeWindowHours: 0
+registry:
+  image:
+    digest: ""
+    allowTagOnly: true
+# The restore is about the database: Harbor's scanner and exporter are off
+# here (the harbor-ha scenario tests both), so the install and the recovery
+# fit in the re-test's 1200 s (PR #1070's run was stopped at it).
+trivy:
+  enabled: false
+exporter:
+  enabled: false

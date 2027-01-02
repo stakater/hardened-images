@@ -14,7 +14,13 @@
 #   h4. the core's database is the CloudNativePG primary: a switchover to a
 #       replica, and Harbor is healthy again with the image still there;
 #   h5. on OpenShift, the tls-route scenario: the Routes, TLS verified against
-#       the test's CA (control: no CA is refused), a pull through the Route.
+#       the test's CA (control: no CA is refused), a pull through the Route,
+#       and a login, push and pull through it (controls: a wrong password, an
+#       anonymous push);
+#   h6. the Valkey master killed: Sentinel promotes another, Harbor is
+#       healthy, push and pull work;
+#   h7. scanning with the database from a registry in the namespace (control:
+#       with it empty the scan ends in Error).
 CONFIG=$RELEASE-config
 DB=$CONFIG-db
 
@@ -167,15 +173,187 @@ if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
   outside=$(router --cacert /ca/ca.crt -fsS -o /dev/null -D - -H "Authorization: Bearer $token" -H "Accept: $accept" \
     "https://$HOST/v2/products/hello/manifests/1" 2>/dev/null | digest_of || true)
   unset token
-  kubectl -n "$NS" delete pod harbor-route-client --ignore-not-found --wait=false >/dev/null 2>&1 || true
   if [ -n "$inside" ] && [ "$inside" = "$outside" ]; then
     ok "OpenShift: products/hello:1 pulls through the Route, over verified TLS, with the same digest as from the core ($outside)"
   else
     fail "OpenShift: products/hello:1 through the Route is '$outside', from the core '$inside'"
   fi
+  # A client's whole session through the Route, as docker login, push and
+  # pull do it, every request through the router over verified TLS: a token
+  # from the token service with the admin login; a layer and a config pushed
+  # (POST then PUT, the upload's Location rewritten to the Route's host, since
+  # Harbor answers with its externalURL); the manifest put; then the manifest
+  # and the layer read back, the layer compared byte for byte. Controls: a
+  # wrong password gets no token (401), and an anonymous push is refused
+  # (401). The layer is new each run, so a second run pushes again.
+  # shellcheck disable=SC2016 # run by the client pod's shell
+  session='set -eu
+H=$1 AUTH=$2
+c() { curl -sS --max-time 30 --cacert /ca/ca.crt --connect-to "$H:443:router-internal-default.openshift-ingress.svc:443" "$@"; }
+tok=$(c -f -u "$AUTH" "https://$H/service/token?service=harbor-registry&scope=repository:products/route:push,pull" | sed -n "s/.*\"token\":\"\([^\"]*\)\".*/\1/p")
+[ -n "$tok" ] || { echo "no token through the Route"; exit 1; }
+put_blob() { # <content> <digest>
+  loc=$(c -f -X POST -H "Authorization: Bearer $tok" -D - -o /dev/null "https://$H/v2/products/route/blobs/uploads/" | tr -d "\r" | sed -n "s/^[Ll]ocation: //p")
+  loc="https://$H$(printf %s "$loc" | sed "s#^https*://[^/]*##")"
+  case "$loc" in *\?*) sep="&" ;; *) sep="?" ;; esac
+  printf %s "$1" | c -f -X PUT -H "Authorization: Bearer $tok" -H "Content-Type: application/octet-stream" --data-binary @- "$loc${sep}digest=$2" -o /dev/null
+}
+layer="route-$(date +%s)-$$"
+ld="sha256:$(printf %s "$layer" | sha256sum | cut -d" " -f1)"
+cfg="{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"$ld\"]}}"
+cd_="sha256:$(printf %s "$cfg" | sha256sum | cut -d" " -f1)"
+put_blob "$layer" "$ld"; put_blob "$cfg" "$cd_"
+man="{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"$cd_\",\"size\":${#cfg}},\"layers\":[{\"mediaType\":\"application/vnd.oci.image.layer.v1.tar\",\"digest\":\"$ld\",\"size\":${#layer}}]}"
+md="sha256:$(printf %s "$man" | sha256sum | cut -d" " -f1)"
+printf %s "$man" | c -f -X PUT -H "Authorization: Bearer $tok" -H "Content-Type: application/vnd.oci.image.manifest.v1+json" --data-binary @- "https://$H/v2/products/route/manifests/1" -o /dev/null
+got=$(c -f -D - -o /dev/null -H "Authorization: Bearer $tok" -H "Accept: application/vnd.oci.image.manifest.v1+json" "https://$H/v2/products/route/manifests/1" | tr -d "\r" | sed -n "s/^[Dd]ocker-[Cc]ontent-[Dd]igest: //p")
+[ "$got" = "$md" ] || { echo "the manifest reads back as $got, pushed $md"; exit 1; }
+[ "$(c -fL -H "Authorization: Bearer $tok" "https://$H/v2/products/route/blobs/$ld")" = "$layer" ] || { echo "the layer does not read back"; exit 1; }
+echo "pushed and pulled $md"'
+  if out=$(bounded "$((TIMEOUT * 2))" kubectl -n "$NS" exec harbor-route-client -- sh -c "$session" session "$HOST" "$ADMIN" 2>&1); then
+    ok "OpenShift: through the Route, over verified TLS, a login (token), a push (layer, config, manifest) and a pull back (manifest digest, layer byte for byte): $(tail -n 1 <<<"$out")"
+  else
+    fail "OpenShift: a login, push and pull through the Route did not complete: $(tail -n 3 <<<"$out" | tr '\n' ' ')"
+  fi
+  # Harbor answers a wrong password at its token service with 200 and a token
+  # that grants nothing (no scope), not 401 (seen in provider-upjet-harbor's
+  # test, PR #1074): the control is that the token reads nothing.
+  bad=$(router --cacert /ca/ca.crt -u 'admin:not-the-password' \
+    "https://$HOST/service/token?service=harbor-registry&scope=repository:products/route:pull" 2>/dev/null |
+    jq -r '.token // empty' 2>/dev/null || true)
+  hdr=()
+  [ -z "$bad" ] || hdr=(-H "Authorization: Bearer $bad")
+  code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt ${hdr[@]+"${hdr[@]}"} \
+    "https://$HOST/v2/products/route/manifests/1" 2>/dev/null || true)
+  unset bad hdr
+  if [ "$code" = 401 ]; then
+    ok "control: through the Route a wrong password gets a token that reads nothing (the manifest answers 401)"
+  else
+    fail "control: with a wrong password's token the manifest through the Route answered $code, not 401"
+  fi
+  code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt -X POST "https://$HOST/v2/products/route/blobs/uploads/" 2>/dev/null || true)
+  if [ "$code" = 401 ]; then
+    ok "control: through the Route an anonymous push to products is refused (401)"
+  else
+    fail "control: an anonymous push through the Route answered $code, not 401"
+  fi
+  api DELETE /api/v2.0/projects/products/repositories/route >/dev/null 2>&1 || true
+  kubectl -n "$NS" delete pod harbor-route-client --ignore-not-found --wait=false >/dev/null 2>&1 || true
 else
   echo "skip - h5, the tls-route scenario: kind has no router (no Route API); it runs on OpenShift (plan step 7)"
 fi
+
+# h6. The cache fails over under Harbor (plan, "key use cases" 4): the Valkey
+# master Sentinel names stops answering (CLIENT PAUSE, longer than Sentinel's
+# down-after-milliseconds, as charts/redis's own failover test does: a pod
+# deleted by force comes back under its name before Sentinel acts, and may
+# stay master); Sentinel must promote another, then Harbor is healthy again,
+# and admin pushes and the robot pulls. The control is the promotion itself:
+# a cache that never failed over fails this case.
+CACHE=$RELEASE-cache
+vcli() { # <pod> <container> <port> <command...>: the admin client in that pod
+  local pod=$1 c=$2 port=$3
+  shift 3
+  # shellcheck disable=SC2016 # expanded by the pod's shell
+  kubectl -n "$NS" exec "$pod" -c "$c" -- sh -c \
+    'p=$1; shift; REDISCLI_AUTH=$(cat /etc/redis/users/admin) exec "${REDIS_CLI:-redis-cli}" -t 5 --no-auth-warning -p "$p" --user admin "$@"' vcli "$port" "$@"
+}
+cache_master() { vcli "$CACHE-sentinel-0" sentinel 26379 SENTINEL get-master-addr-by-name mymaster 2>/dev/null | head -n 1 | cut -d. -f1; }
+down_ms=$(kubectl -n "$NS" get statefulset "$CACHE-sentinel" -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="sentinel-config")].env[?(@.name=="DOWN_AFTER")].value}' 2>/dev/null || true)
+fo_ms=$(kubectl -n "$NS" get statefulset "$CACHE-sentinel" -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="sentinel-config")].env[?(@.name=="FAILOVER_TIMEOUT")].value}' 2>/dev/null || true)
+old_master=$(cache_master || true)
+case "$down_ms:$fo_ms" in *[!0-9:]* | :* | *:) down_ms="" ;; esac
+if [ -n "$old_master" ] && [ -n "$down_ms" ] && [ "$(vcli "$old_master" redis 6379 ROLE 2>/dev/null | head -n 1)" = master ]; then
+  bound=$(((down_ms + fo_ms) / 1000 + 10))
+  vcli "$old_master" redis 6379 CLIENT PAUSE "$((down_ms + 10000))" ALL >/dev/null 2>&1 || true
+  promoted() { m=$(cache_master || true); [ -n "$m" ] && [ "$m" != "$old_master" ]; }
+  if eventually "$bound" promoted; then
+    ok "the Valkey master $old_master stopped answering, and Sentinel promoted $m within ${bound}s"
+    if eventually "$((TIMEOUT * 3))" healthy &&
+      crane_pod harbor-failover-push harbor-admin-login "$(jq -cn --arg tag "$PROD:failover" '[["push", "append", "-f", "/work/layer.tar", "-t", $tag]]')" &&
+      crane_pod harbor-failover-pull harbor-robot-login "$(jq -cn --arg tag "$PROD:failover" '[["pull", "validate", "--remote", $tag]]')"; then
+      ok "after the cache's failover Harbor is healthy, admin pushes to products and the robot pulls it back"
+    else
+      fail "after the cache's failover: Harbor healthy $(healthy && echo yes || echo no); push: $(step_log harbor-failover-push push | tail -n 2 | tr '\n' ' ')"
+    fi
+  else
+    fail "the Valkey master $old_master stopped answering, and Sentinel still names it (or none) after ${bound}s: no failover"
+  fi
+  kubectl -n "$NS" delete pod harbor-failover-push harbor-failover-pull --ignore-not-found --wait=false >/dev/null 2>&1 || true
+else
+  fail "could not read the cache's master and Sentinel's timings, or the master does not report role master ('${old_master:-none}', down-after '${down_ms:-?}')"
+fi
+
+# h7. Scanning (plan, "key use cases" 2): the namespace reaches no internet,
+# so Harbor's Trivy takes its database from a registry in the namespace,
+# harbor-trivydb (ha-values.yaml), as registry.stakater.io will from its
+# mirror. Each run starts that registry empty and restarts the scanner, so no
+# database is left from an earlier run. An image (UBI minimal, by digest) is
+# pushed to functional/ubi.
+#   control: scanned with the registry empty, the scan ends in Error, with no
+#   report;
+#   then the database is mirrored in (ghcr.io/aquasecurity/trivy-db:2, pulled
+#   over verified TLS, its digest printed), and the same scan ends in Success,
+#   its report from Trivy.
+# The Java database is not mirrored: no Java in the image, and 700 MB.
+TRIVYDB=harbor-trivydb
+kubectl -n "$NS" delete pod "$TRIVYDB" --ignore-not-found --wait=true --timeout=90s >/dev/null 2>&1 || true
+jq -n --arg crane "$CRANE" --arg uid "$UID_" '{ apiVersion: "v1", kind: "List", items: [
+  { apiVersion: "v1", kind: "Pod", metadata: { name: "harbor-trivydb", labels: { "stakater.com/fixture": "trivydb" } },
+    spec: { automountServiceAccountToken: false, enableServiceLinks: false,
+      securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
+        + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
+      # Blobs on disk, not in memory: held in memory, the database layers
+      # (hundreds of MB) killed the registry mid-push (PR #1059, its kind run),
+      # and it still keeps an upload in memory until it is done: 2Gi.
+      volumes: [ { name: "data", emptyDir: { sizeLimit: "2Gi" } } ],
+      containers: [ { name: "registry", image: $crane, args: ["registry", "serve", "--address", ":5000", "--disk", "/data"],
+        ports: [ { containerPort: 5000 } ], readinessProbe: { tcpSocket: { port: 5000 }, periodSeconds: 2 },
+        volumeMounts: [ { name: "data", mountPath: "/data" } ],
+        resources: { limits: { memory: "2Gi" } },
+        securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } },
+  { apiVersion: "v1", kind: "Service", metadata: { name: "harbor-trivydb" },
+    spec: { selector: { "stakater.com/fixture": "trivydb" }, ports: [ { port: 5000 } ] } } ] }' |
+  kubectl -n "$NS" apply -f - >/dev/null
+kubectl -n "$NS" wait --for=condition=Ready "pod/$TRIVYDB" --timeout="$((TIMEOUT * 2))s" >/dev/null 2>&1 ||
+  fail "the scanner's database registry $TRIVYDB did not start"
+# The scanner keeps a database it downloaded in an emptyDir: a new pod has none.
+kubectl -n "$NS" delete pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=trivy" --wait=true --timeout=120s >/dev/null 2>&1 || true
+kubectl -n "$NS" rollout status "deployment/$RELEASE-trivy" --timeout="$((TIMEOUT * 3))s" >/dev/null 2>&1 ||
+  fail "the scanner did not come back after its restart"
+SCAN=$REG/functional/ubi:1
+CRANE_INSECURE=0 crane_pod harbor-scan-image harbor-admin-login \
+  "$(jq -cn --arg src "$UBI" --arg dst "$SCAN" '[["pull", "pull", "--format=oci", $src, "/work/img"], ["push", "push", "--insecure", "/work/img", $dst]]')" ||
+  fail "could not push $UBI to functional/ubi: $(step_log harbor-scan-image push | tail -n 2 | tr '\n' ' ')"
+scan_status() { api GET "/api/v2.0/projects/functional/repositories/ubi/artifacts/1?with_scan_overview=true" | sed '$d' |
+  jq -r '[.scan_overview // {} | .[] | .scan_status] | first // empty' 2>/dev/null; }
+scan_done() { case "$(scan_status)" in Error | Success | Stopped) return 0 ;; *) return 1 ;; esac; }
+scan() { api POST /api/v2.0/projects/functional/repositories/ubi/artifacts/1/scan >/dev/null 2>&1 || true; sleep 2; eventually "$((TIMEOUT * 4))" scan_done; }
+scan || true
+first=$(scan_status)
+if [ "$first" = Error ]; then
+  ok "control: with no vulnerability database in reach, the scan of functional/ubi ends in Error"
+else
+  fail "control: with the database registry empty the scan ended '${first:-never}', not Error"
+fi
+# By the Service's cluster IP: crane speaks plain HTTP to a private address
+# of its own accord, so no --insecure weakens the pull from ghcr.io.
+dbip=$(kubectl -n "$NS" get service "$TRIVYDB" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)
+CRANE_INSECURE=0 crane_pod harbor-trivydb-copy "" \
+  "$(jq -cn --arg dst "$dbip:5000/trivy-db:2" '[["digest", "digest", "ghcr.io/aquasecurity/trivy-db:2"], ["copy", "copy", "ghcr.io/aquasecurity/trivy-db:2", $dst]]')" ||
+  fail "could not mirror the vulnerability database to $dbip: $(step_log harbor-trivydb-copy copy | tail -n 3 | tr '\n' ' ')"
+db=$(step_log harbor-trivydb-copy digest | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1)
+scan || true
+second=$(scan_status)
+report=$(api GET "/api/v2.0/projects/functional/repositories/ubi/artifacts/1?with_scan_overview=true" | sed '$d' |
+  jq -c '[.scan_overview // {} | .[] | {scanner: .scanner.name, total: .summary.total}] | first' 2>/dev/null || true)
+if [ "$second" = Success ] && jq -e '.scanner == "Trivy" and (.total | type) == "number"' <<<"$report" >/dev/null 2>&1; then
+  ok "with the database mirrored into the namespace (trivy-db ${db:-?}), the scan of functional/ubi succeeds and Trivy reports $(jq -r .total <<<"$report") vulnerabilities"
+else
+  fail "with the database mirrored (trivy-db ${db:-?}) the scan ended '${second:-never}': $report"
+fi
+api DELETE /api/v2.0/projects/functional/repositories/ubi >/dev/null 2>&1 || true
+kubectl -n "$NS" delete pod harbor-scan-image harbor-trivydb-copy --ignore-not-found --wait=false >/dev/null 2>&1 || true
 
 # Leave nothing behind that the next run's garbage collection would need to
 # delete and could not: products/hello shares its blobs and manifest with the
