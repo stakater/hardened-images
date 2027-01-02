@@ -1,0 +1,6 @@
+# Not packaged: the ci/ scenarios are the chart's tests' input, kept with the
+# chart because helm lint and chart-testing look for them there. LICENSE is
+# packaged (ADR-012 rule 41): never list it here.
+ci/
+.DS_Store
+*.bak

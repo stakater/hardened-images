@@ -1,0 +1,30 @@
+# A chart the factory writes (ADR-012 revision 6, its third case): a
+# CloudNativePG PostgreSQL instance, the operator's instance chart (the
+# internal handbook's ADR-0087), for any product's database. Story C.4, the
+# split of 2027-01-02; the ledger beside this directory (../chart.yaml)
+# records each design choice and why. No dependencies (rule 37).
+apiVersion: v2
+name: cloudnative-postgres-instance
+description: A CloudNativePG PostgreSQL cluster on the factory's PostgreSQL image by approved digest, with backups to object storage by the Barman Cloud plugin
+type: application
+# SemVer of the chart's own (rule 40); appVersion is the PostgreSQL it runs.
+version: 0.1.0
+appVersion: "17.12"
+home: https://github.com/stakater/hardened-images
+sources:
+  - https://github.com/stakater/hardened-images/tree/main/charts/cloudnative-postgres-instance
+keywords:
+  - postgresql
+  - cloudnative-pg
+  - hardened
+maintainers:
+  - name: Stakater
+    url: https://github.com/stakater
+annotations:
+  # HIP-0015. ⚠️ A draft since 2021, so the name or shape may still change.
+  # Digests only (rule 7); the same list as ../chart.yaml's images, and exactly
+  # the images the defaults render (scripts/check-chart.sh checks both; the
+  # PostgreSQL image is the CloudNativePG Cluster's imageName).
+  helm.sh/images: |
+    - name: postgresql-17
+      image: ghcr.io/stakater/ubi/postgresql-17@sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e
