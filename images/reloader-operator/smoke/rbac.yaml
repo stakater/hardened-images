@@ -1,0 +1,53 @@
+# Smoke-test fixture (scripts/smoke-test.sh), not a deployment manifest.
+#
+# Reloader watches ConfigMaps and Secrets and patches the workloads that use
+# them, so it cannot start without API access. The smoke pod runs it in
+# scoped mode, on the test namespace alone (image.yaml smoke.args,
+# --namespaces), so a Role in that namespace is all it needs: nothing
+# cluster-scoped is made. The rules are the ones upstream's chart
+# (deployments/kubernetes/chart/reloader, reloader-namespaced-rules, at
+# v2.0.0-beta.3) grants in scoped mode, plus DeploymentConfigs with watch:
+# on OpenShift Reloader finds them by itself and reads them through its
+# cache. __NAMESPACE__ is replaced with the test namespace, and everything
+# here goes with it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: smoke-reloader
+  namespace: __NAMESPACE__
+rules:
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [list, get, watch]
+  - apiGroups: [apps]
+    resources: [deployments, daemonsets, statefulsets]
+    verbs: [list, get, watch, update, patch]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [list, get, watch, update, patch]
+  - apiGroups: [batch]
+    resources: [cronjobs/finalizers]
+    verbs: [update]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, delete, list, get, watch]
+  - apiGroups: [apps.openshift.io]
+    resources: [deploymentconfigs]
+    verbs: [list, get, watch, update, patch]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: smoke-reloader
+  namespace: __NAMESPACE__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: smoke-reloader
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: __NAMESPACE__

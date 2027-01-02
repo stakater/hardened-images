@@ -1,0 +1,24 @@
+# Values for the chart test of reloader, upstream's chart (story T.3, rule 36).
+# Only what the test needs. The image itself is set by the chart test.
+
+reloader:
+  # Watch the release's namespace alone (upstream's single-namespace mode:
+  # --namespaces=<release namespace>), so the chart makes Roles in the test
+  # namespace and no ClusterRole, and the functional test's workloads are
+  # what it acts on.
+  watchGlobally: false
+  # An emptyDir on /tmp, and readOnlyRootFilesystem (chart's own switch).
+  readOnlyRootFileSystem: true
+  deployment:
+    # Restricted pod security. The chart's default pod user, 65534, is
+    # dropped: the chart test sets the UID on kind, and OpenShift assigns
+    # one (restricted-v2 refuses a fixed UID outside the project's range).
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: null
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
