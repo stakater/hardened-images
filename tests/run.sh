@@ -1697,6 +1697,39 @@ expect_fail "check-image: smoke.writable that is not a list fails rule 14" "rule
 dir=$(mutate container-with-package image.yaml 's/^consumers: \[\]/consumers: []/') && printf 'package:\n  type: provider\n' >>"$dir/image.yaml"
 expect_fail "check-image: a container with a package block fails rule 19" "rule 19:.*kind: xpkg" scripts/check-image.sh "$dir"
 
+# rule 36, coveredBy (the owner, 2027-01-02: "yes change rule 36"): a
+# Crossplane package's chart test is another image's chart entry whose
+# scenario installs it: coveredBy: images/<image>#<entry>. COV is a
+# repository root (CHECK_IMAGE_ROOT) with images/host, whose entry scenario's
+# preInstall execs a script that names the package (image-good); and entry
+# other, whose preInstall names nothing.
+COV="$TMP/coveredby-root"
+mkdir -p "$COV/images/host/charts" "$COV/scripts"
+printf 'kind: container\nname: host\ncharts:\n  - name: scenario\n    preInstall: charts/pre.sh\n  - name: other\n    preInstall: charts/other.sh\n' >"$COV/images/host/image.yaml"
+# shellcheck disable=SC2016 # the generated script's own text, expanded when it runs
+printf '#!/usr/bin/env bash\nexec "$(dirname "$0")/../../../scripts/install.sh"\n' >"$COV/images/host/charts/pre.sh"
+printf '#!/usr/bin/env bash\necho installs image-good with xpkg-smoke\n' >"$COV/scripts/install.sh"
+printf '#!/usr/bin/env bash\necho installs nothing\n' >"$COV/images/host/charts/other.sh"
+covered() { # <case> <coveredBy value> [container]: the good xpkg (or container) whose one chart entry is coveredBy
+  local dir
+  if [ -n "${3:-}" ]; then dir=$(mutate "$1" image.yaml 's/^consumers: \[\]/consumers: []/'); else dir=$(xpkg "$1"); fi
+  awk '/^charts:/ { skip = 1; next } skip && /^[^ ]/ { skip = 0 } !skip' "$dir/image.yaml" >"$dir/image.yaml.new" && mv "$dir/image.yaml.new" "$dir/image.yaml"
+  printf 'charts:\n  - name: via-host\n    coveredBy: %s\n' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+dir=$(covered cov-good 'images/host#scenario')
+expect_pass "check-image: a package's chart entry covered by another image's scenario that installs it passes rule 36" env CHECK_IMAGE_ROOT="$COV" scripts/check-image.sh "$dir"
+dir=$(covered cov-container 'images/host#scenario' container)
+expect_fail "check-image: coveredBy on a container image fails rule 36" "rule 36:.*coveredBy is for a Crossplane package" env CHECK_IMAGE_ROOT="$COV" scripts/check-image.sh "$dir"
+dir=$(covered cov-no-image 'images/nowhere#scenario')
+expect_fail "check-image: coveredBy naming an image that is not there fails rule 36" "rule 36:.*images/nowhere, which has no image.yaml" env CHECK_IMAGE_ROOT="$COV" scripts/check-image.sh "$dir"
+dir=$(covered cov-no-entry 'images/host#missing')
+expect_fail "check-image: coveredBy naming an entry the image does not declare fails rule 36" "rule 36:.*does not declare" env CHECK_IMAGE_ROOT="$COV" scripts/check-image.sh "$dir"
+dir=$(covered cov-not-installed 'images/host#other')
+expect_fail "check-image: coveredBy naming an entry whose scenario does not install the package fails rule 36" "rule 36:.*does not install image-good" env CHECK_IMAGE_ROOT="$COV" scripts/check-image.sh "$dir"
+dir=$(covered cov-bad-form 'host/scenario')
+expect_fail "check-image: coveredBy not of the form images/<image>#<entry> fails rule 36" "rule 36:.*must be images/<image>#<chart entry>" env CHECK_IMAGE_ROOT="$COV" scripts/check-image.sh "$dir"
+
 # rule 25 (story L.1, ADR-003 decision 13): Rust as an image's main language.
 # cargo is a main-language prefetch like gomod. The CVE gate sees no crate in a
 # Rust binary unless the image tells it: grype reads only what cargo-auditable
@@ -3928,6 +3961,9 @@ ct_says() { # <image dir> <pattern the output must have>
 }
 dir=$(ct_image waived 'chartsWaiver:\n  reason: declares its charts later\n  until: 2026-12-20\n')
 expect_pass "chart-test: an image with a charts waiver says so and passes" ct_says "$dir" '^skip - chart test: image-good declares no chart yet'
+# coveredBy (rule 36): another image's entry runs the scenario; this one says so and is not run.
+dir=$(ct_image covered 'charts:\n  - name: via-host\n    coveredBy: images/host#scenario\n')
+expect_pass "chart-test: a chart entry covered by another image's scenario says so and is not run" ct_says "$dir" '^skip - chart test: via-host is covered by images/host#scenario'
 dir=$(ct_image bare '')
 expect_fail "chart-test: an image with no chart and no waiver fails" "declares no chart and has no chartsWaiver" ct example/ref:1 "$dir"
 dir=$(ct_image two 'charts:\n  - name: one\n    source: deploy/helm/one\n    version: 1.0.0\n    image:\n      repository: image.repository\n    testPod: "{release}-0"\n  - name: two\n    source: deploy/helm/two\n    version: 2.0.0\n    image:\n      reference: image\n')
