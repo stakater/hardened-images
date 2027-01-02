@@ -186,6 +186,20 @@ Steps of the split, one pull request each:
 - **Scope:** minimal by intent. The Cluster, its ObjectStore and ScheduledBackup, and `recovery` from a backup; nothing more.
 - **No upstream pull request for now** (the owner).
 
+### harbor-config moves to the provider's resources (owner, 2027-01-02)
+
+The owner's words: "yes admit provider-upjet-harbor and move harbor-config to CRs!".
+
+The order:
+1. #1059 and #1070 land as they are, harbor-config with its Job, so Harbor ships.
+1. `crossplane-contrib/provider-upjet-harbor` is admitted as a factory package (kind xpkg), in its own pull request.
+1. harbor-config then renders the provider's resources instead of the Job, with its values unchanged:
+   - a ProviderConfig pointing at Harbor, with a credentials Secret by reference;
+   - the projects and robot accounts;
+   - retention and immutability, when asked for.
+   It declares the provider as something installed before it (dependsOn-style, not a subchart).
+1. The harbor-ha scenario installs Crossplane and the provider (the factory's builds, as `scripts/xpkg-smoke.sh` does). It checks that the projects and robots exist through Harbor's API, with a control.
+
 ### Step 6, trimmed (owner, 2027-01-02: avoid over-engineering)
 
 The nightly suite keeps only:
