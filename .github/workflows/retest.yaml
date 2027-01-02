@@ -73,7 +73,7 @@ jobs:
     if: ${{ needs.list.outputs.dirs != '[]' }}
     name: ${{ matrix.dir }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75 # RETEST_TIMEOUT (20) + RETEST_CHART_TIMEOUT (10) per chart, up to four (valkey), and the setup
     strategy:
       fail-fast: false
       max-parallel: 6 # the organisation's runners are shared (DX.5)
@@ -107,6 +107,8 @@ jobs:
 
       - name: Test the newest published release
         id: test
+        env:
+          RETEST_CHART_TIMEOUT: "600" # as images.yaml: ten more minutes per chart scenario
         run: scripts/retest-image.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" | tee -a "$GITHUB_OUTPUT"
 
       # T.2 step 6: every re-test of a published release goes into the test

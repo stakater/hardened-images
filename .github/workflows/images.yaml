@@ -195,7 +195,7 @@ jobs:
     needs: list
     if: ${{ needs.list.outputs.retest != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75 # RETEST_TIMEOUT (20) + RETEST_CHART_TIMEOUT (10) per chart, up to four (valkey), and the setup
     strategy:
       fail-fast: false
       max-parallel: 6 # the organisation's runners are shared (DX.5)
@@ -220,6 +220,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Re-test the newest published release with this change's tests
+        env:
+          # Ten more minutes for each chart scenario the image declares: the
+          # harbor-ha scenario installs Crossplane and a provider too (C.4).
+          RETEST_CHART_TIMEOUT: "600"
         run: |
           RETEST_IMAGE_CHECKS=1 RETEST_UPGRADE=1 scripts/retest-image.sh "$IMAGE_DIR" "$RUNNER_TEMP/retest" | tee "$RUNNER_TEMP/retest.env"
           # retest-resolve.sh sent every image with no release to be built,
