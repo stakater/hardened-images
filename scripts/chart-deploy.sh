@@ -21,7 +21,12 @@
 #      the image under test set at the values paths image.yaml names, through
 #      scripts/chart-postrender.sh (no-internet label and init container, the
 #      arbitrary UID). With upgradeFrom: the chart's earlier version is
-#      installed first with CHART_PREVIOUS_IMAGE, then upgraded to this one.
+#      installed first with CHART_PREVIOUS_IMAGE, then upgraded to this one;
+#      for a local chart (one the factory writes, story C.4 case 5), the
+#      earlier version is its published one (upgradeFromChart, its manifest
+#      digest checked against upgradeFromDigest), installed with the image
+#      under test. upgradeData, if named: run with write after the earlier
+#      version is up, and with check after the upgrade.
 #   3. Passes only if some pod of the release runs the image under test, every
 #      workload is ready, and, with helmTest, the chart's own helm test passes.
 set -Eeuo pipefail
@@ -223,16 +228,57 @@ fi
 render=(--post-renderer "$ROOT/scripts/chart-postrender.sh")
 wait_=(--wait --timeout "$((TIMEOUT * 3))s")
 
+# fetch_published <oci address> <version> <digest> <dest dir>: a chart the
+# factory published (story C.4 case 5), at that version, whose manifest digest
+# as the registry serves it must be the pin (check-image rule 36 has checked
+# the pin is on approved/charts.yaml); prints the archive's path.
+fetch_published() {
+  local chart=$1 version=$2 digest=$3 dest=$4 got tgz
+  mkdir -p "$dest"
+  "$HELM" pull "$chart" --version "$version" --destination "$dest" >"$work/pull.out" 2>"$work/pull.err" ||
+    die "$CHART_NAME: could not fetch $chart version $version: $(tail -n 3 "$work/pull.err")"
+  got=$(sed -n 's/^Digest:[[:space:]]*\(sha256:[a-f0-9]\{64\}\).*/\1/p' "$work/pull.out" "$work/pull.err" | head -n1)
+  [ "$got" = "$digest" ] ||
+    die "$CHART_NAME: the registry serves $chart $version as ${got:-an unreported digest}, image.yaml pins $digest"
+  tgz=$(find "$dest" -maxdepth 1 -name '*.tgz' | head -n1)
+  [ -n "$tgz" ] || die "$CHART_NAME: helm pull wrote no chart archive"
+  echo "$tgz"
+}
+
+# upgrade_data <write|check>: the entry's upgradeData script, which writes
+# data before the upgrade and checks after it that the data is still there.
+data=$(field upgradeData)
+upgrade_data() {
+  [ -n "$data" ] || return 0
+  [ -x "$DIR/$data" ] || die "$CHART_NAME: upgradeData script $DIR/$data is not executable"
+  TEST_NAMESPACE="$NS" CHART_RELEASE="$RELEASE" CHART_NAME="$CHART_NAME" "$DIR/$data" "$1" >"$work/data.log" 2>&1 || {
+    cat "$work/data.log" >&2
+    die "$CHART_NAME: upgradeData script $data $1 failed: $(tail -n 5 "$work/data.log")"
+  }
+  sed 's/^/    /' "$work/data.log"
+  echo "ok   - upgradeData ($data $1)"
+}
+
 upgrade_from=$(field upgradeFrom)
 if [ -n "$upgrade_from" ]; then
-  prev=${CHART_PREVIOUS_IMAGE:-}
-  [ -n "$prev" ] || die "$CHART_NAME: upgradeFrom $upgrade_from needs the previous published release (CHART_PREVIOUS_IMAGE)"
-  old=$(fetch "$upgrade_from" "$(field upgradeFromDigest)" "$work/old")
+  if [ -n "$(field local)" ]; then
+    # Our own published chart: its earlier version with the image under test,
+    # so an image with no earlier release still tests the chart's upgrade.
+    prev=$IMAGE
+    old=$(fetch_published "$(field upgradeFromChart)" "$upgrade_from" "$(field upgradeFromDigest)" "$work/old")
+  else
+    prev=${CHART_PREVIOUS_IMAGE:-}
+    [ -n "$prev" ] || die "$CHART_NAME: upgradeFrom $upgrade_from needs the previous published release (CHART_PREVIOUS_IMAGE)"
+    old=$(fetch "$upgrade_from" "$(field upgradeFromDigest)" "$work/old")
+  fi
   args=()
   while IFS= read -r a; do args+=("$a"); done < <(image_args "$prev")
-  "$HELM" install "$RELEASE" "$old" --namespace "$NS" ${values[@]+"${values[@]}"} "${args[@]}" "${render[@]}" "${wait_[@]}" >"$work/install.log" 2>&1 ||
-    die "$CHART_NAME: installing chart $upgrade_from with the previous release failed: $(tail -n 5 "$work/install.log")"
-  echo "ok   - chart $CHART_NAME $upgrade_from installed with the previous release ($prev)"
+  if ! "$HELM" install "$RELEASE" "$old" --namespace "$NS" ${values[@]+"${values[@]}"} "${args[@]}" "${render[@]}" "${wait_[@]}" >"$work/install.log" 2>&1; then
+    diagnose
+    die "$CHART_NAME: installing chart $upgrade_from with $prev failed: $(tail -n 5 "$work/install.log")"
+  fi
+  echo "ok   - chart $CHART_NAME $upgrade_from installed with $prev"
+  upgrade_data write
 fi
 
 new=$(fetch "$(field version)" "$(field digest)" "$work/new")
@@ -263,6 +309,7 @@ if [ "${running:-0}" -eq 0 ]; then
 fi
 [ "${running:-0}" -gt 0 ] || die "$CHART_NAME: no pod runs the image under test ($IMAGE): check image.repository/tag in image.yaml's charts entry"
 echo "ok   - $running pod(s) of the chart run the image under test"
+[ -z "$upgrade_from" ] || upgrade_data check
 # And none falls back to upstream's own image (upstream.image), which would
 # test the chart with upstream's build instead of ours.
 upstream=$(jq -r '.upstream.image // "" | sub("[:@][^/]*$"; "")' <<<"$JSON")
