@@ -17,7 +17,6 @@
 #       with the same digest, every blob checked.
 # The functional test's second run finds the recovered Cluster and checks
 # Harbor on it, without a second recovery.
-CONFIG=$RELEASE-config
 DB=$RELEASE-db
 PLUGIN=barman-cloud.cloudnative-pg.io
 
