@@ -332,6 +332,18 @@ None is published until step 8, so it is not part of step 6's pull request,
 and it is not skipped there: it is a separate test, added in the pull request
 after step 8's first publish.
 
+### Case 5: the chart test upgrades from the published chart (2027-01-02)
+
+With 0.1.0 published and approved, the chart test's harbor-ha scenario
+installs `oci://ghcr.io/stakater/hardened/charts/harbor` 0.1.0 (by the digest
+on `approved/charts.yaml`) with the image under test, pushes an image
+(`images/harbor-core/charts/ha-upgrade-data.sh write`), runs `helm upgrade` to
+the chart under test, and pulls it back with the same digest and admin
+password (`check`), before the functional test. Rule 36's `upgradeFrom` for a
+`local:` chart (`upgradeFromChart`, `upgradeData`) is what makes this
+possible; the nightly suite's upgrade case (robot accounts, every digest) is
+still its own test.
+
 ### Air-gapped Trivy (owner, 2026-12-31)
 
 `registry.stakater.io` reaches no internet, so its Trivy adapter takes both

@@ -1150,6 +1150,39 @@ chart-local-absolute|s#^    chart: oci://example.com/charts/example#    local: /
 chart-local-with-digest|s#^    chart: oci://example.com/charts/example#    local: charts/example/chart#|digest
 CASES
 
+# rule 36, upgradeFrom for a chart the factory writes and publishes (story
+# C.4 case 5): a local chart upgrades from its own earlier published version,
+# named by its OCI address under ghcr.io/stakater/hardened/charts and its
+# digest, which must be on approved/charts.yaml (APPROVED_CHARTS here).
+# upgradeData: a script in the image's directory, run with write after the
+# earlier version is installed and with check after the upgrade.
+UPA="sha256:$(printf 'a%.0s' $(seq 64))"
+UPC="$TMP/upgrade-approved-charts.yaml"
+printf 'charts:\n  - name: example\n    purpose: test\n    source: factory\n    repository: ghcr.io/stakater/hardened/charts/example\n    dmap:\n      "%s": ["0.1.0"]\n' "$UPA" >"$UPC"
+up_local() { # <case> <upgrade lines>: the local chart, with them
+  no_charts "$1" "charts:\n  - name: example\n    local: charts/example/chart\n    version: 0.1.1\n    image:\n      repository: image.repository\n$2"
+}
+up_ok="    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n    upgradeFromDigest: $UPA\n"
+up_check() { APPROVED_CHARTS="$UPC" NOW=$RULE_NOW scripts/check-image.sh "$1"; }
+dir=$(up_local up-local "$up_ok    upgradeData: charts/data.sh\n") && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+expect_pass "check-image: a local chart upgrades from its approved published version, with an upgradeData script (rule 36)" up_check "$dir"
+dir=$(up_local up-local-no-chart "    upgradeFrom: 0.1.0\n    upgradeFromDigest: $UPA\n")
+expect_fail "check-image: a local chart's upgradeFrom without upgradeFromChart fails rule 36" "rule 36:.*upgradeFromChart" up_check "$dir"
+dir=$(up_local up-local-elsewhere "    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://example.com/charts/example\n    upgradeFromDigest: $UPA\n")
+expect_fail "check-image: a local chart upgrading from a chart the factory did not publish fails rule 36" "rule 36:.*ghcr.io/stakater/hardened/charts" up_check "$dir"
+dir=$(up_local up-local-no-digest "    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n")
+expect_fail "check-image: a local chart's upgradeFrom without upgradeFromDigest fails rule 36" "rule 36:.*upgradeFromDigest" up_check "$dir"
+dir=$(up_local up-local-unapproved "    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n    upgradeFromDigest: sha256:$(printf 'b%.0s' $(seq 64))\n")
+expect_fail "check-image: a local chart upgrading from a digest not on approved/charts.yaml fails rule 36" "rule 36:.*not on approved/charts.yaml" up_check "$dir"
+dir=$(no_charts up-remote-chart "charts:\n  - name: example\n    chart: oci://example.com/charts/example\n    version: 1.2.3\n    digest: $UPA\n    upgradeFrom: 1.2.2\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n    upgradeFromDigest: $UPA\n    image:\n      repository: image.repository\n")
+expect_fail "check-image: upgradeFromChart on a remote chart fails rule 36 (it upgrades from its own address)" "rule 36:.*upgradeFromChart" up_check "$dir"
+dir=$(up_local up-data-alone "    upgradeData: charts/data.sh\n") && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+expect_fail "check-image: upgradeData without upgradeFrom fails rule 36" "rule 36:.*upgradeData" up_check "$dir"
+dir=$(up_local up-data-missing "$up_ok    upgradeData: charts/nothing.sh\n")
+expect_fail "check-image: an upgradeData script that is not in the image directory fails rule 36" "rule 36:.*upgradeData" up_check "$dir"
+dir=$(up_local up-data-not-executable "$up_ok    upgradeData: charts/data.sh\n") && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/data.sh" && chmod -x "$dir/charts/data.sh"
+expect_fail "check-image: an upgradeData script that is not executable fails rule 36" "rule 36:.*upgradeData script.*executable" up_check "$dir"
+
 # rule 36, preInstall: a script run before the install, for what a chart's own
 # defaults need to exist first (charts/valkey's users secret). It exists so a
 # test can install the chart's real defaults instead of weakening them, so it
@@ -3852,8 +3885,18 @@ expect_pass "chart-test: a local chart says it comes from this repository, not f
 cat >"$CHT/bin/helm" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  pull) d=""; while [ $# -gt 0 ]; do [ "$1" = --destination ] && d=$2; shift; done; printf 'chart archive' >"$d/example-1.2.3.tgz" ;;
-  install | upgrade) printf '%s\n' "$@" >"${CT_HELM_ARGS:?}" ;;
+  pull)
+    d=""
+    while [ $# -gt 0 ]; do [ "$1" = --destination ] && d=$2; shift; done
+    printf 'chart archive' >"$d/example-1.2.3.tgz"
+    # What helm pull of an OCI chart prints: the manifest's digest.
+    [ -z "${CHT_PULL_DIGEST:-}" ] || echo "Digest: $CHT_PULL_DIGEST"
+    ;;
+  install | upgrade)
+    printf '%s\n' "$@" >"${CT_HELM_ARGS:?}"
+    printf '%s\n' "$@" >"$CT_HELM_ARGS.$1"
+    [ -z "${CT_HELM_LOG:-}" ] || echo "$1 $3" >>"$CT_HELM_LOG"
+    ;;
   test) exit 0 ;;
 esac
 STUB
@@ -3912,6 +3955,31 @@ dir=$(ct_image source-version "charts:\n  - name: app\n    source: deploy/helm/a
 expect_fail "chart-deploy: a chart in the source at another version than declared is refused" "is version 9.9.9, image.yaml declares 1.0.0" ct_deploy "$dir" app
 dir=$(ct_image upgrade "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    upgradeFrom: 1.2.2\n    upgradeFromDigest: $good_digest\n    image:\n      repository: image.repository\n")
 expect_fail "chart-deploy: upgradeFrom without the previous release fails, and says why" "needs the previous published release" ct_deploy "$dir" app
+
+# upgradeFrom for a chart the factory writes and publishes (story C.4 case
+# 5): the earlier version from its OCI address, the digest helm pull reports
+# checked against the pin, installed with the image under test (no previous
+# release needed), upgradeData write, the upgrade to the local chart, then
+# upgradeData check.
+UPD="sha256:$(printf 'a%.0s' $(seq 64))"
+dir=$(ct_image own-upgrade "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.1\n    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/app\n    upgradeFromDigest: $UPD\n    upgradeData: charts/data.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the upgradeData script, not here
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "data $1 $CHART_RELEASE $TEST_NAMESPACE" >>"${CT_HELM_LOG:?}"\n[ "$1" != "${CHT_DATA_FAIL:-}" ]\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+root=$(ct_local own-upgrade 'apiVersion: v2\nname: app\nversion: 0.1.1\n' '')
+ct_own_upgrade() { # <pull digest>: the steps, in order, in $CHT/steps
+  rm -f "$CHT/steps"
+  CT_HELM_LOG="$CHT/steps" CHT_PULL_DIGEST="$1" ct_deploy_local "$dir" app "$root"
+}
+ct_own_upgrade_order() {
+  ct_own_upgrade "$UPD" >/dev/null || return 1
+  sed -e 's#/.*/old/[^ ]*#OLD#; s#/.*/new/chart#NEW#' "$CHT/steps" | tr '\n' ';' | grep -qx 'install OLD;data write ct-app ns;upgrade NEW;data check ct-app ns;'
+}
+expect_pass "chart-deploy: a local chart upgrades from its published version: install it with the image under test, write, upgrade, check" ct_own_upgrade_order
+expect_pass "chart-deploy: ... the earlier version is installed with the image under test (no previous release needed)" grep -qx 'image.repository=registry.example.com/team/app' "$CHT/args.install"
+expect_fail "chart-deploy: a published chart whose registry digest is not the pin is refused" "the registry serves" ct_own_upgrade "sha256:$(printf 'b%.0s' $(seq 64))"
+expect_fail "chart-deploy: a published chart whose digest helm does not report is refused" "the registry serves" ct_own_upgrade ""
+ct_own_upgrade_lost() { CHT_DATA_FAIL=check ct_own_upgrade "$UPD"; }
+expect_fail "chart-deploy: data the upgrade lost (upgradeData check fails) fails the deploy, and says which script" "upgradeData script charts/data.sh check failed" ct_own_upgrade_lost
 
 # chart-deploy.sh, the local form (SA-10572): a chart this repository builds.
 # There is no published archive to pin, so what must be verified is every
