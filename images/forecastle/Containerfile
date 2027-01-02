@@ -1,0 +1,138 @@
+# Stakater build of Forecastle (the dashboard server with its web UI built in): rebuilt from upstream source on Red Hat UBI.
+# Hermetic (ADR-003): scripts/build-image.sh fetches the pinned commit into ./src,
+# applies the dependency patch, Hermeto-prefetches the Go modules and the web
+# UI's Yarn (v1) packages into ./hermeto-output, then builds with the network off.
+# Base images are parameterised and digest-pinned (ADR-004).
+
+# Build-stage toolchain: not shipped, pinned by digest all the same (ADR-004).
+# Upstream's go.mod says go 1.26.10; upstream's Dockerfile builds with golang:1.26.
+# renovate: datasource=docker depName=docker.io/library/golang
+ARG GO_TAG=1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb
+ARG BASE_REGISTRY=registry.access.redhat.com
+ARG BASE_IMAGE=ubi9/ubi-minimal
+# renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-minimal
+ARG BASE_TAG=latest@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d
+
+########## web UI stage (not shipped) ##########
+# The UI is a React app (Create React App, react-scripts 5) built with Yarn 1
+# from upstream's frontend/yarn.lock (ADR-003 decision 8). Node 22, as
+# upstream's Dockerfile (node:22); the node image carries Yarn 1, which is
+# what a "yarn lockfile v1" needs, and upstream names no other. Debian
+# (glibc), as upstream's node:22 is.
+FROM docker.io/library/node:22.22.3-bookworm@sha256:2d178f2785b96dfbf62a416ca2e40f50e30150b4ff3320d706f0d96e90600eb3 AS ui
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+WORKDIR /src/frontend
+# No network here: packages come from the Hermeto output, Yarn 1's offline
+# mirror (hermeto.env sets YARN_YARN_OFFLINE_MIRROR). No install scripts: the
+# prefetch ran none either, and the build needs none. Then upstream's own
+# "yarn build" (react-scripts build) into frontend/build, as its Dockerfile.
+RUN . /tmp/hermeto.env && \
+    case "$(yarn --version)" in 1.*) ;; *) echo "the node image's yarn is not Yarn 1: $(yarn --version)" >&2; exit 1 ;; esac && \
+    yarn install --frozen-lockfile --offline --ignore-scripts --non-interactive && \
+    yarn build && \
+    test -f build/index.html && \
+    rm -rf node_modules
+
+########## build stage (not shipped) ##########
+FROM docker.io/library/golang:${GO_TAG} AS build
+# renovate: datasource=github-tags depName=stakater/Forecastle
+ARG UPSTREAM_VERSION=v2.0.3
+ARG UPSTREAM_COMMIT=09e1ee69697bd597dd24cf46a6b2e90eb08449cd
+COPY src/ /src/
+COPY hermeto-output/ /tmp/hermeto-output/
+COPY hermeto.env /tmp/hermeto.env
+# The UI build goes where upstream's Dockerfile puts it, for //go:embed build/*
+# in internal/web/embed.go.
+COPY --from=ui /src/frontend/build/ /src/internal/web/build/
+WORKDIR /src
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# No network here: modules come from the Hermeto cache (GOPROXY/GOMODCACHE set by hermeto.env).
+# As upstream's Dockerfile: CGO off, -s -w, ./cmd/forecastle. Forecastle
+# compiles in no version (it has no version variable or flag).
+# No src.git and no check of the main module's version (story V.4): the
+# module path is github.com/stakater/Forecastle/v1 and the tag is v2.0.3, so
+# Go cannot stamp the release (a v2 tag on a module path without /v2; /v1 is
+# not a valid major suffix either) and the binary says (devel). No
+# advisory names this module, so nothing is matched against it either way.
+RUN . /tmp/hermeto.env && \
+    test -f internal/web/build/index.html && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o /out/forecastle ./cmd/forecastle && \
+    mkdir -p /out/etc/forecastle && \
+    # A default configuration that watches no namespace (see image.yaml
+    # notes): upstream's binary will not start without one, not even for
+    # -help, and every deployment mounts its own over /etc/forecastle.
+    printf '%s\n' \
+      "# Stakater build of Forecastle: the default configuration. It selects no" \
+      "# namespace, so the dashboard lists no application. Mount your own" \
+      "# config.yaml over /etc/forecastle, as upstream's Helm chart does." \
+      "namespaceSelector:" \
+      "  matchNames: []" \
+      >/out/etc/forecastle/config.yaml
+
+########## runtime stage ##########
+FROM ${BASE_REGISTRY}/${BASE_IMAGE}:${BASE_TAG}
+
+# renovate: datasource=github-tags depName=stakater/Forecastle
+ARG UPSTREAM_VERSION=v2.0.3
+ARG UPSTREAM_COMMIT=09e1ee69697bd597dd24cf46a6b2e90eb08449cd
+ARG RELEASE=0
+# Set by scripts/build-image.sh (ADR-009): the commit of this repository that
+# built the image, when, and the digest of the base it sits on.
+ARG VCS_REF=unknown
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG BASE_DIGEST=unknown
+# Declared before the first FROM; repeated here so the labels can use them.
+ARG BASE_REGISTRY
+ARG BASE_IMAGE
+
+# Labels (ADR-009). scripts/check-labels.sh checks every one against image.yaml
+# and the build. Without them the image would inherit UBI's build date, commit,
+# URL and tags.
+LABEL name="stakater/forecastle" \
+      vendor="Stakater AB" \
+      maintainer="Stakater AB <support@stakater.com>" \
+      version="${UPSTREAM_VERSION}" \
+      release="${RELEASE}" \
+      summary="Forecastle, a control panel that lists the applications a Kubernetes cluster exposes, rebuilt from source on Red Hat UBI" \
+      description="Forecastle is a dashboard for Kubernetes and OpenShift: it finds the Ingresses and Gateway API HTTPRoutes annotated for it, and the ForecastleApp resources, in the namespaces it is configured to watch, and shows them as one page of links, grouped. This image holds the Forecastle server with its web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.k8s.display-name="Stakater build of Forecastle" \
+      io.k8s.description="Forecastle is a dashboard for Kubernetes and OpenShift: it finds the Ingresses and Gateway API HTTPRoutes annotated for it, and the ForecastleApp resources, in the namespaces it is configured to watch, and shows them as one page of links, grouped. This image holds the Forecastle server with its web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      io.openshift.tags="forecastle,dashboard,kubernetes,openshift,ingress,portal" \
+      org.opencontainers.image.title="Stakater build of Forecastle" \
+      org.opencontainers.image.description="Forecastle is a dashboard for Kubernetes and OpenShift: it finds the Ingresses and Gateway API HTTPRoutes annotated for it, and the ForecastleApp resources, in the namespaces it is configured to watch, and shows them as one page of links, grouped. This image holds the Forecastle server with its web UI built in. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image." \
+      org.opencontainers.image.vendor="Stakater AB" \
+      org.opencontainers.image.version="${UPSTREAM_VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/stakater/hardened-images" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.url="https://github.com/stakater/hardened-images/tree/main/images/forecastle" \
+      org.opencontainers.image.base.name="${BASE_REGISTRY}/${BASE_IMAGE}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
+      vcs-ref="${VCS_REF}" \
+      vcs-type="git" \
+      build-date="${BUILD_DATE}" \
+      url="https://github.com/stakater/hardened-images/tree/main/images/forecastle" \
+      com.stakater.upstream.repo="https://github.com/stakater/Forecastle" \
+      com.stakater.upstream.version="${UPSTREAM_VERSION}" \
+      com.stakater.upstream.commit="${UPSTREAM_COMMIT}"
+
+# No package installs or updates here: the build has no network. OS fixes
+# arrive through Renovate base-digest bumps (ADR-003 §5, ADR-004).
+
+# /licenses (Red Hat's HasLicense check, run as a dry run). Upstream ships
+# LICENSE (Apache-2.0) and no NOTICE.
+COPY --from=build /src/LICENSE /licenses/LICENSE
+
+# Upstream's image layout: the binary at /forecastle, run from /.
+COPY --from=build --chown=1001:0 --chmod=0555 /out/forecastle /forecastle
+COPY --from=build --chmod=0644 /out/etc/forecastle/config.yaml /etc/forecastle/config.yaml
+
+# Non-root, and usable under an arbitrary UID in group 0 (OpenShift).
+USER 1001
+WORKDIR /
+
+ENTRYPOINT ["/forecastle"]

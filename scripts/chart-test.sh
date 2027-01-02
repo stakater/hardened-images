@@ -75,6 +75,13 @@ rc=0
 for name in $names; do
   [ -z "$ONLY" ] || [ "$name" = "$ONLY" ] || continue
   c=$(jq -c --arg n "$name" '.charts[] | select(.name == $n)' <<<"$JSON")
+  # coveredBy (rule 36, a Crossplane package): another image's chart entry
+  # runs the scenario that installs this package; said, not run here.
+  cov=$(jq -r '.coveredBy // ""' <<<"$c")
+  if [ -n "$cov" ]; then
+    echo "skip - chart test: $name is covered by $cov (coveredBy, rule 36): that entry's scenario installs this package"
+    continue
+  fi
   where=$(jq -r 'if .chart then .chart elif .source then "the upstream source, " + .source else "this repository, " + .local end' <<<"$c")
   echo "--- chart test: $name, chart $(jq -r '.version' <<<"$c") from $where"
   pod=$(jq -r --arg r "ct-$name" '.testPod // "" | gsub("\\{release\\}"; $r)' <<<"$c")

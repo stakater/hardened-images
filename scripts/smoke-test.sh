@@ -884,7 +884,10 @@ if [ -d "$DIR/functional" ]; then
       # not being deleted has no deletionTimestamp at all - so the filter
       # excluded every healthy pod and matched nothing (seen 2026-12-21, with a
       # Running pod sitting right there in the diagnostics).
-      test_pod=$(kubectl -n "$NS" get pod -l "$selector" -o name 2>/dev/null | head -n1)
+      # awk reads to the end: head closed the pipe on a second pod, and under
+      # pipefail kubectl's SIGPIPE (exit 141) failed the test (PR #1070's
+      # harbor-jobservice run, two jobservice pods).
+      test_pod=$(kubectl -n "$NS" get pod -l "$selector" -o name 2>/dev/null | awk 'NR == 1')
       test_pod=${test_pod#pod/}
       [ -n "$test_pod" ] || fail "testPod selector '$selector' matches no pod in $NS"
       echo "ok   - testPod selector '$selector' resolved to $test_pod"

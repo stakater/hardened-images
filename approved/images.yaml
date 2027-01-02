@@ -1383,6 +1383,18 @@ images:
     repository: ghcr.io/stakater/ubi/provider-upjet-harbor
     dmap:
       "sha256:fe83cf8e1e9085594590a14b2f3c58de594f8beff087a1ed0d3ad520be3eac63": ["v1.5.0-1"]
+  - name: azure-workload-identity-operator
+    purpose: "Azure workload identity operator rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/azure-workload-identity-operator
+    dmap:
+      "sha256:4739ddfa383aa71442740326d50b36b46c4bfcf01513cf1396a385bc41b2a594": ["v0.0.8-1"]
+  - name: forecastle
+    purpose: "Forecastle, a control panel that lists the applications a Kubernetes cluster exposes, rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/forecastle
+    dmap:
+      "sha256:f25242fa6c3995cf5ef2441ef8f61cae6b3423a9827ba7c05d2255da79c9847d": ["v2.0.3-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their

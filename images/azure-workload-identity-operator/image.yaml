@@ -1,0 +1,120 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Admission (ADR-002 rule 1), checked 2027-01-02 (Jira SA-11100):
+#   (a) no Red Hat image we may ship: registry.access.redhat.com/hi/azure-workload-identity-operator
+#       answers 404 (2027-01-02). The Ecosystem Catalog's matches for
+#       "workload-identity" (API, repository=iregex, 2027-01-02) are OpenShift's
+#       build of Azure's mutating webhook (openshift4/ose-azure-workload-identity-webhook),
+#       part of OpenShift and another program, and the zero-trust workload
+#       identity manager (SPIFFE/SPIRE); none is this operator;
+#   (b) Apache-2.0: LICENSE at v0.0.8 (added by upstream pull request #2,
+#       merged 2026-12-31); one Go module, no other licence in the tree it builds;
+#   (c) v0.0.8, tagged 2026-12-31 (a git tag; upstream publishes no GitHub
+#       release object, its tags v0.0.1 to v0.0.8 are its versions and its
+#       published images carry them);
+#   (d) by the owner's decision (ADR-002 revision 22), below.
+# Upstream commits go.sum (ADR-003). Every module it needs is public: the
+# build downloads nothing with a token (go.mod, v0.0.8).
+kind: container
+name: azure-workload-identity-operator
+displayName: Stakater build of the Azure workload identity operator
+summary: "Azure workload identity operator rebuilt from source on Red Hat UBI"
+description: >-
+  The workload identity operator wires Azure Workload Identity for OpenShift workloads: it creates the OIDC issuer in Azure Storage, Azure managed identities with their federated credentials and role assignments, and the annotated ServiceAccounts pods use to authenticate to Azure without stored credentials, also from Azure Service Operator outputs. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [workload-identity, azure, operator, managed-identity, oidc, serviceaccount, openshift]
+
+admission:
+  # ADR-002 revision 22, (d) by decision. The owner's words and date, from
+  # Jira SA-11100 (its description, 2026-12-30): "Admission (d):
+  # admission.catalogue (in the Stakater Hardened Artifacts catalogue as a
+  # product of its own; the owner's standing decision for catalogue products)."
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-30); no Stakater product deploys it yet"
+    owner: Rasheed Amir
+    decided: 2026-12-30
+
+upstream:
+  repo: https://github.com/stakater/azure-workload-identity-operator
+  # renovate: datasource=github-tags depName=stakater/azure-workload-identity-operator
+  version: v0.0.8
+  commit: 84033d0149f3c3dd268ef55313ebb9a8f25170cb # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh):
+  # its Makefile's IMG, ghcr.io/stakater/workload-identity-operator-controller.
+  image: ghcr.io/stakater/workload-identity-operator-controller:v{version}
+  license: Apache-2.0
+
+build:
+  prefetch: '{"type": "gomod", "path": "."}' # typed fetchers only (ADR-003)
+
+# Differences from upstream's image, on purpose: USER 1001 in place of 65532
+# (the factory's rule, needs no parity record). The binary's path (/manager)
+# and the entrypoint are upstream's.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments.
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      Upstream's build compiles no version into the binary and it has no
+      version flag (looked at v0.0.8, 2027-01-02).
+  badConfig:
+    command: ["--kubeconfig=/no/such/kubeconfig"]
+    message: "unable to get kubeconfig.*/no/such/kubeconfig"
+
+# Smoke test: it needs its CRDs and RBAC, so it deploys itself
+# (smoke/deploy.sh), both from the pinned upstream source. functional/test.sh
+# then has WorkloadIdentityOutputs turn identity data in a Secret and a
+# ConfigMap into annotated ServiceAccounts, with no Azure involved.
+
+consumers: []
+
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable CRITICAL or HIGH vulnerabilities in Go modules, not yet fixed in the pinned upstream release (OSV, 2027-01-02, on the modules the binary links). Made with "go get" only on 2027-01-02 (scripts/fix-go-deps.sh's steps, with Go run outside a container); drop when an upstream release carries the fixes.
+    fixes:
+      - CVE-2026-37236
+      - CVE-2026-24051
+      - CVE-2026-39883
+      - CVE-2026-42508
+      - CVE-2026-39829
+      - CVE-2026-39830
+      - CVE-2026-39831
+      - CVE-2026-39832
+      - CVE-2026-39833
+      - CVE-2026-39834
+      - CVE-2026-46595
+      - CVE-2026-46597
+      - CVE-2026-78661
+      - CVE-2026-56851
+      - CVE-2026-56852
+      - CVE-2026-33186
+      - CVE-2026-84304
+      - CVE-2026-84445
+      - GHSA-hrxh-6v49-42gf
+    bumps:
+      - github.com/grpc-ecosystem/grpc-gateway/v2 v2.24.0 -> v2.29.0
+      - go.opentelemetry.io/otel/sdk v1.33.0 -> v1.44.0
+      - golang.org/x/crypto v0.44.0 -> v0.60.0
+      - golang.org/x/net v0.47.0 -> v0.64.0
+      - golang.org/x/text v0.31.0 -> v0.44.0
+      - google.golang.org/grpc v1.68.1 -> v1.83.2
+    upstreamPR: none yet
+
+# Rule 36, story T.3: upstream ships no Helm chart. It installs through OLM
+# (its bundle/ and catalog), which the chart test does not cover.
+chartsWaiver:
+  reason: "Upstream ships no Helm chart: the operator installs through OLM, from its own bundle and catalog (v0.0.8). A chart, or a way to declare an OLM-only operator, is for the owner to decide."
+  until: 2027-01-31
+
+notes: >-
+  Stakater's own operator, admitted to the catalogue by the owner's decision
+  (2026-12-30). The functional test covers the controller that needs no Azure:
+  WorkloadIdentityOutput, which turns a client ID and tenant ID from a Secret
+  (Azure Service Operator's keys) or a ConfigMap (camelCase keys) into a
+  ServiceAccount annotated for Azure Workload Identity, follows changes to the
+  source, leaves a ServiceAccount another owner holds alone, and removes its
+  ServiceAccount when deleted. The Issuer and WorkloadIdentity controllers
+  call Azure (Storage, managed identities, role assignments) and are not
+  tested here. Upstream supports OpenShift only.

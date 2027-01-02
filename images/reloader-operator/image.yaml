@@ -1,0 +1,145 @@
+# One file per artifact (schema modelled on Iron Bank's hardening_manifest.yaml).
+#
+# Jira SA-11089. Admission (ADR-002 rule 1), checked 2027-01-02:
+#   (a) Red Hat ships no image of this project: registry.access.redhat.com/hi/reloader,
+#       hi/reloader-operator and hi/stakater-reloader answer 404 (hi/nginx
+#       answers 200), and the Red Hat Ecosystem Catalog (API, repository ~
+#       "reloader") lists only other projects' config reloaders
+#       (openshift4/ose-configmap-reloader is jimmidyson/configmap-reload);
+#   (b) Apache-2.0: LICENSE at v2.0.0-beta.3 (commit 5f3fdbdc) is the full
+#       Apache License 2.0 text, the only licence file; one Go module at the
+#       root, and go.sum is committed;
+#   (c) maintained: v2.0.0-beta.3 published 2026-11-20 (its commit dated
+#       2026-11-16), the newest v2 release; the v2 branch's newest commit is
+#       of 2026-12-28;
+#   (d) by the owner's decision: admission.catalogue below.
+# Stakater's own open-source operator: the owner decided on 2026-12-30 to
+# harden it here from source like any upstream (SA-11089). Upstream's own
+# image and OLM bundle stay as they are. This directory's name is the one the
+# factory used for Reloader v2 from 2026-11-26 to 2026-12-03; its releases of
+# then stay at ghcr.io/stakater/ubi/reloader-operator.
+kind: container
+name: reloader-operator
+displayName: Stakater build of Reloader
+summary: "Reloader, which rolls workloads when the ConfigMaps or Secrets they use change, rebuilt from source on Red Hat UBI"
+description: >-
+  Stakater Reloader (v2) is a Kubernetes controller that watches ConfigMaps and Secrets and performs a rolling upgrade of the Deployments, StatefulSets, DaemonSets, CronJobs and Jobs that use them when they change. Rebuilt by Stakater from the upstream source on Red Hat Universal Base Image.
+
+# io.openshift.tags (ADR-009): what people search the catalog for.
+tags: [reloader, configmap, secret, rolling-upgrade, controller, kubernetes, openshift]
+
+admission:
+  # ADR-002 rule 1 (d) by decision (revision 22): the owner's words and date,
+  # from SA-11089 ("Admission (d): admission.catalogue (in the Stakater
+  # Hardened Artifacts catalogue as a product of its own; the owner's
+  # standing decision for catalogue products)", 2026-12-30).
+  catalogue:
+    reason: "In the Stakater Hardened Artifacts catalogue as a product of its own (owner, 2026-12-30, SA-11089: harden Stakater's own open-source operators in the image factory, built from source like any upstream); Reloader Enterprise ships v2 from its own pipeline today, and replacing that is a separate decision"
+    owner: Rasheed Amir
+    decided: 2026-12-30
+
+upstream:
+  repo: https://github.com/stakater/Reloader
+  # Reloader v2 only, from the v2 branch: v1 is a separate codebase. v2 has no
+  # final release yet, so this pins the newest beta, as SA-11089 names it
+  # (the owner's choice, 2026-12-30).
+  # renovate: datasource=github-tags depName=stakater/Reloader
+  version: v2.0.0-beta.3
+  commit: 5f3fdbdc7c5021e1fd9ba9fe134f5ac6ee29d4ac   # tag must dereference to this (ADR-003)
+  # Upstream's published image of this version (scripts/check-parity.sh), the
+  # one upstream's chart (reloader 3.0.0-beta.6, appVersion v2.0.0-beta.3)
+  # deploys by default.
+  image: ghcr.io/stakater/reloader:v{version}
+  # LICENSE read at v2.0.0-beta.3, 2027-01-02: Apache License 2.0.
+  license: Apache-2.0
+
+build:
+  # Hermeto prefetch input (ADR-003). Typed fetchers only.
+  prefetch: '{"type": "gomod", "path": "."}'
+
+# Differences from upstream's image (distroless static, user 65532), on
+# purpose: UBI 9 minimal, and USER 1001 (the factory's rule). The binary's
+# path and entrypoint, /manager, and the working directory, /, are
+# upstream's. The version, commit and edition are compiled in with
+# upstream's flags; the build date is not, so the same source gives the same
+# binary.
+test:
+  # Start-up test: the image must exit 0 when run with these arguments. The
+  # command line is cobra's; --help prints it and exits 0 before any
+  # Kubernetes client is made (checked 2027-01-02 on a build of this source,
+  # with no kubeconfig and no cluster).
+  command: ["--help"]
+  # The binary reports no version on request (ADR-010, rule 22).
+  version:
+    none: >-
+      The version is compiled in (pkg/metadata), but no flag or command
+      prints it: --version and -v are unknown flags, and version is taken as
+      an argument and starts the controller (tried 2027-01-02 on a build of
+      v2.0.0-beta.3).
+
+# Smoke test (scripts/smoke-test.sh): run as a pod under restricted pod
+# security, scoped to the test namespace (--namespaces, upstream's scoped
+# mode), and require /readyz on 8080. smoke/rbac.yaml grants it, as a Role in
+# that namespace, what upstream's chart grants in scoped mode; nothing
+# cluster-scoped is made. functional/test.bats then proves it reloads.
+smoke:
+  port: 8080
+  path: /readyz
+  args: ["--namespaces=$(POD_NAMESPACE)"]
+
+# Story T.3, rule 36: upstream's chart, as published. The chart in the
+# source at v2.0.0-beta.3 (deployments/kubernetes/chart/reloader) says
+# version 3.0.0-beta.5 and declares reloader-enterprise as a dependency it
+# does not carry, which helm will not install offline; the published
+# 3.0.0-beta.6 carries it, and its templates and values are the same as the
+# source's (compared 2027-01-02). Installed with watchGlobally false, so it
+# watches the test namespace alone, with Roles and no ClusterRole. The chart
+# ships no helm test.
+charts:
+  - name: reloader
+    chart: https://stakater.github.io/stakater-charts
+    repoChart: reloader
+    version: 3.0.0-beta.6
+    # sha256 of reloader-3.0.0-beta.6.tgz, the same as the repository
+    # index's digest, checked 2027-01-02
+    digest: sha256:bb149f95d4a829cd12ccfb5bc7246ef80643b99eb13c57aa41f0c6409fb874e3
+    image:
+      repository: image.repository
+      tag: image.tag
+    values: charts/reloader.values.yaml
+
+# Staged to ghcr.io/stakater/ubi/reloader-operator, private. Never public: customers get
+# it from the distribution channel (ADR-002 rev 23).
+# No product deploys it yet: admitted to the catalogue by decision (above).
+consumers: []
+notes: >-
+  Stakater's own Reloader v2, rebuilt from source at v2.0.0-beta.3, a
+  pre-release (SA-11089). Tested, in the smoke pod scoped to its namespace
+  and in upstream's chart (reloader 3.0.0-beta.6, single-namespace mode): a
+  Deployment annotated reloader.stakater.com/auto is rolled when a ConfigMap
+  it uses changes, and one annotated secret.reloader.stakater.com/reload is
+  rolled when that Secret changes; (controls) a change to a ConfigMap no
+  workload uses rolls nothing, and a Deployment that uses the changed
+  ConfigMap with no annotation is left alone. Not tested: global mode (it
+  needs a ClusterRole), Argo Rollouts, DeploymentConfigs, the CSI
+  integration, webhooks and alerts.
+
+# ADR-002 rule 2: a dependency-only patch for fixable HIGH vulnerabilities
+# in Go modules upstream v2.0.0-beta.3 pins, found with OSV before the first
+# build (2027-01-02); both modules are linked into the binary (go list
+# -deps ./cmd/reloader). Opening the upstream PR is a person's step.
+deviations:
+  - patch: patches/0001-bump-vulnerable-go-modules.patch
+    reason: Fixable HIGH vulnerabilities in Go modules, not yet fixed in the pinned upstream release. Written on 2027-01-02 with go get under Go 1.27.5 (no go mod tidy), as scripts/fix-go-deps.sh does; drop when an upstream release carries the fixes.
+    fixes:
+      - CVE-2026-85280
+      - GHSA-hwp8-w8pv-xq8f
+      - GO-2026-7138
+      - CVE-2026-97044
+      - GO-2026-7051
+      - CVE-2026-97047
+      - GO-2026-7052
+    bumps:
+      - github.com/go-openapi/swag/yamlutils v0.25.5 -> v0.27.1
+      - golang.org/x/net v0.62.0 -> v0.64.0
+    upstreamPR: none yet
