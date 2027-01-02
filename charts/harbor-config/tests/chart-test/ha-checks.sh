@@ -295,12 +295,13 @@ jq -n --arg crane "$CRANE" --arg uid "$UID_" '{ apiVersion: "v1", kind: "List", 
       securityContext: ({ runAsNonRoot: true, runAsGroup: 0, seccompProfile: { type: "RuntimeDefault" } }
         + (if $uid == "" then {} else { runAsUser: ($uid | tonumber) } end)),
       # Blobs on disk, not in memory: held in memory, the database layers
-      # (hundreds of MB) killed the registry mid-push (PR #1059, its kind run).
+      # (hundreds of MB) killed the registry mid-push (PR #1059, its kind run),
+      # and it still keeps an upload in memory until it is done: 2Gi.
       volumes: [ { name: "data", emptyDir: { sizeLimit: "2Gi" } } ],
       containers: [ { name: "registry", image: $crane, args: ["registry", "serve", "--address", ":5000", "--disk", "/data"],
         ports: [ { containerPort: 5000 } ], readinessProbe: { tcpSocket: { port: 5000 }, periodSeconds: 2 },
         volumeMounts: [ { name: "data", mountPath: "/data" } ],
-        resources: { limits: { memory: "512Mi" } },
+        resources: { limits: { memory: "2Gi" } },
         securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } } } ] } },
   { apiVersion: "v1", kind: "Service", metadata: { name: "harbor-trivydb" },
     spec: { selector: { "stakater.com/fixture": "trivydb" }, ports: [ { port: 5000 } ] } } ] }' |
