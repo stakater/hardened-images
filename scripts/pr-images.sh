@@ -22,8 +22,10 @@
 #     re-tested (DX.4);
 #   - a file under stacks/<name>/: that stack and the images it lists;
 #   - images/<name>/image.yaml changed only in notes (free text, never built
-#     into the image; SA-10730, DX.6), compared parsed with yq: nothing. If yq
-#     cannot run, the image, as for any other change;
+#     into the image; SA-10730, DX.6) or in staging.visibility and
+#     staging.public (who may pull, ADR-002 rev 29; no other staging field),
+#     compared parsed with yq: nothing. If yq cannot run, the image, as for
+#     any other change;
 #   - docs/, approved/, site/, .claude/ and top-level *.md: nothing;
 #   - renovate-presets/, the Renovate presets consumers extend (story R.3,
 #     ADR-014): nothing. No build or test reads them; make verify validates them;
@@ -185,12 +187,13 @@ tool_pins() {
 }
 
 # notes_only <dir>: its image.yaml at BASE and at HEAD, parsed with one yq run,
-# are equal once notes is deleted. Fails if yq cannot run, so the image is
+# are equal once notes, staging.visibility and staging.public are deleted (and
+# a staging they leave empty). Fails if yq cannot run, so the image is
 # listed: unknown means test it.
 # shellcheck source=scripts/lib.sh
 notes_only() {
   { git show "$BASE:$1/image.yaml" && printf '\n---\n' && git show "$HEAD:$1/image.yaml"; } 2>/dev/null |
-    (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes))') |
+    (. "$(dirname "$0")/lib.sh" && "$ENGINE" run --rm -i "$YQ_IMAGE" ea -o=json -I=0 '[.] | map(del(.notes, .staging.visibility, .staging.public) | del(.staging | select(type == "!!map" and length == 0)))') |
     jq -e 'length == 2 and .[0] == .[1]' >/dev/null
 }
 
