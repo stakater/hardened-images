@@ -20,6 +20,14 @@
 DB=$RELEASE-db
 PLUGIN=barman-cloud.cloudnative-pg.io
 
+# Leave nothing a second run's garbage collection would need to delete and
+# could not: restore:1 shares its layer with the functional test's image, so
+# while it is there a second run's collection finds nothing to delete (as
+# ha-checks.sh's products/hello, PR #1007; here PR #1059's run).
+restore_tidy() {
+  kubectl -n "$NS" delete pod harbor-restore-push harbor-restore-pull --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  api DELETE "/api/v2.0/projects/$PROJECT/repositories/restore" >/dev/null 2>&1 || true
+}
 # An image of its own, pushed now, so the case does not depend on what the
 # functional test's earlier cases left.
 RIMG=$REG/$PROJECT/restore:1
@@ -44,7 +52,7 @@ if jq -e '.spec.bootstrap.recovery != null' <<<"$cluster_json" >/dev/null 2>&1; 
   else
     fail "on the recovered database Harbor is not healthy, or $RIMG does not pull"
   fi
-  kubectl -n "$NS" delete pod harbor-restore-push harbor-restore-pull --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  restore_tidy
   return 0
 fi
 
@@ -101,4 +109,5 @@ if eventually "$((TIMEOUT * 3))" healthy &&
 else
   fail "after the restore: Harbor healthy $(healthy && echo yes || echo no), $RIMG now '$(api GET "/api/v2.0/projects/$PROJECT/repositories/restore/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)', was '$before'"
 fi
-kubectl -n "$NS" delete pod harbor-restore-push harbor-restore-pull "backups.postgresql.cnpg.io/$bk" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+kubectl -n "$NS" delete "backups.postgresql.cnpg.io/$bk" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+restore_tidy
