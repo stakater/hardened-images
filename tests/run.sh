@@ -12677,6 +12677,15 @@ expect_pass "sections: --list numbers the sections" sx_is "$(printf '  1 s1\n  2
 sx_jobs0() { SX_JOBS=0 sx_run "$SX_OK"; }
 expect_fail "sections: TEST_JOBS must be a positive number" "TEST_JOBS must be a positive number" sx_jobs0
 
+# ------------------------------------------- smoke-test.sh: testPod, no SIGPIPE
+# PR #1070's run: the testPod selector matched two pods, head -n1 closed the
+# pipe, and kubectl's SIGPIPE (141) under pipefail failed the chart test.
+# The selector's first pod is read with awk, which reads to the end.
+# shellcheck disable=SC2016 # the script's literal text
+tp_line() { grep -n 'get pod -l "$selector" -o name' scripts/smoke-test.sh; }
+expect_pass "smoke-test: the testPod selector's first pod is read without closing the pipe (no head under pipefail)" \
+  bash -c "$(declare -f tp_line); tp_line | grep -q \"awk 'NR == 1'\" && ! tp_line | grep -q 'head -n'"
+
 # ------------------------------------------- the prelude's helpers (SA-10862)
 # expect_fail matches the whole output, however long. Under pipefail, a
 # `printf | grep -q` fails when grep exits at its match before printf has
