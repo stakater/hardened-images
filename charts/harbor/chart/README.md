@@ -8,18 +8,38 @@ chart, are in the ledger, `charts/harbor/chart.yaml`.
 This is Harbor's product chart: the core, job service, portal and registry
 (with its controller) and the Trivy adapter, two of each, and Harbor's exporter, on the factory's images by approved
 digest, with no fixed UID, a read-only root filesystem and a NetworkPolicy.
-It runs no database, cache or ingress of its own. Those come from
-`harbor-config` (story C.4 step 4), or from you:
+It runs no database or cache of its own; from 0.2.0 it makes its own
+address, a Route or Ingress with its TLS certificate (below). The rest comes
+from their own releases (story C.4, the split of 2027-01-02):
+`charts/cloudnative-postgres-instance` for PostgreSQL, `charts/redis` on
+Valkey for the cache; or from you:
 
 | What | Values | From |
 |---|---|---|
-| The address clients use | `externalURL` (required) | your Route or Ingress, with TLS |
+| The address clients use | `externalURL` (required) | this chart's Route or Ingress (`expose.type`), or yours |
 | PostgreSQL | `database.host`, `database.existingSecret` (key `password`) | a CloudNativePG cluster |
 | Redis or Valkey | `redis.addr` (`host:port`, or the Sentinels with `redis.sentinelMasterSet`), `redis.existingSecret` | `charts/redis` on Valkey, Sentinel |
 | Object storage | `storage.s3.bucket`, `storage.s3.regionendpoint`, `storage.s3.existingSecret` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) | an ObjectBucketClaim on OpenShift Data Foundation |
 | A private CA (ODF's service CA) | `caBundleSecret` | a Secret of `.crt` files |
 
 Every password is read from a Secret you name; none is taken in values.
+
+## The address: Route or Ingress, and TLS
+
+`expose.type`: `route` (OpenShift), `ingress`, or `none` (the default: you
+expose Harbor). The host is `externalURL`'s, which must be `https://`: TLS
+ends at the edge, and HTTP is redirected. The core's paths (`/api/`,
+`/service/`, `/v2/`, `/c/`) go to the core, the rest to the portal, with a
+30-minute request timeout for a large layer.
+
+`tls.source`: `certManager` (a Certificate from `tls.certManager.issuerRef`),
+`secret` (your `kubernetes.io/tls` Secret, `tls.secretName`), or
+`routerDefault` (Route only). A Route reads the Secret by
+`externalCertificate` (OpenShift 4.19 and later), and the router is given
+read access to that one Secret. With a Route and cert-manager the chart makes
+the Secret first, with a self-signed placeholder cert-manager replaces: a
+Route refuses a Secret that does not exist yet. Under `helm template` or
+Argo CD use `tls.source: secret`.
 
 ## The chart's own keys
 

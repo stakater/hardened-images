@@ -76,3 +76,23 @@ tests:
       storage.type: filesystem
     asserts:
       - failedTemplate: { errorPattern: "ReadWriteMany" }
+  - it: refuses a Route or Ingress with cert-manager and no issuer
+    set:
+      externalURL: https://registry.example.com
+      expose.type: ingress
+    asserts:
+      - failedTemplate: {}
+  - it: refuses a Secret source with no Secret named
+    set:
+      externalURL: https://registry.example.com
+      expose.type: route
+      tls.source: secret
+    asserts:
+      - failedTemplate: {}
+  - it: refuses routerDefault for an Ingress
+    set:
+      externalURL: https://registry.example.com
+      expose.type: ingress
+      tls.source: routerDefault
+    asserts:
+      - failedTemplate: {}

@@ -218,7 +218,37 @@ read-only root filesystem (upstream's install_cert.sh copies into /etc/pki).
 {{- end -}}
 
 {{/* What the chart refuses, checked by every template that renders a workload. */}}
+{{/* The host clients use: externalURL's (story C.4, the split: the Route or
+Ingress and its certificate are Harbor's own). */}}
+{{- define "harbor.host" -}}
+{{- (urlParse .Values.externalURL).host -}}
+{{- end -}}
+
+{{- define "harbor.tlsSecret" -}}
+{{- default (printf "%s-tls" (include "harbor.fullname" .)) .Values.tls.secretName -}}
+{{- end -}}
+
+{{/* The paths Harbor's core serves; every other path is the portal's. */}}
+{{- define "harbor.corePaths" -}}
+{{- list "/api/" "/service/" "/v2/" "/c/" | toJson -}}
+{{- end -}}
+
 {{- define "harbor.validate" -}}
+{{- $x := .Values.expose -}}
+{{- if ne $x.type "none" -}}
+{{- if not (hasPrefix "https://" .Values.externalURL) -}}
+{{- fail (printf "expose.type %s terminates TLS at the edge: externalURL must be https://<host>, got %s" $x.type .Values.externalURL) -}}
+{{- end -}}
+{{- if and (eq .Values.tls.source "routerDefault") (ne $x.type "route") -}}
+{{- fail "tls.source routerDefault is only for expose.type route: an Ingress needs a certificate (certManager or secret)" -}}
+{{- end -}}
+{{- if and (eq .Values.tls.source "certManager") (not .Values.tls.certManager.issuerRef.name) -}}
+{{- fail "tls.source certManager needs tls.certManager.issuerRef.name" -}}
+{{- end -}}
+{{- if and (eq .Values.tls.source "secret") (not .Values.tls.secretName) -}}
+{{- fail "tls.source secret needs tls.secretName, a kubernetes.io/tls Secret of yours" -}}
+{{- end -}}
+{{- end -}}
 {{- if not .Values.externalURL -}}
 {{- fail "externalURL is required: the address clients use (https://registry.example.com); the chart has no default host" -}}
 {{- end -}}

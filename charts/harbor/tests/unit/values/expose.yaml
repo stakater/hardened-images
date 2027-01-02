@@ -1,0 +1,9 @@
+# The expose suite's overlay on the default scenario: an https externalURL and
+# an Ingress with a cert-manager certificate (harbor-config's old default).
+externalURL: https://registry.example.com
+expose:
+  type: ingress
+tls:
+  certManager:
+    issuerRef:
+      name: letsencrypt
