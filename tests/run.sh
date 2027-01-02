@@ -3993,15 +3993,20 @@ esac
 STUB
 cat >"$CHT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
-case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
+case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}${CHT_TERMINATING:-}" ] || exit 1; exit 0 ;; esac
+ready=True
+[ -z "${CHT_NOT_READY:-}" ] || ready=False
+cond="\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"$ready\"}]}"
 also=""
-[ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
+[ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]},$cond}"
+# CHT_TERMINATING: an old ReplicaSet's pod, being deleted, never Ready.
+[ -z "${CHT_TERMINATING:-}" ] || also="$also,{\"metadata\":{\"deletionTimestamp\":\"2027-01-02T00:00:00Z\"},\"spec\":{\"containers\":[{\"image\":\"old:1\"}]},\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"False\"}]}}"
 # The pod runs what the chart renders: registry/repository:tag, as a chart
 # like openbao-helm does, when helm was given them; else the image under test.
 image=$TEST_IMAGE
 a() { sed -n "s/^server\.image\.$1=//p" "${CT_HELM_ARGS:?}" 2>/dev/null; }
 [ -z "$(a registry)" ] || image="$(a registry)/$(a repository):$(a tag)"
-printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$image" "$also"
+printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]},%s}%s]}\n' "$image" "$cond" "$also"
 STUB
 chmod +x "$CHT/bin/helm" "$CHT/bin/kubectl"
 ct_deploy() { # <image dir> <chart name>
@@ -4009,12 +4014,16 @@ ct_deploy() { # <image dir> <chart name>
     CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
 }
 ct_deploy_upstream() { CHT_ALSO=example.com/example:1.2.3 ct_deploy "$@"; }
-ct_deploy_not_ready() { CHT_NOT_READY=1 ct_deploy "$@"; }
+ct_deploy_not_ready() { CHT_NOT_READY=1 TEST_TIMEOUT=2 ct_deploy "$@"; }
+ct_deploy_terminating() { CHT_TERMINATING=1 ct_deploy "$@"; }
 good_digest="sha256:$(printf 'chart archive' | if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)"
 dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    image:\n      registry: server.image.registry\n      repository: server.image.repository\n      tag: server.image.tag\n")
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
 expect_pass "chart-deploy: the image is split into the chart's registry, repository and tag (with the digest)" sh -c "grep -qx 'server.image.registry=registry.example.com' $CHT/args && grep -qx 'server.image.repository=team/app' $CHT/args && grep -qx 'server.image.tag=1.2.3@sha256:abc' $CHT/args"
 expect_pass "chart-deploy: through the post-renderer" grep -qx -- '--post-renderer' "$CHT/args"
+# PR #1070's run: after an upgrade a pod of the old ReplicaSet, being
+# deleted and never Ready, failed the readiness wait with every live pod Ready.
+expect_pass "chart-deploy: a pod being deleted (an upgrade's old ReplicaSet) does not fail the readiness wait" ct_deploy_terminating "$dir" app
 # Issue #542: on OpenShift the published image is tested by digest alone. The
 # chart renders <name>:<tag>@<digest>, so that exact string is the image under
 # test: chart-test.sh hands it to the smoke test, which looks for it in the pods
