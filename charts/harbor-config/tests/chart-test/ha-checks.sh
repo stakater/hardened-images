@@ -23,6 +23,14 @@
 #       with it empty the scan ends in Error).
 CONFIG=$RELEASE-config
 DB=$CONFIG-db
+# The functional test runs twice on one install (the smoke test's second
+# pass). The disruptive and slow cases (h4 switchover, h6 cache failover, h7
+# scanning) run on the first pass only, and the second says so: both passes
+# of all of them did not fit in the re-test's 1200 s on kind (PR #1080's
+# harbor-core run, stopped after h6). The marker is a ConfigMap this file
+# makes when the first pass ends.
+first_pass=1
+kubectl -n "$NS" get configmap harbor-ha-first-pass >/dev/null 2>&1 && first_pass=""
 
 # h1.
 job=$(kubectl -n "$NS" get jobs -l "app.kubernetes.io/instance=$CONFIG,app.kubernetes.io/component=bootstrap" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -95,6 +103,9 @@ else
 fi
 
 # h4. A switchover: the primary moves to a replica; Harbor follows the -rw Service.
+if [ -z "$first_pass" ]; then
+  echo "skip - h4, h6, h7 ran on the first pass on this install (harbor-ha-first-pass); this second pass checks the rest"
+else
 primary=$(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$DB" -o jsonpath='{.status.currentPrimary}' 2>/dev/null || true)
 target=$(kubectl -n "$NS" get pods -l "cnpg.io/cluster=$DB,cnpg.io/instanceRole=replica" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
 if [ -n "$primary" ] && [ -n "$target" ] &&
@@ -109,6 +120,8 @@ if [ -n "$primary" ] && [ -n "$target" ] &&
   kubectl -n "$NS" delete pod harbor-robot-pull --ignore-not-found --wait=false >/dev/null 2>&1 || true
 else
   fail "could not ask for a switchover of $DB (primary '${primary:-?}', replica '${target:-?}')"
+fi
+
 fi
 
 # h5. On OpenShift, the tls-route scenario (plan step 7): harbor-config's
@@ -243,6 +256,7 @@ else
   echo "skip - h5, the tls-route scenario: kind has no router (no Route API); it runs on OpenShift (plan step 7)"
 fi
 
+if [ -n "$first_pass" ]; then
 # h6. The cache fails over under Harbor (plan, "key use cases" 4): the Valkey
 # master Sentinel names stops answering (CLIENT PAUSE, longer than Sentinel's
 # down-after-milliseconds, as charts/redis's own failover test does: a pod
@@ -354,6 +368,9 @@ else
 fi
 api DELETE /api/v2.0/projects/functional/repositories/ubi >/dev/null 2>&1 || true
 kubectl -n "$NS" delete pod harbor-scan-image harbor-trivydb-copy --ignore-not-found --wait=false >/dev/null 2>&1 || true
+
+fi
+kubectl -n "$NS" create configmap harbor-ha-first-pass >/dev/null 2>&1 || true
 
 # Leave nothing behind that the next run's garbage collection would need to
 # delete and could not: products/hello shares its blobs and manifest with the
