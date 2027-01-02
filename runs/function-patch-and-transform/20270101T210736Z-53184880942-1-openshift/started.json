@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798837656,
+  "image": "function-patch-and-transform",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/function-patch-and-transform@sha256:5392493cf162eab9a5fdba11f2feb550a97ce5358231b8ac68e3b04eb356ef65",
+  "tag": "v0.11.3-8",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798847262,
+  "image": "kyvernopre",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/kyvernopre@sha256:3aa62167f80202e8c54fb0a98d8f61495577c19fb48546de4745aa0275ee1d53",
+  "tag": "v1.20.0-1",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

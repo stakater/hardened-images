@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798832999,
+  "image": "haproxy",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/haproxy@sha256:29d464e2c4e61f6c1ed9af3b7788c6af6a73d2779d86686bdd5adba2073c81b6",
+  "tag": "v3.4.11-1",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

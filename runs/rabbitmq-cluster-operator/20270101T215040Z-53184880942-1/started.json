@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798840240,
+  "image": "rabbitmq-cluster-operator",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/rabbitmq-cluster-operator@sha256:bd696d8b442c8e89d7a78f6855fc59477aaf050cc9dbce7ca2a766f03eb23efc",
+  "tag": "v2.23.3-2",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

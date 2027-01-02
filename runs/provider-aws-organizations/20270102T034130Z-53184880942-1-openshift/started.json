@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798861290,
+  "image": "provider-aws-organizations",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/provider-aws-organizations@sha256:d48342fcacff1262835577f429cd436bed1ccd545587c31972125d2ba8da3e7c",
+  "tag": "v2.10.0-2",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

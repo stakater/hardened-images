@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798837995,
+  "image": "grafana",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/grafana@sha256:5ac4b1943da3d4bc89b0c35ce6d4bd1e7794d6dcb138d76d525b2f3e6e9bc2f7",
+  "tag": "v13.1.13-1",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

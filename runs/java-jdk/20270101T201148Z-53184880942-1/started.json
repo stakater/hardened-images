@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798834308,
+  "image": "java-jdk",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/java-jdk@sha256:aa3814f9bb97a46ee5ae1651ec6d82935047c9da9d71d42b24c634d5dd91c48d",
+  "tag": "25.0.5.1-1",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

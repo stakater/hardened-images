@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798831942,
+  "image": "flux-helm-controller",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/flux-helm-controller@sha256:084fb25e1015f33883b555f035ddbf82894c90b2af8b501e1e9098e7ac710e15",
+  "tag": "v1.7.3-5",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

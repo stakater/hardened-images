@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798833352,
+  "image": "envoy-gateway",
+  "trigger": "retest",
+  "ref": "ghcr.io/stakater/ubi/envoy-gateway@sha256:92b81780163e5c59eaa22de0343b0acd91037598e063e5e979724c4f2cdb2c77",
+  "tag": "v1.10.1-1",
+  "commit": "6ca0980e8dc584c9bb2af73f5927af38fedad305",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53184880942"
+}

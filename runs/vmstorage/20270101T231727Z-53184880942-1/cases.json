@@ -1,0 +1,54 @@
+[
+  {
+    "result": "passed",
+    "name": "smoke: listed the cluster before the run: 184 cluster-scoped objects of 28 kinds, to compare after it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: namespace smoke-vmstorage-1798845499 enforces restricted pod security"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the no-internet network policy is in place for the pods marked for it"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: deployed and up, by its own deploy script"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: a series never written is not found"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: samples are written through vminsert, by two import APIs"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: vmselect reads each sample back from this vmstorage with the value written"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: this vmstorage counts the rows it read from vminsert"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: the series never written is still not found"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: functional test passed"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: the functional test passes a second time on the same image (it does not depend on a clean namespace)"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: control: with the image replaced by one that does nothing, the functional test fails"
+  },
+  {
+    "result": "passed",
+    "name": "smoke: every cluster-scoped object this run created is gone, and none it found was changed or deleted: the cluster is as the run found it"
+  }
+]
