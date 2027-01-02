@@ -1,0 +1,21 @@
+# The route scenario (scripts/check-chart.sh renders every rule with it): on
+# OpenShift, Harbor behind a Route per path on its host, edge TLS with a
+# certificate cert-manager issues (the Secret made first, as a Route needs).
+externalURL: https://registry.example.com
+database:
+  host: harbor-db-rw
+  existingSecret: harbor-db-app
+redis:
+  addr: harbor-valkey:6379
+storage:
+  s3:
+    bucket: harbor
+    regionendpoint: https://s3.openshift-storage.svc
+    existingSecret: harbor-bucket
+expose:
+  type: route
+tls:
+  source: certManager
+  certManager:
+    issuerRef:
+      name: letsencrypt

@@ -9,7 +9,7 @@ name: harbor
 description: Harbor on Stakater's hardened Harbor images, by approved digest, highly available, with no fixed UID and a read-only root filesystem
 type: application
 # SemVer of the chart's own (rule 40); appVersion is the Harbor of the default images.
-version: 0.1.1
+version: 0.2.0
 appVersion: "2.16.0"
 home: https://github.com/stakater/hardened-images
 sources:

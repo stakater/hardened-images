@@ -120,7 +120,7 @@ charts:
   # still pull with its digest (check).
   - name: harbor-ha
     local: charts/harbor/chart
-    version: "0.1.1"
+    version: "0.2.0"
     upgradeFrom: "0.1.0"
     upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/harbor
     upgradeFromDigest: sha256:578bdf3f0beef2e5727152d2948263422ffce58bb902d2a72ba28c2bc67b6aa4
