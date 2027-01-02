@@ -121,6 +121,7 @@ def sections($site):
           [ "Newest release: \($r.tag)", "Digest: \($r.digest)",
             "Built: " + (if .container.created then (.container.created | day) else na end),
             "Architecture: " + (if .container.architecture then "linux/\(.container.architecture)" else na end),
+            "Size: " + (if .size then "\((.size / 1048576) | round) MB" else na end),
             "Earlier releases listed: " + ((.releases[1:] | map(.tag) | join(", ")) | if . == "" then "none" else . end) ] end) } ],
       after: "Architectures: linux/amd64 only (ADR-002 rule 8); no other architecture is built yet." },
     { id: "tested", title: "Tested on Kubernetes and OpenShift",
@@ -146,6 +147,7 @@ def sections($site):
       after: "cosign 3 or newer is needed. Verifying a signature uses Sigstore'"'"'s public transparency log." },
     { id: "source", title: "Upstream source",
       intro: "Built from upstream'"'"'s source at a pinned commit, with the network off during the build. Nothing of upstream'"'"'s code is changed, except where a deviation below says so.",
+      after: "What each licence lets you do: https://github.com/stakater/hardened-images/blob/main/docs/licences-tldr.md",
       rows: [ $imgs[] | { image: .name,
         list: ([ "Repository: \(.upstream.repo)", "Version: \(.upstream.version)", "Pinned commit: \(.upstream.commit)", "Licence: \(.upstream.license)" ]
           + (if (.deviations | length) == 0 then ["Deviations: none, built from upstream'"'"'s release as it is"]
@@ -266,7 +268,7 @@ while [ "$i" -lt "$count" ]; do
     d="$OUT/details/$name.json"
     [ -f "$d" ] || die "no $d for product $id"
     jq -c --arg n "$name" --slurpfile d "$d" '.images[] | select(.name == $n)
-      | . + { container: (if $d[0].container then ($d[0].container | del(.labels)) else null end),
+      | . + { size: (.container.size // null), container: (if $d[0].container then ($d[0].container | del(.labels)) else null end),
               sbomFiles: ($d[0].sbom.files // [] | sort_by(.kind != "image")) }' "$CATALOG" >>"$work/images.jsonl"
   done
   jq -c --slurpfile p "$work/product.json" '[ .charts[] | select(.name as $n | $p[0].charts | index($n) != null) ]' "$CATALOG" >"$work/charts.json"
@@ -356,6 +358,14 @@ grep -qF "$MARK" "$INDEX" || die "$INDEX has no line '$MARK' for the product car
 jq -r --arg today "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$CARDS_JQ" "$CATALOG" >"$work/cards.html"
 awk -v mark="$MARK" -v cards="$work/cards.html" '
   index($0, mark) { while ((getline line < cards) > 0) print line; next } { print }' "$INDEX" >"$work/index.html"
+mv "$work/index.html" "$INDEX"
+# One summary line above the cards (the S.1 index's counts, 2027-01-02).
+SUMMARY='<!-- summary: written by scripts/site-pages.sh -->'
+grep -qF "$SUMMARY" "$INDEX" || die "$INDEX has no line '$SUMMARY' for the summary"
+summary=$(jq -r 'def n($k; $one; $many): "\($k) " + (if $k == 1 then $one else $many end);
+  "<p class=\"summary\">" + n(.images | length; "image"; "images") + " in " + n(.products | length; "product"; "products") + "; "
+  + "\([ .images[] | select((.deviations // []) | length > 0) ] | length) patched ahead of upstream.</p>"' "$CATALOG")
+awk -v mark="$SUMMARY" -v line="$summary" 'index($0, mark) { print line; next } { print }' "$INDEX" >"$work/index.html"
 mv "$work/index.html" "$INDEX"
 
 # No page may name an address that pulls an image without credentials.

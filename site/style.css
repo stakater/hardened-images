@@ -336,6 +336,7 @@ table.history.daily th[scope="row"] { white-space: nowrap; }
 .pev svg { stroke: currentColor; width: 18px; height: 18px; flex: 0 0 auto; }
 .pvuln { font-size: 13px; }
 #more { gap: 36px; }
+.summary { font-size: 15px; font-weight: 600; color: var(--ink-2); }
 /* One status line per card (owner, 2027-01-01: the index is lean). */
 .pstatus { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 2px; }
 .chip { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-bg); color: var(--accent-ink); white-space: nowrap; }
