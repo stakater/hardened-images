@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798886497,
+  "image": "provider-upjet-harbor",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/provider-upjet-harbor@sha256:fe83cf8e1e9085594590a14b2f3c58de594f8beff087a1ed0d3ad520be3eac63",
+  "tag": "v1.5.0-1",
+  "commit": "a914872abcbfed8a641593c06fe4d9f973acbae1",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53283046562"
+}
