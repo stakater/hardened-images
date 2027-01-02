@@ -4,6 +4,9 @@
 # maximum caps what this can reach. tests/run.sh: every matrix on the
 # openshift-smoke label has max-parallel at most this. Whoever changes it
 # measures the re-test's duration and the cluster's load again.
-# ⚠️ The runner scale set's maximum was not read (2027-01-01): if it is lower,
-# that is how many run; to verify, read the scale set's maxRunners.
+# ⚠️ The runner scale set's maximum was not read, but its effect was: in the
+# first parallel re-test (run 53273013874, 2027-01-02) only one OpenShift job
+# ran at a time, each on a new pod of the scale set, so its maximum is 1 until
+# its owners raise it (outside this repository). Remove this mark once a
+# re-test shows maxParallel jobs at once.
 maxParallel: 4
