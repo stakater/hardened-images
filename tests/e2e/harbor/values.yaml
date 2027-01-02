@@ -3,9 +3,9 @@
 # own images by approved digest, not a build loaded by tag.
 externalURL: http://ct-harbor-ha-core
 database:
-  host: ct-harbor-ha-config-db-rw
+  host: ct-harbor-ha-db-rw
   sslmode: require
-  existingSecret: ct-harbor-ha-config-db-app
+  existingSecret: ct-harbor-ha-db-app
 redis:
   addr: "ct-harbor-ha-cache-sentinel-0.ct-harbor-ha-cache-sentinel-headless:26379,ct-harbor-ha-cache-sentinel-1.ct-harbor-ha-cache-sentinel-headless:26379,ct-harbor-ha-cache-sentinel-2.ct-harbor-ha-cache-sentinel-headless:26379"
   sentinelMasterSet: mymaster

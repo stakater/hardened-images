@@ -27,7 +27,7 @@ Every password is read from a Secret you name; none is taken in values.
 ## The address: Route or Ingress, and TLS
 
 `expose.type`: `route` (OpenShift), `ingress`, or `none` (the default: you
-expose Harbor). The host is `externalURL`'s, which must be `https://`: TLS
+expose Harbor). The host is `expose.host`, else `externalURL`'s, which must then be `https://`: TLS
 ends at the edge, and HTTP is redirected. The core's paths (`/api/`,
 `/service/`, `/v2/`, `/c/`) go to the core, the rest to the portal, with a
 30-minute request timeout for a large layer.

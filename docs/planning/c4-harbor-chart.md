@@ -173,6 +173,17 @@ Steps of the split, one pull request each:
    chart test installs Harbor, and `harbor-config` is applied after it, in
    the scenarios' checks; the nightly suite's fixture the same.
 
+### The split, as built (2027-01-02)
+
+- **Step 2** (#1067): `charts/cloudnative-postgres-instance`.
+- **Step 3** (#1068): `charts/harbor` 0.2.0 with its Route, Ingress and certificate. 0.2.1 (this step) adds `expose.host`, the Route's or Ingress's host when `externalURL` is another address (the chart test's pods use the core's Service).
+- **Step 4** (this step):
+  - `harbor-config` is day-2 only: `projects` and `robotAccounts` in the Crossplane provider's shape, applied by its Job. Every permission of one robot takes the same access, which is the Job's limit.
+  - `ha.sh` installs the database as its own release, `<release>-db`, and harbor-config after it; its Job waits for Harbor.
+  - The harbor-ha entry's new `openshiftValues` (rule 36, `chart-deploy.sh`) gives charts/harbor its Route only on OpenShift, and only to the chart under test, not to an older release it upgrades from.
+  - Cases 1 to 4 follow: h5 reads the harbor release's Routes, and the restore the `<release>-db` Cluster.
+- **Upgrade:** `charts/harbor` 0.1.x → 0.2.x is in place, since expose is off by default. harbor-ha upgrades from the published 0.1.0 (#1066). The database moving to its own chart needs no migration, because harbor-config was never published.
+
 ## Governing constraints
 
 - ADR-012 revision 6: the wrapper case (rules for `kind: chart`, a ledger that

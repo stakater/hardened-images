@@ -6,9 +6,9 @@
 # registry's job, so the restore has a re-test of its own (RETEST_TIMEOUT).
 externalURL: http://ct-harbor-restore-core
 database:
-  host: ct-harbor-restore-config-db-rw
+  host: ct-harbor-restore-db-rw
   sslmode: require
-  existingSecret: ct-harbor-restore-config-db-app
+  existingSecret: ct-harbor-restore-db-app
 redis:
   addr: "ct-harbor-restore-cache-sentinel-0.ct-harbor-restore-cache-sentinel-headless:26379,ct-harbor-restore-cache-sentinel-1.ct-harbor-restore-cache-sentinel-headless:26379,ct-harbor-restore-cache-sentinel-2.ct-harbor-restore-cache-sentinel-headless:26379"
   sentinelMasterSet: mymaster

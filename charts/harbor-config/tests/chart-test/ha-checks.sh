@@ -22,7 +22,7 @@
 #   h7. scanning with the database from a registry in the namespace (control:
 #       with it empty the scan ends in Error).
 CONFIG=$RELEASE-config
-DB=$CONFIG-db
+DB=$RELEASE-db
 
 # h1.
 job=$(kubectl -n "$NS" get jobs -l "app.kubernetes.io/instance=$CONFIG,app.kubernetes.io/component=bootstrap" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -119,16 +119,16 @@ fi
 # manifest of products/hello:1 (h2's image) reads back through the Route, with
 # an admin token, with the same digest as from the core's Service. kind has no router: there this says so.
 if kubectl get --raw /apis/route.openshift.io/v1 >/dev/null 2>&1; then
-  sel="app.kubernetes.io/instance=$CONFIG"
+  sel="app.kubernetes.io/instance=$RELEASE"
   HOST=$(kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o jsonpath='{.items[0].spec.host}' 2>/dev/null || true)
   admitted() {
     kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o json 2>/dev/null |
       jq -e '(.items | length) >= 5 and all(.items[]; any(.status.ingress[]?.conditions[]?; .type == "Admitted" and .status == "True"))' >/dev/null
   }
   if [ -n "$HOST" ] && eventually "$((TIMEOUT * 2))" admitted; then
-    ok "OpenShift: harbor-config's Routes for $HOST (the portal and the core's paths) are admitted by the router"
+    ok "OpenShift: charts/harbor's Routes for $HOST (the portal and the core's paths) are admitted by the router"
   else
-    fail "OpenShift: harbor-config's Routes are not all admitted: $(kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o json 2>/dev/null | jq -c '[.items[] | {(.metadata.name): [.status.ingress[]?.conditions[]? | "\(.type)=\(.status) \(.message // "")"]}]')"
+    fail "OpenShift: charts/harbor's Routes are not all admitted: $(kubectl -n "$NS" get routes.route.openshift.io -l "$sel" -o json 2>/dev/null | jq -c '[.items[] | {(.metadata.name): [.status.ingress[]?.conditions[]? | "\(.type)=\(.status) \(.message // "")"]}]')"
   fi
   # A client with the test's CA mounted (its Secret, key ca.crt), under the
   # same restrictions as the functional test's own client. One left by a

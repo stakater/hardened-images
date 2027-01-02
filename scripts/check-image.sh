@@ -1020,7 +1020,7 @@ else
     case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
     [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
     # A preInstall, cleanup or upgradeData script is executed, so it must be executable.
-    if [ "$cfield" != values ] && [ ! -x "$DIR/$cpath" ]; then
+    if [ "$cfield" != values ] && [ "$cfield" != openshiftValues ] && [ ! -x "$DIR/$cpath" ]; then
       err 36 "$cname: the $cfield script $cpath is not executable"
     fi
   done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |

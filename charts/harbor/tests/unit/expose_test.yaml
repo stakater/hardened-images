@@ -169,3 +169,11 @@ tests:
     asserts:
       - equal: { path: spec.host, value: harbor.apps.example.org }
         documentIndex: 0
+  - it: expose.host names the host when externalURL is another address
+    template: templates/expose-route.yaml
+    set:
+      expose: { type: route, host: registry.apps.example.org }
+      externalURL: http://harbor-core.registry.svc
+    asserts:
+      - equal: { path: spec.host, value: registry.apps.example.org }
+        documentIndex: 0

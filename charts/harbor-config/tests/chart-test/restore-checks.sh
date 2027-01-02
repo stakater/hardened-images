@@ -5,7 +5,7 @@
 # with its helpers (api, crane_pod, healthy, eventually, ok, fail, step_log)
 # and variables (NS, REG, REPO, RELEASE, TIMEOUT). harbor-config is the
 # release $RELEASE-config (ha.sh), its database the CloudNativePG Cluster
-# $RELEASE-config-db, backed up to S3 by the Barman Cloud plugin.
+# $RELEASE-db (charts/cloudnative-postgres-instance), backed up to S3 by the Barman Cloud plugin.
 #   r1. a base backup taken after the functional test's push completes;
 #   r2. the database is lost: the Cluster is deleted, with its volumes.
 #       Control: Harbor then cannot list its projects;
@@ -18,7 +18,7 @@
 # The functional test's second run finds the recovered Cluster and checks
 # Harbor on it, without a second recovery.
 CONFIG=$RELEASE-config
-DB=$CONFIG-db
+DB=$RELEASE-db
 PLUGIN=barman-cloud.cloudnative-pg.io
 
 # An image of its own, pushed now, so the case does not depend on what the

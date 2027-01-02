@@ -1190,6 +1190,12 @@ dir=$(mutate chart-preinstall-missing image.yaml 's/^    helmTest: true/    preI
 expect_fail "check-image: a preInstall script that is not in the image directory fails rule 36" "rule 36:.*preInstall" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 dir=$(mutate chart-preinstall-not-executable image.yaml 's/^    helmTest: true/    preInstall: charts\/pre.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/pre.sh" && chmod -x "$dir/charts/pre.sh"
 expect_fail "check-image: a preInstall script that is not executable fails rule 36" "rule 36:.*executable" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+# rule 36, openshiftValues (story C.4): a values file added only on OpenShift;
+# a file, not a script.
+dir=$(mutate chart-openshift-values image.yaml 's/^    helmTest: true/    openshiftValues: charts\/os.yaml/') && mkdir -p "$dir/charts" && : >"$dir/charts/os.yaml"
+expect_pass "check-image: a chart with its openshiftValues file (not executable) passes rule 36" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
+dir=$(mutate chart-openshift-values-missing image.yaml 's/^    helmTest: true/    openshiftValues: charts\/nothing.yaml/')
+expect_fail "check-image: an openshiftValues file that is not in the image directory fails rule 36" "rule 36:.*openshiftValues" env NOW=$RULE_NOW scripts/check-image.sh "$dir"
 # rule 36, cleanup: a script run after the uninstall, for what a preInstall
 # made outside the namespace (C.4 step 4: the operators harbor-config needs).
 dir=$(mutate chart-cleanup image.yaml 's/^    helmTest: true/    cleanup: charts\/clean.sh/') && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/clean.sh" && chmod +x "$dir/charts/clean.sh"
