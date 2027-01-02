@@ -19,7 +19,8 @@
 #      and a base backup to S3 by the plugin, and the bootstrap of a private
 #      and a public project and a pull-only robot, whose secret is made here.
 #      On OpenShift, also the tls-route scenario's Routes (step 4 below).
-# Waits for the database to be healthy. harbor itself is the chart under test
+# HARBOR_DB_INSTANCES sets the database's instances (harbor-restore: one, so a
+# recovery fits in the re-test's time). Waits for the database to be healthy. harbor itself is the chart under test
 # (chart-deploy.sh installs it after this). ha-cleanup.sh undoes 1.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -115,6 +116,7 @@ fi
 "$HELM" upgrade --install "$RELEASE-config" "$ROOT/charts/harbor-config/chart" --namespace "$NS" \
   --values "$HERE/ha-values.yaml" --set-string harbor.fullname="$RELEASE" ${route[@]+"${route[@]}"} \
   --set-string "database.inheritedMetadata.labels.stakater\.com/no-internet=true" \
+  ${HARBOR_DB_INSTANCES:+--set database.instances=$HARBOR_DB_INSTANCES} \
   --post-renderer "$ROOT/scripts/chart-postrender.sh" --timeout "$((TIMEOUT * 2))s" >/dev/null ||
   die "harbor-config did not install"
 if ! kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$RELEASE-config-db" --for=condition=Ready --timeout="$((TIMEOUT * 8))s" >/dev/null 2>&1; then
