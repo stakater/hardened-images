@@ -1,0 +1,9 @@
+{
+  "timestamp": 1798900205,
+  "image": "azure-workload-identity-operator",
+  "trigger": "publish",
+  "ref": "ghcr.io/stakater/ubi/azure-workload-identity-operator@sha256:4739ddfa383aa71442740326d50b36b46c4bfcf01513cf1396a385bc41b2a594",
+  "tag": "v0.0.8-1",
+  "commit": "950893010e08891b97e5b7c139cdb833b75c721b",
+  "url": "https://github.com/stakater/hardened-images/actions/runs/53308365033"
+}
