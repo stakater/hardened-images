@@ -101,6 +101,8 @@ admin_get() {
   [ "$(status_of "$out")" = 200 ] || return 1
   body_of "$out"
 }
+# harbor_healthy: Harbor's core reports itself and every part healthy.
+harbor_healthy() { admin_get /api/v2.0/health | jq -e '.status == "healthy"' >/dev/null; }
 # http_status <path> [user:password]: only the status of a GET.
 http_status() { status_of "$(api "${2:-$ADMIN}" GET "$1")"; }
 
@@ -173,9 +175,13 @@ granted() {
 }
 
 @test "control: Harbor is up and healthy, and knows no project made-by-provider yet" {
-  out=$(admin_get /api/v2.0/health) || fail "Harbor's core does not answer its health API"
-  run jq -r .status <<<"$out"
-  assert_output healthy
+  # Harbor's deployments being Available is not every part healthy yet
+  # (the core reported "unhealthy" in this test's second CI run,
+  # 2027-01-02). So it waits, as images/harbor-core's functional test does.
+  eventually "$((TIMEOUT * 2))" harbor_healthy || {
+    admin_get /api/v2.0/health | jq -c '[.components[]? | {(.name): .status}] | add' >&2 || true
+    fail "Harbor's core does not report itself healthy within $((TIMEOUT * 2))s"
+  }
   # Without the admin login working, the checks below would mean nothing.
   run http_status /api/v2.0/users/current
   assert_output 200
