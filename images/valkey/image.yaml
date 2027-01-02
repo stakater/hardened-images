@@ -246,14 +246,6 @@ test:
 # Smoke test: smoke/deploy.sh runs the image as one pod with its default
 # command under restricted pod security, with an emptyDir for /data.
 
-# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
-# owner on 2026-12-09: a rebuild of BSD-3-Clause software with permissive
-# compiled-in sources (docs/licences-tldr.md), on Red Hat's redistributable
-# base, which Reloader Enterprise's customers pull. Images of Stakater's own
-# code must stay private.
-staging:
-  visibility: public
-
 consumers:
   - reloader-enterprise   # the gateway's store (SA-10080)
 

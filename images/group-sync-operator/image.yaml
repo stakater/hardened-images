@@ -55,12 +55,6 @@ test:
 # upstream source. functional/test.sh then runs a Keycloak (KEYCLOAK_IMAGE in
 # tools.env) and has the operator sync its groups into Group resources.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of Apache-2.0 software on UBI, which SCO on vanilla
-# Kubernetes must pull without a login.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (issue #121)
 

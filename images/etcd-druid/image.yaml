@@ -42,10 +42,6 @@ test:
 # security requires (the chart does not offer them), and applies it.
 # functional/test.sh then creates an Etcd and expects the operator to create
 # its StatefulSet.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-28: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO, stated by the owner 2026-11-28
 deviations:

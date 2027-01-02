@@ -42,9 +42,9 @@
 # Every image is listed, public or private (ADR-002 rev 24): the site is the
 # product catalogue, browsable and searchable, with each image's evidence.
 # Each carries its visibility, and since 2026-12-31 that is private for every
-# image (the owner made every GHCR package private; story S.2): an image.yaml
-# that still declares staging.visibility public, until DS.3 removes the line,
-# is private here too. A private image carries no registry address
+# image (the owner made every GHCR package private; story S.2). An image the
+# owner has made public again (ADR-002 rev 29: opencost) is private here too,
+# for now: the site gives no address until that is changed here, red first. A private image carries no registry address
 # ("repository" null), and the pages say it is available to customers
 # through Stakater, so nothing on the site pulls a private image without
 # credentials. Its releases, scans and signatures are still read, with the

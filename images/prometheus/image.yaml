@@ -54,11 +54,6 @@ test:
 # pod security with an emptyDir for its data, and waits for /-/ready.
 # functional/test.sh then checks it scrapes, answers a query, serves its UI,
 # and still has what it stored after a clean restart and after being killed.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-28 for the images added that day: a rebuild of Apache-2.0 software
-# on UBI.
-staging:
-  visibility: public
 consumers:
   - multi-tenant-operator # MTO, stated by the owner 2026-11-27
 deviations:

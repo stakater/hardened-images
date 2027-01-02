@@ -199,9 +199,10 @@ In `image.yaml`:
   reason and an `until` date at most 30 days ahead. See
   `images/kubectl/functional/test.sh`.
 - `consumers`: the product(s) from admission (d).
-- Never add `staging.visibility: public`: every factory image is private
-  (ADR-002 rev 23, owner 2026-12-20), and customers get it from the
-  distribution channel.
+- Never add `staging.visibility: public`: a factory image is private unless
+  the owner has decided, for that image, that a shipped product pulls it
+  without credentials (ADR-002 rev 29, `staging.public`, check-image rule 45),
+  and customers get it from the distribution channel.
 - No `redhat:` block: no image goes to Red Hat (ADR-002 rev 27; check-image rule 13 refuses one).
 
 In the Containerfile:

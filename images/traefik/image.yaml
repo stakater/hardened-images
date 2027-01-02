@@ -56,10 +56,6 @@ test:
 # to backends it routes to. functional/test.bats then proves HTTPS, gRPC,
 # re-encryption to a TLS backend with its hostname checked, a websocket
 # upgrade, allowedRoutes, and the built-in dashboard.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of MIT software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO (owner, 2026-12-04)
 # Deviations from upstream (ADR-002 rule 2, ADR-003 decisions 10 and 11).

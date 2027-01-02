@@ -110,12 +110,6 @@ test:
 # Smoke test: smoke/deploy.sh runs initdb and the server in one pod under
 # restricted pod security, with an emptyDir for the data.
 
-# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
-# owner on 2026-12-15: a rebuild of PostgreSQL-licensed software on UBI.
-# Images of Stakater's own code must stay private.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # CloudNativePG's operand for SCO's databases (SA-10360)
 

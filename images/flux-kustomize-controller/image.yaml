@@ -63,10 +63,6 @@ test:
 # restricted pod security, this image with no route to the internet, next to
 # a Git and chart server in the namespace. functional/test.bats then proves
 # the controller's job. stacks/flux runs our four images together.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO: headless GitOps, customers' cloud resources reconciled from Git (owner, 2026-12-13; Jira SA-10289)
 deviations:

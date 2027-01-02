@@ -98,12 +98,6 @@ test:
 # as SCO's chart does. functional/test.bats then proves OpenBao starts the
 # plugin from that copy.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-05: a rebuild of open-source software (MPL-2.0) on UBI, which SCO's
-# OpenBao hubs pull without credentials.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO's OpenBao hubs that seal with AWS KMS (SA-9920)
 
