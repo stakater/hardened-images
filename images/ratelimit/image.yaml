@@ -108,10 +108,6 @@ test:
 # configuration from a ConfigMap. functional/test.sh then has it count
 # requests and refuse the one over the limit.
 
-redhat:
-  # Partner Connect container component: a person creates it and fills this in.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/ratelimit, private by default. Making it
 # public is the owner's decision (ADR-002 rev 6).
 

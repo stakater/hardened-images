@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Run Red Hat's certification checks without submitting anything:
+# Run Red Hat's container checks locally, as a quality check, submitting nothing:
 #   scripts/preflight-dry-run.sh <image-ref> <context-dir>
 #
 # preflight reads images from a registry, so this starts a throwaway local
 # registry, pushes the image to it, runs `preflight check container`, and
 # removes the registry. No credentials, nothing leaves the machine except
-# preflight's own lookups against Red Hat's catalog API.
+# preflight's own lookups against Red Hat's catalog API. Passing is not
+# certification: no image is certified by Red Hat (ADR-002 rev 27).
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -60,7 +61,7 @@ jq -r '
   ' "$OUT/results.json"
 
 if [ "$(jq -r '.passed' "$OUT/results.json")" != "true" ]; then
-  echo "preflight-dry-run: the image would not pass certification. Full report: $OUT/results.json" >&2
+  echo "preflight-dry-run: the image fails Red Hat's container checks. Full report: $OUT/results.json" >&2
   exit 1
 fi
-echo "preflight-dry-run: all certification checks passed (dry run, nothing submitted)" >&2
+echo "preflight-dry-run: all of Red Hat's container checks passed (dry run, nothing submitted; not certification, ADR-002 rev 27)" >&2

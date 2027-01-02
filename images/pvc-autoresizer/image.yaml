@@ -60,9 +60,6 @@ smoke:
     - --interval=5s
     - --namespaces=$(POD_NAMESPACE)
     - --pvc-mutating-webhook-enabled=false
-redhat:
-  # Partner Connect container component: a person creates it and fills this in.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 # Story T.3, rule 36: upstream's chart (charts/pvc-autoresizer in the pinned
 # source, released as pvc-autoresizer-chart-v0.22.0) is declared in a pull
 # request of its own: by default it turns on the mutating webhook, which needs

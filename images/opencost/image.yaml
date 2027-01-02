@@ -60,13 +60,6 @@ smoke:
   # 2026-11-29; upstream's image behaves the same. A product that deploys this
   # image must mount a writable volume at /var/configs.
   writable: ["/var/configs"]
-redhat:
-  # Partner Connect container component "Stakater build of OpenCost".
-  # Red Hat hosts this one (setup A in docs/red-hat-distribution.md): the
-  # pipeline copies the image to quay.io/redhat-isv-containers/6b07595f3ecfc52e21d75e12
-  # with this component's key, RH_REGISTRY_KEY in environment rh-opencost.
-  # Customers pull: registry.connect.redhat.com/stakater/opencost
-  componentId: "6b07595f3ecfc52e21d75e12"
 # Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
 # owner on 2026-11-26: this is a rebuild of Apache-2.0 software on UBI, which
 # may be redistributed. Images of Stakater's own code must stay private.

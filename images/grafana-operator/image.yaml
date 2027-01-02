@@ -77,9 +77,6 @@ test:
 # air-gapped mode. functional/test.bats then has it run a Grafana and keep a
 # folder and a dashboard in it.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-18: a rebuild of Apache-2.0 software on UBI. (The first publish
 # stopped because GHCR had created the package public while this said

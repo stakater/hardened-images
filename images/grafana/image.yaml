@@ -175,8 +175,6 @@ smoke:
         ]
       }
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 # Staged to ghcr.io/stakater/ubi/grafana, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers:

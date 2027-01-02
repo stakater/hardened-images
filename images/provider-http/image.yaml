@@ -70,10 +70,6 @@ test:
 # runs an HTTP server in the namespace and has the provider create, read and
 # delete an item on it (Request) and send it one notification (DisposableRequest).
 
-redhat:
-  # Partner Connect component ID: a person fills it in (add-image step 6).
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/provider-http, private. Never public: customers
 # get it from the distribution channel (ADR-002 rev 23).
 consumers:

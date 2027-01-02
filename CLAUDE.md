@@ -154,11 +154,9 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
 
 - **Merging to `main` publishes.** A merge that touches an image pushes it to
   our registry (`ghcr.io/stakater/ubi/<name>`) by digest, signs it, and only
-  then tags it (ADR-002 rule 3). If the image has
-  a Partner Connect component ID, the pipeline then asks Red Hat how that
-  component is distributed and either copies the same digest to Red Hat's
-  registry or submits the GHCR image, and Red Hat lists it publicly
-  (`publish.yaml`, ADR-002). Never merge, push to `main`, or trigger a publish
+  then tags it (ADR-002 rule 3); the tagged release then runs on OpenShift
+  and its result is attested (`publish.yaml`). Nothing goes to Red Hat
+  (ADR-002 rev 27). Never merge, push to `main`, or trigger a publish
   without explicit authorization. Work on a feature branch and open a PR.
 - **No image goes to Red Hat** (ADR-002 rev 27, owner 2026-12-28). Never add
   a `redhat:` block or a Partner Connect component ID to an `image.yaml`, and
@@ -179,9 +177,8 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   `staging.visibility: public`; customers get images from the distribution
   channel. The images still declared public lose the line as each package
   goes private (story DS.3).
-- **Secrets by reference only.** There is one Red Hat repository secret,
-  `RH_PYXIS_TOKEN`. A component's registry login is read from Red Hat's API
-  with it at each publish (ADR-002 rev 21). No repository secret is named per image, and none
+- **Secrets by reference only.** No workflow reads a Red Hat secret (ADR-002
+  rev 27); whether `RH_PYXIS_TOKEN` is deleted is the owner's step (DS.5). No repository secret is named per image, and none
   is read by a computed name; never add one. Never read, echo or inline a secret's
   value, and never print an API response without redacting it.
 - **Human steps stay human.** Removing the images' Partner Connect components
@@ -204,7 +201,7 @@ levels need a build, so they run in CI and locally with `make image IMAGE=<name>
 | Static | Containerfile lint, shell lint, `image.yaml` rules, Renovate config, workflow lint and security audit, and workflows use only `stakater/actions` pinned by SHA (`docs/hardened-actions.md`) | hadolint, shellcheck, `scripts/check-image.sh`, `renovate-config-validator`, actionlint, zizmor |
 | Unit | Scripts and check logic against fixtures; every check is shown to fail on a broken input | `tests/run.sh` (plain bash; its sections in parallel, `tests/sections.sh`) |
 | Image | The built image has the required labels, `/licenses`, non-root user, and starts as an arbitrary UID | `scripts/test-image.sh`, `scripts/preflight-dry-run.sh` |
-| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it gates promotion to Red Hat, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
+| Cluster | The image runs as a pod under restricted pod security (arbitrary UID, read-only root, no capabilities) **with no route to the internet**, becomes Ready and serves. On a local kind cluster this approximates OpenShift; it is not OpenShift. Level 2: the same test, functional test, mutation and upgrade checks run the published digest on a real OpenShift cluster, where every pod must be admitted under `restricted-v2` and nothing may be left on the cluster; in a publishing run it runs every published image without `test.openshiftWaiver` and its signed result is attached to the release, and it runs daily on every published release | `scripts/smoke-test.sh`, `make smoke`, `make test-smoke`, `scripts/smoke-openshift.sh`, `scripts/smoke-sweep.sh`; for a Crossplane package, `scripts/xpkg-smoke.sh`: a real Crossplane installs it under the same restrictions |
 | Cluster, for an image that cannot run restricted | The owner may allow an image root and named capabilities: `test.securityProfile` in `image.yaml` (check-image rule 31, ADR-010 rev 5). The smoke test checks every pod for anything more, and on OpenShift makes an SCC of the run's own for it. Never say "restricted" of such an image | `scripts/smoke-test.sh` |
 | Functional | What the image does, not just that it starts. **Required for every image** (ADR-010): `functional/test.sh` runs against the running image and its exit status decides. An image without one carries `test.functionalWaiver` in `image.yaml`, with a reason and a date at most 30 days ahead on which the rule fails. The same test runs wherever the pipeline has a cluster | `images/<name>/functional/test.sh`, run by `scripts/smoke-test.sh` |
 | Chart | The image in each Helm chart that deploys it (`charts:` in `image.yaml`, rule 36, story T.3): the chart pinned by version and digest, installed under the same restrictions with no route to the internet, every pod on the image under test (none on upstream's), the chart's own `helm test`, the functional test against that install, an upgrade from `upgradeFrom` with the previous release, and the do-nothing stand-in must fail. Runs after the smoke test on kind and on OpenShift; an image with a dated `chartsWaiver` is skipped and says so | `scripts/chart-test.sh`, `scripts/chart-deploy.sh`, `scripts/chart-postrender.sh`, `scripts/chart-cleanup.sh` |
@@ -279,7 +276,7 @@ Rules for working with it:
 ## Layout
 
 ```
-images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, each with its values, preInstall and cleanup scripts; or chartsWaiver, rule 36, story T.3), Red Hat component, build.gradle (a Gradle image's record by digest, repositories and builds, rule 43), notes (free text: what is tested, who deploys it, a caveat; never a label, so a change to notes alone neither rebuilds nor releases the image, rule 39, SA-10730)
+images/<name>/image.yaml       one manifest per image: kind (container, or xpkg for a Crossplane package), upstream tag + commit + published image (or noImage), prefetch ('[]' when every input is an extra source; and dropVendor, and extraSources for a part built from a second repository, with submoduleOf for a git submodule of another source, compiledIn, purl and cpe for one that ends up in the artifact, headersFor for the headers of a UBI package at its locked version, and noHttps for a git:// repository), deviations, licence (and licenseChoice, when upstream offers several, Q.2), test command (and test.openshiftWaiver for an image that cannot run on OpenShift, rule 25), parity (differences from upstream's image, rule 35), charts (the Helm charts that deploy it, each with its values, preInstall and cleanup scripts; or chartsWaiver, rule 36, story T.3), no `redhat:` block (rule 13, ADR-002 rev 27), build.gradle (a Gradle image's record by digest, repositories and builds, rule 43), notes (free text: what is tested, who deploys it, a caveat; never a label, so a change to notes alone neither rebuilds nor releases the image, rule 39, SA-10730)
 images/<name>/Containerfile    hermetic build stage + parameterised, digest-pinned UBI (or hi/<name>, ADR-004 rev 4) runtime stage
 images/<name>/patches/*.patch  optional dependency-only patches (version bumps, or a lockfile upstream does not commit), each listed under deviations; or a kind: script deviation's change to an upstream script, by the owner's decision (rule 41, story B.1)
 images/<name>/vex.openvex.json optional CVE exceptions
@@ -329,7 +326,7 @@ scripts/scan-image.sh          SBOMs + CVE gate, with two scanners (trivy and gr
 scripts/scanner-db.sh          the trivy and grype databases as one snapshot (story DX.7): build (only scanner-db.yaml, on main, every 6 hours: pushed by digest to ghcr.io/stakater/tools/scanner-db, signed, then tagged with its UTC time), pull <dir> (the newest tag, its manifest and layer checked against their digests, refused past SCANNER_DB_MAX_AGE, 30 hours), check <dir>; a missing or stale snapshot fails, unless SCANNER_DB_ON_MISSING=download
 scripts/sources-sbom.sh        the compiled-in sources list (SPDX) an image carries at /usr/share/<name>/sources.spdx.json: its compiledIn sources (ADR-008 rev 4), and its main source's upstream.purl/cpe, the vendor.info files build.sourcesSbom.vendorInfo lists, and a signed source archive's lock entries (rev 6); test-gate.sh proves the gate sees it, C and Erlang (make test-gate)
 scripts/check-source-dist.sh   an upstream's signed source archive (upstream.sourceDist, ADR-003 decision 20, rule 42): signature by the declared key, every file the commit's or a declared generated path, every bundled dependency equal to what the archive's own erlang.mk fetches again from hex.pm and git (networked, compare only); build-image.sh runs it after the prefetch, then the licence gate over the unpacked archive
-scripts/preflight-dry-run.sh   Red Hat certification checks, nothing submitted
+scripts/preflight-dry-run.sh   Red Hat's container checks, locally, as a quality check: nothing submitted, never called certification (ADR-002 rev 27)
 scripts/test-hermetic.sh       proves a build step cannot reach the network, and that a locked UBI package installs from its prefetched repository offline
 scripts/smoke-test.sh          runs the image as a pod under restricted pod security, with no route to the internet, and asks it to serve
 scripts/xpkg-smoke.sh          the smoke test of a Crossplane package: a real Crossplane installs it, after its dependencies (our published builds, from the test's own registry through an ImageConfig, story X.2); xpkg-smoke-cleanup.sh undoes it; XPKG_SMOKE_RENDER=1 prints its manifests without a cluster; XPKG_SMOKE_DUMP=1 prints what Crossplane knows of it (revisions, its kinds' objects with conditions and events, ClusterRoles, log), for smoke-test.sh's failure dump (SA-10769)
@@ -348,19 +345,15 @@ scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift t
 scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 .github/build-runners.yaml     the build runners' label and maximum (ADR-007 rev 7, DX.5); the runners themselves are in the organisation's runner configuration, outside this repository; tests/run.sh: no secret, login or id-token on the label, max-parallel at most the maximum
-scripts/publish-plan.sh        staging repository, and whether and where to publish at Red Hat
+scripts/publish-plan.sh        staging repository, version, visibility, and whether the publish runs the image on OpenShift (not with test.openshiftWaiver)
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/snapshot-version.sh    the snapshot name of an untagged commit, v<base>_git<UTC date>[_<n>].<hash> (ADR-002 rev 25); fetch-source.sh checks it, new-image.sh writes it
 scripts/push-image.sh          pushes by digest, with no tag, and prints the digest reference; assert-tag-free.sh refuses an existing tag
 scripts/sign-image.sh          signs a digest and attests both SBOMs and the test results; a release is tagged only after it (ADR-002 rule 3, rev 17)
-scripts/copy-image.sh          copies a digest from staging to Red Hat's registry, unchanged; by digest, with no tag, unless one is given
+scripts/copy-image.sh          copies a digest to another repository, unchanged; by digest, with no tag, unless one is given (promote-image.sh uses it)
 scripts/promote-image.sh       the tag, last: copy-image.sh to a free tag; a tag that already holds the digest is resumed (a re-run); any other digest is refused
 scripts/cosign-retry.sh        cosign sign and attest, retried when Sigstore or the registry does not answer; a refusal fails at once
 scripts/assert-visibility.sh   fails if a staging package is more open than its image declares
-scripts/rh-component-info.sh   asks Red Hat how a component is distributed: hosted by Red Hat, or listed from GHCR
-scripts/preflight-submit.sh    OUTWARD-FACING: submits to Red Hat; only a publishing workflow runs it
-scripts/rh-registry-login.sh   logs in to Red Hat's registry for a component: username and password from Red Hat's API; rh-login-check.yaml runs it alone
-scripts/pyxis-probe.sh         what Red Hat's API returns for a component, field names only
 scripts/publish-rehearsal.sh   the registry half of a publish against a local registry
 scripts/changed-images.sh      which images a merge touched
 scripts/changed-charts.sh      which charts a merge publishes: a chart we write with publish: in its ledger, whose chart/ changed or that just gained publish: (publishing_charts in change-kind-lib.sh, story DS.6)
@@ -375,7 +368,7 @@ scripts/retest-resolve.sh      pr-images.sh's re-test lists, less what has no re
 scripts/published-release.sh   the newest published release of an image's current version, or nothing; for retest-image.sh, retest-resolve.sh and stack-test.sh
 scripts/notify-slack.sh        tells a Slack channel an image was published; the webhook is the secret SLACK_WEBHOOK_URL
 scripts/daily-report.sh        the daily re-test in one Slack message: counts, versions, each failure's stage, issue and log (N.2)
-scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence, CVE exceptions (from its VEX file) and Red Hat status; the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
+scripts/site-data.sh           the catalogue site's data (Stakater Hardened Artifacts): every image, its releases and what changed in each (labels + git history), evidence and CVE exceptions (from its VEX file); no Red Hat status (ADR-002 rev 27); the charts of charts/ (private, no address) for charts.html; daily.json for the daily page (N.2)
 scripts/site-pages.sh          the catalogue's static pages from site-data's JSON (story S.2): products/<id>/index.html with the ten sections, its markdown copy index.md, sitemap.xml, robots.txt, llms.txt; per page title, description, canonical, Open Graph, JSON-LD; never a GHCR address of ours (make site runs it)
 site/                          the catalogue site's pages (static; they render site-data's JSON), and external.json: images used from Red Hat, scanned with grype at each generation; products.json: which images are one product (versions or parts), its name and category, every other image a product of its own (story S.2)
 scripts/rescan-image.sh        scans the newest published release; scan-findings.sh and latest-release.sh support it

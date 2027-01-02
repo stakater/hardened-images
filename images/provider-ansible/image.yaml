@@ -166,8 +166,6 @@ test:
 # then has the provider run a playbook that uses kubernetes.core.
 smoke:
   writable: ["/ansibleDir", "/home/ansible", "/tmp"]
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 consumers:
   - stakater-cloud-orchestrator # SCO runs Ansible through it (owner, 2026-12-21, SA-10329)
 # Story T.3, rule 36: the Helm charts that deploy this image are declared in

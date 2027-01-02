@@ -99,9 +99,6 @@ test:
 # only once restic has initialised a repository there. functional/test.sh
 # then backs up files, restores them and compares them, with controls.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no Helm chart deploys restic yet; upstream publishes none.
 chartsWaiver:
   reason: "No chart deploys restic yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10612). Declare one here when a chart deploys it."

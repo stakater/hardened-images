@@ -82,9 +82,6 @@ test:
 # Kyverno's webhooks limited to the test namespace. functional/test.sh then
 # proves this component's job. stacks/kyverno runs our five images together.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: smoke/deploy.sh already installs upstream's chart with
 # this image; declaring the chart for scripts/chart-test.sh follows in its
 # own pull request, as for the images before it.

@@ -102,9 +102,6 @@ test:
 # has it run a MariaDB, create a database and a user in it, and refuse a user
 # for a MariaDB that does not exist.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36. Upstream's mariadb-operator chart needs its CRDs from a
 # second chart, mariadb-operator-crds (or its crds.enabled dependency, a
 # file:// chart in the same repository), and scripts/chart-test.sh installs

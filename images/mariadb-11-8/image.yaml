@@ -182,11 +182,6 @@ test:
 # which initialises the data directory, under restricted pod security, with
 # empty volumes for the data, the socket and /tmp.
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "TODO"
-
 # Admitted to the catalogue by the owner's decision (admission.catalogue):
 # no Stakater product deploys it yet.
 consumers: []

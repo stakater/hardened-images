@@ -100,9 +100,6 @@ test:
 # SecurityGroup in it and delete them again; a ProviderConfig with a wrong
 # secret is the control. Nothing reaches AWS.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10342, 2026-12-21)
 

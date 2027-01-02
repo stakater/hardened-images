@@ -84,9 +84,6 @@ test:
 # security with the REST API and metrics on, SQLite on an emptyDir, and
 # waits for /ready. smoke/cleanup.sh removes the CRDs and the RBAC.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's chart (charts/policy-reporter in the pinned
 # source) needs the wgpolicyk8s.io CRDs, which it does not install, before
 # the chart test can run it.

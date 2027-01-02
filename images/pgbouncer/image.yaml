@@ -66,11 +66,6 @@ test:
 
 # Smoke test: smoke/deploy.sh runs it in front of our PostgreSQL.
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "6b2306087cd32c488b6477d7"
-
 # Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
 # owner on 2026-12-16: a rebuild of ISC-licensed software on UBI.
 # Images of Stakater's own code must stay private.

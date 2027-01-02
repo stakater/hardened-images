@@ -106,9 +106,6 @@ test:
 # moto/organizations/responses.py at 5.2.7 and the provider's Terraform
 # sources at the commit go.mod pins, 2026-12-24).
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10345, 2026-12-21)
 

@@ -112,9 +112,6 @@ test:
 # (OTLP, and Prometheus remote write from our Prometheus), queries them back
 # with PromQL, and checks they survive a clean restart and being killed.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's chart (mimir-distributed) is not declared yet.
 chartsWaiver:
   reason: "Upstream's chart (mimir-distributed, operations/helm/charts in the pinned source) runs Mimir as many deployments with object storage; it needs values for a small install under restricted pod security before the chart test can run it; to be declared in its own pull request (SA-10514)."

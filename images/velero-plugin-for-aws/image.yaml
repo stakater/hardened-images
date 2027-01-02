@@ -113,9 +113,6 @@ test:
 # backup location is Available: Velero reached the bucket through this
 # plugin. functional/test.bats then backs up and restores through it.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/velero-plugin-for-aws, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

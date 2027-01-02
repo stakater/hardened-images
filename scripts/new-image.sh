@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scaffold a new certified UBI rebuild (kind: container):
+# Scaffold a new UBI rebuild (kind: container):
 #   scripts/new-image.sh <name> <github-owner/repo> <tag | commit> [go|rust|python]
 # <name> must be a lowercase slug (letters, digits, hyphens). The language
 # (default go) picks scripts/templates/<language>/: its Containerfile, and its
@@ -66,8 +66,6 @@ test:
 smoke:
   port: 0        # TODO the port the image serves HTTP on
   path: /healthz # TODO a path that answers 2xx when the image is healthy
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 # TODO the Helm charts that deploy this image (rule 36, story T.3): name,
 # chart (oci:// or https:// with repoChart) + version + digest, or source:
 # <path in the upstream source> + version; image: { repository, tag } values

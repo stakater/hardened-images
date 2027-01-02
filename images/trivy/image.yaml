@@ -85,9 +85,6 @@ test:
 # would, and is Ready once trivy answers. functional/test.sh then scans files
 # made in that pod (see notes).
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/trivy, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 # No product deploys it yet: admitted to the catalogue by decision (above).

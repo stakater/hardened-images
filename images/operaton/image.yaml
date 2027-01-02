@@ -182,10 +182,6 @@ smoke:
   path: /engine-rest/engine
   writable: ["/operaton/operaton-h2-default", "/tmp"]
 
-redhat:
-  # Partner Connect container component ID; a person fills it in (add-image step 6).
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers: []   # none yet: admitted to the catalogue by the owner's decision (admission.catalogue)
 
 # Story T.3, rule 36: the Helm charts that deploy this image are declared in

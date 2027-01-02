@@ -124,11 +124,6 @@ smoke:
       {server_root, "/usr/local/lib/erlang"}, {document_root, "/usr/local/lib/erlang"}]),
       receive stop -> ok end.
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/erlang, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []
