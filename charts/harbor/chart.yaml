@@ -15,8 +15,8 @@
 # 1). Its templates port upstream's behaviour at v1.20.0 (Apache-2.0,
 # chart/NOTICE).
 #
-# State: step 3 of the plan: the product chart, harbor. harbor-config (the
-# database, cache, TLS and Route) is step 4. Publishable from 2027-01-01
+# State: the product chart, harbor, with its Route or Ingress and certificate
+# from 0.2.0 (the split, 2027-01-02). Publishable from 2027-01-01
 # (publish: below, story DS.6): a merge that changes chart/ publishes it to
 # ghcr.io/stakater/hardened/charts/harbor at chart/Chart.yaml's version
 # (publish-charts.yaml). The name stays harbor for now (owner, 2027-01-01),
@@ -68,6 +68,10 @@ images:
 # Every choice that bears on security, availability or durability, with the
 # shortcoming in upstream's chart (goharbor/harbor-helm v1.20.0) it answers.
 decisions:
+  - what: "Harbor's own Route or Ingress and its TLS certificate (0.2.0, the split of 2027-01-02): expose.type route, ingress or none (the default), the host externalURL's; the core's paths (/api/, /service/, /v2/, /c/) to the core, the rest to the portal; edge TLS, HTTP redirected, a 30m request timeout"
+    why: "The owner's split: a Route and its certificate exist because Harbor exists, so they are the product chart's, not a config chart's (ADR-0087); moved from harbor-config with their tests"
+  - what: "The certificate from cert-manager (a Certificate for the host, ECDSA, the key rotated at each renewal) or a Secret of yours; a Route reads it by externalCertificate, and the router may read that one Secret; with a Route and cert-manager the Secret is made first, with a self-signed placeholder cert-manager replaces, kept by lookup on an upgrade"
+    why: "OpenShift refuses a Route whose externalCertificate Secret does not exist yet (the chart test on OpenShift 4.21.32, run 53184880942); under helm template or Argo CD lookup finds nothing, so use tls.source secret there"
   - what: "Pod: runAsNonRoot, RuntimeDefault seccomp, no runAsUser, runAsGroup or fsGroup; containers: read-only root, no privilege escalation, all capabilities dropped, an emptyDir wherever a part writes (/tmp, /etc/core/token, /var/log/jobs, /storage); no service-account token"
     why: "Upstream hard-codes runAsUser and fsGroup 10000 in every pod and sets no read-only root (harbor-helm #1819, #2380); restricted-v2 refuses a fixed UID (rule 10)"
   - what: "Images by digest only, the factory's, registry/repository@digest; global.imageRegistry for a mirror; allowTagOnly per image only for an image under test"

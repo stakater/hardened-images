@@ -116,7 +116,7 @@ charts:
   # CA, a pull through the router (h5).
   - name: harbor-ha
     local: charts/harbor/chart
-    version: "0.1.1"
+    version: "0.2.0"
     values: charts/ha-values.yaml
     preInstall: charts/ha-pre-install.sh
     cleanup: charts/ha-cleanup.sh

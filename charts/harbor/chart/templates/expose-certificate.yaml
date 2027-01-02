@@ -1,0 +1,55 @@
+{{- include "harbor.validate" . -}}
+{{- if and (eq .Values.tls.source "certManager") (ne .Values.expose.type "none") }}
+{{- $c := .Values.tls.certManager }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "harbor.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "harbor.tlsSecret" . | quote }}
+  dnsNames: [{{ (include "harbor.host" .) | quote }}]
+  duration: {{ $c.duration | quote }}
+  renewBefore: {{ $c.renewBefore | quote }}
+  privateKey:
+    algorithm: {{ $c.privateKey.algorithm }}
+    size: {{ $c.privateKey.size }}
+    rotationPolicy: Always
+  issuerRef:
+    name: {{ $c.issuerRef.name | quote }}
+    kind: {{ $c.issuerRef.kind | quote }}
+    group: {{ $c.issuerRef.group | quote }}
+{{- end }}
+{{- if and (eq .Values.tls.source "certManager") (eq .Values.expose.type "route") }}
+{{- /*
+A Route's externalCertificate must name a Secret that exists when the Route
+is made: OpenShift refuses the Route otherwise ("spec.tls.externalCertificate:
+Not found", the chart test on OpenShift 4.21.32, run 53184880942). cert-manager
+writes its Secret only after the Certificate is issued, so the chart makes the
+Secret first, with a self-signed certificate for host that cert-manager then
+replaces (it issues into a Secret that exists). lookup keeps whatever is there
+on an upgrade, so Helm never puts the placeholder back; keep leaves it to
+cert-manager on uninstall. lookup finds nothing under helm template or in
+Argo CD: there a render would put a new placeholder over cert-manager's
+certificate; use tls.source: secret, or ignore the Secret's data.
+*/}}
+{{- $name := include "harbor.tlsSecret" . }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $name).data | default dict }}
+{{- $tmp := genSelfSignedCert (include "harbor.host" .) nil (list (include "harbor.host" .)) 1 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "harbor.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: kubernetes.io/tls
+data:
+  tls.crt: {{ get $old "tls.crt" | default ($tmp.Cert | b64enc) }}
+  tls.key: {{ get $old "tls.key" | default ($tmp.Key | b64enc) }}
+{{- end }}

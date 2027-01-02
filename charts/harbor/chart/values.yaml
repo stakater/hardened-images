@@ -16,6 +16,43 @@ fullnameOverride: ""
 # realm of every token challenge, so it must be what clients reach.
 externalURL: ""
 
+# How clients reach Harbor: route (OpenShift), ingress, or none (you expose
+# it; the default). The host is externalURL's, which must then be https://.
+# Either way the paths Harbor's core serves (/api/, /service/, /v2/, /c/) go to
+# the core, everything else to the portal, as upstream's nginx did.
+expose:
+  type: none
+  # The router's or ingress controller's timeout for one request: a large
+  # layer's upload is one request.
+  timeout: 30m
+  ingress:
+    className: ""
+    annotations: {}
+  route:
+    annotations: {}
+
+# TLS at the Route or Ingress (edge; insecure HTTP is redirected).
+#   certManager:   a cert-manager Certificate for host, from issuerRef, into
+#                  secretName;
+#   secret:        a kubernetes.io/tls Secret of yours, secretName;
+#   routerDefault: route only: the router's own certificate (the apps domain's).
+# A Route takes the Secret by externalCertificate (OpenShift 4.19 and later),
+# and the router is given read access to that one Secret.
+tls:
+  source: certManager
+  # Default: <fullname>-tls.
+  secretName: ""
+  certManager:
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    duration: 2160h
+    renewBefore: 720h
+    privateKey:
+      algorithm: ECDSA
+      size: 256
+
 imagePullSecrets: []
 imagePullPolicy: IfNotPresent
 
