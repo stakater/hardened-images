@@ -113,7 +113,7 @@ consumers: []
 # Story T.3, rule 36: upstream's chart (deployments/kubernetes/chart/forecastle,
 # version 2.1.3 at v2.0.3) cannot be declared yet; see the reason.
 chartsWaiver:
-  reason: "Upstream's chart (deployments/kubernetes/chart/forecastle 2.1.3 in the pinned source) labels its pods app/group/provider only, with no app.kubernetes.io/instance, which scripts/chart-deploy.sh's readiness wait selects the release's pods by, so the chart test cannot pass for it; and its configuration can only name fixed namespaces, not the test's. Filed under SA-9843 (see the pull request)."
+  reason: "Upstream's chart (deployments/kubernetes/chart/forecastle 2.1.3 in the pinned source) labels its pods app/group/provider only, with no app.kubernetes.io/instance, which scripts/chart-deploy.sh's readiness wait selects the release's pods by, so the chart test cannot pass for it; and its configuration can only name fixed namespaces, not the test's. Jira SA-11199."
   until: 2027-02-01
 notes: >-
   Stakater's own open-source dashboard, admitted to the catalogue by the
