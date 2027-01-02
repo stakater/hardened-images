@@ -138,9 +138,6 @@ test:
 # serving S3, then a pod that waits with the image under test. The functional
 # test runs the agent in that pod: a snapshot must land in the bucket.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream publishes no chart (a CronJob manifest,
 # kubernetes/cronjob.yaml), and SCO deploys it with a CronJob of its own.
 chartsWaiver:

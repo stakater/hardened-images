@@ -199,18 +199,11 @@ done < <(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "l
 bad=$(printf '%s' "$JSON" | jq -r '(.deviations // [])[] | select(.kind == "alignment" and ((.alignedTo // "") | test("^[^:]+:[^:]+:[^:]*redhat-[^:]*$") | not)) | .patch // "(no patch)"')
 [ -z "$bad" ] || err 12 "alignment deviation $(echo "$bad" | tr '\n' ' ')needs alignedTo: <groupId>:<artifactId>:<redhat version>, the Red Hat POM it copies (ADR-003 decision 18)"
 
-# rule 13: the Partner Connect component ID is the placeholder or a real ID.
-# A typo here would push to the wrong repository. An image that is not for
-# Red Hat says so with redhat.none and a reason, and has no ID (SA-10274).
-component=$(get .redhat.componentId)
-none=$(get .redhat.none)
-if [ -n "$none" ]; then
-  [ -z "$component" ] || err 13 "redhat.none and redhat.componentId exclude each other: an image is for Red Hat or it is not"
-else
-  case "$component" in
-    TODO*) ;;
-    *) [[ "$component" =~ ^[a-f0-9]{24}$ ]] || err 13 "redhat.componentId must be the TODO placeholder or 24 hex characters, or redhat.none must give the reason the image is not for Red Hat, got '$component'" ;;
-  esac
+# rule 13: no redhat: block (ADR-002 rev 27, story DS.5). No image goes to
+# Red Hat any more: no component ID, no placeholder, no redhat.none. A block
+# left in would read as a promise that the image is certified.
+if printf '%s' "$JSON" | jq -e 'has("redhat")' >/dev/null; then
+  err 13 "image.yaml has a redhat: block; no image is distributed or certified through Red Hat (ADR-002 rev 27): remove it"
 fi
 
 # rule 14: a smoke test, so the image is run as a pod and asked to serve
@@ -957,8 +950,11 @@ EOF2
 # names the values paths that make the chart use the image under test:
 # repository (and tag, and registry), or reference for a full image
 # reference. upgradeFrom (a remote chart's earlier version, pinned by
-# upgradeFromDigest) and testPod (the pod the functional test talks to) are
-# optional. A chart is named one of three ways: chart (a published oci:// or
+# upgradeFromDigest; for a local chart, its earlier published version,
+# upgradeFromChart under oci://ghcr.io/stakater/hardened/charts at
+# upgradeFromDigest, which approved/charts.yaml must hold, story C.4 case 5),
+# upgradeData (a script run with write before the upgrade and check after
+# it) and testPod (the pod the functional test talks to) are optional. A chart is named one of three ways: chart (a published oci:// or
 # https:// chart, pinned by digest), source (a path inside the pinned upstream
 # source) or local (a chart this repository builds, SA-10572) - exactly one.
 # optional. Until an
@@ -1011,21 +1007,36 @@ else
       (if .preInstall != null and ((.preInstall | type) != "string" or .preInstall == "") then "\($n): preInstall, when set, is a script in the image directory, run before the chart is installed" else empty end),
       (if .cleanup != null and ((.cleanup | type) != "string" or .cleanup == "") then "\($n): cleanup, when set, is a script in the image directory, run after the chart is uninstalled, for what preInstall made outside the namespace" else empty end),
       (if .upgradeFrom != null and ((.upgradeFrom | tostring) == "") then "\($n): upgradeFrom, when set, is the chart version to upgrade from" else empty end),
-      (if .upgradeFrom != null and .chart != null and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
+      (if .upgradeFrom != null and (.chart != null or .local != null) and ((.upgradeFromDigest // "" | test("^sha256:[a-f0-9]{64}$")) | not) then "\($n): upgradeFrom needs upgradeFromDigest, the digest of that chart version (sha256:<64 hex>)" else empty end),
+      (if .upgradeFromChart != null and .local == null then "\($n): upgradeFromChart is for a local chart (one the factory writes); a remote chart upgrades from its own address" else empty end),
+      (if .upgradeFrom != null and .local != null and ((.upgradeFromChart // "" | test("^oci://ghcr\\.io/stakater/hardened/charts/[a-z0-9][a-z0-9-]*$")) | not) then "\($n): a local chart upgrades from its own published version: upgradeFromChart is its address, oci://ghcr.io/stakater/hardened/charts/<name>, got \(.upgradeFromChart // "nothing")" else empty end),
+      (if .upgradeData != null and ((.upgradeData | type) != "string" or .upgradeData == "") then "\($n): upgradeData, when set, is a script in the image directory, run with write before the upgrade and check after it" else empty end),
+      (if .upgradeData != null and .upgradeFrom == null then "\($n): upgradeData needs upgradeFrom: there is no upgrade to write data before" else empty end),
       (if (.image | type) == "object" and .image.registry != null and (.image.registry | path_ok | not) then "\($n): image.registry must be a values path, got \(.image.registry)" else empty end),
       (if .testPod != null and ((.testPod | type) != "string" or .testPod == "") then "\($n): testPod, when set, names the pod the functional test talks to, or a label selector matching it ({release} is the release name)" else empty end))')
   while IFS=$'\t' read -r cname cfield cpath; do
     [ -n "$cpath" ] || continue
     case "$cpath" in /* | *..*) err 36 "$cname: $cfield must be a file in the image's directory, got $cpath"; continue ;; esac
     [ -f "$DIR/$cpath" ] || { err 36 "$cname: the $cfield file $cpath is not in $DIR"; continue; }
-    # A preInstall or cleanup script is executed, so it must be executable.
-    if { [ "$cfield" = preInstall ] || [ "$cfield" = cleanup ]; } && [ ! -x "$DIR/$cpath" ]; then
+    # A preInstall, cleanup or upgradeData script is executed, so it must be executable.
+    if [ "$cfield" != values ] && [ ! -x "$DIR/$cpath" ]; then
       err 36 "$cname: the $cfield script $cpath is not executable"
     fi
   done < <(printf '%s' "$charts" | jq -r '.[] | (.name // "?") as $n |
     (if .values != null then [$n, "values", .values] | @tsv else empty end),
     (if .preInstall != null then [$n, "preInstall", .preInstall] | @tsv else empty end),
-    (if .cleanup != null then [$n, "cleanup", .cleanup] | @tsv else empty end)')
+    (if .cleanup != null then [$n, "cleanup", .cleanup] | @tsv else empty end),
+    (if (.upgradeData | type) == "string" and .upgradeData != "" then [$n, "upgradeData", .upgradeData] | @tsv else empty end)')
+  # A local chart's earlier version is one the factory published: its digest
+  # must be on approved/charts.yaml (APPROVED_CHARTS), as any digest a
+  # product may use (ADR-011).
+  while IFS=$'\t' read -r cname cref; do
+    [ -n "$cref" ] || continue
+    APPROVED_CHARTS="${APPROVED_CHARTS:-$(dirname "$0")/../approved/charts.yaml}" "$(dirname "$0")/approved.sh" check "$cref" >/dev/null 2>&1 ||
+      err 36 "$cname: upgradeFrom $cref is not on approved/charts.yaml"
+  done < <(printf '%s' "$charts" | jq -r '.[] | select(.local != null and .upgradeFrom != null
+    and ((.upgradeFromChart // "") | startswith("oci://")) and ((.upgradeFromDigest // "") | test("^sha256:[a-f0-9]{64}$")))
+    | [(.name // "?"), ((.upgradeFromChart | ltrimstr("oci://")) + "@" + .upgradeFromDigest)] | @tsv')
 fi
 
 # rule 37: the licence policy is data (story Q.1, gate 6). upstream.license is

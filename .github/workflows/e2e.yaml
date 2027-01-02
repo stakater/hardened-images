@@ -16,6 +16,11 @@
 # renders the chart with a broken setup from tests/e2e/testdata/, and
 # redis_stand_in replaces the Redis 8.12 image with one that does nothing;
 # each scenario must then fail (recorded in the pull request).
+#
+# Job harbor-chart is charts/harbor and charts/harbor-config's nightly suite
+# (story C.4 step 6): kind with three workers, the pair installed by
+# tests/e2e/harbor/fixture.sh (the chart test's harbor-ha setup), then
+# tests/e2e/harbor_*_test.go. harbor_stand_in is its red run.
 name: e2e
 
 on:
@@ -29,6 +34,10 @@ on:
         description: "Red run of the Redis suite: Redis 8.12 replaced by the do-nothing UBI minimal image"
         type: boolean
         default: false
+      harbor_stand_in:
+        description: "Red run of the Harbor suite: the core replaced by the do-nothing UBI minimal image"
+        type: boolean
+        default: false
   schedule:
     - cron: "17 3 * * *"
   pull_request:
@@ -37,6 +46,8 @@ on:
       - "charts/redis/chart/files/bootstrap.sh"
       - "charts/redis/chart/files/prestop.sh"
       - "charts/redis/chart/files/sentinel.sh"
+      - "charts/harbor/**"
+      - "charts/harbor-config/**"
       - "approved/**"
       - "scripts/e2e.sh"
       - "tools.env"
@@ -46,7 +57,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-${{ github.ref }}-${{ inputs.redis_values }}-${{ inputs.redis_stand_in }}
+  group: e2e-${{ github.ref }}-${{ inputs.redis_values }}-${{ inputs.redis_stand_in }}-${{ inputs.harbor_stand_in }}
   cancel-in-progress: true
 
 defaults:
@@ -55,7 +66,7 @@ defaults:
 
 jobs:
   e2e:
-    if: inputs.redis_values == '' && !inputs.redis_stand_in
+    if: inputs.redis_values == '' && !inputs.redis_stand_in && !inputs.harbor_stand_in
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -78,6 +89,7 @@ jobs:
         run: make e2e
 
   redis-chart:
+    if: ${{ !inputs.harbor_stand_in }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -107,3 +119,28 @@ jobs:
             echo "red run: Redis 8.12 replaced by $E2E_IMAGE_REDIS_8_12"
           fi
           make e2e-redis
+
+  harbor-chart:
+    if: inputs.redis_values == '' && !inputs.redis_stand_in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          egress-policy: audit
+      - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: charts/harbor nightly suite
+        env:
+          E2E_HARBOR_STAND_IN: ${{ inputs.harbor_stand_in && '1' || '' }}
+        run: make e2e-harbor

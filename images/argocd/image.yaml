@@ -150,8 +150,6 @@ test:
 # restricted pod security with no route to the internet.
 # functional/test.bats then syncs Applications from a git server in the
 # namespace.
-redhat:
-  componentId: "6b204463bb05d73b130ed5ba"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-13: a rebuild of Apache-2.0 software on UBI.
 staging:

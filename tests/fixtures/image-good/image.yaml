@@ -29,8 +29,6 @@ smoke:
     /etc/example/config.yaml: |
       listen: 0.0.0.0:8080
       mode: test
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 consumers: []
 parity:
   - difference: entrypoint

@@ -112,6 +112,67 @@ maintain it". The same reasoning heads `charts/harbor/chart.yaml` (step 3), as
 1. **Where `registry.stakater.io` runs** stays the recommendation below (an
    OpenShift cluster across three zones) until the owner says otherwise.
 
+## The split (owner, 2027-01-02)
+
+The first design (above, "The two charts") put everything Harbor needs from
+other products into `harbor-config`: the TLS certificate and Route, a
+CloudNativePG `Cluster` with its backups, the cache's wiring, and the
+bootstrap. The owner questioned it: "why did you call it harbor-config where
+as we have been using the config for day 2 operations using the CRs of that
+product! ... these are dependencies ... we should discuss". He then approved
+the proposal: "yes restructure harbor charts and check the Crossplane
+provider".
+
+Why: in the internal handbook's ADR-0087 kinds, a config chart is stateless
+day-2 configuration applied into a running product. A database is a stateful
+dependency with its own lifecycle (upgrades, backups, restores), and a Route
+and its certificate exist because Harbor exists. Mixing them into one chart
+ties a database's lifecycle to Harbor's configuration, and hides a dependency
+another product could share.
+
+The new shape:
+
+| Chart | Kind (ADR-0087) | What it holds | Installed |
+|---|---|---|---|
+| `charts/cloudnative-postgres-instance` | instance chart of the CloudNativePG operator | a CloudNativePG `Cluster`, its backups (the Barman Cloud plugin's `ObjectStore`, a `ScheduledBackup`), monitoring. Generic: nothing Harbor-specific, for any product's database | first, its own release |
+| `charts/redis` (C.3), on the `valkey` image | product chart | the cache, through Sentinel | first, its own release |
+| `charts/harbor` | product chart | Harbor's workloads, and what exists because Harbor exists: its Route or Ingress, and its TLS certificate (cert-manager's `Certificate`, or your Secret) | after the two above, wired to them by values |
+| `charts/harbor-config` | config chart | stateless day-2 configuration applied into a running Harbor: projects, robot accounts; later registries, replication, retention, OIDC. A Job that calls Harbor's API | after Harbor |
+
+- **The Route's fix moves with the Route.** PR #1055's fix (with a Route and
+  cert-manager, the TLS Secret exists before the Route, a self-signed
+  placeholder cert-manager replaces) goes into `charts/harbor`. #1055 is
+  closed unmerged; `harbor-config` is not published in its first shape.
+- **Versions.** `harbor` 0.1.x is published: taking in the Route and
+  certificate is a minor bump, 0.2.0. `harbor-config`'s new shape is its
+  first publish, 0.1.0, after the split merges.
+- **The Crossplane provider.** A Crossplane provider would apply Harbor's
+  day-2 configuration as custom resources, the way the owner's products do.
+  The only one is `globallogicuki/provider-harbor`: its last code change on
+  2025-11-23, no release, one maintainer. It fails admission condition (c)
+  (ADR-002 rule 1), so it is not chosen. `harbor-config`'s values are shaped
+  to map one to one onto that provider's resources (`Project`,
+  `RobotAccount`, `Registry`, `Replication`), so a later switch changes the
+  engine, not the interface. ⚠️ The provider's facts above are as relayed on
+  2027-01-02; read its repository before relying on them.
+- **Cases 1 to 4 keep working through the split.** They are the owner's key
+  use cases (Route end to end, scanning, restore, cache failover), in the
+  chart test's `harbor-ha` and `harbor-restore` scenarios; each step below
+  moves them with the charts, red first.
+
+Steps of the split, one pull request each:
+
+1. this section (docs);
+1. `charts/cloudnative-postgres-instance`: the `Cluster`, `ObjectStore` and
+   `ScheduledBackup` templates moved out of `harbor-config`, made generic
+   (database, owner, size, backups by values), with their unit tests;
+1. `charts/harbor` 0.2.0: the Route or Ingress and the certificate moved in,
+   #1055's fix included, with their unit tests;
+1. `charts/harbor-config` reshaped: only the bootstrap Job, values in the
+   provider's shape; `ha.sh` installs the instance chart and the cache, the
+   chart test installs Harbor, and `harbor-config` is applied after it, in
+   the scenarios' checks; the nightly suite's fixture the same.
+
 ## Governing constraints
 
 - ADR-012 revision 6: the wrapper case (rules for `kind: chart`, a ledger that
@@ -325,12 +386,34 @@ OpenShift in the daily re-test of `harbor-core` (and by hand,
 through the Route is sent to); a push through the Route; a client outside the
 cluster. Those are the nightly suite's TLS case (step 6).
 
+### Step 6, split into pull requests (2027-01-01)
+
+Each one has its control and merges when green. All of them run in the e2e workflow's `harbor-chart` job (`make e2e-harbor`, kind with three workers).
+
+- **6a, the harness:** `scripts/e2e.sh` `E2E_FIXTURE` runs `tests/e2e/harbor/fixture.sh` on the host before `go test`. The fixture runs the chart test's `ha.sh` (operators, S3, the Valkey cache, harbor-config) and then `charts/harbor` on its approved images (`tests/e2e/harbor/values.yaml`) in `harbor-e2e`. The test is `TestHarborPair`: Harbor's health API names every part healthy. Control: with the job service scaled to nothing it is reported unhealthy, then healthy again. Red run: `harbor_stand_in` (the core is UBI minimal).
+- **6b, failover under load:** continuous pulls while a core pod, a registry pod, the PostgreSQL primary and the Valkey primary are each killed, and a node is drained.
+- **6c, TLS end to end**, with a client that trusts only the test CA.
+- **6d, replication with cosign signatures**, and **backup and restore**.
+- **6e, the upgrade** from the published 0.1.0 to this version (both are published now), **and soak.**
+
 ### Step 6's upgrade case waits for the first publish
 
 The nightly suite's upgrade case installs the previous published chart.
 None is published until step 8, so it is not part of step 6's pull request,
 and it is not skipped there: it is a separate test, added in the pull request
 after step 8's first publish.
+
+### Case 5: the chart test upgrades from the published chart (2027-01-02)
+
+With 0.1.0 published and approved, the chart test's harbor-ha scenario
+installs `oci://ghcr.io/stakater/hardened/charts/harbor` 0.1.0 (by the digest
+on `approved/charts.yaml`) with the image under test, pushes an image
+(`images/harbor-core/charts/ha-upgrade-data.sh write`), runs `helm upgrade` to
+the chart under test, and pulls it back with the same digest and admin
+password (`check`), before the functional test. Rule 36's `upgradeFrom` for a
+`local:` chart (`upgradeFromChart`, `upgradeData`) is what makes this
+possible; the nightly suite's upgrade case (robot accounts, every digest) is
+still its own test.
 
 ### Air-gapped Trivy (owner, 2026-12-31)
 

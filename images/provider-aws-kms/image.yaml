@@ -101,9 +101,6 @@ test:
 # KMS does); a ProviderConfig with a wrong secret is the control. Nothing
 # reaches AWS.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10344, 2026-12-21)
 

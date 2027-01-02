@@ -174,8 +174,11 @@ jobs:
     # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
     # per image: up to 120 minutes waiting for the cluster lock, then
-    # RETEST_TIMEOUT (20 minutes) stops the test before the job limit.
-    timeout-minutes: 150
+    # RETEST_TIMEOUT (20 minutes) plus RETEST_CHART_TIMEOUT (15 minutes) per
+    # chart the image declares stops the test before the job limit: 80
+    # minutes for the most charts any image has (valkey's four; tests/run.sh
+    # checks this limit covers them), 2 for the stopped test's cleanup.
+    timeout-minutes: 210
     strategy:
       fail-fast: false
       max-parallel: 1 # one image at a time
@@ -196,6 +199,9 @@ jobs:
       IMAGE_DIR: ${{ matrix.dir }}
       SMOKE_NAMESPACE: ${{ inputs.openshift-namespace }}
       RETEST_TIMEOUT: "1200"
+      # Each chart scenario (story T.3) is a deploy and a functional test of
+      # its own, 3 to 9 minutes here (issues #964, #1037).
+      RETEST_CHART_TIMEOUT: "900"
       # kubectl exec through WebSocket (kubectl's default since 1.31) answered
       # "unexpected EOF", nothing at all, or hung, in five images' tests on
       # this runner (re-test 52603624170, SA-11007): exec goes through SPDY

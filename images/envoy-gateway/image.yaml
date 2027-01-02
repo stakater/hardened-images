@@ -85,10 +85,6 @@ test:
 # security with no route to the internet. functional/test.bats then has it
 # start Envoy for a Gateway and route an HTTPRoute to an echo backend.
 
-redhat:
-  # Partner Connect container component: a person creates it and fills this in.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/envoy-gateway, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 

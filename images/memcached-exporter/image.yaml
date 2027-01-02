@@ -90,9 +90,6 @@ smoke:
   args:
     - --memcached.address=memcached:11211
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/memcached-exporter, private by default. To
 # make it public, add 'staging: {visibility: public}' in a reviewed PR
 # (ADR-002 rev 6).

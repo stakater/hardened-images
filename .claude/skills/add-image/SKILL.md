@@ -1,6 +1,6 @@
 ---
 name: add-image
-description: Add a new upstream open-source project to the hardened-images factory. Use when asked to add, admit, onboard or scaffold an image, or to certify a new upstream component. Takes the image name, the upstream GitHub owner/repo and a release tag.
+description: Add a new upstream open-source project to the hardened-images factory. Use when asked to add, admit, onboard or scaffold an image, or to harden a new upstream component. Takes the image name, the upstream GitHub owner/repo and a release tag.
 ---
 
 # Add an image to the factory
@@ -202,7 +202,7 @@ In `image.yaml`:
 - Never add `staging.visibility: public`: every factory image is private
   (ADR-002 rev 23, owner 2026-12-20), and customers get it from the
   distribution channel.
-- Leave `redhat.componentId` as the placeholder. A person fills it in step 6.
+- No `redhat:` block: no image goes to Red Hat (ADR-002 rev 27; check-image rule 13 refuses one).
 
 In the Containerfile:
 - `GO_TAG`: a Go version that satisfies the `go` directive in upstream's
@@ -275,7 +275,7 @@ The `images` workflow builds and checks the new image. Read each stage:
 | Functional test | The image starts but does not do its job | Read the test's own message. This is a real defect in the image or its fixtures, not a flaky check |
 | Smoke test | The pod was rejected, did not become Ready, or did not answer. The log shows the pod's events and output | If it writes to a path, that path needs a volume in real deployments: say so in the PR. If it needs a dependency, add a fixture. Do not relax the pod's security settings |
 | CVE gate | Fixable CRITICAL or HIGH vulnerabilities | Use the `fix-cve` skill |
-| Preflight | The image would not pass Red Hat certification | Read the failed check's name; fix the Containerfile |
+| Preflight | The image fails one of Red Hat's container checks (a dry run, a quality check; nothing is submitted) | Read the failed check's name; fix the Containerfile |
 
 Do not weaken a check to get a green run.
 
@@ -283,13 +283,11 @@ Do not weaken a check to get a green run.
 
 State these plainly in the PR description. An agent does not do them.
 
-1. Partner Connect → product → Add component → Container image, **UBI**,
-   **Red Hat Container Registry**. Put the component ID in
-   `redhat.componentId`.
-2. Submit the export questionnaire for the component.
-3. Check the component: run the workflow `rh-login-check` with the image and the
-   ID. The registry login comes from Red Hat's API; there is no key to store.
-4. A factory-team member reviews and merges. The merge publishes.
+1. Any sign-off the admission needs (a licence, `admission.*`): the owner.
+2. A factory-team member reviews and merges. The merge publishes to GHCR.
+
+Nothing is created in Red Hat Partner Connect: no image is distributed or
+certified through Red Hat (ADR-002 rev 27, story DS.5).
 
 ## 7. Report
 

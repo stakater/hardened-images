@@ -73,8 +73,6 @@ test:
 # network in the namespace (our published management and signal servers,
 # NETBIRD_MANAGEMENT_IMAGE in tools.env, NETBIRD_SIGNAL_IMAGE in test-pins.env) and runs the
 # client under test as a peer of it; functional/test.sh proves it joins it.
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
 consumers:
   - stakater-cloud-orchestrator # SCO: peers of its private networks (production inventory, SA-10329; owner, 2026-12-21)
 

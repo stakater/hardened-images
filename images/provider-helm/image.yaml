@@ -66,14 +66,6 @@ smoke:
   # is read-only, so the pod gets /tmp as an empty volume.
   writable: ["/tmp"]
 
-redhat:
-  # Partner Connect container component, created by the owner (ID given
-  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
-  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f9a8f46e54d356d3cc5
-  # with this component's key, RH_REGISTRY_KEY in environment rh-provider-helm
-  # (checked with rh-login-check on 2026-12-09).
-  componentId: "6b154f9a8f46e54d356d3cc5"
-
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-29: a rebuild of Apache-2.0 software on UBI.
 staging:

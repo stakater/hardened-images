@@ -102,9 +102,6 @@ test:
 # a Role with that Policy attached, and delete them again; a Role under a
 # ProviderConfig with a wrong secret is the control. Nothing reaches AWS.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10343, 2026-12-21)
 

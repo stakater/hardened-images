@@ -51,10 +51,6 @@ test:
 # functional/test.sh then runs two compositions whose only step is this
 # function: with a patch, the composite resource's field reaches the ConfigMap,
 # transformed; without the patch, the ConfigMap keeps the base's value.
-redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002). Not set by the implementer.
-  componentId: "6b1cff435637f514095ae1ff"
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-10: a rebuild of Apache-2.0 software on UBI.
 staging:

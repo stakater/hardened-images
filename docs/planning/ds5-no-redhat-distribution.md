@@ -105,6 +105,9 @@ and secrets lines, the skills) move in PR 2, with the code they describe.
    "Listed by Red Hat" tile and view, the Red Hat pill and address, the Red
    Hat pull command, and "see the Red Hat status above". Every "certified"
    the site says of a factory image goes.
+   `site.yaml`'s run summary loses its Red Hat column.
+9. **`scripts/check-package.sh`**: a Crossplane package may no longer depend
+   on `registry.connect.redhat.com/stakater/*`, only on our GHCR packages.
 
 ### Kept
 

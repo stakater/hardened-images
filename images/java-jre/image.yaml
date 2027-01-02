@@ -134,11 +134,6 @@ smoke:
   args: ["-m", "jdk.httpserver", "-b", "0.0.0.0", "-p", "8000", "-d", "/opt/java/openjdk"]
   writable: ["/tmp"]
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "TODO"
-
 # Admitted to the catalogue by the owner's decision (admission.catalogue):
 # no Stakater product deploys it yet.
 consumers: []

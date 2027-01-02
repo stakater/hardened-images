@@ -49,6 +49,7 @@ them.
 | Functional | What the image is for: its main jobs, each checked, and a **control** that would pass if the image did nothing | `images/<name>/functional/test.sh` (required, rule 21) | Hummingbird `tests-*.yml`, Docker `tests/<name>/run.sh` |
 | Mutation | The functional test passes a second time on the image (it does not depend on a clean namespace), then **fails** when the image is replaced by one that does nothing | `scripts/smoke-test.sh` | Ours: mutation testing, and Kubernetes' rule that e2e tests are re-runnable |
 | Upgrade | The newest published release runs with its data on a persistent volume, then this build takes over the same volume: the data and the API still work. Upgrading to an image that does nothing must fail | `images/<name>/functional/upgrade.bats`, run by `scripts/smoke-test.sh` (etcd-wrapper, openbao, dex, prometheus, netbird-management, vector) | OpenShift CI upgrade jobs |
+| Chart upgrade | In the chart test, with `upgradeFrom` on the chart's entry (rule 36): the chart's earlier version is installed first, then `helm upgrade` to the one under test. A remote chart's earlier version is pinned by `upgradeFromDigest` and runs the previous published release. A chart the factory writes and publishes (`local:`) upgrades from its own published version, `upgradeFromChart` (`oci://ghcr.io/stakater/hardened/charts/<name>`) at `upgradeFromDigest`, which the registry must serve and `approved/charts.yaml` must hold; it runs the image under test, so an image with no earlier release still tests the chart's upgrade (story C.4 case 5). `upgradeData`, a script in the image's directory, runs with `write` after the earlier version is up and with `check` after the upgrade, and the deploy fails if the data is gone | `scripts/chart-deploy.sh`, `images/harbor-core/charts/ha-upgrade-data.sh` (push before, pull and digest after) | chart-testing's `ct install --upgrade` |
 | Stack | Images that only work together run with each other, not with upstream's builds of their peers | `stacks/<name>/test.sh` (etcd today) | OpenShift payload tests |
 | CVE gate | No fixable critical or high vulnerability by **either** of two scanners; for C/C++ compiled into a shared object, in the sources list the image carries, by the sources a database knows (ADR-008 rev 4; `make test-gate` proves it fails on zlib v1.3). A temporary exception in the image's VEX file (`affected`, `under_investigation`: owner, expiry within 30 days) is set aside by the gate itself and named in its log, so a release that has one passed the gate with a known vulnerability; an expired one fails the gate (ADR-008 rev 5, with its ⚠️ limits) | `scripts/scan-image.sh`, `scripts/sources-sbom.sh`, `scripts/test-gate.sh` | Iron Bank, Chainguard, Bitnami |
 | Hermetic build (the factory's, not one image's) | A build step cannot reach the network; a UBI package locked in `rpms.lock.yaml` is prefetched by Hermeto, listed in the dependency SBOM, and installs with the network off, and the same build without the prefetched repository fails (ADR-003 decision 15). The lock itself is checked by check-image rule 27 in `make verify` | `scripts/test-hermetic.sh` (`make test-hermetic`, every pull request), `tests/fixtures/network`, `tests/fixtures/rpm` | Iron Bank (no network), Konflux and Hermeto (`rpm` prefetch) |
@@ -142,8 +143,9 @@ section by section in parallel: `tests/sections.sh`).
 - **The product.** No SCO or MTO install has run end to end on our images
   (ADR-010 §6 planned it).
 - **OpenShift.** Level 2 (story P.2b) runs the same tests on a real
-  OpenShift cluster dedicated to these tests (ADR-007 rev 6): before
-  promotion to Red Hat, and daily on every published release, recorded next
+  OpenShift cluster dedicated to these tests (ADR-007 rev 6): after every publish (every image
+  without `test.openshiftWaiver`; nothing goes to Red Hat, ADR-002 rev 27),
+  and daily on every published release, recorded next
   to the kind runs. We may say "passed on OpenShift <version> on <date>"
   exactly when the history holds that run (ADR-010 rev 4). The runner is
   cluster-admin there (`deploy/openshift-runner/`, applied by the cluster's
@@ -226,6 +228,17 @@ section by section in parallel: `tests/sections.sh`).
   `CLUSTER_LOCK_MODE` (`exclusive`, `first` or `member`); a `member` never
   sweeps (`smoke-sweep.sh` skips), because the session's other members are
   running; the first member swept, and each job removes its own run.
+
+  **What a parallel run checks** (ADR-007 rev 8 rule 6, `SMOKE_SCOPE` of
+  `scripts/smoke-test.sh`, from `scripts/test-scope.sh`): `serial` keeps the
+  whole-cluster before/after check; `namespaced` runs the deploy, the pod,
+  the functional test and the cleanup as the project's ServiceAccount
+  `smoke-tester`, bound to `admin` there only (impersonated with
+  `kubectl --as`), fails unless it can create no cluster-scoped object, and
+  checks only what carries the run label; `scoped` keeps the whole-cluster
+  check of only what is attributable to the run (its run label, a name with
+  its project's, a Helm release, a subject or service in its project, a CRD
+  or custom resource of its groups).
 
   ⚠️ Not yet run on the cluster with cluster-admin: the first runs
   will show which images' tests need changes for restricted-v2, and which

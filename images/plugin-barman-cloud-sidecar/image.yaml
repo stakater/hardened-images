@@ -119,9 +119,6 @@ test:
 # functional/test.sh is the plugin's own test, run with this image as the
 # sidecar: it backs a PostgreSQL database up to the S3 store and restores it.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # every PostgreSQL pod of SCO's that the plugin backs up
 

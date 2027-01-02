@@ -100,9 +100,6 @@ smoke:
   env:
     MYSQLD_EXPORTER_PASSWORD: functional-test-only
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/mysqld-exporter, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 # No product deploys it yet: admitted to the catalogue (admission.catalogue).

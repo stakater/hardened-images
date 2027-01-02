@@ -10,7 +10,8 @@
 #       in the tree it builds;
 #   (c) not met: upstream has never released and has no tag. Admitted by the
 #       owner's exception below (ADR-002 rev 16), pinned at a commit of its
-#       default branch, named by its Go pseudo-version;
+#       default branch, named by upstream's own build version (rev 18; kept
+#       until upstream tags a release, rev 28);
 #   (d) SCO deploys it (its rh-rbac-permissions-operator chart runs
 #       quay.io/app-sre/rbac-permissions-operator:v0.1.182-d26120a,
 #       approved/in-use/sco.yaml). The owner calls it
@@ -80,10 +81,6 @@ test:
 # (smoke/deploy.sh), both from the pinned upstream source. functional/test.sh
 # then has a SubjectPermission bind a ClusterRole in selected namespaces.
 
-redhat:
-  # Partner Connect container component: a person creates it and fills this in.
-  componentId: "6b20449d0825955687ddd012"
-
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-12-13: a rebuild of Apache-2.0 software on UBI.
 staging:
@@ -109,4 +106,4 @@ chartsWaiver:
   reason: "Story T.3 (approved 2026-12-19): this image declares its charts in its own pull request, in the rollout order of docs/planning/t3-images-in-their-charts.md."
   until: 2027-01-18
 notes: >-
-  Never released; Go pseudo-version `v0.1.679-gcd638fa`; for SCO.
+  Never released and no tag; named by upstream's own build version `v0.1.679-gcd638fa` (ADR-002 rev 18), kept until upstream tags a release (rev 28); for SCO.

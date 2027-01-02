@@ -146,9 +146,6 @@ test:
 # sidecar uploaded a block to the bucket, and query answers through the
 # sidecar and through the store, with controls.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no chart is declared yet. Upstream publishes no Helm
 # chart; the common community charts (Bitnami's, kube-thanos's jsonnet) are not
 # ones a Stakater product deploys.

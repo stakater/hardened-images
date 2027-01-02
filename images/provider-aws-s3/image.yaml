@@ -97,9 +97,6 @@ test:
 # which checks signatures; Moto 5.2.7 cannot check a body-less request's
 # (SA-10847), so its authentication stays off. Nothing reaches AWS.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 consumers:
   - stakater-cloud-orchestrator   # SCO, in production (owner, SA-10347, 2026-12-21)
 

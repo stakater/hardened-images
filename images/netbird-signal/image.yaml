@@ -72,14 +72,6 @@ test:
 # it (scripts/netbird-network.sh), and functional/test.bats connects two peers
 # through it, with a control (SA-11079).
 
-redhat:
-  # Partner Connect container component, created by the owner (ID given
-  # 2026-12-09). Red Hat hosts it (setup A in docs/red-hat-distribution.md):
-  # the pipeline copies the image to quay.io/redhat-isv-containers/6b154f577eba05af10de81e2
-  # with this component's key, RH_REGISTRY_KEY in environment rh-netbird-signal
-  # (checked with rh-login-check on 2026-12-09).
-  componentId: "6b154f577eba05af10de81e2"
-
 # Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
 # 2026-11-28 for the images added that day: a rebuild of open-source software
 # on UBI.

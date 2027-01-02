@@ -93,9 +93,6 @@ test:
 # until the factory's own, story L.4, SA-10501), publish a message to a
 # queue and consume it, and report a cluster with a broken spec as failed.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36.
 chartsWaiver:
   reason: "No chart deploys rabbitmq-cluster-operator yet: upstream publishes none (it installs from its release manifest, cluster-operator.yml), and it is admitted to the catalogue with no product deploying it (SA-10601). Declare one here when a chart deploys it."

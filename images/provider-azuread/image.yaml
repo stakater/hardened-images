@@ -102,9 +102,6 @@ test:
 # v1beta2 with its dynamicMembership turned from a list into an object, which
 # the API server cannot do by renaming the version.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/provider-azuread, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

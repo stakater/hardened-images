@@ -19,7 +19,7 @@
 #   (c) maintained: v2.16.0 released 2026-11-10, upstream's latest release
 #       (v2.15.5, 2026-11-12, is a patch of the older line);
 #   (d) by the owner's decision, below: no Stakater product deploys it yet.
-#       Stakater means to run it itself, as registry.stakater.com (Jira
+#       Stakater means to run it itself, as registry.stakater.io (Jira
 #       SA-10502, story DS.1), which is not a product deploying it.
 # Upstream commits go.sum (src/go.sum; ADR-003).
 kind: container
@@ -93,9 +93,6 @@ test:
 # security and with no route to the internet. functional/test.sh then pushes
 # and pulls an image through it. stacks/harbor runs our five images together.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/harbor-core, private. Never public: customers
 # get it from the distribution channel (ADR-002 rev 23).
 consumers: []
@@ -117,9 +114,17 @@ charts:
   # charts/harbor-config/tests/chart-test/ha-checks.sh. On OpenShift the same
   # scenario is also the plan's tls-route (step 7): Routes, TLS from the test's
   # CA, a pull through the router (h5).
+  # Case 5 (the chart's upgrade): the published and approved 0.1.0 is
+  # installed first with this image, an image is pushed (ha-upgrade-data.sh
+  # write), then helm upgrade to the chart in this commit, and the image must
+  # still pull with its digest (check).
   - name: harbor-ha
     local: charts/harbor/chart
     version: "0.1.1"
+    upgradeFrom: "0.1.0"
+    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/harbor
+    upgradeFromDigest: sha256:578bdf3f0beef2e5727152d2948263422ffce58bb902d2a72ba28c2bc67b6aa4
+    upgradeData: charts/ha-upgrade-data.sh
     values: charts/ha-values.yaml
     preInstall: charts/ha-pre-install.sh
     cleanup: charts/ha-cleanup.sh
@@ -131,7 +136,7 @@ charts:
     testPod: app.kubernetes.io/instance={release},app.kubernetes.io/component=core
 notes: >-
   A catalogue product (owner, 2026-12-26, SA-10325); Stakater means to run it
-  as registry.stakater.com (SA-10502). Tested in upstream's chart with our
+  as registry.stakater.io (SA-10502). Tested in upstream's chart with our
   PostgreSQL 17 and Valkey: every part healthy, an image pushed to a project
   with crane and pulled back with the same digest, a garbage collection run
   by the job service through the registry controller, the portal served;

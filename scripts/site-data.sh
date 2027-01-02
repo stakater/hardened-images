@@ -11,7 +11,6 @@
 #   - the registry: its releases and their digests (scripts/list-tags.sh, crane)
 #   - GitHub: whether each release's build provenance verifies
 #     (gh attestation verify), and the daily re-scan's open issue, if any
-#   - Red Hat's public catalogue: whether the image is listed there
 #   - for each image used from elsewhere (site/external.json): the same scan
 #     as for ours, below
 #   - the newest release itself: its container configuration and size (crane),
@@ -53,7 +52,9 @@
 # Where a source cannot be read the value is "unknown". It is never the
 # favourable answer: nothing is "verified" or "listed" unless it was seen.
 #
-# SITE_OFFLINE=1 skips the registry, GitHub and Red Hat (the unit tests).
+# SITE_OFFLINE=1 skips the registry and GitHub (the unit tests). No image has
+# a Red Hat status: none is distributed or certified through Red Hat (ADR-002
+# rev 27, story DS.5).
 # SITE_IMAGES_DIR, SITE_STACKS_DIR, SITE_CHARTS_DIR, SITE_EXTERNAL, SITE_PRODUCTS point at other inputs;
 # SITE_HISTORY_DIR at a checkout of the history branch (read even offline).
 set -Eeuo pipefail
@@ -76,7 +77,6 @@ SIGNER="$REPO/.github/workflows/build-certify.yaml"
 # never signed again (a release is never changed), so both names are accepted.
 OLD_REPO=${SITE_OLD_REPO:-stakater/certified-images}
 OLD_SIGNER="$OLD_REPO/.github/workflows/build-certify.yaml"
-PLACEHOLDER=TODO-PARTNER-CONNECT-COMPONENT-ID
 MAX_RELEASES=${SITE_MAX_RELEASES:-12}
 # Who must have signed: this repository's pipeline, on main.
 SIGNER_RE="^https://github.com/($REPO|$OLD_REPO)/\\.github/workflows/build-certify\\.yaml@refs/heads/main\$"
@@ -122,29 +122,6 @@ functional_text() {
   block=$(sed -n '2,/^[^#]/p' "$f" | sed -n 's/^# \{0,1\}//p')
   rest=$(printf '%s\n' "$block" | awk 'seen { print } /^[[:space:]]*$/ { seen = 1 }')
   if [ -n "$rest" ]; then printf '%s\n' "$rest"; else printf '%s\n' "$block"; fi
-}
-
-# redhat_status <name> <component id>: JSON {status, address?}
-redhat_status() {
-  local name=$1 id=$2 code body
-  if [ -z "$id" ] || [ "$id" = "$PLACEHOLDER" ]; then
-    echo '{"status":"not-submitted"}'
-    return
-  fi
-  if [ "$offline" = true ]; then
-    echo '{"status":"unknown"}'
-    return
-  fi
-  body="$work/rh.json"
-  code=$(curl -s --max-time 30 -o "$body" -w '%{http_code}' \
-    "https://catalog.redhat.com/api/containers/v1/repositories/registry/registry.connect.redhat.com/repository/stakater/$name" || true)
-  if [ "$code" = "200" ] && jq -e '.published == true' "$body" >/dev/null 2>&1; then
-    jq -cn --arg a "registry.connect.redhat.com/stakater/$name" '{status: "listed", address: $a}'
-  elif [ "$code" = "404" ] || { [ "$code" = "200" ] && jq -e '.published == false' "$body" >/dev/null 2>&1; }; then
-    echo '{"status":"not-listed"}'
-  else
-    echo '{"status":"unknown"}'
-  fi
 }
 
 # releases <repository>: JSON array, newest first, of {tag, digest, provenance}
@@ -638,7 +615,7 @@ history_of() {
 # one_image <image dir>: everything the site says about one image, added to
 # $work/images.jsonl and $work/daily-images.jsonl.
 one_image() {
-  local dir=$1 name json visibility sbom_status cf base_registry base_image base_tag go_tag smoke repo stacks redhat rels found scan container signature excepted hist
+  local dir=$1 stages name json visibility sbom_status cf base_registry base_image base_tag go_tag smoke repo stacks rels found scan container signature excepted hist
   name=$(basename "$dir")
   json=$("$ROOT/scripts/yaml-to-json.sh" "$dir/image.yaml" 2>/dev/null) ||
     die "could not read $dir/image.yaml; fix it, the image is not skipped"
@@ -658,12 +635,19 @@ one_image() {
   go_tag=$(sed -n 's/^ARG GO_TAG=//p' "$cf" | head -n 1)
   smoke=pod
   [ ! -e "$dir/smoke/deploy.sh" ] || smoke=own-deployment
+  # The build stages (owner, 2027-01-02: what the build includes): each
+  # "FROM <image> AS <name>", its ${ARG}s filled from the Containerfile's
+  # defaults, so the page names every build image by digest.
+  # shellcheck disable=SC2016 # awk source, not shell
+  stages=$(awk '
+    /^ARG [A-Za-z_][A-Za-z0-9_]*=/ { sub(/^ARG /, ""); k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v); if (!(k in d)) d[k] = v; next }
+    /^FROM .* [Aa][Ss] [^ ]+$/ { ref = $2; while (match(ref, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) { k = substr(ref, RSTART + 2, RLENGTH - 3); ref = substr(ref, 1, RSTART - 1) d[k] substr(ref, RSTART + RLENGTH) }
+      print $NF "\t" ref }' "$cf" | jq -R -c -s 'split("\n") | map(select(. != "") | split("\t") | {name: .[0], ref: .[1]})')
   repo="$PREFIX/$name"
 
   # Each lookup is run on its own line, so that one that fails stops the
   # script here; inside the jq command below its failure would be lost.
   stacks=$(stacks_of "$name")
-  redhat=$(redhat_status "$name" "$(printf '%s' "$json" | jq -r '.redhat.componentId // ""')")
   rels=$(releases "$repo")
   found=$(findings "$name")
   scan=$(details "$name" "$repo" "$(printf '%s' "$rels" | jq -r '.[0].digest // ""')" \
@@ -672,6 +656,15 @@ one_image() {
   signature=$(jq -r '.signature' "$OUT/details/$name.json")
   sbom_status=$(jq -r '.sbom.status' "$OUT/details/$name.json")
   excepted=$(exceptions "$dir" "$name")
+  # Of the fixable critical or high findings, how many a temporary exception in
+  # force covers (by id or alias): the gate sets those aside (ADR-008 section 6),
+  # so a page must not count them as fixable ones still to fix.
+  scan=$(printf '%s' "$scan" | jq -c --slurpfile d "$OUT/details/$name.json" --argjson ex "$excepted" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    if .status != "scanned" then . else
+      ([ $ex[] | select(.temporary and ((.expires // "") > $now)) | .vulnerability ]) as $held
+      | . + { fixableCriticalHighExcepted: ([ ($d[0].scan.findings // [])[]
+                | select((.severity == "CRITICAL" or .severity == "HIGH") and .fixed != "")
+                | select(any(((.aliases // []) + [.id])[]; . as $i | any($held[]; . == $i))) ] | length) } end')
   hist=$(history_of "$name")
   # A recorded run names the image it tested by its address; for a private
   # image only the digest (or tag) is kept (ADR-002 rev 24). A case's text may
@@ -703,7 +696,7 @@ one_image() {
     --arg base "$base_registry/$base_image" --arg base_digest "${base_tag#*@}" \
     --arg go "${go_tag%@*}" --arg smoke "$smoke" \
     --arg functional "$(functional_text "$dir")" \
-    --argjson stacks "$stacks" --argjson redhat "$redhat" \
+    --argjson stacks "$stacks" --argjson stages "$stages" \
     --argjson releases "$rels" --argjson findings "$found" --argjson exceptions "$excepted" \
     --argjson scan "$scan" --argjson container "$container" --arg signature "$signature" --arg sbom "$sbom_status" \
     --argjson tests "$(printf '%s' "$hist" | jq -c .summary)" '
@@ -714,12 +707,16 @@ one_image() {
       # A private image has no address on the site: none would pull without credentials.
       repository: (if $visibility == "public" then $repo else null end),
       upstream: { repo: .upstream.repo, version: .upstream.version, commit: .upstream.commit, license: .upstream.license },
-      deviations: [ (.deviations // [])[] | { reason, fixes: (.fixes // []), bumps: (.bumps // []), upstreamPR } ],
+      deviations: [ (.deviations // [])[] | { kind: (.kind // "dependency"), patch: (.patch // null), files: (.files // []),
+                                               reason, fixes: (.fixes // []), bumps: (.bumps // []), upstreamPR } ],
+      buildStages: $stages,
+      extraSources: [ (.build.extraSources // [])[] | { path, repo: (.repo // null), version: ((.version // null) | if . == null then null else tostring end),
+                                                        commit: (.commit // null), compiledIn: (.compiledIn == true) } ],
       base: { image: $base, digest: $base_digest },
       toolchain: (if $go == "" then null else ("Go " + $go) end),
       checks: { smoke: $smoke, functional: (if $functional == "" then null else $functional end),
         securityProfile: (.test.securityProfile // null | if . then { capabilities, reason } else null end) },
-      stacks: $stacks, redhat: $redhat, releases: $releases, findings: $findings,
+      stacks: $stacks, releases: $releases, findings: $findings,
       scan: $scan, exceptions: $exceptions, container: $container, signature: $signature, sbom: $sbom, tests: $tests,
       # Migrating from the image upstream publishes (story S.2): which image that is, at
       # this version (as check-parity.sh reads it), or why there is none, and
