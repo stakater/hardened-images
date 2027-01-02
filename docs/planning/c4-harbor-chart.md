@@ -386,6 +386,16 @@ OpenShift in the daily re-test of `harbor-core` (and by hand,
 through the Route is sent to); a push through the Route; a client outside the
 cluster. Those are the nightly suite's TLS case (step 6).
 
+### Step 6, split into pull requests (2027-01-01)
+
+Each one has its control and merges when green. All of them run in the e2e workflow's `harbor-chart` job (`make e2e-harbor`, kind with three workers).
+
+- **6a, the harness:** `scripts/e2e.sh` `E2E_FIXTURE` runs `tests/e2e/harbor/fixture.sh` on the host before `go test`. The fixture runs the chart test's `ha.sh` (operators, S3, the Valkey cache, harbor-config) and then `charts/harbor` on its approved images (`tests/e2e/harbor/values.yaml`) in `harbor-e2e`. The test is `TestHarborPair`: Harbor's health API names every part healthy. Control: with the job service scaled to nothing it is reported unhealthy, then healthy again. Red run: `harbor_stand_in` (the core is UBI minimal).
+- **6b, failover under load:** continuous pulls while a core pod, a registry pod, the PostgreSQL primary and the Valkey primary are each killed, and a node is drained.
+- **6c, TLS end to end**, with a client that trusts only the test CA.
+- **6d, replication with cosign signatures**, and **backup and restore**.
+- **6e, the upgrade** from the published 0.1.0 to this version (both are published now), **and soak.**
+
 ### Step 6's upgrade case waits for the first publish
 
 The nightly suite's upgrade case installs the previous published chart.
