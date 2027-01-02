@@ -235,10 +235,12 @@ else
 fi
 
 # h6. The cache fails over under Harbor (plan, "key use cases" 4): the Valkey
-# master Sentinel names is killed (deleted with no grace); Sentinel promotes a
-# replica, Harbor is healthy again, and admin pushes and the robot pulls. The
-# control is the promotion itself: Sentinel must name another pod than the
-# one killed, so a cache that never failed over fails this case.
+# master Sentinel names stops answering (CLIENT PAUSE, longer than Sentinel's
+# down-after-milliseconds, as charts/redis's own failover test does: a pod
+# deleted by force comes back under its name before Sentinel acts, and may
+# stay master); Sentinel must promote another, then Harbor is healthy again,
+# and admin pushes and the robot pulls. The control is the promotion itself:
+# a cache that never failed over fails this case.
 CACHE=$RELEASE-cache
 vcli() { # <pod> <container> <port> <command...>: the admin client in that pod
   local pod=$1 c=$2 port=$3
@@ -248,12 +250,16 @@ vcli() { # <pod> <container> <port> <command...>: the admin client in that pod
     'p=$1; shift; REDISCLI_AUTH=$(cat /etc/redis/users/admin) exec "${REDIS_CLI:-redis-cli}" -t 5 --no-auth-warning -p "$p" --user admin "$@"' vcli "$port" "$@"
 }
 cache_master() { vcli "$CACHE-sentinel-0" sentinel 26379 SENTINEL get-master-addr-by-name mymaster 2>/dev/null | head -n 1 | cut -d. -f1; }
+down_ms=$(kubectl -n "$NS" get statefulset "$CACHE-sentinel" -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="sentinel-config")].env[?(@.name=="DOWN_AFTER")].value}' 2>/dev/null || true)
+fo_ms=$(kubectl -n "$NS" get statefulset "$CACHE-sentinel" -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="sentinel-config")].env[?(@.name=="FAILOVER_TIMEOUT")].value}' 2>/dev/null || true)
 old_master=$(cache_master || true)
-if [ -n "$old_master" ] && [ "$(vcli "$old_master" redis 6379 ROLE 2>/dev/null | head -n 1)" = master ]; then
-  kubectl -n "$NS" delete pod "$old_master" --grace-period=0 --force >/dev/null 2>&1 || true
+case "$down_ms:$fo_ms" in *[!0-9:]* | :* | *:) down_ms="" ;; esac
+if [ -n "$old_master" ] && [ -n "$down_ms" ] && [ "$(vcli "$old_master" redis 6379 ROLE 2>/dev/null | head -n 1)" = master ]; then
+  bound=$(((down_ms + fo_ms) / 1000 + 10))
+  vcli "$old_master" redis 6379 CLIENT PAUSE "$((down_ms + 10000))" ALL >/dev/null 2>&1 || true
   promoted() { m=$(cache_master || true); [ -n "$m" ] && [ "$m" != "$old_master" ]; }
-  if eventually "$((TIMEOUT * 2))" promoted; then
-    ok "the Valkey master $old_master killed, Sentinel promoted $m"
+  if eventually "$bound" promoted; then
+    ok "the Valkey master $old_master stopped answering, and Sentinel promoted $m within ${bound}s"
     if eventually "$((TIMEOUT * 3))" healthy &&
       crane_pod harbor-failover-push harbor-admin-login "$(jq -cn --arg tag "$PROD:failover" '[["push", "append", "-f", "/work/layer.tar", "-t", $tag]]')" &&
       crane_pod harbor-failover-pull harbor-robot-login "$(jq -cn --arg tag "$PROD:failover" '[["pull", "validate", "--remote", $tag]]')"; then
@@ -262,11 +268,11 @@ if [ -n "$old_master" ] && [ "$(vcli "$old_master" redis 6379 ROLE 2>/dev/null |
       fail "after the cache's failover: Harbor healthy $(healthy && echo yes || echo no); push: $(step_log harbor-failover-push push | tail -n 2 | tr '\n' ' ')"
     fi
   else
-    fail "the Valkey master $old_master was killed, and Sentinel still names it (or none) after $((TIMEOUT * 2))s: no failover"
+    fail "the Valkey master $old_master stopped answering, and Sentinel still names it (or none) after ${bound}s: no failover"
   fi
   kubectl -n "$NS" delete pod harbor-failover-push harbor-failover-pull --ignore-not-found --wait=false >/dev/null 2>&1 || true
 else
-  fail "could not read the cache's master from Sentinel, or it does not report role master ('${old_master:-none}')"
+  fail "could not read the cache's master and Sentinel's timings, or the master does not report role master ('${old_master:-none}', down-after '${down_ms:-?}')"
 fi
 
 # h7. Scanning (plan, "key use cases" 2): the namespace reaches no internet,
@@ -316,9 +322,12 @@ if [ "$first" = Error ]; then
 else
   fail "control: with the database registry empty the scan ended '${first:-never}', not Error"
 fi
+# By the Service's cluster IP: crane speaks plain HTTP to a private address
+# of its own accord, so no --insecure weakens the pull from ghcr.io.
+dbip=$(kubectl -n "$NS" get service "$TRIVYDB" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)
 CRANE_INSECURE=0 crane_pod harbor-trivydb-copy "" \
-  "$(jq -cn '[["digest", "digest", "ghcr.io/aquasecurity/trivy-db:2"], ["pull", "pull", "--format=oci", "ghcr.io/aquasecurity/trivy-db:2", "/work/db"], ["push", "push", "--insecure", "/work/db", "harbor-trivydb:5000/trivy-db:2"]]')" ||
-  fail "could not mirror the vulnerability database: $(step_log harbor-trivydb-copy pull | tail -n 2 | tr '\n' ' ')"
+  "$(jq -cn --arg dst "$dbip:5000/trivy-db:2" '[["digest", "digest", "ghcr.io/aquasecurity/trivy-db:2"], ["copy", "copy", "ghcr.io/aquasecurity/trivy-db:2", $dst]]')" ||
+  fail "could not mirror the vulnerability database to $dbip: $(step_log harbor-trivydb-copy copy | tail -n 3 | tr '\n' ' ')"
 db=$(step_log harbor-trivydb-copy digest | grep -o 'sha256:[0-9a-f]\{64\}' | tail -n 1)
 scan || true
 second=$(scan_status)

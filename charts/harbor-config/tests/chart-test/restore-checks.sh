@@ -21,12 +21,17 @@ CONFIG=$RELEASE-config
 DB=$CONFIG-db
 PLUGIN=barman-cloud.cloudnative-pg.io
 
+# An image of its own, pushed now, so the case does not depend on what the
+# functional test's earlier cases left.
+RIMG=$REG/$PROJECT/restore:1
+crane_pod harbor-restore-push harbor-admin-login "$(jq -cn --arg tag "$RIMG" '[["push", "append", "-f", "/work/layer.tar", "-t", $tag]]')" ||
+  fail "could not push $RIMG before the restore: $(step_log harbor-restore-push push | tail -n 2 | tr '\n' ' ')"
 cluster_json=$(kubectl -n "$NS" get "clusters.postgresql.cnpg.io/$DB" -o json 2>/dev/null || true)
 store=$(jq -r '.spec.plugins[0].parameters.barmanObjectName // empty' <<<"$cluster_json" 2>/dev/null || true)
 server=$(jq -r --arg db "$DB" '.spec.plugins[0].parameters.serverName // $db' <<<"$cluster_json" 2>/dev/null || true)
-before=$(api GET "/api/v2.0/projects/$PROJECT/repositories/hello/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null || true)
+before=$(api GET "/api/v2.0/projects/$PROJECT/repositories/restore/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null || true)
 if [ -z "$cluster_json" ] || [ -z "$store" ] || [ -z "$before" ]; then
-  fail "the restore cannot start: Cluster $DB '${cluster_json:+found}', its object store '$store', $REPO:1 '$before'"
+  fail "the restore cannot start: Cluster $DB '${cluster_json:+found}', its object store '$store', $RIMG '$before'"
   return 0
 fi
 
@@ -38,7 +43,7 @@ jq -n --arg n "$bk" --arg c "$DB" --arg p "$PLUGIN" \
   kubectl -n "$NS" apply -f - >/dev/null
 backup_done() { [ "$(kubectl -n "$NS" get "backups.postgresql.cnpg.io/$bk" -o jsonpath='{.status.phase}' 2>/dev/null)" = completed ]; }
 if eventually "$((TIMEOUT * 6))" backup_done; then
-  ok "a base backup of $DB taken after $REPO:1 was pushed completed ($bk, server $server)"
+  ok "a base backup of $DB taken after $RIMG was pushed completed ($bk, server $server)"
 else
   fail "the backup $bk did not complete: $(kubectl -n "$NS" get "backups.postgresql.cnpg.io/$bk" -o jsonpath='{.status.phase} {.status.error}' 2>&1)"
   return 0
@@ -77,10 +82,10 @@ fi
 
 # r4.
 if eventually "$((TIMEOUT * 3))" healthy &&
-  [ "$(api GET "/api/v2.0/projects/$PROJECT/repositories/hello/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)" = "$before" ] &&
-  crane_pod harbor-restore-pull harbor-admin-login "$(jq -cn --arg tag "$REPO:1" '[["pull", "validate", "--remote", $tag]]')"; then
-  ok "after the restore Harbor is healthy, lists $REPO:1 with the digest it had ($before), and it pulls with every blob matching"
+  [ "$(api GET "/api/v2.0/projects/$PROJECT/repositories/restore/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)" = "$before" ] &&
+  crane_pod harbor-restore-pull harbor-admin-login "$(jq -cn --arg tag "$RIMG" '[["pull", "validate", "--remote", $tag]]')"; then
+  ok "after the restore Harbor is healthy, lists $RIMG with the digest it had ($before), and it pulls with every blob matching"
 else
-  fail "after the restore: Harbor healthy $(healthy && echo yes || echo no), $REPO:1 now '$(api GET "/api/v2.0/projects/$PROJECT/repositories/hello/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)', was '$before'"
+  fail "after the restore: Harbor healthy $(healthy && echo yes || echo no), $RIMG now '$(api GET "/api/v2.0/projects/$PROJECT/repositories/restore/artifacts/1" | sed '$d' | jq -r '.digest // empty' 2>/dev/null)', was '$before'"
 fi
-kubectl -n "$NS" delete pod harbor-restore-pull "backups.postgresql.cnpg.io/$bk" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+kubectl -n "$NS" delete pod harbor-restore-push harbor-restore-pull "backups.postgresql.cnpg.io/$bk" --ignore-not-found --wait=false >/dev/null 2>&1 || true
