@@ -14,7 +14,7 @@
 #      Valkey (image.flavor valkey), Sentinel, anonymous discovery for Harbor,
 #      its NetworkPolicy admitting Harbor's pods (the release's instance label),
 #      its users Secret made here (admin, app, probe, replication, sentinel);
-#   4. the database, <release>-db: charts/cloudnative-postgres-instance
+#   4. the database, <release>-db: charts/cnpg-cluster
 #      (db-values.yaml), a CloudNativePG Cluster of three on the factory's
 #      PostgreSQL 17, WAL and a base backup to S3 by the plugin;
 #   5. harbor-config, <release>-config (ha-values.yaml): day-2 only, the
@@ -79,7 +79,7 @@ valkey=$("$ROOT/scripts/approved.sh" newest valkey) || die "no approved valkey"
   die "the cache (charts/redis on Valkey, Sentinel) did not come up"
 echo "ok   - the cache is up: charts/redis on $valkey, three Sentinels"
 
-# 4. Harbor's database: a release of charts/cloudnative-postgres-instance,
+# 4. Harbor's database: a release of charts/cnpg-cluster,
 # <release>-db (db-values.yaml): three instances, WAL and a base backup to S3
 # by the plugin. On OpenShift, the test's own CA too (a self-signed Issuer,
 # then a CA Issuer, in the namespace): charts/harbor's Route takes its
@@ -110,15 +110,15 @@ YAML
     die "the test's own CA ($RELEASE-test-ca) was not issued"
   echo "ok   - OpenShift: the test's own CA $RELEASE-test-ca is issued, for Harbor's Route"
 fi
-"$HELM" upgrade --install "$RELEASE-db" "$ROOT/charts/cloudnative-postgres-instance/chart" --namespace "$NS" \
+"$HELM" upgrade --install "$RELEASE-db" "$ROOT/charts/cnpg-cluster/chart" --namespace "$NS" \
   --values "$HERE/db-values.yaml" --set-string "inheritedMetadata.labels.stakater\.com/no-internet=true" \
   --post-renderer "$ROOT/scripts/chart-postrender.sh" --timeout "$((TIMEOUT * 2))s" >/dev/null ||
-  die "the database chart (charts/cloudnative-postgres-instance) did not install"
+  die "the database chart (charts/cnpg-cluster) did not install"
 if ! kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout="$((TIMEOUT * 8))s" >/dev/null 2>&1; then
   kubectl -n "$NS" get clusters.postgresql.cnpg.io,pods -o wide >&2 || true
   die "the database ($RELEASE-db, three instances) did not become Ready"
 fi
-echo "ok   - the database $RELEASE-db is Ready: charts/cloudnative-postgres-instance, three instances on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/cloudnative-postgres-instance/chart/values.yaml" | jq -r '.image | "\(.repository):\(.tag)"')"
+echo "ok   - the database $RELEASE-db is Ready: charts/cnpg-cluster, three instances on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/cnpg-cluster/chart/values.yaml" | jq -r '.image | "\(.repository):\(.tag)"')"
 
 # 5. harbor-config: day-2 configuration (ha-values.yaml), applied into Harbor
 # by its Job, which waits for Harbor to be healthy: Harbor itself is the chart

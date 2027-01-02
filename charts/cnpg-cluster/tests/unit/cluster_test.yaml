@@ -139,3 +139,24 @@ tests:
       fullnameOverride: harbor-db
     asserts:
       - equal: { path: metadata.name, value: harbor-db }
+  - it: recovery makes the Cluster from the backup in object storage, archiving under a name of its own
+    documentIndex: 1
+    set:
+      recovery: { enabled: true, serverName: pg }
+      backup.serverName: pg-restored
+    asserts:
+      - equal: { path: spec.bootstrap, value: { recovery: { source: origin, database: app, owner: app } } }
+      - equal:
+          path: spec.externalClusters
+          value: [ { name: origin, plugin: { name: barman-cloud.cloudnative-pg.io, parameters: { barmanObjectName: pg-backup, serverName: pg } } } ]
+      - equal: { path: 'spec.plugins[0].parameters.serverName', value: pg-restored }
+  - it: recovery needs the name the backup was archived as
+    set:
+      recovery: { enabled: true, serverName: "" }
+    asserts:
+      - failedTemplate: { errorPattern: "recovery.serverName is required" }
+  - it: recovery with backups on archives under another name than it recovers from
+    set:
+      recovery: { enabled: true, serverName: pg }
+    asserts:
+      - failedTemplate: { errorPattern: "needs backup.serverName" }

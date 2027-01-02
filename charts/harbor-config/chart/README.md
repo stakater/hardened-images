@@ -11,7 +11,7 @@ first:
 
 | What | Chart |
 |---|---|
-| PostgreSQL | `charts/cloudnative-postgres-instance` (database `registry`, owner `harbor`) |
+| PostgreSQL | `charts/cnpg-cluster` (database `registry`, owner `harbor`) |
 | The cache | `charts/redis`, `image.flavor: valkey`, Sentinel, `sentinel.anonymousDiscovery: true` |
 | Harbor, its Route or Ingress and certificate | `charts/harbor` (`expose.type`, `tls`) |
 

@@ -1,10 +1,10 @@
 # A chart the factory writes (ADR-012 revision 6, its third case): a
-# CloudNativePG PostgreSQL instance, the operator's instance chart (the
+# CloudNativePG PostgreSQL cluster, the operator's instance chart (the
 # internal handbook's ADR-0087), for any product's database. Story C.4, the
 # split of 2027-01-02; the ledger beside this directory (../chart.yaml)
 # records each design choice and why. No dependencies (rule 37).
 apiVersion: v2
-name: cloudnative-postgres-instance
+name: cnpg-cluster
 description: A CloudNativePG PostgreSQL cluster on the factory's PostgreSQL image by approved digest, with backups to object storage by the Barman Cloud plugin
 type: application
 # SemVer of the chart's own (rule 40); appVersion is the PostgreSQL it runs.
@@ -12,7 +12,7 @@ version: 0.1.0
 appVersion: "17.12"
 home: https://github.com/stakater/hardened-images
 sources:
-  - https://github.com/stakater/hardened-images/tree/main/charts/cloudnative-postgres-instance
+  - https://github.com/stakater/hardened-images/tree/main/charts/cnpg-cluster
 keywords:
   - postgresql
   - cloudnative-pg

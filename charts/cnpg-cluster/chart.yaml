@@ -1,0 +1,78 @@
+# The ledger of a chart the factory writes (ADR-012 revision 6, rule 36): its
+# design choices and why. Story C.4, the split of the Harbor charts (the
+# owner, 2027-01-02: "yes restructure harbor charts"), plan
+# docs/planning/c4-harbor-chart.md, "The split".
+# scripts/check-chart.sh checks this file against the chart.
+#
+# The case (rule 35): a CloudNativePG PostgreSQL cluster, the instance chart
+# of the CloudNativePG operator (the internal handbook's ADR-0087 kinds), for
+# any product's database: Harbor's first. Moved from harbor-config's database
+# templates and their tests; named cnpg-cluster by the owner (2027-01-02: "yes
+# keep our chart as cnpg-cluster"). Minimal by intent: the Cluster, its
+# ObjectStore and ScheduledBackup, and recovery from a backup.
+#
+# Why not upstream's chart (rule 44), read 2027-01-02: cloudnative-pg/charts'
+# cluster 0.9.0 (https://github.com/cloudnative-pg/charts/releases/download/cluster-v0.9.0/cluster-0.9.0.tgz,
+# sha256 95b23ee4b7e2b24d7aec03a9b6a7b751ce42c7447f1299a34460764a43a8f030, the
+# index's digest; Apache-2.0 at tag cluster-v0.9.0). It takes images by digest
+# and runs the Barman Cloud plugin, but its templates/tests/ping.yaml is always
+# rendered (no value turns it off): alpine:3.17 by tag, apk add from the
+# internet, no securityContext. It fails rules 6, 7 and 10, and only a
+# post-render could fix it, which rule 12 forbids.
+#
+# Trademark (rule 43), read 2027-01-02 at
+# https://www.linuxfoundation.org/legal/trademarks: the Linux Foundation lists
+# "CloudNativePG™" (pending or in use); "CNPG" is not listed. The name carries
+# no PostgreSQL mark (the PostgreSQL Community Association asks prior approval
+# for a product name with one: https://www.postgresql.org/about/policies/trademarks/,
+# last updated 2024-11-20, read 2027-01-02).
+#
+# State: publishable from 2027-01-02 (publish: below, story DS.6): a merge
+# that changes chart/, or this block's first merge, publishes it to
+# ghcr.io/stakater/hardened/charts/cnpg-cluster at chart/Chart.yaml's version.
+kind: chart
+name: cnpg-cluster
+source: stakater
+displayName: Stakater CloudNativePG cluster chart
+summary: "A CloudNativePG PostgreSQL cluster on the factory's PostgreSQL by approved digest: three instances, one per node, backups to object storage by the Barman Cloud plugin"
+license: Apache-2.0
+consumers:
+  - charts/harbor, Harbor's database (story C.4), for Stakater's own registry registry.stakater.io (story DS.1)
+
+publish:
+  decided: 2027-01-02
+  by: Rasheed Amir (owner), "yes keep our chart as cnpg-cluster"
+  trademark:
+    policy: https://www.linuxfoundation.org/legal/trademark-usage
+    read: 2027-01-02
+    finding: >-
+      https://www.linuxfoundation.org/legal/trademarks lists CloudNativePG™
+      among the Linux Foundation's marks (pending or in use, read 2027-01-02);
+      CNPG is not listed. The usage guidelines say a mark should not be part
+      of a product name, and give "<your product> for use with <mark>" as the
+      correct form. The chart is named cnpg-cluster by the owner (2027-01-02).
+      It carries no PostgreSQL mark, whose owner asks prior approval for a
+      product name (https://www.postgresql.org/about/policies/trademarks/).
+
+# Rule 7: the same list as chart/Chart.yaml's helm.sh/images, by digest only.
+images:
+  - name: postgresql-17
+    image: ghcr.io/stakater/ubi/postgresql-17@sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e
+
+decisions:
+  - what: "Generic: the database, its owner, size, settings and backups are values; nothing names a product"
+    why: "The split (owner, 2027-01-02): a database is a dependency with its own lifecycle, which other products can share; Harbor wires to it by values"
+  - what: "A CloudNativePG Cluster of three instances on the factory's postgresql-17 by tag and digest, one per node (required anti-affinity), spread over zones, the primary switched over on an update"
+    why: "High availability without a person; CloudNativePG reads the major from the tag"
+  - what: "Backups by the Barman Cloud plugin to object storage (WAL continuously, a base backup daily and once at install), the keys from a Secret by name, a private CA by reference, 30 days kept"
+    why: "A database is restorable from its first hour; the plugin is the factory's (plugin-barman-cloud); the restore is tested under Harbor (the harbor-restore scenario)"
+  - what: "Recovery: recovery.enabled makes the Cluster from a backup in object storage through the plugin (bootstrap.recovery from an external cluster), archiving under backup.serverName, which must differ from the name it recovers"
+    why: "The recovery a person runs after a loss, as values, not a hand-written Cluster; CloudNativePG archives only into an empty path"
+  - what: "The owner's Secret is CloudNativePG's own <fullname>-app: no password in values or in this chart"
+    why: "Secrets by reference; the operator generates and rotates it"
+
+# Rule 6: parts off in the defaults because their image is not built yet. None.
+off: []
+
+# Rule 10: exceptions to the policy gate. None.
+policyExceptions: []

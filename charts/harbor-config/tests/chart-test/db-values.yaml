@@ -1,5 +1,5 @@
 # Harbor's database in the chart test's harbor-ha and harbor-restore scenarios
-# (ha.sh): a release of charts/cloudnative-postgres-instance, <release>-db,
+# (ha.sh): a release of charts/cnpg-cluster, <release>-db,
 # the chart's defaults but for what a one-node kind cluster cannot have (one
 # instance per node, preferred here), small, and backed up to the test's S3.
 database: registry

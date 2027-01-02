@@ -184,6 +184,23 @@ Steps of the split, one pull request each:
   - Cases 1 to 4 follow: h5 reads the harbor release's Routes, and the restore the `<release>-db` Cluster.
 - **Upgrade:** `charts/harbor` 0.1.x → 0.2.x is in place, since expose is off by default. harbor-ha upgrades from the published 0.1.0 (#1066). The database moving to its own chart needs no migration, because harbor-config was never published.
 
+### The database chart is `cnpg-cluster` (owner, 2027-01-02)
+
+`charts/cloudnative-postgres-instance` became `charts/cnpg-cluster`. It was never published, so no migration is needed. The owner's words: "yes keep our chart as cnpg-cluster".
+
+- **Why not upstream's chart:** its always-rendered `ping.yaml` test Job fails rules 6, 7 and 10, and only a post-render, which rule 12 forbids, could fix it. The ledger records this, along with the trademark reading.
+- **Scope:** minimal by intent. The Cluster, its ObjectStore and ScheduledBackup, and `recovery` from a backup; nothing more.
+- **No upstream pull request for now** (the owner).
+
+### Step 6, trimmed (owner, 2027-01-02: avoid over-engineering)
+
+The nightly suite keeps only:
+- the harness (6a);
+- failover under load (6b);
+- the chart upgrade.
+
+Soak and replication with cosign signatures are deferred until registry.stakater.io needs them (DS.1). TLS end to end and backup/restore are already covered by the chart test's harbor-ha (h5) and harbor-restore scenarios, on kind and on OpenShift.
+
 ## Governing constraints
 
 - ADR-012 revision 6: the wrapper case (rules for `kind: chart`, a ledger that

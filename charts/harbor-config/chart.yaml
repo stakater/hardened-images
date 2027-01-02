@@ -7,7 +7,7 @@
 # kind: stateless day-2 configuration applied into a running Harbor
 # (projects, robot accounts), by the owner's split of 2027-01-02 ("yes
 # restructure harbor charts"). Its first shape also held Harbor's database,
-# Route and certificate; those are charts/cloudnative-postgres-instance's and
+# Route and certificate; those are charts/cnpg-cluster's and
 # charts/harbor's now. No upstream chart configures Harbor; its Crossplane
 # provider fails admission (plan, "The split").
 #

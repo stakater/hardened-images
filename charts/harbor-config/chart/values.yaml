@@ -1,7 +1,7 @@
 # Harbor's day-2 configuration (story C.4, the split of 2027-01-02): applied
 # into a running Harbor, through its API, by a Job. Nothing here is a
 # dependency of Harbor's: its database, cache, Route and certificate are their
-# own releases (charts/cloudnative-postgres-instance, charts/redis) or
+# own releases (charts/cnpg-cluster, charts/redis) or
 # charts/harbor's. The keys follow the resources of Harbor's Crossplane
 # provider (globallogicuki/provider-harbor: Project, RobotAccount), so a later
 # switch to it changes the engine, not the values.

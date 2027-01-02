@@ -52,6 +52,9 @@ inheritedMetadata:
 backup:
   enabled: true
   plugin: barman-cloud.cloudnative-pg.io
+  # The name the WAL and base backups are archived as. Default: the Cluster's.
+  # A Cluster recovered into the same name must archive under another.
+  serverName: ""
   # s3://<bucket>/<path>
   destinationPath: ""
   # The S3 endpoint (ODF's): empty for AWS itself.
@@ -70,3 +73,12 @@ backup:
   schedule: "0 0 2 * * *"
   walCompression: gzip
   dataCompression: gzip
+
+# Recovery: the Cluster made from a backup in object storage (through the
+# Barman Cloud plugin), in place of an empty database. serverName is the name
+# the backup was archived as; objectStore the plugin's ObjectStore holding it
+# (default: this release's own).
+recovery:
+  enabled: false
+  serverName: ""
+  objectStore: ""

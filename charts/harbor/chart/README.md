@@ -11,7 +11,7 @@ digest, with no fixed UID, a read-only root filesystem and a NetworkPolicy.
 It runs no database or cache of its own; from 0.2.0 it makes its own
 address, a Route or Ingress with its TLS certificate (below). The rest comes
 from their own releases (story C.4, the split of 2027-01-02):
-`charts/cloudnative-postgres-instance` for PostgreSQL, `charts/redis` on
+`charts/cnpg-cluster` for PostgreSQL, `charts/redis` on
 Valkey for the cache; or from you:
 
 | What | Values | From |
