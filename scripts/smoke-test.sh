@@ -985,9 +985,13 @@ if [ -d "$DIR/functional" ]; then
     # StatefulSets switch to OnDelete for the same reason: a rolling update
     # of several pods stops at the first stand-in and leaves the others on
     # the image under test (charts/redis's replicas, story C.3 step 3).
-    # No resourceVersion: the replace is unconditional, so a workload whose
-    # status moved since it was read (pods that just failed over) is not
-    # refused with Conflict (#838, run 51793517489).
+    # No resourceVersion, and one raw PUT per object: an update without one
+    # is unconditional, and the API server retries it itself, so a workload
+    # whose status moved since it was read (pods that just failed over, or
+    # restart after the test) is not refused with Conflict (#838, run
+    # 51793517489). Plain 'kubectl replace' is not enough: it reads the object
+    # again and puts that resourceVersion back, and a StatefulSet's status
+    # still moved in between (redis-replication, run 53309641137).
     # An object already being deleted is left out: a pod a test deleted
     # without waiting is still listed while it terminates, and replacing it
     # fails with NotFound once it is gone (publish run 52250133188, SA-11005).
@@ -1004,7 +1008,9 @@ if [ -d "$DIR/functional" ]; then
           | del(.metadata.resourceVersion) ] }')
     [ "$(jq '.items | length' <<<"$replaced")" -gt 0 ] ||
       fail "mutation: nothing in the namespace runs the image under test, so it cannot be replaced (does the deploy script use TEST_IMAGE?)"
-    kubectl -n "$NS" replace -f - <<<"$replaced" >/dev/null || fail "mutation: could not replace the image under test"
+    while IFS=' ' read -r path obj; do
+      kubectl replace --raw "$path" -f - <<<"$obj" >/dev/null || fail "mutation: could not replace the image under test ($path)"
+    done < <(jq -r --arg ns "$NS" '.items[] | "\(if .kind == "Pod" then "/api/v1" else "/apis/apps/v1" end)/namespaces/\($ns)/\(.kind | ascii_downcase)s/\(.metadata.name) \(tojson)"' <<<"$replaced")
     # Every StatefulSet replaced is OnDelete now (openbao-helm's default, or
     # set above), so it keeps its running pods on the old template: delete
     # the ones that still run the image under test, so the StatefulSet makes
