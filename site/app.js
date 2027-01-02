@@ -523,7 +523,7 @@ function buildTab(image, data) {
             el("td", { class: "mono" }, (d.fixes || []).length ? d.fixes.map((f) => el("div", {}, f)) : "–"),
             el("td", {}, /^https?:/.test(d.upstreamPR || "") ? el("a", { href: d.upstreamPR }, "Pull request")
               : /none yet/i.test(d.upstreamPR || "") ? el("span", { class: "bad" }, "Not yet") : el("span", { class: "quiet" }, d.upstreamPR || "–")),
-            el("td", {}, d.patch ? el("a", { class: "mono", href: at(d.patch) }, d.patch.replace(/^patches\//, "")) : "–"))))]),
+            el("td", {}, d.patch ? el("a", { class: "mono", href: at(d.patch) }, d.patch.replace(/^patches\//, "")) : "–"))), "changes")]),
     el("section", { class: "card" },
       el("h2", {}, "Differences from upstream's image"),
       image.upstreamImage
