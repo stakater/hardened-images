@@ -1,0 +1,223 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "instances": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "registry",
+        "repository",
+        "digest"
+      ]
+    },
+    "database": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]*$"
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]*$"
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "type": "string",
+          "minLength": 1
+        },
+        "storageClass": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "size"
+      ]
+    },
+    "walStorage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "string",
+          "minLength": 1
+        },
+        "storageClass": {
+          "type": "string"
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "type": "object"
+        },
+        "limits": {
+          "type": "object"
+        }
+      }
+    },
+    "podAntiAffinityType": {
+      "enum": [
+        "required",
+        "preferred"
+      ]
+    },
+    "zoneSpread": {
+      "enum": [
+        "ScheduleAnyway",
+        "DoNotSchedule"
+      ]
+    },
+    "primaryUpdateStrategy": {
+      "enum": [
+        "unsupervised",
+        "supervised"
+      ]
+    },
+    "primaryUpdateMethod": {
+      "enum": [
+        "switchover",
+        "restart"
+      ]
+    },
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enablePodMonitor": {
+          "type": "boolean"
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "plugin": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destinationPath": {
+          "type": "string",
+          "pattern": "^(s3://.+)?$"
+        },
+        "endpointURL": {
+          "type": "string",
+          "pattern": "^(https?://.+)?$"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "accessKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "secretKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "endpointCA": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "retentionPolicy": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*[dwm]$"
+        },
+        "schedule": {
+          "type": "string",
+          "pattern": "^(\\S+\\s+){5}\\S+$",
+          "description": "Six fields, seconds first"
+        },
+        "walCompression": {
+          "enum": [
+            "gzip",
+            "bzip2",
+            "snappy",
+            "lz4",
+            "xz",
+            "zstd"
+          ]
+        },
+        "dataCompression": {
+          "enum": [
+            "gzip",
+            "bzip2",
+            "snappy"
+          ]
+        }
+      }
+    },
+    "inheritedMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    }
+  }
+}
