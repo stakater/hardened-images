@@ -22,7 +22,9 @@
 #      whose secret is made here.
 # (The split of 2027-01-02: the database is its own release, the Route and
 # certificate are charts/harbor's.)
-# Waits for the database to be healthy. harbor itself is the chart under test
+# HARBOR_DB_INSTANCES sets the database's instances (harbor-restore: one, so a
+# recovery fits in the re-test's time). Waits for the database to be healthy.
+# harbor itself is the chart under test
 # (chart-deploy.sh installs it after this). ha-cleanup.sh undoes 1.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
@@ -112,13 +114,14 @@ YAML
 fi
 "$HELM" upgrade --install "$RELEASE-db" "$ROOT/charts/cnpg-cluster/chart" --namespace "$NS" \
   --values "$HERE/db-values.yaml" --set-string "inheritedMetadata.labels.stakater\.com/no-internet=true" \
+  ${HARBOR_DB_INSTANCES:+--set instances=$HARBOR_DB_INSTANCES} \
   --post-renderer "$ROOT/scripts/chart-postrender.sh" --timeout "$((TIMEOUT * 2))s" >/dev/null ||
   die "the database chart (charts/cnpg-cluster) did not install"
 if ! kubectl -n "$NS" wait "clusters.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout="$((TIMEOUT * 8))s" >/dev/null 2>&1; then
   kubectl -n "$NS" get clusters.postgresql.cnpg.io,pods -o wide >&2 || true
-  die "the database ($RELEASE-db, three instances) did not become Ready"
+  die "the database ($RELEASE-db) did not become Ready"
 fi
-echo "ok   - the database $RELEASE-db is Ready: charts/cnpg-cluster, three instances on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/cnpg-cluster/chart/values.yaml" | jq -r '.image | "\(.repository):\(.tag)"')"
+echo "ok   - the database $RELEASE-db is Ready: charts/cnpg-cluster on $("$ROOT/scripts/yaml-to-json.sh" "$ROOT/charts/cnpg-cluster/chart/values.yaml" | jq -r '.image | "\(.repository):\(.tag)"')"
 
 # 5. harbor-config: day-2 configuration (ha-values.yaml), applied into Harbor
 # by its Job, which waits for Harbor to be healthy: Harbor itself is the chart
