@@ -12645,6 +12645,7 @@ expect_fail "sections: TEST_JOBS must be a positive number" "TEST_JOBS must be a
 # PR #1070's run: the testPod selector matched two pods, head -n1 closed the
 # pipe, and kubectl's SIGPIPE (141) under pipefail failed the chart test.
 # The selector's first pod is read with awk, which reads to the end.
+# shellcheck disable=SC2016 # the script's literal text
 tp_line() { grep -n 'get pod -l "$selector" -o name' scripts/smoke-test.sh; }
 expect_pass "smoke-test: the testPod selector's first pod is read without closing the pipe (no head under pipefail)" \
   bash -c "$(declare -f tp_line); tp_line | grep -q \"awk 'NR == 1'\" && ! tp_line | grep -q 'head -n'"
