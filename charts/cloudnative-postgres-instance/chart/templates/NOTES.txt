@@ -1,0 +1,5 @@
+PostgreSQL {{ include "cpi.fullname" . }}: {{ .Values.instances }} instance(s), database {{ .Values.database }}, owner {{ .Values.owner }}.
+An application connects to {{ include "cpi.fullname" . }}-rw:5432 with the owner's password from the Secret {{ include "cpi.fullname" . }}-app (key password).
+{{- if .Values.backup.enabled }}
+Backups: WAL continuously and a base backup on "{{ .Values.backup.schedule }}" to {{ .Values.backup.destinationPath }}.
+{{- end }}

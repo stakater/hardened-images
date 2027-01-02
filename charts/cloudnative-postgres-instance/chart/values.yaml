@@ -1,0 +1,72 @@
+# A CloudNativePG PostgreSQL instance (story C.4, the split of 2027-01-02):
+# the instance chart of the CloudNativePG operator (the internal handbook's
+# ADR-0087 kinds), for any product's database. The operator and the Barman
+# Cloud plugin are the cluster's, installed once. Harbor's chart names this
+# release's Service <fullname>-rw and Secret <fullname>-app.
+nameOverride: ""
+# The Cluster's name: fullnameOverride, else the release name.
+fullnameOverride: ""
+
+instances: 3
+# CloudNativePG reads PostgreSQL's major version from the tag, so the image
+# is by tag and digest.
+image:
+  registry: ghcr.io
+  repository: stakater/ubi/postgresql-17
+  tag: "17.12-5"
+  digest: sha256:1710353be5fe7397df1a574fc7e9cafaa829ce3607e0f94f61dc3d93c392691e
+# The application's database and its owner (initdb). The owner's password
+# is CloudNativePG's own, in the Secret <fullname>-app (key password).
+database: app
+owner: app
+storage:
+  size: 20Gi
+  storageClass: ""
+walStorage:
+  enabled: false
+  size: 10Gi
+  storageClass: ""
+# PostgreSQL's settings, as strings.
+parameters:
+  max_connections: "200"
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { memory: 2Gi }
+# One instance per node (required) and spread over zones (soft by default;
+# DoNotSchedule for a cluster over three zones).
+podAntiAffinityType: required
+zoneSpread: ScheduleAnyway
+# A switchover of the primary on an update without a person: the primary
+# moves to an updated replica, then the old primary updates.
+primaryUpdateStrategy: unsupervised
+primaryUpdateMethod: switchover
+monitoring:
+  enablePodMonitor: false
+# Labels and annotations every PostgreSQL pod and its claims carry (a
+# NetworkPolicy's selector, a backup tool's annotation).
+inheritedMetadata:
+  labels: {}
+  annotations: {}
+# Backups to object storage by the Barman Cloud plugin: WAL continuously,
+# a base backup on schedule. Required unless enabled is false.
+backup:
+  enabled: true
+  plugin: barman-cloud.cloudnative-pg.io
+  # s3://<bucket>/<path>
+  destinationPath: ""
+  # The S3 endpoint (ODF's): empty for AWS itself.
+  endpointURL: ""
+  # The Secret with the keys, and their names in it (an
+  # ObjectBucketClaim's by default).
+  existingSecret: ""
+  accessKeyKey: AWS_ACCESS_KEY_ID
+  secretKeyKey: AWS_SECRET_ACCESS_KEY
+  # A private CA the endpoint is signed by: a Secret and its key.
+  endpointCA:
+    name: ""
+    key: ca.crt
+  retentionPolicy: 30d
+  # Six fields, seconds first (CloudNativePG's cron).
+  schedule: "0 0 2 * * *"
+  walCompression: gzip
+  dataCompression: gzip

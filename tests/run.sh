@@ -1147,6 +1147,39 @@ chart-local-absolute|s#^    chart: oci://example.com/charts/example#    local: /
 chart-local-with-digest|s#^    chart: oci://example.com/charts/example#    local: charts/example/chart#|digest
 CASES
 
+# rule 36, upgradeFrom for a chart the factory writes and publishes (story
+# C.4 case 5): a local chart upgrades from its own earlier published version,
+# named by its OCI address under ghcr.io/stakater/hardened/charts and its
+# digest, which must be on approved/charts.yaml (APPROVED_CHARTS here).
+# upgradeData: a script in the image's directory, run with write after the
+# earlier version is installed and with check after the upgrade.
+UPA="sha256:$(printf 'a%.0s' $(seq 64))"
+UPC="$TMP/upgrade-approved-charts.yaml"
+printf 'charts:\n  - name: example\n    purpose: test\n    source: factory\n    repository: ghcr.io/stakater/hardened/charts/example\n    dmap:\n      "%s": ["0.1.0"]\n' "$UPA" >"$UPC"
+up_local() { # <case> <upgrade lines>: the local chart, with them
+  no_charts "$1" "charts:\n  - name: example\n    local: charts/example/chart\n    version: 0.1.1\n    image:\n      repository: image.repository\n$2"
+}
+up_ok="    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n    upgradeFromDigest: $UPA\n"
+up_check() { APPROVED_CHARTS="$UPC" NOW=$RULE_NOW scripts/check-image.sh "$1"; }
+dir=$(up_local up-local "$up_ok    upgradeData: charts/data.sh\n") && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+expect_pass "check-image: a local chart upgrades from its approved published version, with an upgradeData script (rule 36)" up_check "$dir"
+dir=$(up_local up-local-no-chart "    upgradeFrom: 0.1.0\n    upgradeFromDigest: $UPA\n")
+expect_fail "check-image: a local chart's upgradeFrom without upgradeFromChart fails rule 36" "rule 36:.*upgradeFromChart" up_check "$dir"
+dir=$(up_local up-local-elsewhere "    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://example.com/charts/example\n    upgradeFromDigest: $UPA\n")
+expect_fail "check-image: a local chart upgrading from a chart the factory did not publish fails rule 36" "rule 36:.*ghcr.io/stakater/hardened/charts" up_check "$dir"
+dir=$(up_local up-local-no-digest "    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n")
+expect_fail "check-image: a local chart's upgradeFrom without upgradeFromDigest fails rule 36" "rule 36:.*upgradeFromDigest" up_check "$dir"
+dir=$(up_local up-local-unapproved "    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n    upgradeFromDigest: sha256:$(printf 'b%.0s' $(seq 64))\n")
+expect_fail "check-image: a local chart upgrading from a digest not on approved/charts.yaml fails rule 36" "rule 36:.*not on approved/charts.yaml" up_check "$dir"
+dir=$(no_charts up-remote-chart "charts:\n  - name: example\n    chart: oci://example.com/charts/example\n    version: 1.2.3\n    digest: $UPA\n    upgradeFrom: 1.2.2\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/example\n    upgradeFromDigest: $UPA\n    image:\n      repository: image.repository\n")
+expect_fail "check-image: upgradeFromChart on a remote chart fails rule 36 (it upgrades from its own address)" "rule 36:.*upgradeFromChart" up_check "$dir"
+dir=$(up_local up-data-alone "    upgradeData: charts/data.sh\n") && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+expect_fail "check-image: upgradeData without upgradeFrom fails rule 36" "rule 36:.*upgradeData" up_check "$dir"
+dir=$(up_local up-data-missing "$up_ok    upgradeData: charts/nothing.sh\n")
+expect_fail "check-image: an upgradeData script that is not in the image directory fails rule 36" "rule 36:.*upgradeData" up_check "$dir"
+dir=$(up_local up-data-not-executable "$up_ok    upgradeData: charts/data.sh\n") && mkdir -p "$dir/charts" && printf '#!/bin/sh\n' >"$dir/charts/data.sh" && chmod -x "$dir/charts/data.sh"
+expect_fail "check-image: an upgradeData script that is not executable fails rule 36" "rule 36:.*upgradeData script.*executable" up_check "$dir"
+
 # rule 36, preInstall: a script run before the install, for what a chart's own
 # defaults need to exist first (charts/valkey's users secret). It exists so a
 # test can install the chart's real defaults instead of weakening them, so it
@@ -1246,6 +1279,37 @@ rt_hang() {
   grep -q 'did not finish within 2 s' "$RT/stderr" || { echo "the job log does not show it: $(cat "$RT/stderr")"; return 1; }
 }
 expect_pass "retest-image: a smoke test that hangs fails at RETEST_TIMEOUT, and the log says so" rt_hang
+# Issues #964 and #1037: redis-8-12 and valkey run three and four chart
+# scenarios after the smoke test (story T.3), each its own deploy and
+# functional test, and on OpenShift they outran the 1200 s budget with every
+# step passing. RETEST_CHART_TIMEOUT is added once per chart the image
+# declares (image-good declares one).
+printf '#!/usr/bin/env bash\nsleep 4\necho "ok   - slow but done"\n' >"$RT/slow.sh"
+chmod +x "$RT/slow.sh"
+rt_chart_budget() {
+  local got
+  got=$(rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RT/slow.sh" RETEST_TIMEOUT=2 RETEST_CHART_TIMEOUT=8 \
+    scripts/retest-image.sh "$FIX/image-good" "$RT/out-charts" 2>/dev/null) || { echo "exit $?: $got"; return 1; }
+  grep -qx 'result=passed' <<<"$got" || { echo "got: $got; test.log: $(cat "$RT/out-charts/test.log")"; return 1; }
+}
+expect_pass "retest-image: each chart the image declares adds RETEST_CHART_TIMEOUT to the time limit (#964, #1037)" rt_chart_budget
+# The OpenShift job's own limit (timeout-minutes) must outlast the test's:
+# 120 minutes for the cluster lock, RETEST_TIMEOUT plus RETEST_CHART_TIMEOUT
+# for the image with the most charts, and 2 for the stopped test's cleanup.
+# Otherwise GitHub kills the job first, with no failure dump and no cleanup.
+os_job_limit() { # <workflow> <images dir>
+  local minutes base per most
+  minutes=$(awk '/^  openshift:/ { o = 1 } o && /^    timeout-minutes:/ { print $2; exit }' "$1")
+  base=$(awk '/^  openshift:/ { o = 1 } o && /RETEST_TIMEOUT:/ { gsub(/"/, "", $2); print $2; exit }' "$1")
+  per=$(awk '/^  openshift:/ { o = 1 } o && /RETEST_CHART_TIMEOUT:/ { gsub(/"/, "", $2); print $2; exit }' "$1")
+  most=$(for f in "$2"/*/image.yaml; do sed -n '/^charts:/,/^[a-zA-Z]/p' "$f" | grep -c '^  - name:'; done | sort -n | tail -1)
+  [ -n "$minutes" ] && [ -n "$base" ] && [ -n "$per" ] || { echo "could not read the openshift job's limits: '$minutes' '$base' '$per'"; return 1; }
+  [ $((120 + (base + most * per) / 60 + 2)) -le "$minutes" ] ||
+    { echo "timeout-minutes $minutes < 120 + ($base + $most x $per) / 60 + 2"; return 1; }
+}
+expect_pass "retest.yaml: the OpenShift job's time limit outlasts the test's, for the image with the most charts" os_job_limit .github/workflows/retest.yaml images
+printf 'jobs:\n  openshift:\n    timeout-minutes: 150\n    env:\n      RETEST_TIMEOUT: "1200"\n      RETEST_CHART_TIMEOUT: "900"\n' >"$RT/short-job.yaml"
+expect_fail "retest.yaml: a job limit shorter than the test's is refused" "timeout-minutes 150" os_job_limit "$RT/short-job.yaml" images
 # A failing image's job is red and still writes its record.
 rt_os_fail() {
   rwl 30 env RETEST_REF="$RT_REF" RETEST_SMOKE="$RT/fail.sh" RUN_URL=https://example.test/run RUN_ID=1-1-openshift \
@@ -3852,8 +3916,18 @@ expect_pass "chart-test: a local chart says it comes from this repository, not f
 cat >"$CHT/bin/helm" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  pull) d=""; while [ $# -gt 0 ]; do [ "$1" = --destination ] && d=$2; shift; done; printf 'chart archive' >"$d/example-1.2.3.tgz" ;;
-  install | upgrade) printf '%s\n' "$@" >"${CT_HELM_ARGS:?}" ;;
+  pull)
+    d=""
+    while [ $# -gt 0 ]; do [ "$1" = --destination ] && d=$2; shift; done
+    printf 'chart archive' >"$d/example-1.2.3.tgz"
+    # What helm pull of an OCI chart prints: the manifest's digest.
+    [ -z "${CHT_PULL_DIGEST:-}" ] || echo "Digest: $CHT_PULL_DIGEST"
+    ;;
+  install | upgrade)
+    printf '%s\n' "$@" >"${CT_HELM_ARGS:?}"
+    printf '%s\n' "$@" >"$CT_HELM_ARGS.$1"
+    [ -z "${CT_HELM_LOG:-}" ] || echo "$1 $3" >>"$CT_HELM_LOG"
+    ;;
   test) exit 0 ;;
 esac
 STUB
@@ -3951,6 +4025,31 @@ root=$(ct_local version 'apiVersion: v2\nname: app\nversion: 9.9.9\n' "$ledger_o
 expect_fail "chart-deploy: a local chart at another version than declared is refused" "is version 9.9.9, image.yaml declares 0.1.0" ct_deploy_local "$dir" app "$root"
 root=$(ct_local nodeps 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
 expect_pass "chart-deploy: a local chart with no dependencies needs no ledger" ct_deploy_local "$dir" app "$root"
+
+# upgradeFrom for a chart the factory writes and publishes (story C.4 case
+# 5): the earlier version from its OCI address, the digest helm pull reports
+# checked against the pin, installed with the image under test (no previous
+# release needed), upgradeData write, the upgrade to the local chart, then
+# upgradeData check.
+UPD="sha256:$(printf 'a%.0s' $(seq 64))"
+dir=$(ct_image own-upgrade "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.1\n    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/app\n    upgradeFromDigest: $UPD\n    upgradeData: charts/data.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the upgradeData script, not here
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "data $1 $CHART_RELEASE $TEST_NAMESPACE" >>"${CT_HELM_LOG:?}"\n[ "$1" != "${CHT_DATA_FAIL:-}" ]\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+root=$(ct_local own-upgrade 'apiVersion: v2\nname: app\nversion: 0.1.1\n' '')
+ct_own_upgrade() { # <pull digest>: the steps, in order, in $CHT/steps
+  rm -f "$CHT/steps"
+  CT_HELM_LOG="$CHT/steps" CHT_PULL_DIGEST="$1" ct_deploy_local "$dir" app "$root"
+}
+ct_own_upgrade_order() {
+  ct_own_upgrade "$UPD" >/dev/null || return 1
+  sed -e 's#/.*/old/[^ ]*#OLD#; s#/.*/new/chart#NEW#' "$CHT/steps" | tr '\n' ';' | grep -qx 'install OLD;data write ct-app ns;upgrade NEW;data check ct-app ns;'
+}
+expect_pass "chart-deploy: a local chart upgrades from its published version: install it with the image under test, write, upgrade, check" ct_own_upgrade_order
+expect_pass "chart-deploy: ... the earlier version is installed with the image under test (no previous release needed)" grep -qx 'image.repository=registry.example.com/team/app' "$CHT/args.install"
+expect_fail "chart-deploy: a published chart whose registry digest is not the pin is refused" "the registry serves" ct_own_upgrade "sha256:$(printf 'b%.0s' $(seq 64))"
+expect_fail "chart-deploy: a published chart whose digest helm does not report is refused" "the registry serves" ct_own_upgrade ""
+ct_own_upgrade_lost() { CHT_DATA_FAIL=check ct_own_upgrade "$UPD"; }
+expect_fail "chart-deploy: data the upgrade lost (upgradeData check fails) fails the deploy, and says which script" "upgradeData script charts/data.sh check failed" ct_own_upgrade_lost
 
 # preInstall: what a chart's own defaults need before it installs.
 dir=$(ct_image preinstall "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    preInstall: charts/pre.sh\n    image:\n      repository: image.repository\n")
@@ -6092,6 +6191,12 @@ cat >"$FN/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$KLOG"
 case "$*" in
+  # The project's smoke-tester (a namespaced run, kubectl --as).
+  '--as='*' auth can-i create '*)
+    echo "${STUB_TESTER_CANI:-no}"
+    [ "${STUB_TESTER_CANI:-no}" = yes ]
+    exit
+    ;;
   'auth can-i create '*)
     echo "${STUB_CANI:-no}"
     [ "${STUB_CANI:-no}" = yes ]
@@ -6344,6 +6449,42 @@ no_sweep_when_throwaway() {
   ! grep -q '^delete clusterrole' "$FN/nosweep.log"
 }
 expect_pass "smoke-test: on a throwaway cluster (report) nothing is swept" no_sweep_when_throwaway
+# Story P.2l, ADR-007 rev 8 rule 6. SMOKE_SCOPE=namespaced: the deploy, the
+# pod and the tests run as the project's smoke-tester (impersonated), which
+# must be unable to write outside the project; only what carries the run label
+# is checked, and no whole-cluster listing is taken (other tests run beside).
+scope_namespaced() {
+  fixed_smoke "$FN/ns-scope.log" STUB_CANI=yes SMOKE_SCOPE=namespaced >/dev/null 2>&1 || return 1
+  grep -q -- '-n smoke-image-good-[0-9]* create serviceaccount smoke-tester' "$FN/ns-scope.log" &&
+    grep -q -- '--clusterrole=admin --serviceaccount=smoke-image-good-[0-9]*:smoke-tester' "$FN/ns-scope.log" &&
+    grep -q -- '^--as=system:serviceaccount:smoke-image-good-[0-9]*:smoke-tester .* -n smoke-image-good-[0-9]* apply -f -' "$FN/ns-scope.log" &&
+    ! grep -q '^get namespaces,.* -o json$' "$FN/ns-scope.log"
+}
+expect_pass "smoke-test: a namespaced run applies the pod as the project's smoke-tester, and lists no whole cluster" scope_namespaced
+expect_fail "smoke-test: a namespaced run fails if its tester may create a cluster-scoped object" "may create clusterroles" \
+  fixed_smoke "$FN/ns-cani.log" STUB_CANI=yes STUB_TESTER_CANI=yes SMOKE_SCOPE=namespaced
+expect_fail "smoke-test: a namespaced run fails on an object left with its run label" "carrying this run's label are still there" \
+  fixed_smoke "$FN/ns-left.log" STUB_CANI=yes SMOKE_SCOPE=namespaced STUB_RUN_OBJS='clusterrole.rbac.authorization.k8s.io/left'
+# SMOKE_SCOPE=scoped: only what is attributable to the run is checked, so a
+# new object of another test beside it does not fail this one; one of its
+# own declared groups does.
+mkdir -p "$FN/image-scoped/smoke"
+cp "$FN/image-good/image.yaml" "$FN/image-good/Containerfile" "$FN/image-scoped/"
+echo 'example.com  # its CRDs' >"$FN/image-scoped/smoke/crd-groups.txt"
+scoped_smoke() { # <log> [VAR=value...]
+  local log=$1
+  shift
+  : >"$log"
+  rm -f "$log.listed"
+  env PATH="$FN/bin:$PATH" KLOG="$log" SMOKE_LEFTOVER_TIMEOUT=0 STUB_CANI=yes "$@" scripts/smoke-test.sh registry.example/img@sha256:abc "$FN/image-scoped"
+}
+expect_pass "smoke-test: a scoped run is not failed by a new object no mark ties to it" \
+  scoped_smoke "$FN/sc-other.log" SMOKE_SCOPE=scoped STUB_AFTER='clusterrole.rbac.authorization.k8s.io/beside'
+expect_fail "smoke-test: ... which a serial run fails on" "still there after its cleanup: clusterrole.rbac.authorization.k8s.io/beside" \
+  scoped_smoke "$FN/sc-serial.log" STUB_AFTER='clusterrole.rbac.authorization.k8s.io/beside'
+expect_fail "smoke-test: a scoped run fails on a CRD of its own groups left after it" "still there after its cleanup: customresourcedefinition.apiextensions.k8s.io/widgets.example.com" \
+  scoped_smoke "$FN/sc-own.log" SMOKE_SCOPE=scoped STUB_AFTER='customresourcedefinition.apiextensions.k8s.io/widgets.example.com'
+expect_fail "smoke-test: an unknown SMOKE_SCOPE is refused" "SMOKE_SCOPE must be" fixed_smoke "$FN/sc-bad.log" SMOKE_SCOPE=parallel
 sweep_projects() {
   : >"$FN/sweep-p.log"
   env PATH="$FN/bin:$PATH" KLOG="$FN/sweep-p.log" STUB_PROJECTS=1 STUB_NAMESPACES='namespace/smoke-x-1' scripts/smoke-sweep.sh >/dev/null 2>&1 || return 1
@@ -9754,6 +9895,14 @@ expect_pass "site-data: the upstream pin and licence are carried over" \
   sdq '.images[] | select(.name=="pub") | .upstream.version == "v1.2.3" and .upstream.commit == "0123456789abcdef0123456789abcdef01234567" and .upstream.license == "Apache-2.0"'
 expect_pass "site-data: deviations are carried over; the products that use an image are not (owner, 2026-12-18)" \
   sdq '.images[] | select(.name=="pub") | (has("consumers") | not) and .deviations[0].fixes == ["CVE-2026-0001"] and .deviations[0].upstreamPR == "none yet"'
+# What a build adds on top of upstream (owner, 2027-01-02: "what exactly that
+# build includes like what did we add on top"): each deviation's kind, patch
+# and files; the build stages with the image and digest each comes from; the
+# extra sources, and which are compiled in.
+expect_pass "site-data: a deviation carries its kind, its patch and the files it changes" \
+  sdq '.images[] | select(.name=="pub") | .deviations[0].kind == "dependency" and .deviations[0].patch == "patches/0001-bump.patch" and .deviations[0].reason == "a fix upstream has not released" and .deviations[0].files == []'
+expect_pass "site-data: the build stages are named with the image and digest each comes from, from the Containerfile" \
+  sdq '.images[] | select(.name=="pub") | .buildStages == [{name: "build", ref: "docker.io/library/golang:1.27.3@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}] and .extraSources == []'
 expect_pass "site-data: a declared security profile is carried over, and none is null" \
   sdq '(.images[] | select(.name=="pub") | .checks.securityProfile) == { capabilities: ["CHOWN", "DAC_READ_SEARCH"], reason: "opens files by handle" }
     and ([.images[] | select(.name!="pub") | .checks.securityProfile] | all(. == null))'
@@ -10160,6 +10309,8 @@ expect_pass "site-data scan: an image without compiled-in sources says nothing a
 expect_pass "site-data scan: a scanner that did not run is said not to have run; the other's result is shown, not called complete" \
   sxd half '.scan.status == "scanned" and (.scan.scanners | map(.name + ":" + .state) == ["trivy:read", "grype:failed"]) and (.scan.scanner | test("^trivy [0-9.]+ \\(grype [0-9.]+ did not run\\)$")) and (.scan.byScanner | has("grype") | not) and (.scan.findings | all(.by == ["trivy"]))'
 expect_pass "site-data scan: a sources list that could not be read from the image is said not to have been given to grype" sxd half '.scan.grypeSources == false'
+expect_pass "site-data scan: an extra source is listed, and whether it is compiled in" \
+  sxq '.images[] | select(.name == "hum") | .extraSources == [{path: "_sources/lz4", repo: null, version: null, commit: null, compiledIn: true}]'
 expect_pass "site-data scan: the catalogue carries the same numbers and scanners, without the findings" \
   sxq '.images[] | select(.name == "hum") | .scan.fixableCriticalHigh == 2 and (.scan.scanner | test("^grype")) and (.scan.scanners | length == 2) and (.scan | has("findings") | not)'
 # A fixable finding under a temporary exception in force is counted as such
@@ -10293,6 +10444,23 @@ site_lean_index() { # [<app.js>]
   if grep -q '<table' site/index.html; then echo "site/index.html: a table"; return 1; fi
 }
 expect_pass "site: the index renders no table and no list of CVEs (owner 2027-01-01)" site_lean_index
+# The image page says what the build adds on top of upstream, in a tab of its
+# own (owner, 2027-01-02): every deviation with its kind, reason, fixes,
+# offer upstream and patch; the differences from upstream's image; the build
+# inputs by digest, and the extra sources.
+site_what_we_add() { # [<app.js>]
+  local f=${1:-site/app.js} body
+  grep -q '\["build", "What this build adds", () => buildTab(image, data)\]' "$f" || { echo "$f: no What this build adds tab"; return 1; }
+  body=$(sed -n '/^function buildTab/,/^}/p' "$f")
+  for want in 'd.reason' 'd.kind' 'd.patch' 'd.upstreamPR' 'image.parity' 'image.upstreamImage' 'image.noUpstreamImage' 'image.buildStages' 'image.extraSources' 'image.base.digest'; do
+    grep -qF "$want" <<<"$body" || { echo "$f: buildTab does not show $want"; return 1; }
+  done
+}
+expect_pass "site: the image page shows what the build adds on top of upstream (owner 2027-01-02)" site_what_we_add
+printf 'const tabs = [["build", "What this build adds", () => buildTab(image, data)]];\nfunction buildTab(image) {\n  return d.bumps;\n}\n' >"$SX/no-reason.js"
+expect_fail "site: a build tab without the reasons is caught" "does not show d.reason" site_what_we_add "$SX/no-reason.js"
+expect_pass "site: an image page links the guide to what each licence lets you do" \
+  bash -c "grep -q 'LICENCE_GUIDE' <<<\"\$(sed -n '/^function licenceCell/,/^}/p' site/app.js)\""
 # Nothing on the site is certified (CLAUDE.md; ADR-002 rev 27, DS.5): no
 # "certified" claim, no Red Hat status tile, column or pill, no address at Red
 # Hat. What may stay: a negative statement, and the old repository name and
@@ -10543,7 +10711,7 @@ cat >"$PG/out/catalog.json" <<JSON
       "deviations": [ { "reason": "r", "fixes": ["CVE-2026-0001"], "bumps": ["example.com/dep v1 -> v2"], "upstreamPR": "none yet" } ],
       "base": { "image": "registry.access.redhat.com/ubi9/ubi-micro", "digest": "$pg_digest" },
       "releases": [ { "tag": "1.0-2", "digest": "$pg_digest", "provenance": "verified" }, { "tag": "1.0-1", "digest": "$pg_digest", "provenance": "verified" } ],
-      "container": { "architecture": "amd64", "size": 1, "created": "2026-12-30T00:00:00Z" },
+      "container": { "architecture": "amd64", "size": 1048576, "created": "2026-12-30T00:00:00Z" },
       "scan": { "status": "scanned", "scanner": "trivy 1 and grype 1", "scanners": [ { "name": "trivy", "state": "read" }, { "name": "grype", "state": "read" } ],
                 "scannedAt": "2026-12-31T06:40:00Z", "total": 3, "bySeverity": { "HIGH": 1, "LOW": 2 }, "fixableCriticalHigh": 0 },
       "exceptions": [], "findings": { "status": "none" }, "signature": "verified", "sbom": "verified",
@@ -10698,6 +10866,45 @@ jq '(.images[] | select(.name == "kv-2")) |= (.scan.fixableCriticalHighExcepted 
       {vulnerability: "CVE-2026-9001", temporary: true, expires: "2099-01-27T00:00:00Z"}, {vulnerability: "CVE-2026-9002", temporary: true, expires: "2099-01-27T00:00:00Z"}])' "$PG/out/catalog.json" >"$PG/exc2/catalog.json"
 expect_pass "site-pages: fixable findings a temporary exception covers are counted as excepted, not fixable" \
   bash -c "cd '$ROOT' && SITE_BASE_URL=https://example.com/site scripts/site-pages.sh '$PG/exc2' 2>/dev/null && grep -q '>0 fixable critical or high · 2 excepted until 2099-01-27<' '$PG/exc2/index.html'"
+# One header on every page (owner, 2027-01-02: the image page's menu was not
+# the index's): the same brand, the same items in the same order, the same
+# source link; only which item is the current page differs, and a product
+# page's links start with ../../.
+site_header_of() { sed -n '/<header/,/<\/header>/p' "$1" | sed -e 's# aria-current="page"##' -e 's#\.\./\.\./##g'; }
+site_one_header() { # <product page> [<page>...]
+  local product=$1 ref page p cur want head
+  shift
+  ref=$(site_header_of site/index.html)
+  grep -q '<a href="index.html#redhat">Used from Red Hat</a>' <<<"$ref" || { echo "site/index.html: no 'Used from Red Hat' in the header"; return 1; }
+  for page in "${@:-site/index.html site/image.html site/charts.html site/daily.html}" "$product"; do
+    for p in $page; do
+      [ "$(site_header_of "$p")" = "$ref" ] || { echo "$p: a header other than the index's"; diff <(site_header_of "$p") <(echo "$ref") | head -5; return 1; }
+      head=$(sed -n '/<header/,/<\/header>/p' "$p")
+      cur=$(grep -c 'aria-current="page"' <<<"$head")
+      case "$p" in *charts.html) want=Charts ;; *daily.html) want="Daily tests" ;; *) want=Images ;; esac
+      if [ "$cur" != 1 ] || ! grep -q "aria-current=\"page\"[^>]*>$want</a>" <<<"$head"; then echo "$p: not one current item, $want"; return 1; fi
+    done
+  done
+}
+expect_pass "site: a product page's breadcrumb starts where the image page's does, at Images" \
+  bash -c "grep -q '<nav class=\"wrap crumb\" aria-label=\"Breadcrumb\"><a href=\"../../index.html\">Images</a>' '$PG/out/products/kv/index.html' && grep -q '<a href=\"index.html\">Images</a>' site/image.html"
+expect_pass "site: every page, product pages too, has the index's header; only the current item differs (owner 2027-01-02)" \
+  site_one_header "$PG/out/products/kv/index.html"
+printf '<header class="top"><nav class="nav"><a aria-current="page" href="index.html#images">Images</a><a href="charts.html">Charts</a><a href="daily.html">Daily tests</a></nav></header>\n' >"$PG/short-nav.html"
+expect_fail "site: a page with a shorter menu is caught" "other than the index" site_one_header "$PG/short-nav.html"
+# Each image on a product page links its own page, and each release its
+# changes there (owner, 2027-01-02: "why can't I click the individual image").
+expect_pass "site-pages: each image of a product links its own page, and each release its changes" \
+  bash -c "grep -q '<h3 class=\"mono\"><a href=\"../../image.html?name=kv-1\">kv-1</a></h3>' '$PG/out/products/kv/index.html' &&
+    grep -q '<a href=\"../../image.html?name=kv-1#release-1.0-1\">1.0-1</a>' '$PG/out/products/kv/index.html' &&
+    grep -q '(../../image.html?name=kv-1)' '$PG/out/products/kv/index.md'"
+# What the S.1 index showed and the lean index does not (the audit of
+# 2027-01-02), back on the detail pages: each image's size, and the guide to
+# what each licence lets you do; and on the index one summary line.
+expect_pass "site-pages: a product page gives each image's size and links the licence guide" \
+  bash -c "grep -q '<li>Size: 1 MB</li>' '$PG/out/products/kv/index.html' && grep -q 'What each licence lets you do: https://github.com/stakater/hardened-images/blob/main/docs/licences-tldr.md' '$PG/out/products/kv/index.html'"
+expect_pass "site-pages: the index says how many images, products and patched images there are, in one line" \
+  bash -c "grep -q '<p class=\"summary\">3 images in 2 products; 1 patched ahead of upstream.</p>' '$PG/out/index.html'"
 mkdir -p "$PG/nomark/details" && cp "$PG/out/details/"*.json "$PG/nomark/details/" && cp "$PG/out/catalog.json" "$PG/nomark/" && echo '<main></main>' >"$PG/nomark/index.html"
 expect_fail "site-pages: an index.html without the marker fails; the grid is never left empty" "no line" pg_run "$PG/nomark"
 expect_pass "site-pages: make site runs it after site-data.sh" \
