@@ -167,6 +167,9 @@ jobs:
         dir: ${{ fromJSON(needs.list.outputs.stacks) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read # a stack may run pinned factory images beside its own, all private (DS.3)
     steps:
       - uses: stakater/actions/harden-runner@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
@@ -174,6 +177,12 @@ jobs:
       - uses: stakater/actions/checkout@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           persist-credentials: false
+      - name: Log in to GHCR
+        uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build the stack's images and run them together
         env:
           STACK_DIR: ${{ matrix.dir }}

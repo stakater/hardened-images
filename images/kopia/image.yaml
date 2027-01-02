@@ -196,9 +196,6 @@ test:
 # repositories, takes snapshots, restores and verifies them, and takes one
 # through the repository server, with controls.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no Helm chart deploys kopia yet; upstream publishes none.
 chartsWaiver:
   reason: "No chart deploys kopia yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10613). Declare one here when a chart deploys it."

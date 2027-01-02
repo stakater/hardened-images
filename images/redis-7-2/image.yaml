@@ -129,11 +129,6 @@ test:
 # command under restricted pod security, with an emptyDir for /data, and
 # asks it for PING and INFO server.
 
-redhat:
-  # Partner Connect container component (fill after creating the component:
-  # ADR-002). Not set by the implementer.
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/redis-7-2, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 consumers: []

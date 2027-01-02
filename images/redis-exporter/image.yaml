@@ -82,9 +82,6 @@ smoke:
     REDIS_USER: exporter
     REDIS_PASSWORD: test-only-exporter
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/redis-exporter, private. Never public: customers get
 # it from the distribution channel (ADR-002 rev 23).
 # No product deploys it yet: admitted to the catalogue (admission.catalogue).

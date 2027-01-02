@@ -1,19 +1,14 @@
 # The factory pipeline, as a reusable workflow (ADR-006).
 #
 # Always: pinned source -> Hermeto prefetch -> offline build -> start-up test ->
-# SBOMs + CVE gate -> preflight dry run.
+# SBOMs + CVE gate -> preflight dry run (Red Hat's container checks, run
+# locally; nothing is submitted, and passing them is not certification).
 #
-# With publish=true, two more stages (ADR-002 rev 8):
-#   1. GHCR:    push to ghcr.io/stakater/ubi/<name> by digest, sign, attest,
-#               and only then tag (ADR-002 rule 3, rev 17). Every image, with
-#               the workflow's own token.
-#   2. Red Hat: only for an image with a Partner Connect component ID. Red Hat
-#               is asked how the component is distributed, and then either
-#               B. Red Hat lists it, we host it: submit the GHCR image. Needs
-#                  only RH_PYXIS_TOKEN. No login, no push, no copy.
-#               A. Red Hat hosts it: copy the same digest to Red Hat's registry
-#                  with the component's registry login, sign, attest, tag, submit.
-#               See docs/red-hat-distribution.md.
+# With publish=true: push to ghcr.io/stakater/ubi/<name> by digest, sign,
+# attest, and only then tag (ADR-002 rule 3, rev 17), with the workflow's own
+# token; then the OpenShift run. Nothing goes to Red Hat: no image is
+# distributed or certified through Red Hat (ADR-002 rev 27, story DS.5,
+# docs/red-hat-distribution.md).
 #
 # Four jobs:
 #   build      builds, tests and, with publish=true, pushes to GHCR by digest,
@@ -23,8 +18,10 @@
 #              release tag. A failed signature leaves no tag; "Re-run failed
 #              jobs" re-runs this job on the same digest (story P.2k).
 #   openshift  runs the tagged release on a real OpenShift cluster (story P.2b
-#              level 2). Only for an image that goes to Red Hat.
-#   redhat     stage 2 above. Does not run unless `openshift` passed.
+#              level 2), for every published image without
+#              test.openshiftWaiver.
+#   openshift-result  attests that run's signed test result on the GHCR
+#              release. Does not run unless `openshift` passed.
 # The last three work on the digest `build` pushed, and on nothing else.
 #
 # Every step is a script or make target, so `make image IMAGE=<name>` runs the
@@ -43,7 +40,7 @@ on:
         required: true
         type: string
       publish:
-        description: Stage to GHCR, and publish to Red Hat when the image is ready for it.
+        description: Publish to GHCR (signed, attested, tagged), then run the release on OpenShift.
         required: false
         type: boolean
         default: false
@@ -51,8 +48,6 @@ on:
     # none; publish.yaml names the ones it passes. A
     # missing one is reported by the step that needs it.
     secrets:
-      RH_PYXIS_TOKEN:
-        required: false
       SLACK_WEBHOOK_URL:
         required: false
 
@@ -87,13 +82,11 @@ jobs:
     outputs:
       stage: ${{ steps.mode.outputs.stage }}
       started: ${{ steps.start.outputs.at }}
-      redhat: ${{ steps.mode.outputs.redhat }}
+      openshift: ${{ steps.mode.outputs.openshift }}
       ref: ${{ steps.stage.outputs.ref }}
       digest: ${{ steps.stage.outputs.digest }}
       tag: ${{ steps.release.outputs.tag }}
-      component_id: ${{ steps.plan.outputs.component_id }}
       name: ${{ steps.plan.outputs.name }}
-      repository: ${{ steps.plan.outputs.repository }}
       staging_repository: ${{ steps.plan.outputs.staging_repository }}
       staging_visibility: ${{ steps.plan.outputs.staging_visibility }}
       evidence: ${{ steps.evidence.outputs.name }}
@@ -122,32 +115,18 @@ jobs:
         id: mode
         env:
           WANT_PUBLISH: ${{ inputs.publish }}
-          PUBLISHABLE: ${{ steps.plan.outputs.publishable }}
-          REASON: ${{ steps.plan.outputs.reason }}
-          # Used only to see whether the secret exists. The value is never printed.
-          RH_PYXIS: ${{ secrets.RH_PYXIS_TOKEN }}
+          OPENSHIFT: ${{ steps.plan.outputs.openshift }}
         run: |
           stage=false
-          redhat=false
-          why=""
+          openshift=false
           if [ "$WANT_PUBLISH" = "true" ]; then
             stage=true
-            if [ "$PUBLISHABLE" != "true" ]; then
-              why="$REASON"
-            else
-              # The registry key is resolved later, at login. Here: is the
-              # shared API key there at all?
-              if [ -n "$RH_PYXIS" ]; then redhat=true; else why="the repository secret RH_PYXIS_TOKEN is missing (docs/setup.md, step 6)"; fi
-            fi
+            openshift=$OPENSHIFT
           fi
           echo "stage=$stage" >> "$GITHUB_OUTPUT"
-          echo "redhat=$redhat" >> "$GITHUB_OUTPUT"
-          if [ "$stage" = "true" ] && [ "$redhat" = "false" ]; then
-            echo "::warning title=Not submitted to Red Hat::$IMAGE_DIR is on GHCR only: $why"
-            {
-              echo "### $IMAGE_DIR: on GHCR, **not submitted to Red Hat**"
-              echo "$why"
-            } >> "$GITHUB_STEP_SUMMARY"
+          echo "openshift=$openshift" >> "$GITHUB_OUTPUT"
+          if [ "$stage" = "true" ] && [ "$openshift" != "true" ]; then
+            echo "### $IMAGE_DIR: not run on OpenShift (test.openshiftWaiver)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # Always: a pull request reads the tags and the previous release of a
@@ -210,7 +189,10 @@ jobs:
       - name: SBOMs and CVE gate
         run: make scan IMAGE_DIR="$IMAGE_DIR"
 
-      - name: Certification dry run (preflight)
+      # Red Hat's container checks, against a throwaway local registry, as a
+      # quality check: nothing is submitted, and passing them is not
+      # certification (ADR-002 rev 27).
+      - name: Red Hat container checks, dry run (preflight)
         run: make preflight IMAGE_DIR="$IMAGE_DIR"
 
       # What was tested, by name, from the logs of the two test steps above
@@ -391,7 +373,7 @@ jobs:
             echo
             echo "Pushed by digest, signed, attested, then tagged: \`$REF\`"
             echo
-            echo "Not certified by this step. Customer-facing manifests reference Red Hat's registry."
+            echo "Customers get it from Stakater, by digest. It is not certified by Red Hat (ADR-002 rev 27)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Story A.2: the GHCR release is complete (signed, attested, tagged), so
@@ -417,8 +399,9 @@ jobs:
           retention-days: 7
 
   # ------------------------------------------------- level 2: OpenShift
-  # Runs the tagged release, by digest, on a real OpenShift cluster, under restricted-v2,
-  # before Red Hat is asked to certify it (story P.2b). The only job on a
+  # Runs the tagged release, by digest, on a real OpenShift cluster, under
+  # restricted-v2 (story P.2b), for every published image unless it carries
+  # test.openshiftWaiver (publish-plan.sh, as the daily re-test). The only job on a
   # self-hosted runner: it never builds, pushes or signs, and it holds no
   # publishing credential (ADR-007 rev 3).
   openshift:
@@ -427,7 +410,7 @@ jobs:
     # Never for a pull request: a self-hosted runner must not run a pull
     # request's code, and images.yaml calls this workflow on pull requests
     # (a called workflow sees its caller's event). tests/run.sh checks this.
-    if: ${{ inputs.publish && needs.build.outputs.redhat == 'true' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    if: ${{ inputs.publish && needs.build.outputs.openshift == 'true' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # No harden-runner: it cannot monitor this runner (docs/hardened-actions.md).
     runs-on: [self-hosted, openshift-smoke]
     timeout-minutes: 180 # up to 120 minutes waiting for the cluster lock, then the test
@@ -529,7 +512,7 @@ jobs:
           path: ${{ runner.temp }}/records
           retention-days: 7
 
-      # The log and the platform, for the signed result the redhat job makes.
+      # The log and the platform, for the signed result openshift-result makes.
       - name: Keep the evidence
         if: ${{ !cancelled() }}
         uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
@@ -553,13 +536,15 @@ jobs:
         run: docker logout ghcr.io || true
 
   # Not reached unless the image passed on OpenShift: a failed or skipped
-  # `openshift` job skips this one.
-  redhat:
-    name: to Red Hat
+  # `openshift` job skips this one. It signs what level 2 tested and attaches
+  # it to the GHCR release (ADR-010 layer 8); the openshift job holds no
+  # signing identity, this one does. Nothing here goes to Red Hat (ADR-002
+  # rev 27).
+  openshift-result:
+    name: OpenShift result
     needs: [build, release, openshift]
-    if: ${{ needs.build.outputs.redhat == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       IMAGE_DIR: ${{ inputs.image-dir }}
     steps:
@@ -570,15 +555,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # The SBOMs the build job made; attested again on a Red Hat-hosted image.
+      # The kind test log the build job kept, next to the OpenShift log.
       - name: Evidence from the build
         uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ needs.build.outputs.evidence }}
           path: .ctx
 
-      # The staged image is read from GHCR: by preflight, or by the copy.
-      - name: Log in to GHCR (staging)
+      - name: Log in to GHCR
         uses: stakater/actions/docker-login@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           registry: ghcr.io
@@ -588,16 +572,13 @@ jobs:
       - name: Install cosign
         uses: stakater/actions/setup-cosign@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
 
-      # What level 2 tested, signed and attached to the staged image next to
-      # the kind result (ADR-010 layer 8): its platform says OpenShift and the
-      # version. The openshift job holds no signing identity; this job does.
       - name: Evidence from OpenShift
         uses: stakater/actions/download-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
         with:
           name: ${{ needs.openshift.outputs.evidence }}
           path: .ctx-openshift
 
-      - name: Attest the OpenShift test result (staged image)
+      - name: Attest the OpenShift test result
         env:
           REF: ${{ needs.build.outputs.ref }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -605,155 +586,3 @@ jobs:
           cp ".ctx/$(basename "$IMAGE_DIR")/evidence/test-image.txt" .ctx-openshift/
           scripts/test-result.sh "$IMAGE_DIR" .ctx-openshift "$RUN_URL"
           scripts/cosign-retry.sh attest --yes --type https://in-toto.io/attestation/test-result/v0.1 --predicate .ctx-openshift/test-result.json "$REF"
-
-      # ---------------------------------------------- stage 2: Red Hat
-      # Outward-facing: submits for certification, and for a Red Hat-hosted
-      # component also publishes to Red Hat's registry.
-
-      # Red Hat's own record says who stores the image. The pipeline reads it
-      # there and never guesses which registry to publish to.
-      - name: How Red Hat distributes this component
-        id: rhmode
-        env:
-          RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
-        run: scripts/rh-component-info.sh "$COMPONENT_ID" | tee -a "$GITHUB_OUTPUT"
-
-      # ---- setup B: Red Hat lists it under its own address, we host it on GHCR.
-      # One step: preflight checks the GHCR image and submits the results.
-      - name: Submit the GHCR image to Red Hat
-        if: ${{ steps.rhmode.outputs.hosted == 'false' }}
-        env:
-          # One Partner Connect API key for every component (ADR-002 rule 5).
-          PFLT_PYXIS_API_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          STAGING: ${{ needs.build.outputs.staging_repository }}
-          VISIBILITY: ${{ needs.build.outputs.staging_visibility }}
-          TAG: ${{ needs.build.outputs.tag }}
-          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
-        run: |
-          if [ "$VISIBILITY" != "public" ]; then
-            echo "::warning title=Private image, Red Hat-listed::$STAGING is private. Red Hat serves customers from it, so Red Hat needs a read-only credential for it in Partner Connect (docs/red-hat-distribution.md)."
-          fi
-          PREFLIGHT_OUT=".ctx/$(basename "$IMAGE_DIR")/evidence/preflight-submit" \
-            scripts/preflight-submit.sh "$STAGING:$TAG" "$COMPONENT_ID"
-
-      - name: Summary (Red Hat, listed from GHCR)
-        if: ${{ steps.rhmode.outputs.hosted == 'false' }}
-        env:
-          STAGED: ${{ needs.build.outputs.ref }}
-          PULL: ${{ steps.rhmode.outputs.pull_repository }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          {
-            echo "### $IMAGE_DIR submitted to Red Hat as \`$TAG\`"
-            echo
-            echo "Customers pull: \`$PULL@${STAGED##*@}\`"
-            echo
-            echo "Stored on GHCR: \`$STAGED\`. That tag must never be deleted: it is what Red Hat serves."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # ---- setup A: Red Hat hosts it. Copy the same digest there, sign, submit.
-
-      # Red Hat's API gives the component's username and password for the shared
-      # API key (ADR-002 rev 21). Any failure fails the job: a component with
-      # an ID must reach Red Hat.
-      - name: Log in to Red Hat's partner registry
-        id: rhlogin
-        if: ${{ steps.rhmode.outputs.hosted == 'true' }}
-        env:
-          RH_PYXIS_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
-        run: |
-          if ! scripts/rh-registry-login.sh "$COMPONENT_ID"; then
-            echo "::error title=Not published to Red Hat::$IMAGE_DIR is staged to GHCR only: no login to Red Hat's registry for component $COMPONENT_ID (docs/setup.md, step 8)"
-            echo "### $IMAGE_DIR: staged to GHCR, **not published to Red Hat** (no login to its registry)" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
-      # Copy by digest, with no tag: what was staged and tested is what gets
-      # certified, and the tag comes last, once it is signed there too
-      # (ADR-002 rule 3, rev 17). A re-run copies the same digest again, a
-      # no-op.
-      - name: Copy the staged digest to Red Hat (no tag)
-        id: redhat
-        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        env:
-          STAGED: ${{ needs.build.outputs.ref }}
-          REPOSITORY: ${{ needs.build.outputs.repository }}
-        run: |
-          ref=$(scripts/copy-image.sh "$STAGED" "$REPOSITORY")
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
-          echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
-
-      - name: Sign and attest the Red Hat image
-        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        env:
-          REF: ${{ steps.redhat.outputs.ref }}
-        run: |
-          evidence=".ctx/$(basename "$IMAGE_DIR")/evidence"
-          scripts/sign-image.sh "$REF" "$evidence" .ctx-openshift/test-result.json
-
-      - name: Attest build provenance (Red Hat image)
-        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        uses: stakater/actions/attest@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
-        env:
-          NODE_OPTIONS: --max-http-header-size=32768 # what attest-build-provenance set
-        with:
-          subject-name: ${{ needs.build.outputs.repository }}
-          subject-digest: ${{ steps.redhat.outputs.digest }}
-          push-to-registry: true
-
-      # Last: the tag there. A free tag is created; a tag that already holds
-      # this digest is a re-run and carries on; a tag holding anything else is
-      # never overwritten (ADR-002 rule 3).
-      - name: Tag the release at Red Hat
-        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        env:
-          REF: ${{ steps.redhat.outputs.ref }}
-          REPOSITORY: ${{ needs.build.outputs.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: scripts/promote-image.sh "$REF" "$REPOSITORY" "$TAG"
-
-      - name: Submit to Red Hat for certification
-        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        env:
-          # One Partner Connect API key for every component (ADR-002 rule 5).
-          PFLT_PYXIS_API_TOKEN: ${{ secrets.RH_PYXIS_TOKEN }}
-          REPOSITORY: ${{ needs.build.outputs.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
-          COMPONENT_ID: ${{ needs.build.outputs.component_id }}
-        run: scripts/preflight-submit.sh "$REPOSITORY:$TAG" "$COMPONENT_ID"
-
-      - name: Summary (Red Hat)
-        if: ${{ steps.rhlogin.outputs.ready == 'true' }}
-        env:
-          REF: ${{ steps.redhat.outputs.ref }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          {
-            echo "### $IMAGE_DIR published to Red Hat as \`$TAG\`"
-            echo
-            echo "Copied by digest, signed, attested, tagged and submitted: \`$REF\`"
-            echo
-            echo "Consumers pin the digest, never the tag."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # ----------------------------------------------------------- evidence
-      - name: Evidence file name
-        id: evidence
-        if: ${{ !cancelled() }}
-        run: |
-          # Files written by the tool containers belong to root; make them readable.
-          sudo chown -R "$(id -u):$(id -g)" .ctx 2>/dev/null || true
-          echo "name=evidence-$(basename "$IMAGE_DIR")-redhat" >> "$GITHUB_OUTPUT"
-
-      - name: Upload evidence
-        if: ${{ !cancelled() }}
-        uses: stakater/actions/upload-artifact@1e3052583b9ecd99901fe4b8281a1ac8a6adff5b # v0.3.0
-        with:
-          name: ${{ steps.evidence.outputs.name }}
-          path: .ctx/*/evidence/preflight-submit/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 14

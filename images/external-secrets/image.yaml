@@ -63,11 +63,6 @@ test:
 # pod security, with no route to the internet. functional/test.bats then has
 # it sync Secrets from a store that needs no network (the fake provider).
 
-redhat:
-  # Partner Connect container component (fill after creating the component,
-  # as Red Hat-hosted: ADR-002)
-  componentId: "6b1cff235705a281dc90b2e4"
-
 # Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
 # owner on 2026-12-08: this is a rebuild of Apache-2.0 software on UBI, which
 # may be redistributed. Images of Stakater's own code must stay private.

@@ -124,9 +124,6 @@ test:
 # looking the account up through Azure's management API, and the
 # snapshotter of managed disks; they need Azure itself.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/velero-plugin-for-microsoft-azure, private.
 # Never public: customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

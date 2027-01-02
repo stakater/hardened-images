@@ -148,7 +148,7 @@ function footer(data) {
   return [
     el("span", {}, "Generated " + when(data.generated)),
     el("span", {}, "from ", el("a", { href: data.source + "/tree/" + data.commit }, "commit " + data.commit.slice(0, 7))),
-    data.offline ? el("span", { class: "bad" }, "Generated without the registry, GitHub or Red Hat: releases and statuses are not shown.") : null,
+    data.offline ? el("span", { class: "bad" }, "Generated without the registry or GitHub: releases and statuses are not shown.") : null,
     el("span", {}, "Every release is tested under restricted pod security, or the security profile its page names, on a test cluster; an image says it ran on OpenShift only when a recorded run passed there."),
   ].filter(Boolean);
 }

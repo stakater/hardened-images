@@ -88,9 +88,6 @@ test:
 # security; smoke/cleanup.sh removes what that makes outside the namespace.
 # functional/test.bats has it provision and delete volumes.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Staged to ghcr.io/stakater/ubi/csi-provisioner, private. Never public:
 # customers get it from the distribution channel (ADR-002 rev 23).
 consumers:

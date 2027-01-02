@@ -105,9 +105,6 @@ test:
 # removes them). functional/test.bats then has it run a VMSingle on the
 # factory's VictoriaMetrics (VICTORIA_METRICS_IMAGE, test-pins.env).
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36. Upstream's victoria-metrics-operator chart
 # (VictoriaMetrics/helm-charts, 0.69.0 deploys v0.76.0) renders its CRDs with
 # "helm.sh/resource-policy: keep", so helm uninstall leaves them on the

@@ -138,9 +138,6 @@ test:
 # configured from the environment. functional/test.sh then copies, checks and
 # syncs files, with controls.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: no Helm chart deploys rclone yet; upstream publishes none.
 chartsWaiver:
   reason: "No chart deploys rclone yet: upstream publishes none, and it is admitted to the catalogue with no product deploying it (SA-10614). Declare one here when a chart deploys it."

@@ -116,9 +116,6 @@ smoke:
   port: 8222
   path: /healthz
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # The Helm chart that deploys this image (story T.3, rule 36): upstream's,
 # nats-io/k8s (Apache-2.0, LICENSE in that repository, checked 2026-12-22; the
 # packaged chart carries no LICENSE file). Installed with its config reloader

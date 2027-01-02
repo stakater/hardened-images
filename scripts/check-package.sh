@@ -65,7 +65,7 @@ deps=$(q '[.[] | select(. != null) | select((.apiVersion // "") | startswith("me
 while IFS= read -r dep; do
   [ -n "$dep" ] || continue
   case "$dep" in
-    ghcr.io/stakater/* | registry.connect.redhat.com/stakater/*) ;;
+    ghcr.io/stakater/*) ;;
     *) err "depends on $dep, which is not one of our packages (ADR-005 rule 3)" ;;
   esac
 done <<EOF2

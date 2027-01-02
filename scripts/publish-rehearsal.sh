@@ -4,15 +4,17 @@
 #
 # Against a throwaway local registry it runs the real scripts twice: list tags,
 # compute the release, push by digest, sign, tag, then copy that digest to a
-# second repository, sign and tag it there (staging -> certified, ADR-002
-# rev 5). The first release must be 1 and the second 2.
+# second repository, sign and tag it there: copy-image.sh and promote-image.sh,
+# which the release job, the tools and the scanner DB use. (Until ADR-002
+# rev 27 this was also the copy to Red Hat's registry.) The first release must
+# be 1 and the second 2.
 #
 # No tag before the signature (ADR-002 rule 3, rev 17): the first time, signing
 # fails as it did when Sigstore did not answer (publish run 48767719087), and
 # the repository must hold no tag; the re-run pushes the same digest, signs it
 # and only then tags it. cosign is a stand-in here, so the order and the resume
-# are rehearsed, not cosign: real signing and submission to Red Hat need real
-# credentials and write to public services.
+# are rehearsed, not cosign: real signing needs real credentials and writes to
+# public services.
 set -Eeuo pipefail
 trap 'echo "${0##*/}: failed at line $LINENO: $BASH_COMMAND (exit $?)" >&2' ERR
 
@@ -128,7 +130,7 @@ for expected in 1 2; do
   }
   echo "ok   - release $release: the re-run pushes the same digest, signs it, and only then tags it"
 
-  # The Red Hat stage: copy by digest, sign there, then tag.
+  # A copy to a second repository: by digest, signed there, then tagged.
   copied=$(run "$ROOT/scripts/copy-image.sh" "$digest" "$PROMOTED" 2>/dev/null)
   if [ "${copied##*@}" != "${digest##*@}" ] || has_tag "$PROMOTED" "$TAG"; then
     echo "FAIL - the copy to a second repository changed the digest (${copied##*@}) or wrote the tag" >&2

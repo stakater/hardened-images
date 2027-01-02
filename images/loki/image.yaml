@@ -114,9 +114,6 @@ test:
 # then pushes log lines, queries them back by label, with a line filter and
 # as a count, and checks they survive a clean restart and being killed.
 
-redhat:
-  componentId: "TODO-PARTNER-CONNECT-COMPONENT-ID"
-
 # Story T.3, rule 36: upstream's chart (production/helm/loki in the pinned
 # source) is not declared yet.
 chartsWaiver:
