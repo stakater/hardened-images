@@ -9,7 +9,7 @@
 # restructure harbor charts"). Its first shape also held Harbor's database,
 # Route and certificate; those are charts/cnpg-cluster's and
 # charts/harbor's now. No upstream chart configures Harbor; its Crossplane
-# provider fails admission (plan, "The split").
+# provider, crossplane-contrib/provider-upjet-harbor, is not admitted (yet).
 #
 # State: reshaped in the split's fourth step. Not publishable yet: its first
 # publish, 0.1.0, is a person's publish: block after the split merges.
@@ -45,7 +45,7 @@ decisions:
   - what: "Day-2 configuration only: projects and system robot accounts, applied into a running Harbor by a Job through its API"
     why: "The owner's split (2027-01-02): a config chart is stateless configuration of a running product (ADR-0087); Harbor's database, cache, Route and certificate are their own releases or charts/harbor's"
   - what: "The values follow Harbor's Crossplane provider's resources (Project: name, public; RobotAccount: name, permissions of kind project with resource and action, the secret by reference)"
-    why: "The only provider, globallogicuki/provider-harbor, fails admission (c) (ADR-002 rule 1): the chart is the engine for now, and a switch to the provider changes the engine, not the interface"
+    why: "Read 2027-01-02: crossplane-contrib/provider-upjet-harbor (Apache-2.0, v1.5.0 of 2026-12-19, upjet on goharbor/terraform-provider-harbor) is maintained but not admitted; globallogicuki/provider-harbor has had no code change since 2025-11-23. Until the owner admits a provider, the chart is the engine, and a switch changes the engine, not the values"
   - what: "Every permission of one robot takes the same access"
     why: "The Job applies one access list per robot (files/bootstrap.sh); the chart refuses what it cannot apply, rather than apply part of it"
   - what: "The Job sets each robot's secret from a Secret the customer owns (Harbor's PATCH /robots/{id} with a secret); idempotent; a new Job for each new configuration (a checksum in its name)"

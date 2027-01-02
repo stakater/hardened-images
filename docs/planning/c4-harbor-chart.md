@@ -148,13 +148,7 @@ The new shape:
   first publish, 0.1.0, after the split merges.
 - **The Crossplane provider.** A Crossplane provider would apply Harbor's
   day-2 configuration as custom resources, the way the owner's products do.
-  The only one is `globallogicuki/provider-harbor`: its last code change on
-  2025-11-23, no release, one maintainer. It fails admission condition (c)
-  (ADR-002 rule 1), so it is not chosen. `harbor-config`'s values are shaped
-  to map one to one onto that provider's resources (`Project`,
-  `RobotAccount`, `Registry`, `Replication`), so a later switch changes the
-  engine, not the interface. ⚠️ The provider's facts above are as relayed on
-  2027-01-02; read its repository before relying on them.
+  Read on 2027-01-02, correcting the facts first relayed: `crossplane-contrib/provider-upjet-harbor` is maintained (Apache-2.0, upjet on `goharbor/terraform-provider-harbor`, v1.5.0 on 2026-12-19, commits to 2026-12-29). It is not admitted; admission is the owner's, through `/add-image`. `globallogicuki/provider-harbor`, the one first named, has had no code change since 2025-11-23. `harbor-config`'s values follow the provider's resources (`Project`, `RobotAccount`), so a later switch changes the engine, not the interface.
 - **Cases 1 to 4 keep working through the split.** They are the owner's key
   use cases (Route end to end, scanning, restore, cache failover), in the
   chart test's `harbor-ha` and `harbor-restore` scenarios; each step below

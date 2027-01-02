@@ -25,8 +25,9 @@ first:
   nothing. Every permission of one robot takes the same access.
 
 The keys follow the resources of Harbor's Crossplane provider
-(`globallogicuki/provider-harbor`: `Project`, `RobotAccount`), which is not
-used: it fails the factory's admission (no release, one maintainer). A later
+(`crossplane-contrib/provider-upjet-harbor`, upjet on goharbor's Terraform
+provider: `Project`, `RobotAccount`), which is not admitted in the factory
+yet. A later
 switch to it changes the engine, not these values.
 
 The Job logs in as admin from the harbor chart's `<fullname>-internal` Secret

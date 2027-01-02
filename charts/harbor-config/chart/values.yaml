@@ -3,7 +3,7 @@
 # dependency of Harbor's: its database, cache, Route and certificate are their
 # own releases (charts/cnpg-cluster, charts/redis) or
 # charts/harbor's. The keys follow the resources of Harbor's Crossplane
-# provider (globallogicuki/provider-harbor: Project, RobotAccount), so a later
+# provider (crossplane-contrib/provider-upjet-harbor: Project, RobotAccount), so a later
 # switch to it changes the engine, not the values.
 nameOverride: ""
 fullnameOverride: ""
