@@ -215,12 +215,21 @@ echo "pushed and pulled $md"'
   else
     fail "OpenShift: a login, push and pull through the Route did not complete: $(tail -n 3 <<<"$out" | tr '\n' ' ')"
   fi
-  code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt -u 'admin:not-the-password' \
-    "https://$HOST/service/token?service=harbor-registry&scope=repository:products/route:push" 2>/dev/null || true)
+  # Harbor answers a wrong password at its token service with 200 and a token
+  # that grants nothing (no scope), not 401 (seen in provider-upjet-harbor's
+  # test, PR #1074): the control is that the token reads nothing.
+  bad=$(router --cacert /ca/ca.crt -u 'admin:not-the-password' \
+    "https://$HOST/service/token?service=harbor-registry&scope=repository:products/route:pull" 2>/dev/null |
+    jq -r '.token // empty' 2>/dev/null || true)
+  hdr=()
+  [ -z "$bad" ] || hdr=(-H "Authorization: Bearer $bad")
+  code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt ${hdr[@]+"${hdr[@]}"} \
+    "https://$HOST/v2/products/route/manifests/1" 2>/dev/null || true)
+  unset bad hdr
   if [ "$code" = 401 ]; then
-    ok "control: through the Route a wrong password gets no token (401)"
+    ok "control: through the Route a wrong password gets a token that reads nothing (the manifest answers 401)"
   else
-    fail "control: a wrong password through the Route answered $code, not 401"
+    fail "control: with a wrong password's token the manifest through the Route answered $code, not 401"
   fi
   code=$(router -o /dev/null -w '%{http_code}' --cacert /ca/ca.crt -X POST "https://$HOST/v2/products/route/blobs/uploads/" 2>/dev/null || true)
   if [ "$code" = 401 ]; then
