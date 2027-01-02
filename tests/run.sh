@@ -1706,6 +1706,7 @@ expect_fail "check-image: a container with a package block fails rule 19" "rule 
 COV="$TMP/coveredby-root"
 mkdir -p "$COV/images/host/charts" "$COV/scripts"
 printf 'kind: container\nname: host\ncharts:\n  - name: scenario\n    preInstall: charts/pre.sh\n  - name: other\n    preInstall: charts/other.sh\n' >"$COV/images/host/image.yaml"
+# shellcheck disable=SC2016 # the generated script's own text, expanded when it runs
 printf '#!/usr/bin/env bash\nexec "$(dirname "$0")/../../../scripts/install.sh"\n' >"$COV/images/host/charts/pre.sh"
 printf '#!/usr/bin/env bash\necho installs image-good with xpkg-smoke\n' >"$COV/scripts/install.sh"
 printf '#!/usr/bin/env bash\necho installs nothing\n' >"$COV/images/host/charts/other.sh"

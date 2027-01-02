@@ -1017,6 +1017,7 @@ else
     if [ "$pre" != - ] && [ -f "$root/$cimg/$pre" ]; then
       files+=("$root/$cimg/$pre")
       # One exec of a script in this repository: $(dirname "$0")/<path>.
+      # shellcheck disable=SC2016 # the literal text of the script's exec line
       next=$(sed -n 's#^exec "$(dirname "$0")/\([^"]*\)".*#\1#p' "$root/$cimg/$pre" | head -n 1)
       [ -z "$next" ] || [ ! -f "$root/$cimg/$(dirname "$pre")/$next" ] || files+=("$root/$cimg/$(dirname "$pre")/$next")
     fi
