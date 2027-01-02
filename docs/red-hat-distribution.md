@@ -31,7 +31,7 @@ sequenceDiagram
   Note over C: Later: registry.stakater.io (Harbor, story DS.1)
 ```
 
-- **One registry: ours.** Every release is published to GHCR (private; the images still public go private under story DS.3), signed
+- **One registry: ours.** Every release is published to GHCR (private, but for the few a shipped product pulls without credentials, ADR-002 rev 29: opencost), signed
   and attested there. Customers get it from Stakater with credentials: on
   GHCR (the distribution channel, story DS.2) until Stakater's own registry is
   available. The owner: "it will be eventually registry.stakater.io once the

@@ -63,12 +63,6 @@ test:
 # pod security, with no route to the internet. functional/test.bats then has
 # it sync Secrets from a store that needs no network (the fake provider).
 
-# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
-# owner on 2026-12-08: this is a rebuild of Apache-2.0 software on UBI, which
-# may be redistributed. Images of Stakater's own code must stay private.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO on vanilla Kubernetes (Jira SA-10167)
 

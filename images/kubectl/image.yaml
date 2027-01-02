@@ -84,12 +84,6 @@ test:
 # reach the API server from inside the pod. functional/test.sh then runs what
 # SCO's jobs do: a bash loop that finds objects and patches them.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-03: a rebuild of Apache-2.0 software on UBI, which customers on
-# vanilla Kubernetes must be able to pull without credentials.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO's oc jobs (issue #133, Jira SA-9806)
 

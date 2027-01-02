@@ -310,10 +310,24 @@ echo "ok   - chart $CHART_NAME $(field version) ${verb}ed with the image under t
 # Every pod of the release Ready. helm --wait does not wait for a StatefulSet
 # whose update strategy is OnDelete (openbao-helm's): a server that never
 # starts would only show in the helm test.
-if ! kubectl -n "$NS" wait pod -l "app.kubernetes.io/instance=$RELEASE" --for=condition=Ready --timeout="$((TIMEOUT * 3))s" >"$work/wait.log" 2>&1; then
-  diagnose
-  die "$CHART_NAME: the chart's pods are not Ready: $(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" --no-headers 2>&1 | head -n 5)"
-fi
+# A pod being deleted is not the release's any more: after an upgrade the old
+# ReplicaSet's pods terminate, never Ready, and kubectl wait counted them
+# (PR #1070's run: every live pod Running 1/1, and the wait failed). As the
+# smoke test's mutation step does (SA-11005), only pods with no
+# deletionTimestamp are waited for, and there must be one.
+live_ready() {
+  kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" -o json 2>/dev/null |
+    jq -e '[.items[] | select(.metadata.deletionTimestamp == null)]
+      | length > 0 and all(.status.conditions // [] | any(.type == "Ready" and .status == "True"))' >/dev/null 2>&1
+}
+deadline=$(($(date +%s) + TIMEOUT * 3))
+until live_ready; do
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    diagnose
+    die "$CHART_NAME: the chart's pods are not Ready: $(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE" --no-headers 2>&1 | head -n 5)"
+  fi
+  sleep 3
+done
 echo "ok   - every pod of the chart is Ready"
 
 # The image under test, not a default: some pod of the release runs it.

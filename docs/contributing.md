@@ -82,7 +82,8 @@ Stopping is the process working, not failing. It stops when:
 ## Review before you hand over
 
 - The admission evidence in the pull request has sources and dates.
-- `image.yaml` has no `staging.visibility: public` (the owner's) and no
+- `image.yaml` has no `staging.visibility: public` (only by the owner's
+  recorded decision, `staging.public`, ADR-002 rev 29) and no
   `redhat:` block (no image goes to Red Hat, ADR-002 rev 27).
 - The functional test checks what the image does, with a control case, not
   only that it starts.

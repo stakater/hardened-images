@@ -62,12 +62,6 @@ test:
 # a TURN client. The dataplane there is upstream's stunnerd
 # (STUNNERD_UPSTREAM_IMAGE in test-pins.env); stacks/stunner runs ours.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of Apache-2.0 software on UBI, which SCO on vanilla
-# Kubernetes must pull without a login.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (issue #120)
 

@@ -90,9 +90,7 @@ smoke:
   args:
     - --memcached.address=memcached:11211
 
-# Staged to ghcr.io/stakater/ubi/memcached-exporter, private by default. To
-# make it public, add 'staging: {visibility: public}' in a reviewed PR
-# (ADR-002 rev 6).
+# Staged to ghcr.io/stakater/ubi/memcached-exporter, private (ADR-002 rev 29).
 # No product deploys it yet: admitted to the catalogue (admission.catalogue).
 consumers: []
 

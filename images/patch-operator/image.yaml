@@ -63,10 +63,6 @@ test:
 # (smoke/deploy.sh), both from the pinned upstream source, with the
 # creation-time webhook off. functional/test.sh then has a Patch applied to a
 # ConfigMap and kept applied.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # ⚠️ assumed SCO; owner to confirm
 deviations:

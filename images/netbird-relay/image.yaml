@@ -62,11 +62,6 @@ test:
 # Smoke and functional tests: smoke/deploy.sh starts a NetBird network around
 # it (scripts/netbird-network.sh), and functional/test.bats connects two peers
 # through it, with a control (SA-11079).
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-28 for the images added that day: a rebuild of open-source software
-# on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO: private networks, in Stakater Cloud and optionally at a customer's (owner, 2026-11-28)
 

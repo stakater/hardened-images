@@ -44,11 +44,6 @@ test:
 # in the namespace, makes the APIExport the agent serves, and runs the agent
 # as one pod under restricted pod security. functional/test.sh then publishes
 # a CRD through it and syncs objects both ways.
-# Staging visibility on GHCR (ADR-002 rev 6). Public on purpose, decided by the
-# owner on 2026-12-09: a rebuild of Apache-2.0 software on UBI, which may be
-# redistributed. Images of Stakater's own code must stay private.
-staging:
-  visibility: public
 
 consumers:
   - stakater-cloud-orchestrator # SCO, which runs kcp; stated by the owner 2026-12-09

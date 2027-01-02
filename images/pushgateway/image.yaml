@@ -73,11 +73,6 @@ smoke:
   port: 9091
   path: /-/ready
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-02: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO: its pushgateway chart (issue #115)
 

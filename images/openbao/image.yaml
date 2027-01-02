@@ -104,12 +104,6 @@ smoke:
   path: /v1/sys/health
   args: ["server", "-dev", "-dev-no-store-token", "-dev-listen-address=0.0.0.0:8200", "-dev-root-token-id=smoke-root"]
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-28 for the images added that day: a rebuild of open-source software
-# on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # ⚠️ assumed (SCO); the product was not stated when the image was approved
 

@@ -173,10 +173,14 @@ These come from the ADRs. The ADR wins if this list and an ADR disagree.
   in the distribution channel; every cluster that pulls it holds a read
   credential; CI logs in). A release tag is never changed or removed (ADR-002
   rule 3).
-- **GHCR packages are private** (ADR-002 rev 23, owner 2026-12-20). Never add
-  `staging.visibility: public`; customers get images from the distribution
-  channel. The images still declared public lose the line as each package
-  goes private (story DS.3).
+- **GHCR packages are private, but for a selective few** (ADR-002 rev 29,
+  owner 2027-01-02). An image is public only when a shipped Stakater product
+  installs it on customer clusters without registry credentials, by the
+  owner's recorded decision for that image, under `staging.public` (product,
+  reason, decided, by), and only for a licence `docs/licences.yaml` calls
+  `allowed` (check-image rule 45). Never add `staging.visibility: public` the
+  owner has not decided; opencost is the only one today. Making a package
+  public is a person's step (`docs/setup.md`, step 14).
 - **Secrets by reference only.** No workflow reads a Red Hat secret (ADR-002
   rev 27); whether `RH_PYXIS_TOKEN` is deleted is the owner's step (DS.5). No repository secret is named per image, and none
   is read by a computed name; never add one. Never read, echo or inline a secret's

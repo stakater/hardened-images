@@ -58,11 +58,6 @@ test:
 # a Go template must render a ConfigMap from each composite resource's own
 # field, and nothing for the one the template leaves out.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-10: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-12-10)
 

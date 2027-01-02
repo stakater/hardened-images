@@ -62,11 +62,6 @@ test:
 # functional/test.sh then runs a Keycloak (KEYCLOAK_IMAGE in tools.env) in the
 # namespace and has the provider create a realm in it and delete it again.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-11-29: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (owner, 2026-11-29)
 

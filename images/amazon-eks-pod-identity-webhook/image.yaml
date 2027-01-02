@@ -59,11 +59,6 @@ test:
 # a MutatingWebhookConfiguration for its own pods only and checks what the
 # webhook injects.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # ⚠️ SCO assumed; owner to confirm (the request of 2026-12-13 named no product)
 

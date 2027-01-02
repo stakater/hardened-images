@@ -67,12 +67,6 @@ test:
 # tools.env), of which its configuration routes to one. functional/test.sh then
 # relays through it with a TURN client.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of MIT software on UBI, which SCO on vanilla
-# Kubernetes must pull without a login.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO (issue #120)
 

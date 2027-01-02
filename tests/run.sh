@@ -2147,6 +2147,31 @@ expect_fail "check-image: rule 44 refuses a test.cluster less careful than the t
   scripts/check-image.sh "$TMP/scope-less/image-good"
 expect_pass "check-image: rule 44 accepts serial with a reason" scripts/check-image.sh "$TMP/scope-serial/image-good"
 
+# rule 45 (ADR-002 rev 29): a public image names the shipped product that
+# pulls it without credentials, why, when and by whom the owner decided, and
+# its licence is 'allowed' in docs/licences.yaml. A record without public fails.
+public_fixture() { # <name> <staging yaml appended> [<sed on image.yaml>]
+  local dir
+  dir=$(mutate "public-$1" image.yaml "s/^consumers: \[\]/consumers: [multi-tenant-operator]/${3:+; $3}")
+  printf '%b' "$2" >>"$dir/image.yaml"
+  echo "$dir"
+}
+PUB_REC='staging:\n  visibility: public\n  public:\n    product: multi-tenant-operator\n    reason: its tenant enforcement pulls it with no registry credentials\n    decided: 2027-01-02\n    by: Rasheed Amir\n'
+expect_pass "check-image: rule 45 accepts a public image with its record" \
+  scripts/check-image.sh "$(public_fixture ok "$PUB_REC")"
+expect_fail "check-image: rule 45 refuses public without a record" "rule 45:.*staging.public" \
+  scripts/check-image.sh "$(public_fixture bare 'staging:\n  visibility: public\n')"
+expect_fail "check-image: rule 45 refuses a record without who decided" "rule 45:.*by" \
+  scripts/check-image.sh "$(public_fixture noby "${PUB_REC%    by: Rasheed Amir\\n}")"
+expect_fail "check-image: rule 45 refuses a record without a date" "rule 45:.*decided" \
+  scripts/check-image.sh "$(public_fixture nodate "${PUB_REC/2027-01-02/soon}")"
+expect_fail "check-image: rule 45 refuses a product that is not a consumer" "rule 45:.*consumers" \
+  scripts/check-image.sh "$(public_fixture notconsumer "${PUB_REC/product: multi-tenant-operator/product: stakater-cloud-orchestrator}")"
+expect_fail "check-image: rule 45 refuses public with a licence not 'allowed'" "rule 45:.*MPL-2.0" \
+  scripts/check-image.sh "$(public_fixture mpl "$PUB_REC" 's/license: Apache-2.0/license: MPL-2.0/')"
+expect_fail "check-image: rule 45 refuses a record on an image that is not public" "rule 45:.*not public" \
+  scripts/check-image.sh "$(public_fixture private "${PUB_REC/visibility: public/visibility: private}")"
+
 # ---------------------------------------------------------- check-tool.sh
 # A patched pipeline tool (ADR-003 decision 12): its base is pinned by digest,
 # and every patch says where upstream has it and which issue drops it.
@@ -3939,16 +3964,21 @@ esac
 STUB
 cat >"$CHT/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
-case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}" ] || exit 1; exit 0 ;; esac
+case "$*" in *' wait pod '*) [ -z "${CHT_NOT_READY:-}${CHT_TERMINATING:-}" ] || exit 1; exit 0 ;; esac
 case "$*" in 'get --raw /apis/route.openshift.io/v1') [ -n "${CHT_OPENSHIFT:-}" ] || exit 1; echo '{}'; exit 0 ;; esac
+ready=True
+[ -z "${CHT_NOT_READY:-}" ] || ready=False
+cond="\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"$ready\"}]}"
 also=""
-[ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]}}"
+[ -z "${CHT_ALSO:-}" ] || also=",{\"metadata\":{},\"spec\":{\"containers\":[{\"image\":\"$CHT_ALSO\"}]},$cond}"
+# CHT_TERMINATING: an old ReplicaSet's pod, being deleted, never Ready.
+[ -z "${CHT_TERMINATING:-}" ] || also="$also,{\"metadata\":{\"deletionTimestamp\":\"2027-01-02T00:00:00Z\"},\"spec\":{\"containers\":[{\"image\":\"old:1\"}]},\"status\":{\"conditions\":[{\"type\":\"Ready\",\"status\":\"False\"}]}}"
 # The pod runs what the chart renders: registry/repository:tag, as a chart
 # like openbao-helm does, when helm was given them; else the image under test.
 image=$TEST_IMAGE
 a() { sed -n "s/^server\.image\.$1=//p" "${CT_HELM_ARGS:?}" 2>/dev/null; }
 [ -z "$(a registry)" ] || image="$(a registry)/$(a repository):$(a tag)"
-printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]}}%s]}\n' "$image" "$also"
+printf '{"items":[{"metadata":{},"spec":{"containers":[{"image":"%s"}]},%s}%s]}\n' "$image" "$cond" "$also"
 STUB
 chmod +x "$CHT/bin/helm" "$CHT/bin/kubectl"
 ct_deploy() { # <image dir> <chart name>
@@ -3956,7 +3986,8 @@ ct_deploy() { # <image dir> <chart name>
     CHART_IMAGE_DIR="$1" CHART_NAME="$2" TEST_SOURCE="$CHT/src" scripts/chart-deploy.sh
 }
 ct_deploy_upstream() { CHT_ALSO=example.com/example:1.2.3 ct_deploy "$@"; }
-ct_deploy_not_ready() { CHT_NOT_READY=1 ct_deploy "$@"; }
+ct_deploy_not_ready() { CHT_NOT_READY=1 TEST_TIMEOUT=2 ct_deploy "$@"; }
+ct_deploy_terminating() { CHT_TERMINATING=1 ct_deploy "$@"; }
 good_digest="sha256:$(printf 'chart archive' | if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)"
 dir=$(ct_image oci "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    image:\n      registry: server.image.registry\n      repository: server.image.repository\n      tag: server.image.tag\n")
 expect_pass "chart-deploy: a chart whose archive matches its pinned digest installs, and a pod runs the image under test" ct_deploy "$dir" app
@@ -3969,6 +4000,9 @@ expect_pass "chart-deploy: openshiftValues is added where the Route API is serve
   bash -c "$(declare -f ct_deploy); CHT='$CHT'; CHT_OPENSHIFT=1 ct_deploy '$dir' app >/dev/null && grep -qx '$dir/os.yaml' '$CHT/args'"
 expect_pass "chart-deploy: ... and left out, saying so, where it is not (kind)" \
   bash -c "$(declare -f ct_deploy); CHT='$CHT'; out=\$(ct_deploy '$dir' app) && ! grep -qx '$dir/os.yaml' '$CHT/args' && grep -q 'serves no Route API' <<<\"\$out\""
+# PR #1070's run: after an upgrade a pod of the old ReplicaSet, being
+# deleted and never Ready, failed the readiness wait with every live pod Ready.
+expect_pass "chart-deploy: a pod being deleted (an upgrade's old ReplicaSet) does not fail the readiness wait" ct_deploy_terminating "$dir" app
 # Issue #542: on OpenShift the published image is tested by digest alone. The
 # chart renders <name>:<tag>@<digest>, so that exact string is the image under
 # test: chart-test.sh hands it to the smoke test, which looks for it in the pods
@@ -5544,6 +5578,15 @@ expect_pass "changed-images: changing notes lists nothing" parity_change "$UPI${
 RHB='redhat:\n  # Partner Connect component\n  componentId: "0123456789abcdef01234567"\n'
 expect_pass "changed-images: removing the redhat: block lists nothing" parity_change "$UPI$RHB" "$UPI" '[]'
 expect_pass "changed-images: removing it with a version bump lists the image" parity_change "$UPI$RHB" "${UPI/v1/v2}" '["images/a"]'
+# Nor are staging.visibility and staging.public (ADR-002 rev 29): they decide
+# who may pull the package, never what is built. Only those two paths: a
+# staging field that picks the package still publishes (story DS.6).
+STG='staging:\n  visibility: public\n'
+STP='staging:\n  visibility: public\n  public:\n    product: p\n    reason: >-\n      r\n    decided: 2027-01-02\n    by: o\n'
+expect_pass "changed-images: removing staging.visibility public lists nothing" parity_change "$UPI$STG" "$UPI" '[]'
+expect_pass "changed-images: adding a staging.public record lists nothing" parity_change "$UPI$STG" "$UPI$STP" '[]'
+expect_pass "changed-images: removing staging.visibility with a version bump lists the image" parity_change "$UPI$STG" "${UPI/v1/v2}" '["images/a"]'
+expect_pass "changed-images: another staging field lists the image" parity_change "$UPI$STG" "$UPI${STG}  repository: x\n" '["images/a"]'
 expect_pass "changed-images: notes and a waiver together list nothing" parity_change "$UPI" "$UPI$NOTE$CHW" '[]'
 expect_pass "changed-images: notes and a version bump list the image" parity_change "$UPI" "${UPI/v1/v2}$NOTE" '["images/a"]'
 expect_pass "changed-images: notes when yq cannot run list the image" no_engine parity_change "$UPI" "$NOTE$UPI" '["images/a"]'
@@ -5882,6 +5925,14 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   mkdir -p renovate-presets && echo '{}' >renovate-presets/p.json && git add . && git commit -qm "a consumer preset" && git tag presets
   # The stack test runs images and changes none: every stack, re-tested.
   echo x >scripts/stack-test.sh && git add . && git commit -qm "the stack test" && git tag stack-test
+  # staging.visibility and staging.public decide who may pull, never what is
+  # built (ADR-002 rev 29); any other staging field still builds.
+  printf 'name: n\nupstream:\n  version: v2\nstaging:\n  visibility: public\n' >images/n/image.yaml
+  git commit -qam "n public" && git tag staging-pub
+  printf 'name: n\nupstream:\n  version: v2\nstaging:\n  visibility: public\n  public:\n    product: p\n    reason: r\n    decided: 2027-01-02\n    by: o\n' >images/n/image.yaml
+  git commit -qam "n public, recorded" && git tag staging-rec
+  printf 'name: n\nupstream:\n  version: v2\nstaging:\n  visibility: public\n  repository: x\n' >images/n/image.yaml
+  git commit -qam "n staged elsewhere" && git tag staging-repo
 ) >/dev/null 2>&1
 pr_images() { # <before-tag> <after-tag> <expected-json>
   local got
@@ -6016,6 +6067,10 @@ expect_pass "pr-images: a Renovate preset for consumers (renovate-presets/) list
 expect_pass "pr-images: a change to an image's notes only lists nothing" with_yq pr_images n notes '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: notes and another field changed list the image" with_yq pr_images notes notes-more '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
 expect_pass "pr-images: notes only, when yq cannot run, list the image" with_yq no_engine pr_images n notes '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: declaring staging.visibility public lists nothing (ADR-002 rev 29)" with_yq pr_images stack-test staging-pub '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: adding or removing a staging.public record lists nothing" with_yq pr_images staging-pub staging-rec '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: removing staging.visibility and its record lists nothing" with_yq pr_images staging-rec stack-test '{"dirs":[],"stacks":[],"retest":[],"retestStacks":[]}'
+expect_pass "pr-images: another staging field lists the image" with_yq pr_images staging-pub staging-repo '{"dirs":["images/n"],"stacks":[],"retest":[],"retestStacks":[]}'
 # The list of scripts that cannot change an image must stay true: nothing the
 # image and stack jobs run may call one (check-image.sh and pr-images.sh aside:
 # the script says why).

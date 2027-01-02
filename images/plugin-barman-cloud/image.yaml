@@ -80,11 +80,6 @@ test:
 # restricted pod security, with no route to the internet. functional/test.sh
 # then backs a PostgreSQL database up to an S3 store through it and restores it.
 
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-04: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
-
 consumers:
   - stakater-cloud-orchestrator   # SCO backs its PostgreSQL databases up with it (issue #118)
 

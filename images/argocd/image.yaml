@@ -150,10 +150,6 @@ test:
 # restricted pod security with no route to the internet.
 # functional/test.bats then syncs Applications from a git server in the
 # namespace.
-# Visibility on GHCR (ADR-002). Public on purpose, decided by the owner on
-# 2026-12-13: a rebuild of Apache-2.0 software on UBI.
-staging:
-  visibility: public
 consumers:
   - stakater-cloud-orchestrator # SCO's back-office deployer of SCO itself (owner, 2026-12-12)
 
