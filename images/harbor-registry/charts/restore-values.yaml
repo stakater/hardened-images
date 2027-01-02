@@ -30,14 +30,10 @@ registry:
   image:
     digest: ""
     allowTagOnly: true
-# Harbor's scanner takes its vulnerability database from a registry in the
-# test's namespace, harbor-trivydb, which the functional test fills (case h7:
-# the namespace has no route to the internet, as registry.stakater.io). Plain
-# HTTP in the namespace: insecure.
-trivy:
-  enabled: false
 # The restore is about the database: Harbor's scanner and exporter are off
 # here (the harbor-ha scenario tests both), so the install and the recovery
 # fit in the re-test's 1200 s (PR #1070's run was stopped at it).
+trivy:
+  enabled: false
 exporter:
   enabled: false
