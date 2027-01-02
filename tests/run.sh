@@ -4749,6 +4749,11 @@ self_hosted_rules() {
         echo "$f: job $job runs on a self-hosted runner and must ask for contents: read (and packages: read) and nothing else (has: ${perm:-none})"
         bad=1
       fi
+      # A parallel job (story P.2l) waits on the cluster lock's session and
+      # group Leases instead, which scripts/test-scope.sh names for its image.
+      if [ -z "$grp" ] && grep -q 'scripts/test-scope.sh --locks' <<<"$(job_block "$f" "$job")"; then
+        continue
+      fi
       if [ "$grp" != openshift-smoke ]; then
         echo "$f: job $job runs on a self-hosted runner outside the one concurrency group openshift-smoke"
         bad=1
@@ -5807,7 +5812,7 @@ cp scripts/pr-images.sh scripts/changed-images.sh scripts/change-kind-lib.sh scr
   echo 'FOO_IMAGE=f:1@sha256:11' >images/d/test-pins.env && git add . && git commit -qm "d's test pin" && git tag test-pins
   echo 'BAR_IMAGE=b:1@sha256:22' >stacks/s/test-pins.env && git add . && git commit -qm "the stack's test pin" && git tag stack-pins
   mkdir -p deploy/openshift-runner && echo x >deploy/openshift-runner/rbac.yaml && echo x >scripts/leftovers-allowed.txt && echo x >scripts/smoke-sweep.sh && echo x >scripts/cluster-lock.sh && echo x >scripts/timed.sh
-  echo x >.github/actionlint.yaml && echo x >.github/build-runners.yaml
+  echo x >.github/actionlint.yaml && echo x >.github/build-runners.yaml && echo x >.github/openshift-runners.yaml
   git add . && git commit -qm "what the cluster's owners apply, the leftovers list, the pilot's timer" && git tag deploy
   # notes: free text about the image, never a label (SA-10730, DX.6).
   mkdir -p images/n && printf 'name: n\nupstream:\n  version: v1\n' >images/n/image.yaml
@@ -7825,7 +7830,7 @@ self_hosted_locked() {
       injobs && /^[^ #]/ { injobs = 0 }
       injobs && /^  [A-Za-z0-9_-]+:/ { if (sh && !lock) print job; job = $1; sub(/:$/, "", job); sh = lock = 0; next }
       injobs && /^    runs-on:.*self-hosted/ { sh = 1 }
-      injobs && /scripts\/cluster-lock\.sh run -- / { lock = 1 }
+      injobs && /scripts\/cluster-lock\.sh run (-- |.* -- )/ { lock = 1 }
       END { if (sh && !lock) print job }
     ' "$f")
   done
@@ -8315,6 +8320,22 @@ runner_kubectl_pinned() {
   grep -qxF "FROM $(grep '^KUBECTL_IMAGE=' tools.env | cut -d= -f2-) AS kubectl" tools/build-runner/Containerfile
 }
 expect_pass "build runners: the runner image's kubectl is tools.env's KUBECTL_IMAGE" runner_kubectl_pinned
+# .github/openshift-runners.yaml: how many OpenShift jobs run at once (story
+# P.2l). Every matrix on the openshift-smoke label runs at most maxParallel.
+OS_MAX=$(sed -n 's/^maxParallel:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' .github/openshift-runners.yaml)
+expect_pass "openshift runners: maxParallel is set once, in .github/openshift-runners.yaml" test -n "$OS_MAX"
+openshift_caps() { # <workflow>...
+  awk -v max="$OS_MAX" '
+    function flush() { if (os && matrix && cap + 0 > max + 0) { print FILENAME ": job " job " runs on openshift-smoke with max-parallel " cap " (at most maxParallel, " max ")"; bad = 1 } }
+    /^  [A-Za-z0-9_-]+:/ { flush(); job = $1; sub(/:$/, "", job); os = matrix = 0; cap = 1 }
+    /^    runs-on:.*openshift-smoke/ { os = 1 }
+    /^[[:space:]]*matrix:/ { matrix = 1 }
+    /^[[:space:]]*max-parallel:/ { cap = $2 }
+    END { flush(); exit bad }' "$@"
+}
+expect_pass "openshift runners: no OpenShift matrix runs more than maxParallel at once" openshift_caps "${WORKFLOW_FILES[@]}"
+printf 'jobs:\n  o:\n    runs-on: [self-hosted, openshift-smoke]\n    strategy:\n      max-parallel: 99\n      matrix:\n        x: [1]\n' >"$TMP/os-overcap.yaml"
+expect_fail "openshift runners: ... one wider is refused" "max-parallel 99" openshift_caps "$TMP/os-overcap.yaml"
 # The one place maxRunners is set in this repository.
 BR_MAX=$(sed -n 's/^maxRunners:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' .github/build-runners.yaml)
 
