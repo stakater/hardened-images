@@ -983,6 +983,48 @@ elif [ -n "$charts_waiver" ]; then
     *) err 36 "chartsWaiver needs until, a date (YYYY-MM-DD) at most 30 days ahead, got '$cw_until'" ;;
   esac
 else
+  # coveredBy (a Crossplane package only; the owner, 2027-01-02: "yes change
+  # rule 36"): a package is installed by Crossplane, not by a chart, so a
+  # chart test of its own cannot run it; another image's chart entry whose
+  # scenario installs the package covers it: coveredBy: images/<image>#<entry>.
+  # The entry must exist, and its preInstall script (or the script it execs
+  # in this repository, one level) must name the package: the narrowest
+  # static sign that the scenario installs it, since a scenario installs a
+  # package through a script (scripts/xpkg-smoke.sh) that takes its name.
+  root=${CHECK_IMAGE_ROOT:-$(cd "$DIR/../.." && pwd)}
+  while IFS=$'\t' read -r cname cov; do
+    [ -n "$cov" ] || continue
+    if [ "$kind" != xpkg ]; then
+      err 36 "$cname: coveredBy is for a Crossplane package (kind: xpkg) only; a container image's chart test runs the chart itself"
+      continue
+    fi
+    case "$cov" in
+      images/*#*) ;;
+      *) err 36 "$cname: coveredBy must be images/<image>#<chart entry>, got $cov"; continue ;;
+    esac
+    cimg=${cov%%#*} centry=${cov#*#}
+    if [ ! -f "$root/$cimg/image.yaml" ]; then
+      err 36 "$cname: coveredBy names $cimg, which has no image.yaml"
+      continue
+    fi
+    pre=$("$(dirname "$0")/yaml-to-json.sh" "$root/$cimg/image.yaml" 2>/dev/null |
+      jq -r --arg e "$centry" '(.charts // [])[] | select(.name == $e) | .preInstall // "-"' 2>/dev/null || true)
+    if [ -z "$pre" ]; then
+      err 36 "$cname: coveredBy names $cimg's chart entry $centry, which it does not declare"
+      continue
+    fi
+    files=()
+    if [ "$pre" != - ] && [ -f "$root/$cimg/$pre" ]; then
+      files+=("$root/$cimg/$pre")
+      # One exec of a script in this repository: $(dirname "$0")/<path>.
+      next=$(sed -n 's#^exec "$(dirname "$0")/\([^"]*\)".*#\1#p' "$root/$cimg/$pre" | head -n 1)
+      [ -z "$next" ] || [ ! -f "$root/$cimg/$(dirname "$pre")/$next" ] || files+=("$root/$cimg/$(dirname "$pre")/$next")
+    fi
+    if [ "${#files[@]}" -eq 0 ] || ! grep -qw -- "$name" "${files[@]}"; then
+      err 36 "$cname: coveredBy names $cimg#$centry, whose preInstall does not install $name (it never names it)"
+    fi
+  done < <(printf '%s' "$charts" | jq -r '.[] | select(.coveredBy != null) | [(.name // "?"), (.coveredBy | tostring)] | @tsv')
+  charts=$(printf '%s' "$charts" | jq -c '[.[] | select(.coveredBy == null)]')
   while IFS= read -r msg; do
     [ -n "$msg" ] && err 36 "$msg"
   done < <(printf '%s' "$charts" | jq -r '
