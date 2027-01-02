@@ -345,6 +345,7 @@ scripts/smoke-sweep.sh         removes what earlier runs left on the OpenShift t
 scripts/cluster-hygiene.sh     lists (and with --apply removes) unmarked leftovers of our tests and dead webhook configurations on the OpenShift test cluster, a reason per object; hygiene-ours.txt: the names our tests' charts use (P.2i, workflow cluster-hygiene, by hand)
 deploy/openshift-runner/       the RBAC the cluster's owners apply for the self-hosted runner (least privilege, checked by tests/run.sh)
 .github/build-runners.yaml     the build runners' label and maximum (ADR-007 rev 7, DX.5); the runners themselves are in the organisation's runner configuration, outside this repository; tests/run.sh: no secret, login or id-token on the label, max-parallel at most the maximum
+.github/openshift-runners.yaml  maxParallel: how many OpenShift jobs of the daily re-test run at once (story P.2l); tests/run.sh: no OpenShift matrix wider
 scripts/publish-plan.sh        staging repository, version, visibility, and whether the publish runs the image on OpenShift (not with test.openshiftWaiver)
 scripts/next-release.sh        next <version>-<release> number; list-tags.sh reads the registry
 scripts/snapshot-version.sh    the snapshot name of an untagged commit, v<base>_git<UTC date>[_<n>].<hash> (ADR-002 rev 25); fetch-source.sh checks it, new-image.sh writes it

@@ -40,7 +40,8 @@
 #     (test-image.sh) on each published release;
 #   - deploy/, what the cluster's owners apply (runner RBAC, the build
 #     runners): nothing. No build or test reads it;
-#   - .github/actionlint.yaml and .github/build-runners.yaml: nothing. The
+#   - .github/actionlint.yaml, .github/build-runners.yaml and
+#     .github/openshift-runners.yaml: nothing. The
 #     first configures the workflow linter, the second holds the build
 #     runners' label and maximum for tests/run.sh (ADR-007 rev 7);
 #   - scripts/leftovers-allowed.txt and scripts/smoke-sweep.sh: nothing. Only
@@ -204,7 +205,7 @@ if [ "$everything" = 0 ]; then
     elif [[ "$f" =~ ^stacks/($SLUG)/ ]]; then
       stacks+="stacks/${BASH_REMATCH[1]}"$'\n'
       stack_imgs+="$(stack_images "stacks/${BASH_REMATCH[1]}")"$'\n'
-    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" = scripts/smoke-sweep.sh || "$f" = scripts/cluster-lock.sh || "$f" =~ ^\.github/(actionlint|build-runners)\.yaml$ ]]; then
+    elif [[ "$f" =~ ^(docs|approved|site|\.claude|tests|tools|deploy|renovate-presets)/ || "$f" =~ ^[^/]+\.md$ || "$f" = renovate.json || "$f" = verify.mk || "$f" = scripts/leftovers-allowed.txt || "$f" = scripts/smoke-sweep.sh || "$f" = scripts/cluster-lock.sh || "$f" =~ ^\.github/(actionlint|build-runners|openshift-runners)\.yaml$ ]]; then
       :
     elif [[ "$f" =~ ^scripts/(($STATIC_SCRIPTS)\.sh$|templates/|chart-schemas/) ]]; then
       :

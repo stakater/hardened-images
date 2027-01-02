@@ -181,17 +181,16 @@ jobs:
     timeout-minutes: 210
     strategy:
       fail-fast: false
-      max-parallel: 1 # one image at a time
+      # At most maxParallel of .github/openshift-runners.yaml (story P.2l).
+      max-parallel: 4
       matrix:
         dir: ${{ fromJSON(needs.list.outputs.dirs) }}
-    # One cluster: every job on it, in every workflow, one at a time, waiting
-    # in line (queue: max) so that no waiting job cancels another. The group
-    # orders this repository's jobs; the cluster lock (scripts/cluster-lock.sh,
-    # story P.2h) keeps out other repositories' jobs on the same cluster.
-    concurrency:
-      group: openshift-smoke
-      cancel-in-progress: false
-      queue: max
+    # No concurrency group (story P.2l, ADR-007 rev 8 rule 7): the jobs run
+    # in parallel where they cannot collide, and wait on the cluster lock
+    # instead. A namespaced or scoped image joins the shared session on the
+    # one whole-cluster Lease, a scoped one also takes a Lease per API group;
+    # a serial one takes the whole cluster, as another repository's job, the
+    # janitor and build-certify's level 2 still do (scripts/test-scope.sh).
     permissions:
       contents: read
       packages: read # read a private package's tags and pull it (story DS.3, SA-10986)
@@ -250,7 +249,17 @@ jobs:
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-openshift
           # The lock's holder names the image: matrix jobs share one job id.
           CLUSTER_LOCK_JOB: openshift-${{ steps.names.outputs.name }}
-        run: scripts/cluster-lock.sh run -- scripts/retest-openshift.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
+        run: |
+          # What it can collide with, and so the locks it takes (story P.2l);
+          # a fixed namespace (SMOKE_NAMESPACE) is never shared: serial.
+          scope=serial locks=()
+          if [ -z "$SMOKE_NAMESPACE" ]; then
+            scope=$(ENGINE=docker scripts/test-scope.sh "$IMAGE_DIR")
+            read -ra locks <<<"$(ENGINE=docker scripts/test-scope.sh --locks "$IMAGE_DIR")"
+          fi
+          echo "test scope: $scope; locks: ${locks[*]:-the whole cluster}"
+          SMOKE_SCOPE=$scope scripts/cluster-lock.sh run ${locks[@]+"${locks[@]}"} -- \
+            scripts/retest-openshift.sh "$IMAGE_DIR" "$RUNNER_TEMP/openshift" "$RUNNER_TEMP/records"
 
       - name: Keep the record for the record job
         if: ${{ !cancelled() }}
