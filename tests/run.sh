@@ -3956,31 +3956,6 @@ expect_fail "chart-deploy: a chart in the source at another version than declare
 dir=$(ct_image upgrade "charts:\n  - name: app\n    chart: oci://registry.example.com/charts/app\n    version: 1.2.3\n    digest: $good_digest\n    upgradeFrom: 1.2.2\n    upgradeFromDigest: $good_digest\n    image:\n      repository: image.repository\n")
 expect_fail "chart-deploy: upgradeFrom without the previous release fails, and says why" "needs the previous published release" ct_deploy "$dir" app
 
-# upgradeFrom for a chart the factory writes and publishes (story C.4 case
-# 5): the earlier version from its OCI address, the digest helm pull reports
-# checked against the pin, installed with the image under test (no previous
-# release needed), upgradeData write, the upgrade to the local chart, then
-# upgradeData check.
-UPD="sha256:$(printf 'a%.0s' $(seq 64))"
-dir=$(ct_image own-upgrade "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.1\n    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/app\n    upgradeFromDigest: $UPD\n    upgradeData: charts/data.sh\n    image:\n      repository: image.repository\n")
-# shellcheck disable=SC2016 # expanded by the upgradeData script, not here
-mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "data $1 $CHART_RELEASE $TEST_NAMESPACE" >>"${CT_HELM_LOG:?}"\n[ "$1" != "${CHT_DATA_FAIL:-}" ]\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
-root=$(ct_local own-upgrade 'apiVersion: v2\nname: app\nversion: 0.1.1\n' '')
-ct_own_upgrade() { # <pull digest>: the steps, in order, in $CHT/steps
-  rm -f "$CHT/steps"
-  CT_HELM_LOG="$CHT/steps" CHT_PULL_DIGEST="$1" ct_deploy_local "$dir" app "$root"
-}
-ct_own_upgrade_order() {
-  ct_own_upgrade "$UPD" >/dev/null || return 1
-  sed -e 's#/.*/old/[^ ]*#OLD#; s#/.*/new/chart#NEW#' "$CHT/steps" | tr '\n' ';' | grep -qx 'install OLD;data write ct-app ns;upgrade NEW;data check ct-app ns;'
-}
-expect_pass "chart-deploy: a local chart upgrades from its published version: install it with the image under test, write, upgrade, check" ct_own_upgrade_order
-expect_pass "chart-deploy: ... the earlier version is installed with the image under test (no previous release needed)" grep -qx 'image.repository=registry.example.com/team/app' "$CHT/args.install"
-expect_fail "chart-deploy: a published chart whose registry digest is not the pin is refused" "the registry serves" ct_own_upgrade "sha256:$(printf 'b%.0s' $(seq 64))"
-expect_fail "chart-deploy: a published chart whose digest helm does not report is refused" "the registry serves" ct_own_upgrade ""
-ct_own_upgrade_lost() { CHT_DATA_FAIL=check ct_own_upgrade "$UPD"; }
-expect_fail "chart-deploy: data the upgrade lost (upgradeData check fails) fails the deploy, and says which script" "upgradeData script charts/data.sh check failed" ct_own_upgrade_lost
-
 # chart-deploy.sh, the local form (SA-10572): a chart this repository builds.
 # There is no published archive to pin, so what must be verified is every
 # dependency it vendors, against the ledger beside the chart (ADR-012 rule 21).
@@ -4019,6 +3994,31 @@ root=$(ct_local version 'apiVersion: v2\nname: app\nversion: 9.9.9\n' "$ledger_o
 expect_fail "chart-deploy: a local chart at another version than declared is refused" "is version 9.9.9, image.yaml declares 0.1.0" ct_deploy_local "$dir" app "$root"
 root=$(ct_local nodeps 'apiVersion: v2\nname: app\nversion: 0.1.0\n' '')
 expect_pass "chart-deploy: a local chart with no dependencies needs no ledger" ct_deploy_local "$dir" app "$root"
+
+# upgradeFrom for a chart the factory writes and publishes (story C.4 case
+# 5): the earlier version from its OCI address, the digest helm pull reports
+# checked against the pin, installed with the image under test (no previous
+# release needed), upgradeData write, the upgrade to the local chart, then
+# upgradeData check.
+UPD="sha256:$(printf 'a%.0s' $(seq 64))"
+dir=$(ct_image own-upgrade "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.1\n    upgradeFrom: 0.1.0\n    upgradeFromChart: oci://ghcr.io/stakater/hardened/charts/app\n    upgradeFromDigest: $UPD\n    upgradeData: charts/data.sh\n    image:\n      repository: image.repository\n")
+# shellcheck disable=SC2016 # expanded by the upgradeData script, not here
+mkdir -p "$dir/charts" && printf '#!/usr/bin/env bash\necho "data $1 $CHART_RELEASE $TEST_NAMESPACE" >>"${CT_HELM_LOG:?}"\n[ "$1" != "${CHT_DATA_FAIL:-}" ]\n' >"$dir/charts/data.sh" && chmod +x "$dir/charts/data.sh"
+root=$(ct_local own-upgrade 'apiVersion: v2\nname: app\nversion: 0.1.1\n' '')
+ct_own_upgrade() { # <pull digest>: the steps, in order, in $CHT/steps
+  rm -f "$CHT/steps"
+  CT_HELM_LOG="$CHT/steps" CHT_PULL_DIGEST="$1" ct_deploy_local "$dir" app "$root"
+}
+ct_own_upgrade_order() {
+  ct_own_upgrade "$UPD" >/dev/null || return 1
+  sed -e 's#/.*/old/[^ ]*#OLD#; s#/.*/new/chart#NEW#' "$CHT/steps" | tr '\n' ';' | grep -qx 'install OLD;data write ct-app ns;upgrade NEW;data check ct-app ns;'
+}
+expect_pass "chart-deploy: a local chart upgrades from its published version: install it with the image under test, write, upgrade, check" ct_own_upgrade_order
+expect_pass "chart-deploy: ... the earlier version is installed with the image under test (no previous release needed)" grep -qx 'image.repository=registry.example.com/team/app' "$CHT/args.install"
+expect_fail "chart-deploy: a published chart whose registry digest is not the pin is refused" "the registry serves" ct_own_upgrade "sha256:$(printf 'b%.0s' $(seq 64))"
+expect_fail "chart-deploy: a published chart whose digest helm does not report is refused" "the registry serves" ct_own_upgrade ""
+ct_own_upgrade_lost() { CHT_DATA_FAIL=check ct_own_upgrade "$UPD"; }
+expect_fail "chart-deploy: data the upgrade lost (upgradeData check fails) fails the deploy, and says which script" "upgradeData script charts/data.sh check failed" ct_own_upgrade_lost
 
 # preInstall: what a chart's own defaults need before it installs.
 dir=$(ct_image preinstall "charts:\n  - name: app\n    local: charts/app/chart\n    version: 0.1.0\n    preInstall: charts/pre.sh\n    image:\n      repository: image.repository\n")
