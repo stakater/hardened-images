@@ -9076,11 +9076,23 @@ case "$*" in
   *'.status.phase'*) printf Running ;;
   *restartCount*) printf 0 ;;
   *'apply -f -'*) cat >/dev/null ;;
+  # The mutation step's raw PUT of one object (no resourceVersion: an
+  # unconditional update), appended to STUB_REPLACED, one object a line.
+  *'replace --raw '*' -f -')
+    o=$(jq -c .)
+    echo "$o" >>"${STUB_REPLACED:-/dev/null}"
+    # As the API server does: a pod that finished terminating is not there to replace.
+    if jq -e 'select(.metadata.deletionTimestamp != null)' <<<"$o" >/dev/null; then
+      echo 'Error from server (NotFound): pods "management-1" not found' >&2
+      exit 1
+    fi ;;
   *'replace -f -'*)
     cat >"${STUB_REPLACED:-/dev/null}"
-    # As the API server does: a pod that finished terminating is not there to replace.
-    if jq -e '.items[] | select(.metadata.deletionTimestamp != null)' "${STUB_REPLACED:-/dev/null}" >/dev/null 2>&1; then
-      echo 'Error from server (NotFound): error when replacing "STDIN": pods "management-1" not found' >&2
+    # As kubectl does: with no resourceVersion it reads the object again and
+    # sends that one, and a StatefulSet whose pods move (STUB_STS) has a new
+    # one by then (redis-replication, run 53309641137).
+    if [ -n "${STUB_STS:-}" ] && jq -e '.items[]? | select(.kind == "StatefulSet")' "${STUB_REPLACED:-/dev/null}" >/dev/null 2>&1; then
+      echo 'Error from server (Conflict): error when replacing "STDIN": Operation cannot be fulfilled on statefulsets.apps "db": the object has been modified; please apply your changes to the latest version and try again' >&2
       exit 1
     fi ;;
   *'get pods,deployments,statefulsets,daemonsets -o json'*)
@@ -9371,21 +9383,26 @@ expect_fail "mutation: an image that deploys itself, with a test that passes wha
   "passes even when the image does nothing" smoke "$d"
 d=$(ft_deploy deploy-real 'exit 0' "$REAL_TEST")
 replaced_ok() {
+  rm -f "$FT/replaced.json"
   STUB_REPLACED="$FT/replaced.json" smoke "$1" >/dev/null 2>&1 &&
-    jq -e '.items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.strategy == {"type":"Recreate"}' "$FT/replaced.json" >/dev/null
+    jq -se '{items: .} | .items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.strategy == {"type":"Recreate"}' "$FT/replaced.json" >/dev/null
 }
 expect_pass "mutation: in an image that deploys itself, workloads running the image get the stand-in, and Recreate" replaced_ok "$d"
 # A StatefulSet of several pods (charts/redis, story C.3 step 3): a rolling
 # update stops at the first stand-in pod, which is never Ready, and leaves the
 # others on the image under test. So it is switched to OnDelete, as a
 # Deployment is to Recreate, and its pods that run the image are deleted.
-# The replace carries no resourceVersion: a StatefulSet whose status moved
-# since it was read (pods just failed over) was refused with Conflict (#838,
-# run 51793517489).
+# The replace carries no resourceVersion, and is a raw PUT to the object: a
+# StatefulSet whose status moved since it was read (pods just failed over) was
+# refused with Conflict (#838, run 51793517489), and still was by plain
+# 'kubectl replace', which puts back the resourceVersion it reads (run
+# 53309641137).
 sts_replaced_ok() {
   : >"$FT/sts.klog"
+  rm -f "$FT/sts-replaced.json"
   STUB_STS=1 STUB_KLOG="$FT/sts.klog" STUB_REPLACED="$FT/sts-replaced.json" smoke "$1" >/dev/null 2>&1 &&
-    jq -e '.items[0].kind == "StatefulSet" and .items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.updateStrategy == {"type":"OnDelete"} and (.items[0].metadata | has("resourceVersion") | not)' "$FT/sts-replaced.json" >/dev/null &&
+    grep -Eq '^replace --raw /apis/apps/v1/namespaces/[^/ ]+/statefulsets/db -f -$' "$FT/sts.klog" &&
+    jq -se '{items: .} | .items[0].kind == "StatefulSet" and .items[0].spec.template.spec.containers[0].image == env.UBI_MINIMAL_IMAGE and .items[0].spec.updateStrategy == {"type":"OnDelete"} and (.items[0].metadata | has("resourceVersion") | not)' "$FT/sts-replaced.json" >/dev/null &&
     grep -q 'delete pod db-0' "$FT/sts.klog"
 }
 expect_pass "mutation: a StatefulSet running the image gets the stand-in and OnDelete, and its pods are made again" sts_replaced_ok "$d"
@@ -9394,8 +9411,9 @@ expect_pass "mutation: a StatefulSet running the image gets the stand-in and OnD
 # with NotFound once it is gone (publish run 52250133188, SA-11005). A pod
 # being deleted runs nothing the next test reaches: it is left out.
 terminating_skipped() {
+  rm -f "$FT/term-replaced.json"
   STUB_TERMINATING=1 STUB_REPLACED="$FT/term-replaced.json" smoke "$1" >/dev/null 2>&1 &&
-    jq -e '[.items[].metadata.name] == ["op"]' "$FT/term-replaced.json" >/dev/null
+    jq -se '{items: .} | [.items[].metadata.name] == ["op"]' "$FT/term-replaced.json" >/dev/null
 }
 expect_pass "mutation: a pod already being deleted is not replaced, so its going does not fail the check (SA-11005)" terminating_skipped "$d"
 expect_fail "mutation: if nothing runs the image under test, the check fails, it is not skipped" "nothing in the namespace runs the image under test" \
