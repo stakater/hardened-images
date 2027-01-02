@@ -1377,6 +1377,12 @@ images:
     repository: ghcr.io/stakater/ubi/harbor-trivy-adapter
     dmap:
       "sha256:70249f02ae5dfa074a27835a2ca499606300e5c8df6d27cdf0ead07590aea578": ["v2.16.0-1"]
+  - name: provider-upjet-harbor
+    purpose: "Crossplane provider-upjet-harbor rebuilt from source on Red Hat UBI"
+    source: factory
+    repository: ghcr.io/stakater/ubi/provider-upjet-harbor
+    dmap:
+      "sha256:fe83cf8e1e9085594590a14b2f3c58de594f8beff087a1ed0d3ad520be3eac63": ["v1.5.0-1"]
 
   # --------------------------------------------------------------- Stakater
   # Stakater's own images are added as their digests are read. Most of their
